@@ -21,6 +21,8 @@ commits = [
   "d69671a1e54336f6668c9a14ff145712ba75f2f0",
 ]
 regexes = [
+  # Synthetic person-key secret in DevelopmentProviderSecretsTests .env fixture (commit 812e3d5c, reviewed 2026-11-28, PR #16): not a credential.
+  '''^person-key-secret-fixture-0123456789abcdef$''',
   # Placeholder literals in test fixtures (reviewed 2026-10-26, CI run 40266823245).
   '''^pk_test_abc123$''',                                                                   # SurrealActionGraphBundleStoreTests fixture public key
   '''^0xTESTPUBKEY123$''',                                                                  # ActionGraphBundleController_QA.jsonl recorded placeholder
