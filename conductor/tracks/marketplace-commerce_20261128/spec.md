@@ -46,7 +46,7 @@ memberships and delegated administration beyond the acting-authority seam move t
 | O14 | Delegate refunds: alone only up to a per-grant cap set by the client tenant; above it the client's step-up | §10.4 (made cumulative) |
 | O15 | Key custody v1: separate versioned KEK in a sealed Railway variable behind `IKeyWrapper`; move to a cloud key vault when the first tenant reaches `established` | §8.1 |
 | O16 | Lots: 96 h continuous-hold by default, at most 6 h total soft-close extension; longer lots (up to 7 days) opt-in per tenant via the re-authorisation path | §12.1, §12.4 |
-| O17 | Countered dispute fee: the tenant (store) always carries it | §9.4 |
+| O17 (revised) | Countered dispute fee follows the received-fee rule: seller carries it when the dispute is lost for non-delivery, otherwise the tenant; Stripe returns it on a win. "Sellers own the dispute" | §9.4 |
 
 ## 3. Grounding: what exists today, and what does not
 
@@ -198,7 +198,8 @@ never rewrites past orders.
 | `affiliate.rate_bps`, `base`, `attribution_days` | 250, `item_price`, 60 | |
 | `affiliate.exclude_self_purchase`, `exclude_own_products`, `restore_on_dispute_won` | true, true, true | |
 | `clawback_after_payout` | `net_later_batches` | never invoiced |
-| `dispute_fee_bearer` | `tenant_except_non_delivery_loss` (O10) | countered fee: tenant (§9.4) |
+| `dispute_fee_bearer` | `tenant_except_non_delivery_loss` (O10, O17) |
+| `dispute.evidence_deadline_hours` | 96 | seller evidence due to the tenant; must end before Stripe's response deadline | countered fee: same rule (O17) |
 | `debt_writeoff_after_days` | 180 | values >180 do not delay Stripe's own collection |
 | `payout.affiliate_minimum_minor` | 5000 | |
 | `payout.approval_threshold_minor` / `step_up_required` | 0 / true | every batch needs approval (stated default for all tenants) |
@@ -434,11 +435,16 @@ small orders: allocation sum == charge, residual only to the tenant, commission 
   fee. Reversal is keyed on `charge.dispute.funds_withdrawn` (or a non-warning status on re-fetch).
 - At funds withdrawn: order `disputed` and held; unreleased earnings -> `reversed` (`chargeback`); paid
   earnings -> `debt`. The **$15 dispute fee goes to the tenant's loss account** at this point.
-- Countering (submitting evidence) incurs Stripe's separate countered fee (disputes after 2025-06-17):
-  **borne by the tenant** (it is the tenant's choice to counter); returned by Stripe on a win ->
-  `fee_credited` to the tenant.
-- `closed` **lost** with reason `product_not_received`: a payee-scope `dispute_fee` debt moves the received
-  fee to the seller(s) of the disputed lines per allocation share (O10). Other lost reasons: tenant keeps it.
+- **Sellers own the dispute.** The seller whose goods are disputed is the responsible party: notified at
+  once at `created`; supplies evidence (tracking, delivery proof, correspondence) through the tenant within
+  `dispute.evidence_deadline_hours`; their allocated part is reversed from earnings while open (above). A
+  dispute spanning several sellers is owned per seller for their allocated part. The **tenant remains the
+  Stripe account holder that submits** the evidence (AZOA never submits on a seller's behalf directly).
+- Countering incurs Stripe's separate countered fee (disputes after 2025-06-17): charged to the tenant's
+  loss account when incurred; returned by Stripe on a win -> `fee_credited`.
+- `closed` **lost** with reason `product_not_received`: payee-scope `dispute_fee` debts move **both** the
+  received and the countered fee to the seller(s) of the disputed lines per allocation share (O10, O17).
+  Other lost reasons: the tenant keeps both fees (open owner question, plan.md).
 - `closed` **won**: `*_credited` rows naming each clawback row + `commission_restored`. The received fee is
   not returned by Stripe and stays with whoever bears it.
 - **Lost is not terminal:** a later `won` (re-fetch shows status change) applies credits once
