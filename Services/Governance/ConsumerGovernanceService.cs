@@ -27,7 +27,7 @@ public sealed partial class ConsumerGovernanceService(SurrealGovernanceStore sto
         var command = Receipt(context, GovernanceCommandIdentity.Id(context));
         var previous = await ReplayAsync(command, ct);
         if (previous is not null) return previous;
-        var authority = await TenantAuthority.CheckAsync(tenant, users, apiKeys, DateTimeOffset.UtcNow, ct);
+        var authority = await TenantAuthorityResolver.CheckStoredOwnerAsync(tenant, users, apiKeys, DateTimeOffset.UtcNow, ct);
         if (authority.IsError || !authority.Result) return ActionNodeResults.Fail("Current tenant provisioning authority is required.");
         if (config.Options is null || config.Options.Count is < 2 or > 100 || string.IsNullOrWhiteSpace(config.Name)
             || config.Name.Length > 500 || config.Description is null || config.Description.Length > 20_000)

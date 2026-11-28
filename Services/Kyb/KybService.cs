@@ -31,7 +31,7 @@ public sealed class KybService(IKybVerificationStore store, IdentomatKybProvider
     {
         if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(requestKey) || requestKey.Length > 200)
             return AZOAResult<KybSessionResponse>.FailureWithCode("A valid Idempotency-Key is required.", AzoaErrorCodes.InvalidRequest);
-        var authority = await TenantAuthority.CheckAsync(tenantId, users, apiKeys, clock.GetUtcNow(), ct);
+        var authority = await TenantAuthorityResolver.CheckStoredOwnerAsync(tenantId, users, apiKeys, clock.GetUtcNow(), ct);
         if (authority.IsError || !authority.Result)
             return AZOAResult<KybSessionResponse>.FailureWithCode("Tenant business verification is not authorized.", authority.Code ?? AzoaErrorCodes.Forbidden);
         if (!GetCapabilities().Available)
@@ -83,7 +83,7 @@ public sealed class KybService(IKybVerificationStore store, IdentomatKybProvider
     {
         if (tenantId == Guid.Empty)
             return AZOAResult<KybStatusResponse?>.FailureWithCode("Tenant identity is required.", AzoaErrorCodes.Forbidden);
-        var authority = await TenantAuthority.CheckAsync(tenantId, users, apiKeys, clock.GetUtcNow(), ct);
+        var authority = await TenantAuthorityResolver.CheckStoredOwnerAsync(tenantId, users, apiKeys, clock.GetUtcNow(), ct);
         if (authority.IsError || !authority.Result)
             return AZOAResult<KybStatusResponse?>.FailureWithCode("Tenant business verification is not authorized.", authority.Code ?? AzoaErrorCodes.Forbidden);
         var current = await store.GetAsync(tenantId, ct);

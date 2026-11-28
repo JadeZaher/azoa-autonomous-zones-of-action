@@ -223,11 +223,11 @@ public sealed class FiatPayoutController : ControllerBase
             return (null, null);
         }
 
-        if (!User.HasScope(AzoaScopes.TenantProvision))
+        if (!ProvisioningScopeGate.HasProvisioningScope(User))
         {
             return (null, StatusCode(StatusCodes.Status403Forbidden,
                 AZOAResult<T>.FailureWithCode(
-                    $"Caller lacks the '{AzoaScopes.TenantProvision}' scope required to act for an account.",
+                    $"Caller lacks the '{ProvisioningScopeGate.Scope}' scope required to act for an account.",
                     AzoaErrorCodes.Forbidden)));
         }
 

@@ -70,6 +70,13 @@ email-bearing key (`email_at_link`, `notification_email`) is redacted too. Match
 parameter is not inspected, so bind personal fields as their own named parameters. The
 configuration binder appends to this list, so configuration can widen it but never drop a default.
 
+Key-name matching cannot see a secret filed under an innocent key or pasted into a message, so
+`RedactionFilter.RedactSecretValues` adds a value-pattern pass: `sk_live_`, `sk_test_`, `rk_live_`, `rk_test_`
+and `whsec_` followed by `[A-Za-z0-9_]+` become `[REDACTED]`. It runs on JSON-shaped messages, inner chains
+and exception messages (via `RedactJson`), the `SurrealStatement`, and every string value in `SurrealParams`,
+including strings nested in dictionaries and lists. The prefix is the signal, so the rule ignores key names.
+Coverage is the Stripe prefixes only; other provider key formats still need a deny-list key or a new pattern.
+
 ## OpenTelemetry
 
 OpenTelemetry exports ASP.NET Core, HTTP-client, and custom AZOA/Surreal traces

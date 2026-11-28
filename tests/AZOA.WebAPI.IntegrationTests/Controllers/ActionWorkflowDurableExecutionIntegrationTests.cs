@@ -6,6 +6,7 @@ using AZOA.WebAPI.IntegrationTests.Factories;
 using AZOA.WebAPI.Models.Actions;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Sagas;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -18,9 +19,9 @@ namespace AZOA.WebAPI.IntegrationTests.Controllers;
 /// ISagaProcessor tick — no sleeping), and asserts the run actually executes and
 /// advances past its entry node. See Services/Sagas/AGENTS.md §direct-invoke.
 /// </summary>
-public class ActionWorkflowDurableExecutionIntegrationTests : IntegrationTestBase
+public abstract class DurableExecutionIntegrationTestBase : IntegrationTestBase
 {
-    public ActionWorkflowDurableExecutionIntegrationTests(AZOATestWebApplicationFactory factory) : base(factory) { }
+    protected DurableExecutionIntegrationTestBase(AZOATestWebApplicationFactory factory) : base(factory) { }
 
     protected override bool SeedsDefaultPrincipalUser => true;
 
@@ -61,7 +62,7 @@ public class ActionWorkflowDurableExecutionIntegrationTests : IntegrationTestBas
         ]
     };
 
-    private async Task<ActionDefinition> CreateAndPublishActionAsync()
+    protected async Task<ActionDefinition> CreateAndPublishActionAsync()
     {
         var create = await Client.PostAsJsonAsync("api/action", LinearAutoAdvanceAction(), JsonOptions);
         create.StatusCode.Should().Be(HttpStatusCode.OK, $"create failed: {await create.Content.ReadAsStringAsync()}");
@@ -76,7 +77,7 @@ public class ActionWorkflowDurableExecutionIntegrationTests : IntegrationTestBas
     /// idle. Multiple consecutive idle observations tolerate the enabled hosted
     /// processor briefly owning a step while this deterministic drain checks the
     /// same outbox. Returns the total number of steps whose handler ran here.
-    private async Task<int> DrainSagaStepsAsync(int maxTicks = 64)
+    protected async Task<int> DrainSagaStepsAsync(int maxTicks = 64)
     {
         var total = 0;
         var idleTicks = 0;
@@ -93,6 +94,11 @@ public class ActionWorkflowDurableExecutionIntegrationTests : IntegrationTestBas
         }
         return total;
     }
+}
+
+public class ActionWorkflowDurableExecutionIntegrationTests : DurableExecutionIntegrationTestBase
+{
+    public ActionWorkflowDurableExecutionIntegrationTests(AZOATestWebApplicationFactory factory) : base(factory) { }
 
     // ─── A1: durable run started via HTTP actually executes + advances ─────────
 
@@ -130,6 +136,27 @@ public class ActionWorkflowDurableExecutionIntegrationTests : IntegrationTestBas
         state.PendingNodes.Should().Be(0, "no node should remain Pending after the outbox drains");
         state.Status.Should().Be(ActionRunStatus.Succeeded, "a linear auto-advance durable run reaches Succeeded once the processor drains it end-to-end");
     }
+
+}
+
+/// <summary>Host whose hosted saga processor never ticks, so only the test drains the outbox (see Controllers/AGENTS.md).</summary>
+public sealed class DeferredSagaProcessorWebApplicationFactory : AZOATestWebApplicationFactory
+{
+    private const string OneDayInSeconds = "86400";
+
+    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Sagas:StartupDelaySeconds", OneDayInSeconds);
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Sagas:StartupDelaySeconds"] = OneDayInSeconds }));
+    }
+}
+
+public class ActionWorkflowBeforeProcessorTickIntegrationTests
+    : DurableExecutionIntegrationTestBase, IClassFixture<DeferredSagaProcessorWebApplicationFactory>
+{
+    public ActionWorkflowBeforeProcessorTickIntegrationTests(DeferredSagaProcessorWebApplicationFactory factory) : base(factory) { }
 
     // ─── A1 corollary: the run does NOT advance until the processor ticks ──────
 

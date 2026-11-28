@@ -26,7 +26,7 @@ public sealed class KybHostedSessionOutcomeHandler(IKybVerificationStore store, 
             return AZOAResult<string?>.Failure("Business verification outcome cannot be applied.");
         var current = await store.GetAsync(tenantId, ct);
         var now = clock.GetUtcNow();
-        var authority = await TenantAuthority.CheckAsync(tenantId, users, apiKeys, now, ct);
+        var authority = await TenantAuthorityResolver.CheckStoredOwnerAsync(tenantId, users, apiKeys, now, ct);
         if (authority.IsError || !authority.Result)
             return AZOAResult<string?>.Failure("Tenant business verification is not authorized.");
         if (current is null || current.AdmissionKey != session.AdmissionKey
