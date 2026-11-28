@@ -55,6 +55,9 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         /// <summary>Per-lineage write order assigned by the store (previous max + 1); every reader orders by it, never by a writer's clock.</summary>
         public long? Sequence { get; set; }
 
+        /// <summary>Set when the heal numbered this row above a sequenced head that is newer in time; a marked clear reads MANUAL_REVIEW.</summary>
+        public bool? HealedOutOfOrder { get; set; }
+
         /// <summary>Exact <c>query.fullName</c> submitted; NONE once erased (D25).</summary>
         [FieldGroup("Exact query shape submitted to the provider (retained PII)")]
         public string? QueryFullName { get; set; }

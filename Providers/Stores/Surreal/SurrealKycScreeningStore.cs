@@ -117,6 +117,8 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
             }
             catch (SurrealStatementException exception) when (exception.Message.Contains(KycScreeningErrorCodes.LineageChanged, StringComparison.Ordinal))
             {
+                // Heal what the operator has not seen (own transaction) so the reload shows it and the next decision can commit.
+                await HealLineageAsync(result, ct);
                 return AZOAResult<KycScreeningResult>.FailureWithCode("The case changed since it was read; reload it.", KycScreeningErrorCodes.LineageChanged);
             }
             // Only the UNIQUE(lineage_key, sequence) race is retried; the losing transaction rolled back entirely.
@@ -127,6 +129,24 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
                         AzoaErrorCodes.Conflict);
                 _logger.LogWarning("Screening write lost the lineage sequence race (attempt {Attempt}); retrying.", attempt + 1);
             }
+        }
+    }
+
+    private async Task HealLineageAsync(KycScreeningResult result, CancellationToken ct)
+    {
+        try
+        {
+            // Sequence-only statements of AssignSequence (all but the final two that number the caller's own row).
+            var heal = AssignSequence(result.Id, result.LineageKey!).SkipLast(2).ToList();
+            var statements = new List<SurrealQuery> { SurrealQuery.Of("BEGIN") };
+            if (!string.IsNullOrWhiteSpace(result.SubjectUserId)) statements.Add(KycEvidenceFence.Create(result.SubjectUserId, result.TenantId));
+            statements.AddRange(heal);
+            statements.Add(SurrealQuery.Of("COMMIT"));
+            await KycEvidenceFence.ExecuteAsync(_executor, SurrealQuery.Combine(statements.ToArray()), ct);
+        }
+        catch (SurrealStatementException exception)
+        {
+            _logger.LogWarning(exception, "Healing an AML lineage after a stale operator decision failed; the next write heals it.");
         }
     }
 
@@ -151,7 +171,15 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
                 """)
                 .WithParam("_seq_lineage", lineageKey),
             SurrealQuery.Of("""
-                FOR $_seq_index IN array::range(0, array::len($_seq_rows)) { UPDATE $_seq_rows[$_seq_index] SET sequence = $_seq_base + $_seq_index + 1 }
+                LET $_seq_head_at = (SELECT VALUE screened_at FROM kyc_screening_result WHERE lineage_key = $_seq_lineage AND type::is_int(sequence)
+                    ORDER BY sequence DESC LIMIT 1)[0]
+                """)
+                .WithParam("_seq_lineage", lineageKey),
+            // A healed row older than the sequenced head is marked: placed above evidence that is newer in time, its clear
+            // must not win (KycAmlStreams treats a marked clear as MANUAL_REVIEW).
+            SurrealQuery.Of("""
+                FOR $_seq_index IN array::range(0, array::len($_seq_rows)) { UPDATE $_seq_rows[$_seq_index] SET sequence = $_seq_base + $_seq_index + 1,
+                    healed_out_of_order = ($_seq_head_at != NONE AND screened_at < $_seq_head_at) }
                 """),
             SurrealQuery.Of("""
                 LET $_seq_prev = (SELECT VALUE sequence FROM kyc_screening_result
@@ -565,6 +593,7 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         ScreeningSource = result.ScreeningSource,
         ProviderReference = result.ProviderReference,
         ProviderDecision = result.ProviderDecision,
+        HealedOutOfOrder = result.HealedOutOfOrder,
         QueryFullName = result.QueryFullName,
         QueryBirthdayTimeFrom = result.QueryBirthdayTimeFrom,
         ScoreThreshold = result.ScoreThreshold,
@@ -597,6 +626,7 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         ScreeningSource = result.ScreeningSource,
         ProviderReference = result.ProviderReference,
         ProviderDecision = result.ProviderDecision,
+        HealedOutOfOrder = result.HealedOutOfOrder,
         QueryFullName = result.QueryFullName,
         QueryBirthdayTimeFrom = result.QueryBirthdayTimeFrom,
         ScoreThreshold = result.ScoreThreshold,

@@ -13,7 +13,7 @@ public sealed class KycSchemaReadinessHealthCheck(ISurrealExecutor executor) : I
     /// <summary>Table -> fields/indexes this build requires.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Required = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["kyc_screening_result"] = ["sequence", "screening_source", "provider_reference", "provider_decision", "kyc_screening_result_lineage_sequence"],
+        ["kyc_screening_result"] = ["sequence", "healed_out_of_order", "screening_source", "provider_reference", "provider_decision", "kyc_screening_result_lineage_sequence"],
         ["kyc_screening_monitor"] = ["screening_source", "reference_kind"],
         ["kyc_submission"] = ["suspended_at", "suspension_reason"],
         ["kyc_identity"] = ["recipe_two_person_key"],

@@ -859,6 +859,29 @@ public sealed class DiditStandaloneKycTests
         node.Submission.Status.Should().Be(KycStatus.REJECTED, "an unknown failing check means the cause is unknown: revoke");
     }
 
+    [Theory]
+    [InlineData("1980-01-01", KycIdentityMatch.SamePerson)]
+    [InlineData("19800101", KycIdentityMatch.SamePerson)]
+    [InlineData("1980-01-02", KycIdentityMatch.DifferentPerson)]
+    [InlineData("01/02/1980", KycIdentityMatch.NameMismatch)]
+    public async Task RestoreComparesTheStoredBirthDate_RevokingOnlyOnAParsedDifference(string storedBirthday, KycIdentityMatch expected)
+    {
+        var options = Options.Create(new KycSettings { Identity = new KycIdentitySettings { PersonKeySecret = new string('s', 48) } });
+        var deriver = new KycPersonKeyDeriver(options);
+        var scope = deriver.ScopeFor(null);
+        var user = Guid.NewGuid();
+        var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IKycIdentityStore>();
+        store.Setup(item => item.GetByUserAsync(scope, user.ToString("N"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<KycIdentity?>.Success(new KycIdentity { PersonKey = deriver.DerivePersonKey(scope, "CAA000000", "ES")!,
+                FirstName = "Carmen", LastName = "Example", Birthday = storedBirthday }));
+        var binding = new KycIdentityBindingService(store.Object, deriver, options, NullLogger<KycIdentityBindingService>.Instance);
+
+        var match = await binding.MatchesBoundIdentityAsync(user, null, new HostedSessionSubjectAttributes
+            { FirstName = "Carmen", LastName = "Example", Birthday = "1980-01-01", DocumentNumber = "CAA000000", IssuingState = "ESP" });
+
+        match.Result.Should().Be(expected);
+    }
+
     private sealed class SkewedClock(TimeSpan skew) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.Add(skew);

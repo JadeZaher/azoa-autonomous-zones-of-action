@@ -6,6 +6,8 @@ using System.Text;
 namespace AZOA.WebAPI.Services.Kyc;
 
 /// <summary>Outcome of comparing a re-verified subject with the person bound to a user.</summary>
+public enum BirthdayComparison { Same, Different, Unknown }
+
 public enum KycIdentityMatch
 {
     SamePerson,
@@ -39,11 +41,26 @@ public static class KycNameMatching
             || Canonical(stored, umlauts: false) == Canonical(verified, umlauts: true);
     }
 
+    private static readonly string[] BirthdayFormats = ["yyyy-MM-dd", "yyyyMMdd", "dd.MM.yyyy", "yyyy/MM/dd"];
+
     /// <summary>Same calendar date (ISO yyyy-MM-dd); unparseable never matches.</summary>
-    public static bool SameBirthday(string? stored, string? verified)
-        => DateOnly.TryParseExact(stored?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var left)
-            && DateOnly.TryParseExact(verified?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var right)
-            && left == right;
+    public static bool SameBirthday(string? stored, string? verified) => CompareBirthday(stored, verified) == BirthdayComparison.Same;
+
+    /// <summary>
+    /// Compares a STORED birth date (ISO first, then other date-only formats or an ISO instant) with a verified ISO one.
+    /// An unparseable stored value is Unknown, never Different: another vendor's format is not evidence of another person.
+    /// </summary>
+    public static BirthdayComparison CompareBirthday(string? stored, string? verified)
+    {
+        if (!DateOnly.TryParseExact(verified?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var right))
+            return BirthdayComparison.Unknown;
+        var text = stored?.Trim();
+        if (DateOnly.TryParseExact(text, BirthdayFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var left)
+            || (text is not null && text.Contains('T') && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant)
+                && (left = DateOnly.FromDateTime(instant.UtcDateTime)) != default))
+            return left == right ? BirthdayComparison.Same : BirthdayComparison.Different;
+        return BirthdayComparison.Unknown;
+    }
 
     /// <summary>NFKD, combining marks stripped, special letters folded, upper-cased, separators collapsed to one space.</summary>
     public static string Canonical(string value, bool umlauts)

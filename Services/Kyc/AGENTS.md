@@ -625,7 +625,11 @@ guards so neither window can break AML:
   such a lineage as MANUAL_REVIEW (fail closed, never open), and it is repaired, not locked out: every new AML write
   first numbers the lineage's unsequenced rows after its max in (screened_at, created_date, id) order inside its own
   transaction, and `Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql` does the same for every
-  lineage and is idempotent.
+  lineage and is idempotent. A healed row is numbered above the lineage's sequenced rows; when it is OLDER (screened_at)
+  than the current sequenced head it is marked `healed_out_of_order`, and a marked clearing row (operator Clear or vendor
+  NO_HIT) reads MANUAL_REVIEW, so an in-flight old-pod Clear cannot overrule a newer HIT. Marked adverse rows keep their
+  meaning. An operator decision refused because of an unsequenced row heals the lineage before returning the conflict,
+  so the reload shows that row and the next decision can commit.
 
 Steps: (1) deploy azoa-schema (applies migration 20261127_120000); (2) deploy azoa-api and wait until `/health` is
 Healthy including `kyc-schema`; (3) after the previous API version is fully drained, run the maintenance script once

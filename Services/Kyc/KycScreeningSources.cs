@@ -144,8 +144,10 @@ public static class KycAmlStreams
         => rows.OrderBy(row => row.Sequence ?? long.MaxValue).ThenBy(row => row.ScreenedAt).ThenBy(row => row.CreatedDate)
             .ThenBy(row => row.Id, StringComparer.Ordinal).ToList();
 
+    // An operator Clear healed out of order is not an operator verdict over the newer evidence; it reads as MANUAL_REVIEW.
     public static bool IsOperatorVerdict(KycScreeningResult? row)
-        => row is not null && string.Equals(row.PolicyVersion, OperatorPolicyVersion, StringComparison.Ordinal);
+        => row is not null && string.Equals(row.PolicyVersion, OperatorPolicyVersion, StringComparison.Ordinal)
+            && !(row.HealedOutOfOrder == true && row.Decision == KycScreeningDecision.NO_HIT);
 
     /// <summary>The vendor's own verdict on a vendor-stream row (legacy rows: their decision).</summary>
     public static KycScreeningDecision? VendorVerdict(KycScreeningResult? row)
@@ -202,8 +204,10 @@ public static class KycAmlStreams
     public static bool IsClear(IReadOnlyList<KycScreeningResult> lineage) => Effective(lineage) == KycScreeningDecision.NO_HIT;
 
     // A NO_HIT over a truncated hit list is not evidence of absence.
+    // A marked (healed-out-of-order) clear is not evidence of absence either; adverse rows keep their meaning.
     private static KycScreeningDecision Plain(KycScreeningResult row)
-        => row is { Decision: KycScreeningDecision.NO_HIT, ResultsTruncated: true } ? KycScreeningDecision.MANUAL_REVIEW : row.Decision;
+        => row is { Decision: KycScreeningDecision.NO_HIT } && (row.ResultsTruncated || row.HealedOutOfOrder == true)
+            ? KycScreeningDecision.MANUAL_REVIEW : row.Decision;
 }
 
 /// <summary>A screening source whose monitoring updates arrive as authenticated provider callbacks.</summary>

@@ -247,8 +247,11 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         var sameDocument = keys.Contains(identity.PersonKey) || (identity.RecipeTwoPersonKey is { } alias && keys.Contains(alias));
         // Document or birth date differs: a different person. Only the name differs: a human must look (vendors transliterate).
-        if (!sameDocument || !KycNameMatching.SameBirthday(identity.Birthday, attributes.Birthday))
+        var birthday = KycNameMatching.CompareBirthday(identity.Birthday, attributes.Birthday);
+        if (!sameDocument || birthday == BirthdayComparison.Different)
             return AZOAResult<KycIdentityMatch>.Success(KycIdentityMatch.DifferentPerson);
+        // An unreadable stored date is a human's call, like a name difference: stay suspended, never revoke.
+        if (birthday == BirthdayComparison.Unknown) return AZOAResult<KycIdentityMatch>.Success(KycIdentityMatch.NameMismatch);
         return AZOAResult<KycIdentityMatch>.Success(KycNameMatching.SameName(identity.FirstName, attributes.FirstName)
             && KycNameMatching.SameName(identity.LastName, attributes.LastName) ? KycIdentityMatch.SamePerson : KycIdentityMatch.NameMismatch);
     }

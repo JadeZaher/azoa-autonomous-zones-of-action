@@ -605,7 +605,7 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             return Conflict<AmlManualReviewItem>("The case is being re-ordered; reload it and decide again.");
         var saved = await _screening.SaveResultIfLineageHeadAsync(superseding, expectedHead, ct);
         if (saved.IsError && saved.Code == KycScreeningErrorCodes.LineageChanged)
-            return Conflict<AmlManualReviewItem>("A newer screening arrived while this review was open. Reload the queue and read the current one before deciding.");
+            return Conflict<AmlManualReviewItem>("The case changed while it was open: reload it and review the new entries before deciding.");
         if (saved.IsError)
             return CopyFailure<KycScreeningResult, AmlManualReviewItem>(saved);
 

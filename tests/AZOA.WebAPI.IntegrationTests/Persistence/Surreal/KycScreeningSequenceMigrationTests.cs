@@ -85,11 +85,13 @@ public sealed class KycScreeningSequenceMigrationTests : IAsyncLifetime
 
         saved.IsError.Should().BeFalse(saved.Message);
         (await Sequences("L3")).Should().Equal(("old1", 1L), ("straggler", 2L), ("new1", 3L));
+        (await Marked("straggler")).Should().BeTrue("it is older than the sequenced head it was numbered above");
 
         await Row("straggler2", "L3", at, at, "HIT", "v1");
         await RunScriptAsync(File.ReadAllText(Path.Combine(SurrealDir(), "Maintenance", "resequence_kyc_screening_result.surql")));
         await RunScriptAsync(File.ReadAllText(Path.Combine(SurrealDir(), "Maintenance", "resequence_kyc_screening_result.surql")));
         (await Sequences("L3")).Should().Equal(("old1", 1L), ("straggler", 2L), ("new1", 3L), ("straggler2", 4L));
+        (await Marked("straggler2")).Should().BeFalse("it is not older than the head it was numbered above");
     }
 
     [Fact]
@@ -126,16 +128,38 @@ public sealed class KycScreeningSequenceMigrationTests : IAsyncLifetime
 
         stale.Code.Should().Be(KycScreeningErrorCodes.LineageChanged);
         var userId = Guid.ParseExact(_user, "N");
-        (await KycAmlStreams.ReadAsync(store, userId, null, "L5", default)).Result.Effective.Should().NotBe(KycScreeningDecision.NO_HIT);
 
-        // Reload: an ordinary write heals the old row, the operator reads the new head and clears explicitly.
-        await store.SaveResultAsync(new KycScreeningResult { Id = "r2", SubjectUserId = _user, LineageKey = "L5",
-            Decision = KycScreeningDecision.HIT, PolicyVersion = "didit-aml-status-v1", ScreeningSource = "didit", ScreenedAt = at, CreatedDate = at });
+        // The refusal itself healed the unseen row, so the reload shows it and the operator can decide over it.
         var reloaded = await KycAmlStreams.ReadAsync(store, userId, null, "L5", default);
         reloaded.Result.Effective.Should().Be(KycScreeningDecision.HIT);
+        reloaded.Result.Latest!.Id.Should().EndWith("oldpodhit");
         (await store.SaveResultIfLineageHeadAsync(OperatorClear("op2", at), reloaded.Result.Latest!.Sequence!.Value)).IsError.Should().BeFalse();
         (await KycAmlStreams.ReadAsync(store, userId, null, "L5", default)).Result.Effective.Should().Be(KycScreeningDecision.NO_HIT);
     }
+
+    [Fact]
+    public async Task An_in_flight_old_pod_clear_healed_above_a_newer_hit_does_not_clear_the_gate()
+    {
+        await ApplyMigrationAsync();
+        var store = new SurrealKycScreeningStore(_executor);
+        var at = DateTimeOffset.UtcNow;
+        (await store.SaveResultAsync(new KycScreeningResult { Id = "hit", SubjectUserId = _user, LineageKey = "L6", Decision = KycScreeningDecision.HIT,
+            PolicyVersion = "didit-aml-status-v1", ScreeningSource = "didit", ScreenedAt = at, CreatedDate = at })).IsError.Should().BeFalse();
+        // The old pod's operator Clear was decided a minute EARLIER (over older evidence) but commits after the HIT, unsequenced.
+        await Row("oldclear", "L6", at.AddMinutes(-1), at, "NO_HIT", KycAmlStreams.OperatorPolicyVersion);
+        (await store.SaveResultAsync(new KycScreeningResult { Id = "next", SubjectUserId = _user, LineageKey = "L6", Decision = KycScreeningDecision.HIT,
+            PolicyVersion = "didit-aml-status-v1", ScreeningSource = "didit", ScreenedAt = at, CreatedDate = at })).IsError.Should().BeFalse();
+
+        (await Marked("oldclear")).Should().BeTrue();
+        var lineage = (await store.GetLineageResultsAsync(Guid.ParseExact(_user, "N"), null, "L6")).Result!;
+        lineage.Select(row => row.Id.Split(':').Last()).Should().Equal("hit", "oldclear", "next");
+        KycAmlStreams.Effective(lineage).Should().NotBe(KycScreeningDecision.NO_HIT);
+        KycAmlStreams.Effective(lineage.Take(2).ToList()).Should().Be(KycScreeningDecision.MANUAL_REVIEW,
+            "even as the newest row, a clear healed above newer evidence is not a clear");
+    }
+
+    private async Task<bool> Marked(string id)
+        => (await _executor.QuerySingleAsync<KycScreeningResult>(SurrealQuery<KycScreeningResult>.Key(id)))!.HealedOutOfOrder == true;
 
     private KycScreeningResult OperatorClear(string id, DateTimeOffset at) => new()
     {

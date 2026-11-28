@@ -28,6 +28,7 @@ DEFINE FIELD IF NOT EXISTS screening_source ON TABLE kyc_screening_result TYPE o
 DEFINE FIELD IF NOT EXISTS provider_reference ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS provider_decision ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS sequence ON TABLE kyc_screening_result TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS healed_out_of_order ON TABLE kyc_screening_result TYPE option<bool>;
 
 -- Exact query shape submitted to the provider (retained PII)
 DEFINE FIELD IF NOT EXISTS query_full_name ON TABLE kyc_screening_result TYPE option<string>;

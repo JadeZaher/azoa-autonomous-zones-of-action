@@ -30,12 +30,23 @@ type: runbook
   `SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`
   (read-only). Recipe-1 bindings are matched through the legacy-key lookup; remove that lookup once the count is
   zero for `person_key_version = 1 AND recipe_two_person_key = NONE` (re-verified records learn their recipe-2 key) or each counted provider is confirmed to send alpha-2 (`Services/Kyc/AGENTS.md` §person-key-country).
-- **KYC deploy order (PR #16).** Schema first, then API (the blueprint's release order). The API reports `/health`
-  Unhealthy (`kyc-schema`) until migration 20261127_120000 is applied, so it never serves on the old schema. After the
-  previous API version is fully drained, run
-  `surreal sql --endpoint <url> --user <owner> --pass <pass> --ns azoa --db azoa < Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql`
-  once (idempotent; re-run any time). Until then, rows the old pod wrote read MANUAL_REVIEW and are healed by the next
-  AML write of that person (Services/Kyc/AGENTS.md §deploy-order).
+- **KYC deploy procedure (PR #16), in this order:**
+  1. Pause AML operator decisions (the review desk) for the rollout window.
+  2. Deploy azoa-schema (applies migration 20261127_120000).
+  3. Deploy azoa-api and wait for `/health` Healthy, including the `kyc-schema` check.
+  4. After the old API has fully drained, run `Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql`
+     (`surreal sql --endpoint <url> --user <owner> --pass <pass> --ns azoa --db azoa < ...`; idempotent, re-run any time).
+  5. Run the precedence pre-check query below and review the listed lineages in the AML review desk.
+  6. Resume operator decisions.
+
+  If the API is deployed before the schema, nothing breaks: the new pod stays not-ready (`kyc-schema` Unhealthy), receives
+  no traffic, and the previous pod keeps serving until step 2 completes. Rows the old pod writes after step 2 read
+  MANUAL_REVIEW until healed (by the next AML write of that person or by step 4); a healed row older than the lineage head
+  is marked `healed_out_of_order` and its clear never counts (Services/Kyc/AGENTS.md §deploy-order).
+- **KYC open follow-ups (PR #16).** Real-SurrealDB test of two writers racing for one sequence beyond the 8-writer case;
+  a forced failed/rolled-back sequence assignment test; readiness check exercised under the EDITOR runtime user (INFO FOR
+  TABLE permission); raising the Didit webhook rate limit (`RateLimiting:KycCallback`); upstream erasure and monitor
+  stop at the vendors; a Didit monitoring reconciliation poll.
 - **Pre-deploy check (AML precedence).** Lineages whose effective AML decision can change under the new stream rule
   are exactly those with an operator verdict followed by a later non-operator row. Upper-bound count (read-only):
   `SELECT count() FROM (SELECT lineage_key FROM kyc_screening_result WHERE policy_version != "azoa-manual-review-v1" AND lineage_key IN (SELECT VALUE lineage_key FROM kyc_screening_result WHERE policy_version = "azoa-manual-review-v1") GROUP BY lineage_key) GROUP ALL;`

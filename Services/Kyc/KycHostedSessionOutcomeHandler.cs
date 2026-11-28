@@ -309,6 +309,9 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
             // by the re-verified document's expiry.
             restoredExpiry = submission.ExpiresAt ?? now;
             if (read.EvidenceValidUntil is { } documentExpiry && documentExpiry < restoredExpiry) restoredExpiry = documentExpiry;
+            // Honour a validity policy shortened since the approval: the window measured from the original approval time.
+            var policyExpiry = KycApprovalValidity.ResolveExpiry(_configuration, submission.ReviewedAt ?? now);
+            if (policyExpiry < restoredExpiry) restoredExpiry = policyExpiry;
             if (same.Result == KycIdentityMatch.DifferentPerson) (action, reason) = (KycPostCompletionAction.Revoke, "provider-identity-changed");
             else if (same.Result == KycIdentityMatch.NameMismatch) (action, reason) = (KycPostCompletionAction.Suspend, "provider-name-mismatch-review");
             else if (restoredExpiry <= now) (action, reason) = (KycPostCompletionAction.Expire, "provider-document-expired");
