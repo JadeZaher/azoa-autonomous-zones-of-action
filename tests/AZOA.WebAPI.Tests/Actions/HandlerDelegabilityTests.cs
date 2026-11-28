@@ -5,15 +5,12 @@ using Xunit;
 
 namespace AZOA.WebAPI.Tests.Actions;
 
-/// <summary>Every workflow node handler must be classified for delegability, and value movers never delegable.</summary>
+/// <summary>Every workflow node handler in the assembly (public, internal or a decorator) must be classified for delegability, and value movers never delegable.</summary>
 public sealed class HandlerDelegabilityTests
 {
-    private const string HandlerNamespace = "AZOA.WebAPI.Services.Actions.Handlers";
-
     private static List<Type> ProductionHandlers() =>
         typeof(TransferNodeHandler).Assembly.GetTypes()
             .Where(type => type is { IsClass: true, IsAbstract: false }
-                && type.Namespace == HandlerNamespace
                 && typeof(IActionNodeHandler).IsAssignableFrom(type))
             .ToList();
 
@@ -49,7 +46,8 @@ public sealed class HandlerDelegabilityTests
     public void HandlersDeclaringChainCapability_AreNeverDelegable()
     {
         var offenders = ProductionHandlers()
-            .Where(type => HandlerDelegabilityMap.Classification.TryGetValue(type, out var level)
+            .Where(type => type != typeof(AZOA.WebAPI.Services.Actions.ActionReadHandler) // forwards the wrapped read handler's flag; ActionReadRecovery.Supports admits reads only
+                && HandlerDelegabilityMap.Classification.TryGetValue(type, out var level)
                 && level != HandlerDelegability.NeverDelegable
                 && type.GetProperty(nameof(IActionNodeHandler.RequiresChainCapability),
                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance) is not null)

@@ -1,3 +1,4 @@
+using AZOA.WebAPI.Services.Actions;
 using AZOA.WebAPI.Services.Actions.Handlers;
 
 namespace AZOA.WebAPI.Tests.Actions;
@@ -5,7 +6,7 @@ namespace AZOA.WebAPI.Tests.Actions;
 /// <summary>How far a workflow node handler may be delegated to an agent.</summary>
 public enum HandlerDelegability
 {
-    /// <summary>Pure read, compose, condition, search or emit; no value or authority effect.</summary>
+    /// <summary>Pure read, compose, condition or search; no value or authority effect. A read that exposes private financial data is still NoValue for money movement but needs a read scope.</summary>
     NoValue,
 
     /// <summary>May run delegated only under a value cap (no handler qualifies yet).</summary>
@@ -37,6 +38,21 @@ public static class HandlerDelegabilityMap
         typeof(WalletDeleteNodeHandler),
         typeof(CredentialRevokeNodeHandler),
         typeof(ActionGraphBundleDeployNodeHandler),
+        typeof(HoldRefundNodeHandler),
+        typeof(ReleaseIntoHoldNodeHandler),
+        typeof(BackNodeHandler),
+        typeof(LoanRepaymentRecordNodeHandler),
+        typeof(WalletCreateNodeHandler),
+        typeof(WalletUpdateNodeHandler),
+        typeof(WalletSetDefaultNodeHandler),
+        typeof(GovernanceProposalCreateNodeHandler),
+        typeof(GovernanceVoteNodeHandler),
+        typeof(GovernanceTallyNodeHandler),
+        typeof(ActionWttNodeHandler),
+        typeof(ActionHoldOperationHandler),
+        typeof(ActionNftOperationHandler),
+        typeof(ActionLocalMutationHandler),
+        typeof(EmitNodeHandler),
     ];
 
     /// <summary>Every concrete handler type mapped to its classification.</summary>
@@ -50,7 +66,6 @@ public static class HandlerDelegabilityMap
         {
             typeof(ComposeOutputsNodeHandler),
             typeof(ConditionNodeHandler),
-            typeof(EmitNodeHandler),
             typeof(GateCheckNodeHandler),
             typeof(SearchNodeHandler),
             typeof(HolonGetNodeHandler),
@@ -67,6 +82,7 @@ public static class HandlerDelegabilityMap
             typeof(WalletGetPortfolioNodeHandler),
             typeof(WalletQueryNodeHandler),
             typeof(LoanBalanceNodeHandler),
+            typeof(ActionReadHandler),
         })
             map[type] = HandlerDelegability.NoValue;
 
@@ -104,6 +120,13 @@ public static class HandlerDelegabilityMap
             typeof(GovernanceTallyNodeHandler),
             typeof(ActionGraphBundleGenerateNodeHandler),
             typeof(ActionGraphBundleDeployNodeHandler),
+            // external side effect (no design yet says an emit may run delegated)
+            typeof(EmitNodeHandler),
+            // recovery decorators and the WTT route: the registry wraps value handlers in these
+            typeof(ActionWttNodeHandler),
+            typeof(ActionHoldOperationHandler),
+            typeof(ActionNftOperationHandler),
+            typeof(ActionLocalMutationHandler),
             // holon mutation
             typeof(HolonCloneNodeHandler),
             typeof(HolonComposeNodeHandler),
