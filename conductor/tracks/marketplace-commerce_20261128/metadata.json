@@ -5,26 +5,29 @@
   "status": "pending",
   "created_at": "2026-11-28",
   "updated_at": "2026-11-28",
-  "branch": "docs/marketplace-commerce-track",
-  "base_commit": "1e16598f",
+  "branch": "docs/commerce-escherbridge-broker",
+  "base_commit": "fcfce4ec",
   "decisions": [
-    "D56 supersedes D45"
+    "D56 supersedes D45",
+    "D57 supersedes D56/O2 for first-party products"
   ],
   "depends_on_external": [
-    "feat/commerce-groundwork (fake Stripe fixture, tenant-authority resolver, write-conflict retry helper, value-pattern redaction)",
-    "feat/oidc-provider (AZOA OIDC, IStepUpGuard in Services/StepUp, tenant_membership roles, JCS/SHA3-256 canonical test vectors)",
+    "feat/oidc-provider (IStepUpGuard, tenant_membership, JCS/SHA3-256 vectors) - blocks 0b and live Phase 3",
     "Identomat KYB/KYC live configs",
-    "GC0: Stripe support + counsel answer on third-party operation"
+    "Owner: manual payouts on test now, live at GC2 (O21); Dashboard access owner-only with 2FA (O25)",
+    "Owner: Connect platform profile completed; Stripe support confirms Connect platform enablement (GC1)",
+    "Owner/legal: set-off clause in Aevani Vendor Agreement and Glitxz artist terms before O22 switch",
+    "Owner/counsel: written confirmation brands are divisions of Escherbridge, LLC; broker review (GC5)"
   ],
   "partitions": {
     "computed_at": "2026-11-28T00:00:00Z",
-    "computed_at_commit": "70a22952",
+    "computed_at_commit": "fcfce4ec",
     "confidence": "planned",
     "slices": [
       {
-        "id": "P0a-s0",
-        "phase": "0a",
-        "task": "Move shared Stripe adapters + creation fence to Providers/Stripe (pure rename for unit rail)",
+        "id": "P0a-i-s1",
+        "phase": "0a-i",
+        "task": "Move shared Stripe adapters + creation fence to Providers/Stripe (pure rename)",
         "owns": [
           {
             "path": "Providers/Stripe/",
@@ -55,12 +58,48 @@
         "depends_on": []
       },
       {
-        "id": "P0-s1",
-        "phase": "0a",
-        "task": "Commerce persistence models + credential protector",
+        "id": "P0a-i-s2",
+        "phase": "0a-i",
+        "task": "Gateway extensions + fake Stripe shared-account scenarios",
+        "owns": [
+          {
+            "path": "Providers/Stripe/Commerce/",
+            "status": "future"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/",
+            "status": "exists"
+          }
+        ],
+        "model": "sonnet",
+        "depends_on": [
+          "P0a-i-s1"
+        ]
+      },
+      {
+        "id": "P0a-i-s3",
+        "phase": "0a-i",
+        "task": "Commerce persistence models (minimal set incl. tenant funds, foreign quarantine)",
         "owns": [
           {
             "path": "Persistence/SurrealDb/Models/Commerce/",
+            "status": "future"
+          }
+        ],
+        "model": "sonnet",
+        "depends_on": []
+      },
+      {
+        "id": "P0a-i-s4",
+        "phase": "0a-i",
+        "task": "Account + Connect endpoints, inbox, ownership-by-own-row, quarantine, node key checks and breaker",
+        "owns": [
+          {
+            "path": "Controllers/CommerceWebhookController.cs",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Webhooks/",
             "status": "future"
           },
           {
@@ -70,33 +109,42 @@
         ],
         "model": "sonnet",
         "depends_on": [
-          "P0a-s0"
+          "P0a-i-s1",
+          "P0a-i-s3"
         ]
       },
       {
-        "id": "P0-s2",
-        "phase": "0a",
-        "task": "Tenant webhook endpoint, inbox, dispatcher",
+        "id": "P0a-i-s5",
+        "phase": "0a-i",
+        "task": "IStripeObjectOwnership (neutral) + FiatReversalEventHandler ignores goods-owned objects",
         "owns": [
           {
-            "path": "Controllers/CommerceWebhookController.cs",
+            "path": "Providers/Stripe/Ownership/",
             "status": "future"
           },
           {
-            "path": "Services/Commerce/Webhooks/",
+            "path": "Services/Fiat/Reversal/FiatReversalEventHandler.cs",
+            "status": "exists"
+          },
+          {
+            "path": "Services/Commerce/Ownership/",
+            "status": "future"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Coexistence/",
             "status": "future"
           }
         ],
         "model": "sonnet",
         "depends_on": [
-          "P0-s1",
-          "P0a-s0"
+          "P0a-i-s1",
+          "P0a-i-s3"
         ]
       },
       {
-        "id": "P0-s3",
-        "phase": "0a",
-        "task": "Orders, checkout, ledger, reader, release, payout, refund",
+        "id": "P0a-i-s6",
+        "phase": "0a-i",
+        "task": "Orders, checkout, ledger, sub-balance, reader, release, payout, refund",
         "owns": [
           {
             "path": "Controllers/CommerceController.cs",
@@ -108,6 +156,10 @@
           },
           {
             "path": "Services/Commerce/Ledger/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Funds/",
             "status": "future"
           },
           {
@@ -125,21 +177,67 @@
         ],
         "model": "sonnet",
         "depends_on": [
-          "P0-s1",
-          "P0a-s0"
+          "P0a-i-s2",
+          "P0a-i-s3"
+        ]
+      },
+      {
+        "id": "P0a-ii-s1",
+        "phase": "0a-ii",
+        "task": "Store-layer commerce holon guard + overlay mirror + per-surface tests",
+        "owns": [
+          {
+            "path": "Providers/Stores/Surreal/CommerceHolonStoreGuard.cs",
+            "status": "future"
+          },
+          {
+            "path": "Services/Actions/ActionLocalHolonOverlay.cs",
+            "status": "exists"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/HolonGuard/",
+            "status": "future"
+          }
+        ],
+        "model": "opus",
+        "depends_on": []
+      },
+      {
+        "id": "P0a-ii-s2",
+        "phase": "0a-ii",
+        "task": "CommerceHolonTypes, SubProductCommands, state/gate CAS rows, claims, audit, lifecycle, projections",
+        "owns": [
+          {
+            "path": "Services/Commerce/SubProducts/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/CommerceHolonTypes.cs",
+            "status": "future"
+          }
+        ],
+        "model": "sonnet",
+        "depends_on": [
+          "P0a-ii-s1",
+          "P0a-i-s3"
         ]
       }
     ],
     "shared_writes": [
       {
         "path": "Program.cs",
-        "owner": "P0-s3",
-        "reason": "service registration; one owner serializes"
+        "owner": "P0a-i-s6",
+        "reason": "service registration (incl. IHolonStore decorator, ownership interface); one owner serializes"
       },
       {
         "path": "tests/AZOA.WebAPI.Tests/Architecture/",
-        "owner": "P0-s3",
-        "reason": "rail-separation + one-reader tests"
+        "owner": "P0a-i-s6",
+        "reason": "rail separation, one reader, no literals, no metadata reads, banned correlation keys"
+      },
+      {
+        "path": "conductor/RUNBOOK.md",
+        "owner": "P0a-i-s4",
+        "reason": "commerce-keys rotation runbook and endpoint topology"
       }
     ],
     "phases": {
@@ -170,7 +268,11 @@
       },
       "3": {
         "owns": [
-          "Services/Commerce/Payouts/"
+          "Services/Commerce/Payouts/",
+          "Services/Commerce/Setoff/",
+          "Services/Treasury/",
+          "Providers/Stripe/Treasury/",
+          "Services/Fiat/OffRamp/ (IUnitRailPublishedLiability implementation)"
         ],
         "confidence": "planned"
       },
@@ -221,15 +323,19 @@
     },
     "tripwires": [
       "Services/Commerce references Providers/Stripe/** only, never Providers/Fiat/** or Services/Fiat/**",
-      "All future paths are hypotheses at 70a22952; re-verify with git before any fan-out"
+      "Services/Fiat changes are limited to FiatReversalEventHandler (0a-i) and the liability publisher (Phase 3)",
+      "Services/Treasury may reference only published-total interfaces in Providers/Stripe/**",
+      "All future paths are hypotheses at fcfce4ec; re-verify with git before any fan-out"
     ]
   },
-  "spec_revision": 2,
+  "spec_revision": 3,
   "follow_on_tracks": [
+    "commerce-byo-stripe-account",
     "commerce-group-bids",
     "commerce-notary-record",
     "commerce-pod-owner-share",
     "commerce-memberships",
     "commerce-delegated-admin"
-  ]
+  ],
+  "estimate_days": 102
 }
