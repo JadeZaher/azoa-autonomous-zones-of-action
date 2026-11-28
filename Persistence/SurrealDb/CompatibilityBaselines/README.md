@@ -53,3 +53,17 @@ with `DEFINE FIELD OVERWRITE … TYPE option<string>`. Pinned by
 | `node_fee_audit.surql` | `24c2f0854f76d024477b412768ca7cd90ff73e1678095a3cf60e2fc8e85c2913` |
 | `node_treasury_audit.surql` | `ca09cda1ee4c9dca9fd3477a936c719ec7e568c5b671be920dedc65dac69e9da` |
 | `action_recovery_audit.surql` | `2c338a817a619e3b04255c3b23d75a2b0331fdf2bb1027e787f97517e9e632bb` |
+
+## KYC identity and AML screening (2026-11-27, provider-neutral screening + Didit)
+
+`kyc_identity`, `kyc_screening_result` and `kyc_screening_monitor` joined the baselined set. Each file here is
+the exact pre-change generated golden (no `DIDIT` provider, no `screening_source` / `provider_reference`);
+`../Migrations/20261127_120000__add_didit_provider_and_aml_screening_source.surql` converges them, together
+with the existing `kyc_submission` baseline. Pinned by
+`SurrealDeploymentLeastPrivilegeContractTests.CompatibilityBaseline_RetainsTheShippedChecksum`.
+
+| File | SHA-256 |
+|---|---|
+| `kyc_identity.surql` | `3fe81f5ed93668445d8cb9f340c4a979de33b802dea55742fe92c8438fecb835` |
+| `kyc_screening_result.surql` | `5b07165569bdb5344f20a646592beb5a4132b39316d4f28958c50eba52520120` |
+| `kyc_screening_monitor.surql` | `034b97fff1786fe5cc399d72d854dac37fda564559bfa33443919a6a67942171` |

@@ -10,14 +10,15 @@ namespace AZOA.WebAPI.Services.HostedSessions;
 
 /// <summary>Recovers persisted provider requests and dispatches authenticated callback triggers.</summary>
 public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts, IHostedSessionStore sessions,
-    IHostedSessionFlow flow, VeriffKycProviderService veriff, GenericHostedKycProviderService generic, IKycProviderRegistry registry)
+    IHostedSessionFlow flow, VeriffKycProviderService veriff, GenericHostedKycProviderService generic, IKycProviderRegistry registry,
+    DiditKycProviderService? didit = null, IEnumerable<IKycScreeningMonitorRefresh>? monitors = null)
 {
-    public PreparedHostedKycProvider? Resolve(string adapter) => adapter switch
-    {
-        "veriff" => veriff,
-        "generic-hosted" => generic,
-        _ => null,
-    };
+    private readonly IReadOnlyDictionary<string, PreparedHostedKycProvider> _adapters =
+        new PreparedHostedKycProvider?[] { veriff, generic, didit }.OfType<PreparedHostedKycProvider>()
+            .ToDictionary(provider => provider.RecoveryAdapterKey, StringComparer.Ordinal);
+
+    /// <summary>The prepared adapter registered under <paramref name="adapter"/>, or null; never a fallback.</summary>
+    public PreparedHostedKycProvider? Resolve(string adapter) => _adapters.GetValueOrDefault(adapter);
 
     public async Task<HostedIdentityCallbackDisposition> CallbackAsync(string adapter, string body, IReadOnlyDictionary<string, string> headers, CancellationToken ct)
     {
@@ -26,7 +27,12 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
         var verified = provider.VerifyCallback(body, headers);
         if (verified.IsError || verified.Result is null || !HostedIdentityProtocol.SafeToken(verified.Result.EventId)) return HostedIdentityCallbackDisposition.Ignored;
         var attempt = await provider.FindCallbackAttemptAsync(verified.Result, ct);
-        if (attempt is null) return HostedIdentityCallbackDisposition.Retry;
+        if (attempt is null)
+        {
+            // Not a KYC attempt of this adapter: it may be a monitored AML screening (e.g. a Didit standalone AML session).
+            var refreshed = await RefreshMonitorAsync(adapter, verified.Result.ProviderSessionId, ct);
+            return refreshed is true ? HostedIdentityCallbackDisposition.Processed : HostedIdentityCallbackDisposition.Retry;
+        }
         var receipt = await attempts.AdmitCallbackAsync(new()
         {
             Id = HostedIdentityProtocol.Digest($"{adapter}:{attempt.Origin}:{verified.Result.EventId}"),
@@ -37,6 +43,19 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
         var result = await RecoverAsync(attempt, verified.Result.ProviderSessionId, ct);
         if (!result.IsError) await attempts.CompleteCallbackAsync(receipt.Id, ct);
         return result.IsError ? HostedIdentityCallbackDisposition.Retry : HostedIdentityCallbackDisposition.Processed;
+    }
+
+    /// <summary>True when a monitor refreshed, false on refresh failure, null when no monitor owns the reference.</summary>
+    private async Task<bool?> RefreshMonitorAsync(string adapter, string reference, CancellationToken ct)
+    {
+        foreach (var monitor in monitors ?? [])
+        {
+            if (!string.Equals(monitor.CallbackAdapterKey, adapter, StringComparison.Ordinal)) continue;
+            var refreshed = await monitor.RefreshAsync(reference, ct);
+            if (refreshed.IsError) return false;
+            if (refreshed.Result) return true;
+        }
+        return null;
     }
 
     public async Task<AZOAResult<HostedSession>> RecoverAsync(HostedProviderAttempt attempt, string? candidate, CancellationToken ct,
@@ -56,6 +75,14 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
             if (candidate is not null && session.ProviderSessionId is not null)
             {
                 if (candidate != session.ProviderSessionId) return AZOAResult<HostedSession>.Failure("The callback identifies another session.");
+                // After completion a callback can only carry ongoing-monitoring news; the screening source re-reads it.
+                var monitorRefreshed = await RefreshMonitorAsync(attempt.AdapterKey, candidate, ct);
+                if (monitorRefreshed is false) return AZOAResult<HostedSession>.Failure("The monitored AML screening could not be refreshed.");
+                if (monitorRefreshed is true)
+                {
+                    await attempts.ScheduleAsync(attempt.Id, DateTimeOffset.UtcNow, true, ct);
+                    return AZOAResult<HostedSession>.Success(session);
+                }
                 var verified = await provider.FetchAuthoritativeOutcomeAsync(candidate, ct);
                 if (verified.IsError) return AZOAResult<HostedSession>.Failure(verified.Message);
             }

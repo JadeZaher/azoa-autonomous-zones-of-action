@@ -21,15 +21,29 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
 
     private readonly IKycStore _kycStore;
     private readonly IKycIdentityBindingService _binding;
-    private readonly IIdentomatScreeningService _screening;
+    private readonly IKycScreeningSourceResolver _screening;
     private readonly ILogger<KycHostedSessionOutcomeHandler> _logger;
     private readonly TimeProvider _clock;
     private readonly IConfiguration? _configuration;
 
+    /// <summary>Identomat-only wiring: only an IDENTOMAT submission resolves a screening source.</summary>
     public KycHostedSessionOutcomeHandler(
         IKycStore kycStore,
         IKycIdentityBindingService binding,
         IIdentomatScreeningService screening,
+        ILogger<KycHostedSessionOutcomeHandler>? logger = null,
+        TimeProvider? clock = null,
+        IConfiguration? configuration = null)
+        : this(kycStore, binding, new KycScreeningSourceResolver([new IdentomatScreeningSource(screening)],
+            Microsoft.Extensions.Options.Options.Create(new AZOA.WebAPI.Settings.KycSettings())), logger, clock, configuration)
+    {
+    }
+
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public KycHostedSessionOutcomeHandler(
+        IKycStore kycStore,
+        IKycIdentityBindingService binding,
+        IKycScreeningSourceResolver screening,
         ILogger<KycHostedSessionOutcomeHandler>? logger = null,
         TimeProvider? clock = null,
         IConfiguration? configuration = null)
@@ -123,7 +137,17 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
             }
 
             var lineageKey = KycAmlLineage.ForHosted(submission.Id, session.Id, outcome.Subject);
-            var screened = await ScreenAsync(userId, tenantId, outcome.Subject, lineageKey, ct);
+            // The AML source follows the provider that produced this approval; see AGENTS.md §screening-sources.
+            var source = _screening.Resolve(session.ProviderKey, submission.Provider);
+            if (source.IsError || source.Result is null)
+            {
+                _logger.LogError("No AML screening source is configured for provider {ProviderKey}; refusing approval of {UserId}.",
+                    session.ProviderKey, userId);
+                return AZOAResult<string?>.FailureWithCode(source.Message, source.Code ?? KycScreeningErrorCodes.SourceUnconfigured);
+            }
+            var screening = new KycScreeningRequest(userId, tenantId, ComposeFullName(outcome.Subject), outcome.Subject,
+                lineageKey, session, outcome);
+            var screened = await ScreenAsync(source.Result, screening, ct);
             if (screened.IsError || screened.Result is null)
             {
                 return AZOAResult<string?>.FailureWithCode(
@@ -165,7 +189,7 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
                     bound.Code ?? AzoaErrorCodes.DependencyUnavailable);
             }
 
-            var monitored = await RegisterMonitoringAsync(userId, tenantId, outcome.Subject, lineageKey, ct);
+            var monitored = await RegisterMonitoringAsync(source.Result, screening, screened.Result, ct);
             if (monitored.IsError || monitored.Result is null || monitored.Result.LineageKey != lineageKey
                 || string.IsNullOrWhiteSpace(monitored.Result.ProviderMonitorId))
                 return AZOAResult<string?>.FailureWithCode("Ongoing identity monitoring could not be registered.",
@@ -256,7 +280,7 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
 
     private static bool MatchesSession(KycSubmission submission, HostedSession session)
         => session.FlowKind == HostedSessionFlowKinds.Kyc
-            && submission.Provider is KycProvider.IDENTOMAT or KycProvider.VERIFF or KycProvider.GENERIC_HOSTED
+            && submission.Provider is KycProvider.IDENTOMAT or KycProvider.VERIFF or KycProvider.GENERIC_HOSTED or KycProvider.DIDIT
             && string.Equals(submission.ProviderKey, session.ProviderKey, StringComparison.OrdinalIgnoreCase)
             && string.Equals(submission.UserId, session.SubjectUserId, StringComparison.OrdinalIgnoreCase)
             && string.Equals(submission.TenantId, session.TenantId, StringComparison.OrdinalIgnoreCase)
@@ -267,44 +291,37 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
                 StringComparison.OrdinalIgnoreCase);
 
     private async Task<AZOAResult<KycScreeningResult>> ScreenAsync(
-        Guid userId,
-        Guid? tenantId,
-        HostedSessionSubjectAttributes subject,
-        string lineageKey,
+        IKycScreeningProvider source,
+        KycScreeningRequest request,
         CancellationToken ct)
     {
-        var fullName = ComposeFullName(subject);
-        if (string.IsNullOrWhiteSpace(fullName))
+        if (string.IsNullOrWhiteSpace(request.FullName))
         {
             _logger.LogError(
                 "An approved hosted session carried no usable person name to screen; refusing user {UserId}.",
-                userId);
+                request.SubjectUserId);
             return AZOAResult<KycScreeningResult>.Failure(
                 "The approved verification carried no verifiable person attributes.");
         }
 
-        return await _screening.ScreenAsync(userId, tenantId, fullName, subject.Birthday, ct, lineageKey: lineageKey);
+        var screened = await source.ScreenAsync(request, ct);
+        // A row naming another source is not this approval's evidence.
+        if (!screened.IsError && screened.Result?.ScreeningSource is { } recorded
+            && !string.Equals(recorded, source.SourceKey, StringComparison.Ordinal))
+            return AZOAResult<KycScreeningResult>.Failure("The identity screening evidence did not name its source.");
+        return screened;
     }
 
-    private async Task<AZOAResult<KycScreeningMonitor>> RegisterMonitoringAsync(
-        Guid userId,
-        Guid? tenantId,
-        HostedSessionSubjectAttributes subject,
-        string lineageKey,
+    private static async Task<AZOAResult<KycScreeningMonitor>> RegisterMonitoringAsync(
+        IKycScreeningProvider source,
+        KycScreeningRequest request,
+        KycScreeningResult screened,
         CancellationToken ct)
     {
-        var fullName = ComposeFullName(subject);
-        if (string.IsNullOrWhiteSpace(fullName))
+        if (string.IsNullOrWhiteSpace(request.FullName))
             return AZOAResult<KycScreeningMonitor>.Failure("A screening name is required.");
 
-        var registered = await _screening.RegisterMonitorAsync(
-            userId,
-            tenantId,
-            fullName,
-            subject.Birthday,
-            lineageKey,
-            ct);
-        return registered;
+        return await source.RegisterMonitorAsync(request, screened, ct);
     }
 
     /// <summary>The vendor's screening query keys on a single <c>fullName</c> string.</summary>

@@ -92,7 +92,7 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             || !string.Equals(providerKey, adapterKey, StringComparison.Ordinal))
         {
             return Invalid<KycProviderProfileResponse>(
-                "Provider keys must identify one allowlisted adapter: manual, veriff, or generic-hosted.");
+                "Provider keys must identify one allowlisted adapter: " + string.Join(", ", AZOA.WebAPI.Services.Kyc.KycRegisteredAdapters.Keys) + ".");
         }
         if (!IsSafe(request.DisplayName, 80)
             || !IsSafe(request.PolicyVersion, 128)

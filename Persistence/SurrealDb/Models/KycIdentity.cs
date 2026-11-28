@@ -75,7 +75,7 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         public string? Citizenship { get; set; }
 
         [FieldGroup("Provenance")]
-        [Inside("MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT")]
+        [Inside("MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT")]
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public KycProvider Provider { get; set; }
 

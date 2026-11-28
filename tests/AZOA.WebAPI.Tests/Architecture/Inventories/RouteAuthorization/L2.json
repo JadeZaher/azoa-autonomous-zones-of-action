@@ -80,6 +80,17 @@
     ]
   },
   {
+    "route": "POST api/kyc/callback/didit",
+    "controller": "HostedIdentityCallbackController",
+    "action": "Didit",
+    "class": "non-value",
+    "scope": "anonymous (vendor)",
+    "enforcement": "HMAC X-Signature over raw body (current or retired secret) + 300s timestamp + expected environment; event_id receipt; verdict re-fetched from /decision/",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
     "route": "POST api/kyb/identomat/callback",
     "controller": "IdentomatKybCallbackController",
     "action": "Receive",

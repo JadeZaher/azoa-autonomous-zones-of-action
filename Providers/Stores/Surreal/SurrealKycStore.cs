@@ -274,7 +274,7 @@ public sealed partial class SurrealKycStore : IKycStore, IKycCustodialAdmissionS
     {
         if (string.IsNullOrWhiteSpace(lease.ResumeLeaseToken)
             || lease.Id != expected.ProviderSessionId
-            || expected.Provider is not (KycProvider.IDENTOMAT or KycProvider.VERIFF or KycProvider.GENERIC_HOSTED)
+            || expected.Provider is not (KycProvider.IDENTOMAT or KycProvider.VERIFF or KycProvider.GENERIC_HOSTED or KycProvider.DIDIT)
             || expected.Status is not (KycStatus.PENDING or KycStatus.IN_REVIEW)
             || status is not (KycStatus.APPROVED or KycStatus.REJECTED)
             || string.IsNullOrWhiteSpace(expected.ProviderSessionId)

@@ -42,6 +42,12 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         /// <summary>Exact hosted attempt, session and verified-subject correlation.</summary>
         public string? LineageKey { get; set; }
 
+        /// <summary>Screening source that produced this verdict (<c>identomat</c> | <c>didit</c>); NONE on legacy Identomat rows.</summary>
+        public string? ScreeningSource { get; set; }
+
+        /// <summary>Source-side screening reference (Didit session / AML request id); NONE for Identomat.</summary>
+        public string? ProviderReference { get; set; }
+
         /// <summary>Exact <c>query.fullName</c> submitted; NONE once erased (D25).</summary>
         [FieldGroup("Exact query shape submitted to the provider (retained PII)")]
         public string? QueryFullName { get; set; }

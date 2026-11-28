@@ -8,7 +8,7 @@ export type KycStatus =
   | "EXPIRED";
 
 /** Mirrors `KycProvider`. */
-export type KycProviderKind = "MANUAL" | "VERIFF" | "GENERIC_HOSTED" | "IDENTOMAT" | "UNAVAILABLE";
+export type KycProviderKind = "MANUAL" | "VERIFF" | "GENERIC_HOSTED" | "IDENTOMAT" | "DIDIT" | "UNAVAILABLE";
 
 /** `POST /api/kyc/session`: the hosted verification to send the person to. */
 export interface KycSessionStart {

@@ -219,6 +219,7 @@ public static class KycApprovalTrust
             "veriff" => provider == KycProvider.VERIFF,
             "hosted" or "generic-hosted" => provider == KycProvider.GENERIC_HOSTED,
             IdentomatKycProviderService.ProviderKeyValue => provider == KycProvider.IDENTOMAT,
+            DiditKycProviderService.ProviderKeyValue => provider == KycProvider.DIDIT,
             _ => false,
         };
 

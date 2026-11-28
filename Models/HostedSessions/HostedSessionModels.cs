@@ -158,8 +158,24 @@ public sealed class HostedSessionOutcome
 
     public DateTimeOffset? EvidenceValidUntil { get; init; }
 
+    /// <summary>AML evidence from the same authoritative decision, when the provider screens in-session (Didit).</summary>
+    public HostedSessionAmlEvidence? AmlEvidence { get; init; }
+
     /// <summary>Business evidence and server-only beneficiary linkage for KYB.</summary>
     public AZOA.WebAPI.Models.Kyb.KybBusinessEvidence? Business { get; init; }
+}
+
+/// <summary>Raw in-session AML report array plus the vendor reference it was read from.</summary>
+public sealed class HostedSessionAmlEvidence
+{
+    /// <summary>Screening source key that may interpret <see cref="ScreeningsJson"/>.</summary>
+    public string Source { get; init; } = string.Empty;
+
+    /// <summary>Vendor session id the screenings belong to.</summary>
+    public string ProviderReference { get; init; } = string.Empty;
+
+    /// <summary>The decision's AML array as JSON text, or null when the decision carried none.</summary>
+    public string? ScreeningsJson { get; init; }
 }
 
 /// <summary>

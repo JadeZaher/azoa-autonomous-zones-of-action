@@ -10,7 +10,7 @@
 -- ── Enums ─────────────────────────────────────────────────
 
 -- KycIdentity.KycProvider
-DEFINE PARAM IF NOT EXISTS $kyc_identity_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT"];
+DEFINE PARAM IF NOT EXISTS $kyc_identity_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT"];
 
 DEFINE TABLE IF NOT EXISTS kyc_identity SCHEMAFULL;
 

@@ -125,6 +125,11 @@ def validate_contract(document: dict[str, Any], rendered: bool) -> None:
         "Kyc__Hosted__BaseUrl",
         "Kyc__Hosted__ApiKey",
         "Kyc__Hosted__WebhookSecret",
+        "Kyc__Didit__ApiKey",
+        "Kyc__Didit__WebhookSecret",
+        "Kyc__Didit__WorkflowId",
+        "Kyc__Didit__ReturnUrl",
+        "Kyc__Didit__ExpectedEnvironment",
         "Kyc__ApprovalPolicy__PolicyVersion",
         "Kyc__ApprovalPolicy__AssuranceLevel",
     ]

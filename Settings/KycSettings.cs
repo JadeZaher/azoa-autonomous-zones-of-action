@@ -34,6 +34,12 @@ public sealed class KycSettings
     /// <summary>Identomat hosted-KYC + AML-screening adapter configuration.</summary>
     public IdentomatKycSettings Identomat { get; set; } = new();
 
+    /// <summary>Didit v3 hosted-KYC + AML adapter configuration.</summary>
+    public DiditKycSettings Didit { get; set; } = new();
+
+    /// <summary>Which AML screening source each KYC provider uses; see Services/Kyc/AGENTS.md §screening-sources.</summary>
+    public KycScreeningSettings Screening { get; set; } = new();
+
     /// <summary>Person-key derivation, retention, and erasure policy (D23/D25).</summary>
     public KycIdentitySettings Identity { get; set; } = new();
 
@@ -257,6 +263,63 @@ public sealed class IdentomatScreeningSettings
 
     /// <summary>Maximum pages walked per poll cycle; bounds the shared rate budget.</summary>
     public int MonitorPollMaxPagesPerCycle { get; set; } = 10;
+}
+
+/// <summary>Didit v3 adapter configuration; see <c>Providers/Kyc/AGENTS.md</c> §didit. Values never live in the repo.</summary>
+public sealed class DiditKycSettings
+{
+    public const string ApiKeyName = "Kyc__Didit__ApiKey";
+    public const string WebhookSecretName = "Kyc__Didit__WebhookSecret";
+    public const string RetiredWebhookSecretName = "Kyc__Didit__RetiredWebhookSecret";
+    public const string BaseUrlName = "Kyc__Didit__BaseUrl";
+    public const string WorkflowIdName = "Kyc__Didit__WorkflowId";
+    public const string ReturnUrlName = "Kyc__Didit__ReturnUrl";
+    public const string RedirectOriginsName = "Kyc__Didit__RedirectOrigins";
+    public const string ExpectedEnvironmentName = "Kyc__Didit__ExpectedEnvironment";
+
+    /// <summary>Application API key sent as <c>x-api-key</c>; secret-store only. Its prefix is not validated.</summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>Webhook destination signing secret; secret-store only.</summary>
+    public string? WebhookSecret { get; set; }
+
+    /// <summary>The replaced signing secret, accepted only inside its bounded grace window.</summary>
+    public DiditRetiredWebhookSecret? RetiredWebhookSecret { get; set; }
+
+    /// <summary>Verification API origin (same host for sandbox and live).</summary>
+    public string? BaseUrl { get; set; } = "https://verification.didit.me";
+
+    /// <summary>Console workflow id (UUID) sent as <c>workflow_id</c>.</summary>
+    public string? WorkflowId { get; set; }
+
+    /// <summary>Public HTTPS page the hosted flow returns to; its query hints are untrusted.</summary>
+    public string? ReturnUrl { get; set; }
+
+    /// <summary>Origins the hosted verification URL may point at.</summary>
+    public string[] RedirectOrigins { get; set; } = ["https://verify.didit.me"];
+
+    /// <summary><c>live</c> or <c>sandbox</c>; webhooks and decisions from the other environment are refused.</summary>
+    public string? ExpectedEnvironment { get; set; }
+}
+
+/// <summary>A rotated Didit webhook secret; <c>AcceptUntil</c> may be at most 24h after <c>RetiredAt</c>.</summary>
+public sealed class DiditRetiredWebhookSecret
+{
+    public string Secret { get; set; } = string.Empty;
+    public DateTimeOffset RetiredAt { get; set; }
+    public DateTimeOffset AcceptUntil { get; set; }
+}
+
+/// <summary>Explicit KYC-provider to AML-screening-source mapping; see Services/Kyc/AGENTS.md §screening-sources.</summary>
+public sealed class KycScreeningSettings
+{
+    public const string SourcesName = "Kyc__Screening__Sources";
+
+    /// <summary>
+    /// Keyed by provider profile key or adapter key (<c>veriff</c>, <c>generic-hosted</c>, ...); value is a
+    /// screening source key (<c>identomat</c> | <c>didit</c>). Profile key wins over adapter key.
+    /// </summary>
+    public Dictionary<string, string> Sources { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
