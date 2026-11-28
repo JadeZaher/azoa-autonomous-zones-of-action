@@ -44,6 +44,9 @@ memberships and delegated administration beyond the acting-authority seam move t
 | O12 | Aevani affiliates are identity-verified (KYC) at first payout | §6, §14 |
 | O13 | POD owner share before counsel: not computed at all; print sales split artist + platform only | §12.5 |
 | O14 | Delegate refunds: alone only up to a per-grant cap set by the client tenant; above it the client's step-up | §10.4 (made cumulative) |
+| O15 | Key custody v1: separate versioned KEK in a sealed Railway variable behind `IKeyWrapper`; move to a cloud key vault when the first tenant reaches `established` | §8.1 |
+| O16 | Lots: 96 h continuous-hold by default, at most 6 h total soft-close extension; longer lots (up to 7 days) opt-in per tenant via the re-authorisation path | §12.1, §12.4 |
+| O17 | Countered dispute fee: the tenant (store) always carries it | §9.4 |
 
 ## 3. Grounding: what exists today, and what does not
 
@@ -557,6 +560,12 @@ delegate):
 tenant's own principal can do it.
 
 ### 10.4 Delegate limits (seam in 0a, enforced in 0b)
+
+Owner decisions from the delegation track (`azoa-delegation-plan`), binding here: the node is operated by
+an entity separate from OverseasGenAI; in v1 a managing tenant may run **only ordinary payments and refunds
+to client-approved payees**; caps apply per approved workflow and per client grant (the lower wins), plus a
+**node-set daily ceiling per manager tenant** that neither the manager nor the client can raise.
+
 
 - Grant tenant must equal route tenant and the loaded resource's `tenant_id`; re-checked in the service
   layer.

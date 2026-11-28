@@ -174,15 +174,9 @@ switches personally. Partition: P9.
 
 ## Open questions for the owner
 
-1. **Key custody for v1** — spec §8.1 picks a sealed Railway variable KEK behind `IKeyWrapper`. Options:
-   (a) sealed variable now, cloud KMS when the first tenant reaches `established` (recommended); (b) cloud KMS
-   from Phase 0a (+2-3 days, adds a cloud account dependency).
-2. **Default lot length** — 96 h continuous-hold lots with ≤ 6 h soft-close extension, or allow up to 7-day
-   lots through re-authorisation. Options: (a) 96 h default, longer lots opt-in per tenant via
-   `reauth_required` (recommended); (b) 96 h hard maximum, no re-auth path (saves ~3 days in Phase 6).
-3. **Countered dispute fee bearer** — spec assigns it to the tenant. Options: (a) tenant always
-   (recommended; countering is the tenant's choice); (b) follows the received-fee rule (seller on
-   non-delivery loss).
+None. Answered 2026-11-28 and recorded as spec §2 O15 (key custody: sealed-variable KEK now, cloud key
+vault at the first `established` tenant), O16 (96 h lots, ≤ 6 h extension, longer lots opt-in via
+re-authorisation — Phase 6 keeps the re-auth work) and O17 (countered dispute fee: tenant always).
 
 Stated default: every tenant starts with every batch manual with step-up (threshold 0).
 
