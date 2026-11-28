@@ -285,7 +285,11 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
   but keeps its own restricted key, webhook endpoint and inbox; each rail acts only on objects it created.
   Outside ventures deployed by OverseasGenAI bring their own Stripe account and stay their own merchant of
   record — a later follow-on track (`commerce-byo-stripe-account`), trigger: the first outside venture ready
-  to take payments. Rest of D56 still binds. Track:
+  to take payments. Escherbridge payouts are manual (owner switches the live schedule in the Dashboard; a
+  launch gate). A seller's debt may be set off across sub-products only through that seller's own earnings,
+  behind a broker switch that stays off until every seller agreement carries the clause. Sub-products are
+  holons of one registered type under a broker holon, managed by one command service; money facts stay
+  ledger tables. Rest of D56 still binds. Track:
   [marketplace-commerce_20261128](tracks/marketplace-commerce_20261128/spec.md) revision 3.
 - **D46** — KYC is uniform: full document KYC plus a provisioned custodial wallet.
 - **D13/D15** — amounts carry currency (no `ulong`); USD only for now.

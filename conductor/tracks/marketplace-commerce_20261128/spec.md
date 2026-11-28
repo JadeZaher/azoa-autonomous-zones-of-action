@@ -51,6 +51,9 @@ unit rail, even though both rails now share one Stripe account (§8.4, §15).
 | **O19** | "i would like to use my escherbidge account as the main broker": **Escherbridge, LLC's Stripe account is the one platform account** for first-party products; Escherbridge is merchant of record for each | §1, §5, §8, D57 |
 | **O20** | First-party products (Aevani, Glitxz) run on the broker; **outside ventures bring their own Stripe account** and stay their own MoR — a later follow-on track, trigger: first outside venture ready to take payments | §18 |
 
+| **O21** | Escherbridge switches to **manual payouts**: nothing leaves the Stripe balance automatically; Escherbridge withdraws only its own share through an operator action bounded by the treasury check. Switching the live account's schedule is an owner action in the Stripe Dashboard and a launch gate (GC2); the test account is switched too so tests match | §9.11, §15 |
+| **O22** | **Net seller debt across products**: a seller's debt on one sub-product may be recovered from their earnings on another under the same broker, as a broker-level operation; off until every sub-product's seller agreement carries a set-off clause | §7.3, §9.12 |
+
 Node operator: **Escherbridge** (delegation-track decision).
 
 ## 3. Grounding: what exists today
@@ -175,12 +178,104 @@ activation is an `owner` step-up.
 
 ## 7. Tenants
 
-### 7.1 Tenants are ledger partitions
+### 7.1 Sub-products as holons (one abstraction, no per-product code)
 
-A commerce tenant is a `commerce_tenant` row for one first-party product. It has **no Stripe account, key or
-webhook endpoint of its own**. Capabilities switch behaviour; no product literals in `Services/Commerce`.
-Registration is a node-operator route (Escherbridge is both operator and MoR). Self-serve tenant onboarding
-is not in v1: under O20 every tenant on the broker is first-party.
+Owner requirement: "we need to abstract the sub product management process accordingly and match it to the
+holon conventions". Each product under the broker (Aevani, Glitxz, later others) is a **sub-product** with its
+own sub-balance, policy, catalog, capabilities, launch gates and people, managed by **one** command service
+(`Services/Commerce/SubProducts/SubProductCommands`) over holons of registered types. "Tenant" elsewhere in
+this spec means "sub-product"; every commerce money row's `tenant_id` column is named **`sub_product_id`**
+and holds the sub-product holon id. Registration is an Escherbridge operator action; there is no self-serve
+onboarding on the broker (O20: outside ventures use their own account).
+
+**Conventions followed (verified at `fcfce4ec`).**
+- A holon is `Id, Name, ParentHolonId, UserId` (single owner)`, AssetType, Metadata, PeerHolonIds, IsPublic`
+  (`Persistence/SurrealDb/Models/Holon.cs:24-81`).
+- Types are opt-in rows in `holon_type_registry` (unique `asset_type`; optional `required_metadata_fields`
+  checked present and non-empty), registered by the operator (`Persistence/SurrealDb/Models/HolonType.cs:13-49`;
+  enforced in `Managers/HolonManager.cs:734-741`). Domain types are constants plus registry rows in a
+  `*HolonTypes` class, as `Services/Lending/LoanHolonTypes.cs:64-94` (`LoanTracker`, `LoanLedgerEntry`) and
+  `Services/Governance/ConsumerGovernanceHolonTypes.cs`.
+- Reads: owner or `IsPublic` only (`HolonManager.cs:40-41`); `IsPublic` is an allow-list of asset types
+  (`:71-81`). Writes: owner only (`:186-187`); a holon hangs only under its owner's holons
+  (`Managers/AGENTS.md:263-288` §holon-owned-parent); no parent cycles (`:237-257`).
+- Domain-governed types refuse generic mutation: proposals are "immutable outside governance commands"
+  (`HolonManager.cs:766-775`), and the vote of record is a ledger row, not the holon (D39, `:63-69`).
+- Composition: `ComposeAsync` walks a readable root's subtree (`HolonManager.cs:496-560`).
+- Neutral platform vocabulary (`conductor/tracks/terminology-neutralization-cutover_20260905/spec.md`): type
+  names below are platform nouns, never product names.
+
+**The rule that decides the side.** A concept is a **holon** when it is a named, configured thing in a tree —
+identity, structure, configuration or reference — that people manage at human rate and whose write
+correctness does not move money. It is a **dedicated table** that references holon ids when it is an
+append-only money fact, or a row whose correctness depends on CAS, uniqueness, serialisation or a hash chain.
+Reason: holon writes are whole-record upserts with no version (`Providers/Stores/Surreal/SurrealHolonStore.cs:128-148`)
+and the registry checks only key presence. Where one concept has both parts, the holon is the identity and
+the table holds the money-critical state (the D39 split).
+
+| Concept | Side | Holon type / table | Parent | Notes |
+|---|---|---|---|---|
+| Broker | holon | `CommerceBroker` | root | metadata `stripeAccountId` (not secret), `environment`; one per environment (claim row) |
+| Sub-product | holon | `CommerceSubProduct` | broker | metadata `tenantId` (identity tenant for `tenant_membership`), `slug`, `descriptorSuffix`, `capabilities`, `lifecycle` (projection) |
+| Payee | holon + tables | `CommercePayee` holon (person/entity, `connectedAccountId`) — **belongs to the broker** (O22) | broker | per-sub-product enrolment, eligibility, holds, suspension and the lock are `commerce_payee`, `commerce_connected_account`, `payee_account_lock` rows; `PeerHolonIds` lists the sub-products it sells on (navigation only) |
+| Policy version | holon + table | `CommercePolicyVersion` (`version`, `hash`) + `commerce_policy` row (body, hash chain) | sub-product | the row is the authority |
+| Catalog item | holon | `CommerceCatalogItem` (`productRef`, `unitMinor`, `taxCode`, `payeeId`) | sub-product | price is frozen into order lines at order time, so last-writer-wins on the holon is safe |
+| Partner host | holon | `CommercePartnerHost` (`origin`) | sub-product | unique per sub-product via claim row |
+| Launch gate evidence | holon | `CommerceLaunchGate` (`gate`, `evidenceRef`, `recordedBy`) | sub-product | one per gate via claim row |
+| Work (Glitxz) | holon | `CommerceWork` | sub-product | lots reference it; the notary record (follow-on) is an append-only table keyed by the work id |
+| Trust tier, lifecycle state | table | `commerce_tenant_trust`, `sub_product_state` | — | operator ceilings; CAS-governed state |
+| Orders, lines, payments, claims, allocations, earnings, ledger events, refunds, disputes, debt reservations, batches, parts, instructions, lots, bids, holds, sub-balance events, set-offs, send slots, webhook events, foreign objects | table | §9 | — | append-only or CAS-governed money facts; each carries `sub_product_id` |
+
+**Ownership and mutation.** Every commerce holon is owned by the node operator user
+(`Services/Admin/NodeOperatorIdentity.cs:6`), so the owned-parent rule keeps the broker tree in one ownership
+boundary, and generic holon reads by anyone else answer "not found". `IsPublic` stays false (no commerce type
+joins the allow-list). Nobody writes commerce holons through `/api/holons`: a guard beside the proposal
+freeze refuses generic Create/Update/Interact/Move/Clone/Delete for every `Commerce*` asset type ("Commerce
+holons are changed only through commerce commands"). `SubProductCommands` is the only writer. It authorises
+the human through the tenant-authority resolver and `tenant_membership` (§10: configuration -> `owner`,
+money -> `finance_approver`; broker-level, payee-at-broker and lifecycle -> Escherbridge operator), then
+writes as the operator identity, recording `acted_by` in an append-only, hash-chained `sub_product_audit`
+table. Read views (configuration tree) use `ComposeAsync` on the sub-product holon as the operator, after the
+resolver has authorised the human.
+
+**Versioning.** Policy: one `CommercePolicyVersion` holon and one `commerce_policy` row per version; the
+active version changes only through the lifecycle fence. Other holons are current-state; their history is
+`sub_product_audit`.
+
+**Lifecycle state machine (on the sub-product holon).**
+
+| From | To | Who | Guard |
+|---|---|---|---|
+| — | `registered` | operator | slug and descriptor-suffix claims won |
+| `registered` | `configuring` | owner | — |
+| `configuring` | `verifying` | owner | policy drafted; catalog and payees present |
+| `verifying` | `test` | system (KYB outcome) | the sub-product's business entity KYB-approved |
+| `test` | `live` | owner, then operator countersign | GC1-GC5 gate holons present; switches set per environment |
+| `test`, `live` | `frozen` | system or operator | §7.4 conditions |
+| `frozen` | previous state | operator | cause cleared; reconciler green |
+| any but `offboarded` | `offboarding` -> `offboarded` | operator | §7.5 sequence; terminal |
+
+The machine is defined on the holon type; its **authority** is the `sub_product_state` row (`sub_product_id`,
+`state`, `active_policy_version`, `version`), changed only by version CAS with the I11 retry helper. The
+holon's `lifecycle` and `activePolicyVersion` metadata are projections written after the CAS; a reconciler
+repairs a stale projection. Money paths read the row, never holon metadata.
+
+**Where holons as built cannot give a guarantee commerce needs, and how it is closed.**
+
+| Gap | Why (as built) | Closed by |
+|---|---|---|
+| G-A no CAS on holon writes | `SurrealHolonStore.UpsertAsync` replaces the record (`:128-148`) | lifecycle and active policy in `sub_product_state` (CAS); holon is a projection |
+| G-B no uniqueness beyond `asset_type` / transfer reservation | holon indexes (`Persistence/SurrealDb/Models/Holon.cs`, only `holon_transfer_reservation` unique) | `commerce_claim(kind, environment, key)` unique — kinds `broker`, `slug`, `descriptor_suffix`, `partner_origin`, `gate`, `tenant_id`, `payee_subject` |
+| G-C an activated policy must be immutable | an owner upsert can rewrite holon metadata | body and hash in `commerce_policy` (hash chain, I13); commerce-type guard refuses generic edits; reconciler compares holon `hash` with the row |
+| G-D registry checks only key presence | `RequiredMetadataFields` present and non-empty (`HolonType.cs:41-44`) | `SubProductCommands` validates typed values; holons carry only ids, slugs and small scalars |
+| G-E single owner, no roles on holons | `IsOwnedBy` is `UserId` equality (`HolonManager.cs:34`) | roles from `tenant_membership`, resolved by the commerce command service |
+| G-F owner can delete holons | owner-scoped delete (`SurrealHolonStore.cs:168`) | commerce-type guard refuses delete; offboarding marks inactive; money rows keep the id |
+
+**Architecture test, restated.** No product name and no sub-product, tenant or holon id literal anywhere in
+`Services/Commerce/**`; no switch on a product; asset-type names come only from `CommerceHolonTypes`. Flow
+test: **a new sub-product is created as data** — a `CommerceSubProduct` holon through `SubProductCommands`,
+with its policy, catalog and payees — and completes the Phase 0a slice with **no deploy, no config key and no
+code change**.
 
 ### 7.2 Trust tier — now also protecting other tenants
 
@@ -198,9 +293,9 @@ another product's money, so they are required, not advisory.
   one per tenant.
 - Identity, AML, capability, cooling-off and external-account holds are **per connected account** (they
   apply in every tenant). Earnings, holds, debt, suspension and netting are **per tenant payee**.
-- **No cross-tenant netting in v1**: debt owed at Aevani is never netted from Glitxz earnings. A Stripe
-  transfer reversal acts on the connected account's single Stripe balance, but it reverses a specific
-  transfer, and the ledger attributes it to the tenant that made that transfer.
+- **Cross-product netting (O22)** is a broker-level operation, off until the broker switch
+  `broker.cross_product_setoff` is on (§9.12). A Stripe transfer reversal reverses a specific transfer and
+  the ledger attributes it to the sub-product that made that transfer.
 - Eligibility at batch build: identity approved; AML `NO_HIT`; `transfers` active and payouts not disabled
   (re-read); past cooling-off; not suspended in this tenant; not on hold. Account Links go only to the payee.
 
@@ -357,10 +452,31 @@ sends stop) and alerts the operator.
 (§7.4), the shortfall is booked as **tenant debt to Escherbridge** (`operator_adjust`), recovered first from
 A's next pay-ins; it never touches B's sub-balance. Write-off of tenant debt is an operator decision.
 
-**Escherbridge's automatic payouts** (daily, 2-day delay) sweep the available balance to Escherbridge's bank
-and can empty the money that transfers and refunds rely on — including tenants' sub-balances. Launch gate
-GC2 requires the operator to decide payouts (owner question 1); until decided, goods sends refuse whenever
-Stripe available < Σ cleared sub-balances + node reserve.
+**Escherbridge payouts are manual (O21).** Nothing leaves the Stripe balance automatically. Escherbridge
+withdraws only its own share by an operator action (`broker.withdraw`, Escherbridge operator step-up) that
+the treasury check bounds: withdrawal ≤ Stripe available − Σ sub-product sub-balances − unit-rail liability −
+node reserve. Switching the **live** account's payout schedule to manual is an owner action in the Stripe
+Dashboard and gate GC2; the **test** account is switched too so tests match. Goods sends still refuse if
+the balance is ever short (defence if the schedule is changed back).
+
+### 9.12 Cross-product set-off (O22)
+
+A seller's nettable debt on sub-product A may be recovered from their payable on sub-product B under the same
+broker. It is a broker-level operation, run by the batch builder for B:
+- Two explicit ledger events in one transaction, each naming both sub-products and the set-off id:
+  `setoff_out` on the seller's B payable (−x) and `setoff_in` on the seller's A debt (`debt_settled` −x with
+  reason `cross_product_setoff`); and two sub-balance events: B's `transfer_out`-like `setoff_debit` (−x) and
+  A's `setoff_credit` (+x). Unique `(setoff_id)`; idempotent by key `setoff:<debtEventId>:<batchPartId>`.
+- x ≤ min(A's nettable debt for that seller, B's payable to that seller). **Only that seller's own earnings
+  move**; product B's money never covers A's loss otherwise, and no other seller is touched.
+- Visible in both products' books and on the seller's statement as one set-off line.
+- Reserved debt (§9.7) is never set off. A disputed or held B earning is not payable, so not set off.
+- Broker policy switch `broker.cross_product_setoff`, **off** until every sub-product's seller agreement
+  carries the set-off clause. **Owner/legal duty:** Aevani's Vendor Agreement and the Glitxz artist terms
+  need the cross-product set-off clause before the switch is turned on; switching it on is an operator
+  action recording the clause versions as evidence.
+- Flow tests: debt on A recovered from B's batch, both books and the statement show it; switch off -> no
+  set-off; set-off never exceeds B's payable to that seller; replay after a crash sets off once.
 
 ## 10. Authority: human roles, step-up, delegation seam
 
@@ -427,7 +543,7 @@ interfaces. Architecture test: commerce references neither `Providers/Fiat/**`, 
 Launch gates (per tenant unless noted; recorded by the node operator):
 - **GC1** (node, once) commerce live restricted key in node config; commerce live endpoint verified with a
   signed test event; unit-rail coexistence test green against the live subscription list.
-- **GC2** money switches on; tenant reserve and node reserve set; **Escherbridge payout setting decided**;
+- **GC2** money switches on; tenant reserve and node reserve set; **Escherbridge live payout schedule set to manual in the Dashboard** (O21);
   policy reviewed; trust tier set.
 - **GC3** every phase's `/security-review` PASS; live drill.
 - **GC4** payee KYB/KYC, AML, capability and cooling-off gates failing closed.
@@ -463,7 +579,7 @@ catalog item. Tax never enters a payee or tenant sub-balance; it is posted to an
 ## 18. Out of scope and follow-on tracks
 
 Out of scope: custody, non-USD, ownership trading, tax computation, clawback invoices, embedded Checkout,
-buyer KYC, extended/incremental authorisation and overcapture, cross-tenant netting.
+buyer KYC, extended/incremental authorisation and overcapture.
 
 | Track | Contents | Trigger |
 |---|---|---|
