@@ -72,6 +72,7 @@ describe('public documents', () => {
     expect(injectsRuntimeApi('/workflows/reconciliation-over-blind-retry')).toBe(false)
     expect(injectsRuntimeApi('/login')).toBe(true)
     expect(injectsRuntimeApi('/overview')).toBe(true)
+    for (const route of ['/claim', '/consent', '/documents', '/ride/abc']) expect(injectsRuntimeApi(route)).toBe(true)
     expect(injectsRuntimeApi('/no-such-page')).toBe(false)
     expect(injectsRuntimeApi(null)).toBe(true)
   })
