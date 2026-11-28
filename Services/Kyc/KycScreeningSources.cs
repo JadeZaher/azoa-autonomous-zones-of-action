@@ -23,6 +23,7 @@ public static class KycScreeningErrorCodes
     public const string SourceUnconfigured = "AML_SCREENING_SOURCE_UNCONFIGURED";
     public const string EvidenceMissing = "AML_SCREENING_EVIDENCE_MISSING";
     public const string MonitoringUnavailable = "AML_MONITORING_UNAVAILABLE";
+    public const string LineageTooLong = "AML_LINEAGE_TOO_LONG";
 }
 
 /// <summary>Everything a screening source may use: the verified subject, its lineage, and the authoritative outcome.</summary>
@@ -134,6 +135,14 @@ public static class KycAmlStreams
     /// <summary>Policy version stamped on every operator Clear/Deny row.</summary>
     public const string OperatorPolicyVersion = "azoa-manual-review-v1";
 
+    /// <summary>Newest rows a lineage read returns; reaching it fails closed (AML_LINEAGE_TOO_LONG).</summary>
+    public const int LineageReadLimit = 1000;
+
+    /// <summary>The one total order: store-assigned sequence (unsequenced = just written = newest), then time, then id.</summary>
+    public static IReadOnlyList<KycScreeningResult> Ordered(IEnumerable<KycScreeningResult> rows)
+        => rows.OrderBy(row => row.Sequence ?? long.MaxValue).ThenBy(row => row.ScreenedAt).ThenBy(row => row.CreatedDate)
+            .ThenBy(row => row.Id, StringComparer.Ordinal).ToList();
+
     public static bool IsOperatorVerdict(KycScreeningResult? row)
         => row is not null && string.Equals(row.PolicyVersion, OperatorPolicyVersion, StringComparison.Ordinal);
 
@@ -150,7 +159,7 @@ public static class KycAmlStreams
     public static KycScreeningDecision? Effective(IReadOnlyList<KycScreeningResult> lineage)
     {
         if (lineage.Count == 0) return null;
-        var ordered = lineage.OrderBy(row => row.ScreenedAt).ToList();
+        var ordered = Ordered(lineage).ToList();
         var operatorIndex = ordered.FindLastIndex(IsOperatorVerdict);
         if (operatorIndex < 0) return Plain(ordered[^1]);
         var verdict = ordered[operatorIndex];
@@ -175,7 +184,7 @@ public static class KycAmlStreams
                 rows.Message ?? "The AML screening ledger is unavailable.", rows.Code ?? AzoaErrorCodes.DependencyUnavailable);
         var lineage = rows.Result.Where(row => string.Equals(row.LineageKey, lineageKey, StringComparison.Ordinal)).ToList();
         return AZOAResult<(KycScreeningResult?, KycScreeningDecision?)>.Success(
-            (lineage.OrderBy(row => row.ScreenedAt).LastOrDefault(), Effective(lineage)));
+            (Ordered(lineage).LastOrDefault(), Effective(lineage)));
     }
 
     /// <summary>True only when the lineage's effective decision is NO_HIT.</summary>

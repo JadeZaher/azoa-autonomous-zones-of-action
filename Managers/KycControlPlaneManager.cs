@@ -476,6 +476,7 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
                 continue;
 
             KycScreeningResult? latestRow = null;
+            KycScreeningDecision? effectiveDecision = null;
             if (!string.IsNullOrWhiteSpace(submission.AmlLineageKey))
             {
                 var stream = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, submission.AmlLineageKey, ct);
@@ -486,8 +487,9 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
                 if (stream.Result.Effective == KycScreeningDecision.NO_HIT)
                     continue;
                 latestRow = stream.Result.Latest;
+                effectiveDecision = stream.Result.Effective;
             }
-            items.Add(ToAmlReviewItem(subjectUserId, tenantId, latestRow, sla, now, contact, notice));
+            items.Add(ToAmlReviewItem(subjectUserId, tenantId, latestRow, sla, now, contact, notice, effectiveDecision));
         }
 
         return AZOAResult<CursorPage<AmlManualReviewItem>>.Success(new CursorPage<AmlManualReviewItem>
@@ -615,10 +617,10 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             superseding.Id,
             request.Reason.Trim());
 
-        var refreshed = await _screening.GetLatestResultAsync(subjectUserId, tenantId, ct, lineageKey);
+        var refreshed = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, lineageKey, ct);
         if (refreshed.IsError)
-            return CopyFailure<KycScreeningResult, AmlManualReviewItem>(refreshed);
-        if (refreshed.Result is null)
+            return AZOAResult<AmlManualReviewItem>.FailureWithCode(refreshed.Message, refreshed.Code ?? AzoaErrorCodes.DependencyUnavailable);
+        if (refreshed.Result.Latest is null)
         {
             return DependencyUnavailable<AmlManualReviewItem>(
                 "The compliance decision was saved but could not be reloaded.");
@@ -626,11 +628,12 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         return AZOAResult<AmlManualReviewItem>.Success(ToAmlReviewItem(
             subjectUserId,
             tenantId,
-            refreshed.Result,
+            refreshed.Result.Latest,
             KycAmlClearance.ResolveManualReviewSla(_configuration),
             DateTimeOffset.UtcNow,
             KycAmlClearance.ResolveManualReviewContact(_configuration),
-            KycAmlClearance.ResolveUnderReviewReason(_configuration)));
+            KycAmlClearance.ResolveUnderReviewReason(_configuration),
+            refreshed.Result.Effective));
     }
 
     public async Task<AZOAResult<NodeOperatorOverviewResponse>> GetOverviewAsync(CancellationToken ct = default)
@@ -844,7 +847,8 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         TimeSpan sla,
         DateTimeOffset now,
         string? contact,
-        string notice)
+        string notice,
+        KycScreeningDecision? effective = null)
     {
         var reviewDueAt = KycAmlClearance.ReviewDueAt(result, sla);
         return new AmlManualReviewItem
@@ -852,7 +856,8 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             UserId = subjectUserId,
             TenantId = tenantId,
             ScreeningId = result is null ? null : BareScreeningId(result),
-            Decision = result is null ? AmlManualReviewItem.NotScreened : result.Decision.ToString(),
+            Decision = result is null ? AmlManualReviewItem.NotScreened : (effective ?? result.Decision).ToString(),
+            LatestRowDecision = result?.Decision.ToString(),
             TopScore = result?.TopScore ?? 0,
             HitCount = result?.HitCount ?? 0,
             Topics = result?.Topics ?? Array.Empty<string>(),

@@ -18,6 +18,11 @@ namespace AZOA.WebAPI.Services.Kyc;
 /// </summary>
 public interface IKycIdentityBindingService
 {
+    /// <summary>True when the verified attributes name the person already bound to this user (any key recipe, same name and birth date).</summary>
+    Task<AZOAResult<bool>> MatchesBoundIdentityAsync(Guid userId, Guid? tenantId, HostedSessionSubjectAttributes attributes,
+        CancellationToken ct = default)
+        => Task.FromResult(AZOAResult<bool>.Failure("This binding service cannot compare identities."));
+
     /// <summary>
     /// Derives the scope-salted person key and binds the user to it. Fails closed
     /// when the derivation inputs or the root secret are unusable — an unbound
@@ -133,20 +138,47 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
         // Dual lookup: an identity bound under recipe 1 (a raw 1-/3-letter state) is the same person; reuse its
         // record and keys instead of splitting it. New bindings store the recipe-2 key. See AGENTS.md §person-key-country.
         var recipe = _deriver.RecipeVersion;
+        string? recipeTwoKey = null;
+        var recipeTwoGlobal = globalPersonKey;
+        // A recipe-1 record that already learned this person's recipe-2 key answers directly.
+        var aliased = await _store.GetByPersonKeyAsync(scope, personKey, ct);
+        if (aliased.IsError)
+            return AZOAResult<KycIdentity>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+        var reused = aliased.Result is { } hit && !string.Equals(hit.PersonKey, personKey, StringComparison.Ordinal) ? hit : null;
+        var legacyGlobalFound = false;
         foreach (var legacyState in KycPersonKeyDeriver.LegacyIssuingStates(attributes.IssuingState))
         {
-            var legacyKey = _deriver.DeriveLegacyPersonKey(scope, attributes.DocumentNumber, legacyState);
-            if (legacyKey is null || string.Equals(legacyKey, personKey, StringComparison.Ordinal)) continue;
-            var legacy = await _store.GetByPersonKeyAsync(scope, legacyKey, ct);
-            if (legacy.IsError)
-                return AZOAResult<KycIdentity>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
-            if (legacy.Result is not { } legacyIdentity) continue;
-            personKey = legacyKey;
-            globalPersonKey = string.IsNullOrWhiteSpace(legacyIdentity.GlobalPersonKey)
-                ? _deriver.DeriveLegacyPersonKey(_deriver.GlobalScope, attributes.DocumentNumber, legacyState)!
-                : legacyIdentity.GlobalPersonKey;
-            recipe = legacyIdentity.PersonKeyVersion;
-            break;
+            if (reused is null)
+            {
+                var legacyKey = _deriver.DeriveLegacyPersonKey(scope, attributes.DocumentNumber, legacyState);
+                if (legacyKey is not null && !string.Equals(legacyKey, personKey, StringComparison.Ordinal))
+                {
+                    var legacy = await _store.GetByPersonKeyAsync(scope, legacyKey, ct);
+                    if (legacy.IsError)
+                        return AZOAResult<KycIdentity>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+                    reused = legacy.Result;
+                }
+            }
+            // The same person may hold a recipe-1 GLOBAL key from another scope; one human keeps one global key.
+            if (!legacyGlobalFound)
+            {
+                var legacyGlobal = _deriver.DeriveLegacyPersonKey(_deriver.GlobalScope, attributes.DocumentNumber, legacyState);
+                if (legacyGlobal is not null && !string.Equals(legacyGlobal, recipeTwoGlobal, StringComparison.Ordinal))
+                {
+                    var holders = await _store.GetByGlobalPersonKeyAsync(legacyGlobal, ct);
+                    if (holders.IsError)
+                        return AZOAResult<KycIdentity>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+                    if ((holders.Result ?? []).Count > 0) { globalPersonKey = legacyGlobal; legacyGlobalFound = true; }
+                }
+            }
+        }
+        if (reused is not null)
+        {
+            // Same person: keep the record and keys it was bound under, and teach it the recipe-2 key.
+            recipeTwoKey = personKey;
+            personKey = reused.PersonKey;
+            if (!string.IsNullOrWhiteSpace(reused.GlobalPersonKey)) globalPersonKey = reused.GlobalPersonKey;
+            recipe = reused.PersonKeyVersion;
         }
 
         var now = _clock.GetUtcNow();
@@ -158,6 +190,7 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
             PersonKey = personKey,
             GlobalPersonKey = globalPersonKey,
             PersonKeyVersion = recipe,
+            RecipeTwoPersonKey = recipeTwoKey,
             UserIds = [userId.ToString("N")],
             FirstName = Trim(attributes.FirstName),
             LastName = Trim(attributes.LastName),
@@ -197,6 +230,30 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
 
         return bound;
     }
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<bool>> MatchesBoundIdentityAsync(Guid userId, Guid? tenantId, HostedSessionSubjectAttributes attributes,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(attributes);
+        if (!_deriver.IsConfigured) return AZOAResult<bool>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+        var scope = _deriver.ScopeFor(tenantId);
+        var bound = await _store.GetByUserAsync(scope, userId.ToString("N"), ct);
+        if (bound.IsError) return AZOAResult<bool>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+        if (bound.Result is not { } identity) return AZOAResult<bool>.Success(false);
+        var keys = KycPersonKeyDeriver.LegacyIssuingStates(attributes.IssuingState)
+            .Select(state => _deriver.DeriveLegacyPersonKey(scope, attributes.DocumentNumber, state))
+            .Append(_deriver.DerivePersonKey(scope, attributes.DocumentNumber, attributes.IssuingState))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var samePerson = (keys.Contains(identity.PersonKey) || (identity.RecipeTwoPersonKey is { } alias && keys.Contains(alias)))
+            && Same(identity.FirstName, attributes.FirstName) && Same(identity.LastName, attributes.LastName)
+            && Same(identity.Birthday, attributes.Birthday);
+        return AZOAResult<bool>.Success(samePerson);
+    }
+
+    private static bool Same(string? stored, string? verified)
+        => !string.IsNullOrWhiteSpace(stored) && !string.IsNullOrWhiteSpace(verified)
+            && string.Equals(stored.Trim(), verified.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public async Task<AZOAResult<KycEligibilityDecision>> EvaluateEligibilityAsync(
         Guid userId,

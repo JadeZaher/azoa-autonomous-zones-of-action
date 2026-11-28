@@ -29,8 +29,11 @@ namespace AZOA.WebAPI.Models.Responses
         /// <summary>Bare id of the screening row a decision must supersede; null when never screened.</summary>
         public string? ScreeningId { get; set; }
 
-        /// <summary><c>NOT_SCREENED</c>, <c>MANUAL_REVIEW</c>, <c>HIT</c>, or <c>NO_HIT</c> once decided.</summary>
+        /// <summary>Effective decision over the lineage (Services/Kyc/AGENTS.md §aml-streams): <c>NOT_SCREENED</c>, <c>MANUAL_REVIEW</c>, <c>HIT</c>, or <c>NO_HIT</c>.</summary>
         public string Decision { get; set; } = NotScreened;
+
+        /// <summary>The newest row's own decision (vendor or operator), shown as detail beside the effective one.</summary>
+        public string? LatestRowDecision { get; set; }
 
         public int TopScore { get; set; }
 

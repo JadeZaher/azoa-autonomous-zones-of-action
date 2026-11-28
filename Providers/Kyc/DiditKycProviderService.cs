@@ -207,21 +207,39 @@ public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHost
             var identityApproved = IdentityChecksApproved(root);
             var amlAdverse = hasAml && screenings.EnumerateArray()
                 .Any(entry => HostedIdentityProtocol.Text(entry, "status") is "Declined" or "In Review");
+            HostedSessionSubjectAttributes? subject = null;
+            DateTimeOffset? validUntil = null;
+            // A restore names WHO was re-approved; an unreadable subject keeps the approval suspended.
+            var subjectRead = status == "Approved" && identityApproved ? TryReadSubject(root, out subject, out validUntil) : SubjectRead.Invalid;
+            var amlOnly = identityApproved && OtherFeaturesApproved(root) && amlAdverse;
             var (action, reason) = status switch
             {
-                "Approved" when identityApproved => (KycPostCompletionAction.Restore, "provider-re-approved"),
+                "Approved" when identityApproved && subjectRead == SubjectRead.Ok => (KycPostCompletionAction.Restore, "provider-re-approved"),
+                "Approved" when identityApproved => (KycPostCompletionAction.Suspend, "provider-subject-unreadable"),
                 "Approved" => (KycPostCompletionAction.Suspend, "provider-identity-checks-not-approved"),
                 // AML-caused decline: the identity still stands; the AML stream shuts the gate and an operator can review it.
-                "Declined" when identityApproved && amlAdverse => (KycPostCompletionAction.None, "provider-declined-aml"),
+                // AML-only only when the decision positively shows every other check passed; recovery still demands proof
+                // that the AML stream took the evidence before it accepts "None".
+                "Declined" when amlOnly => (KycPostCompletionAction.None, "provider-declined-aml"),
                 // Identity cause, or a cause the document cannot show: fail closed.
                 "Declined" => (KycPostCompletionAction.Revoke, "provider-declined-after-approval"),
                 "Kyc Expired" => (KycPostCompletionAction.Expire, "provider-kyc-expired"),
                 _ => (KycPostCompletionAction.Suspend, "provider-status:" + (HostedIdentityProtocol.SafeToken(status, 40) ? status : "unknown")),
             };
-            return AZOAResult<HostedPostCompletionRead>.Success(new(action, reason, aml));
+            return AZOAResult<HostedPostCompletionRead>.Success(new(action, reason, aml,
+                action == KycPostCompletionAction.Restore ? subject : null, action == KycPostCompletionAction.Restore ? validUntil : null));
         }
         catch (JsonException) { return Invalid<HostedPostCompletionRead>(); }
     }
+
+    // Every feature report other than identity/biometrics/AML present on the decision must be Approved.
+    private static bool OtherFeaturesApproved(JsonElement root)
+        => root.EnumerateObject()
+            .Where(property => property.Name is not ("id_verifications" or "liveness_checks" or "face_matches" or "aml_screenings")
+                && property.Value.ValueKind == JsonValueKind.Array)
+            .SelectMany(property => property.Value.EnumerateArray())
+            .Where(entry => entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("status", out _))
+            .All(entry => HostedIdentityProtocol.Text(entry, "status") == "Approved");
 
     // The checks the original approval passed: every identity report approved, plus the required biometrics.
     private bool IdentityChecksApproved(JsonElement root)

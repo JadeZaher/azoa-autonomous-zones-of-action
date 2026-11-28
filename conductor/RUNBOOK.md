@@ -29,7 +29,15 @@ type: runbook
 - **Pre-deploy check (person keys).** Before enabling a second KYC vendor on a node with existing identities, run
   `SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`
   (read-only). Recipe-1 bindings are matched through the legacy-key lookup; remove that lookup once the count is
-  zero or each counted provider is confirmed to send alpha-2 (`Services/Kyc/AGENTS.md` §person-key-country).
+  zero for `person_key_version = 1 AND recipe_two_person_key = NONE` (re-verified records learn their recipe-2 key) or each counted provider is confirmed to send alpha-2 (`Services/Kyc/AGENTS.md` §person-key-country).
+- **Pre-deploy check (AML precedence).** Lineages whose effective AML decision can change under the new stream rule
+  are exactly those with an operator verdict followed by a later non-operator row. Upper-bound count (read-only):
+  `SELECT count() FROM (SELECT lineage_key FROM kyc_screening_result WHERE policy_version != "azoa-manual-review-v1" AND lineage_key IN (SELECT VALUE lineage_key FROM kyc_screening_result WHERE policy_version = "azoa-manual-review-v1") GROUP BY lineage_key) GROUP ALL;`
+  The exact flip (clear -> MANUAL_REVIEW) needs per-lineage ordering and is not one query; review the listed lineages
+  in the AML review desk after deploy (they appear there if they flipped).
+- **Known behaviours (KYC).** A document stays bound to its first user after revocation; AML monitors of a revoked
+  lineage keep running at the vendor; all Didit webhooks share one `kyc-callback` partition (60/min per remote IP)
+  and Didit does not retry a 429, so raise `RateLimiting:KycCallback:PermitLimit` if bursts are expected (owner decision).
 - **Open item: KYC erasure does not reach vendors.** `KycIdentityErasureService` tombstones local PII only;
   it has no provider hook. Data still held at vendors after an AZOA erasure: Identomat (session result,
   registered AML monitor query = name + DOB), Didit (KYC session with document images and biometrics; saved

@@ -9,6 +9,7 @@ using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
+using AZOA.WebAPI.Services.Kyc;
 
 namespace AZOA.WebAPI.Providers.Stores.Surreal;
 
@@ -64,9 +65,52 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         var response = await KycEvidenceFence.ExecuteAsync(_executor, query, ct);
         response.EnsureAllOk();
         var saved = response.GetValues<KycScreeningResult>(scoped ? 2 : 0).FirstOrDefault();
-        return AZOAResult<KycScreeningResult>.Success(
-            saved is null ? result : FromStorage(saved),
-            "Saved.");
+        var stored = saved is null ? result : FromStorage(saved);
+        if (!string.IsNullOrWhiteSpace(result.LineageKey))
+        {
+            var sequence = await AssignSequenceAsync(result.Id, result.LineageKey, ct);
+            if (sequence is null)
+                return AZOAResult<KycScreeningResult>.FailureWithCode("The screening row could not be ordered in its lineage.",
+                    AzoaErrorCodes.DependencyUnavailable);
+            stored.Sequence = sequence;
+        }
+        return AZOAResult<KycScreeningResult>.Success(stored, "Saved.");
+    }
+
+    // Total, writer-clock-independent order: previous max + 1 under UNIQUE(lineage_key, sequence); a concurrent
+    // writer that took the same number loses the index and retries. See Services/Kyc/AGENTS.md §aml-streams.
+    private async Task<long?> AssignSequenceAsync(string id, string lineageKey, CancellationToken ct)
+    {
+        var bare = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : id;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                var previous = SurrealQuery.Of("""
+                        LET $_seq_prev = (SELECT VALUE sequence FROM kyc_screening_result
+                            WHERE lineage_key = $_seq_lineage AND sequence != NONE AND id != type::record($_seq_table, $_seq_id)
+                            ORDER BY sequence DESC LIMIT 1)
+                        """)
+                    .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
+                    .WithParam("_seq_id", bare)
+                    .WithParam("_seq_lineage", lineageKey);
+                var assign = SurrealQuery.Of("""
+                        UPDATE type::record($_seq_table, $_seq_id) SET sequence = (array::first($_seq_prev) ?? 0) + 1 RETURN AFTER
+                        """)
+                    .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
+                    .WithParam("_seq_id", bare);
+                var query = SurrealQuery.Combine(previous, assign);
+                var response = await KycEvidenceFence.ExecuteAsync(_executor, query, ct);
+                response.EnsureAllOk();
+                var row = response.GetValues<KycScreeningResult>(1).FirstOrDefault();
+                if (row?.Sequence is { } assigned) return assigned;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception, "Screening sequence assignment for lineage collided (attempt {Attempt}); retrying.", attempt + 1);
+            }
+        }
+        return null;
     }
 
     /// <inheritdoc />
@@ -85,8 +129,13 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
             .Where(row => row.SubjectUserId == user)
             .Where(row => row.LineageKey == lineageKey);
         query = tenant is null ? query.Where(row => row.TenantId == null) : query.Where(row => row.TenantId == tenant);
-        var rows = await _executor.QueryAsync<KycScreeningResult>(query.OrderBy(row => row.ScreenedAt).Limit(10000), ct);
-        return AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(rows.Select(FromStorage).ToList());
+        // Newest first so a cap can only drop the OLDEST rows, and a full page fails closed rather than guessing.
+        var rows = await _executor.QueryAsync<KycScreeningResult>(query.OrderByDescending(row => row.Sequence!)
+            .Limit(KycAmlStreams.LineageReadLimit), ct);
+        if (rows.Count >= KycAmlStreams.LineageReadLimit)
+            return AZOAResult<IReadOnlyList<KycScreeningResult>>.FailureWithCode(
+                "This person's AML history is too long to evaluate; an operator must review it.", KycScreeningErrorCodes.LineageTooLong);
+        return AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(rows.Select(FromStorage).Reverse().ToList());
     }
 
     /// <inheritdoc />

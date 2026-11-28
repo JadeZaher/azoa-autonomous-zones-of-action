@@ -200,7 +200,7 @@ public sealed class DiditScreeningSource(
         Guid? tenantId = Guid.TryParseExact(monitor.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
         var history = await store.GetLineageResultsAsync(userId, tenantId, monitor.LineageKey!, ct);
         if (history.IsError) return AZOAResult<bool>.FailureWithCode(history.Message, AzoaErrorCodes.DependencyUnavailable);
-        var lineage = (history.Result ?? []).Where(row => row.LineageKey == monitor.LineageKey).OrderByDescending(row => row.ScreenedAt).ToList();
+        var lineage = KycAmlStreams.Ordered((history.Result ?? []).Where(row => row.LineageKey == monitor.LineageKey)).Reverse().ToList();
         var lastVendor = lineage.FirstOrDefault(row => row.ScreeningSource == SourceKey && !KycAmlStreams.IsOperatorVerdict(row));
         // Repeated and unrelated callbacks carry the same vendor verdict: nothing to write.
         if (lastVendor is not null && string.Equals(lastVendor.ProviderDecision ?? lastVendor.Decision.ToString(), vendorVerdict, StringComparison.Ordinal)
@@ -210,7 +210,6 @@ public sealed class DiditScreeningSource(
         var row = NewResult(vendor, assessment, reference, monitor.LineageKey!, monitor.SubjectUserId, monitor.TenantId, monitor.QueryFullName,
             string.IsNullOrEmpty(monitor.QueryBirthdayTimeFrom) ? null : monitor.QueryBirthdayTimeFrom, monitor.Id, now);
         row.ProviderDecision = vendorVerdict;
-        if (lineage.FirstOrDefault() is { } latest && row.ScreenedAt <= latest.ScreenedAt) row.ScreenedAt = latest.ScreenedAt.AddTicks(1);
         var saved = await store.SaveResultAsync(row, ct);
         return saved.IsError ? AZOAResult<bool>.FailureWithCode(saved.Message, AzoaErrorCodes.DependencyUnavailable) : AZOAResult<bool>.Success(true);
     }

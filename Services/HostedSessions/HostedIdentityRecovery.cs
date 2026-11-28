@@ -99,10 +99,17 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
                         await ApplyMonitorAsync(attempt.AdapterKey, candidate, null, ct); // counts a monitoring miss
                         return AZOAResult<HostedSession>.Failure("The completed session could not be re-read.");
                     }
-                    var transitioned = await revocation.ApplyPostCompletionAsync(session, read.Result.Action, read.Result.Reason, ct);
-                    if (transitioned.IsError) return AZOAResult<HostedSession>.Failure(transitioned.Message);
-                    if (await ApplyMonitorAsync(attempt.AdapterKey, candidate, read.Result.Aml, ct) is false)
+                    // AML first: a failed AML write aborts before any identity transition, so a restore can never commit
+                    // over a stale clear (the gate also re-reads the AML stream on its own).
+                    var monitored = await ApplyMonitorAsync(attempt.AdapterKey, candidate, read.Result.Aml, ct);
+                    if (monitored is false)
                         return AZOAResult<HostedSession>.Failure("The monitored AML screening could not be refreshed.");
+                    var outcome = read.Result;
+                    // "None" (AML-caused decline) needs proof the AML stream took the evidence; otherwise fail closed.
+                    if (outcome.Action == KycPostCompletionAction.None && monitored is not true)
+                        outcome = outcome.As(KycPostCompletionAction.Suspend, "provider-declined-aml-unapplied");
+                    var transitioned = await revocation.ApplyPostCompletionAsync(session, outcome, ct);
+                    if (transitioned.IsError) return AZOAResult<HostedSession>.Failure(transitioned.Message);
                     await attempts.ScheduleAsync(attempt.Id, DateTimeOffset.UtcNow, true, ct);
                     return AZOAResult<HostedSession>.Success(session);
                 }

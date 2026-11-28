@@ -506,7 +506,18 @@ A truncated NO_HIT counts as MANUAL_REVIEW. With O = the newest operator verdict
 | Clear | newest is clear, nothing adverse in V | NO_HIT |
 | Clear | newest is clear, something adverse or unreadable in V | MANUAL_REVIEW (news the operator never saw) |
 
-Only a newer operator verdict moves past a Deny. Writers dedupe: a vendor row is appended only when the vendor's
+Only a newer operator verdict moves past a Deny.
+
+**Order is total and writer-independent.** The store assigns `sequence` = per-lineage max + 1 at write time under
+UNIQUE(`lineage_key`, `sequence`); a writer that loses the race retries. Every reader orders by
+`KycAmlStreams.Ordered` (sequence, then time, then id; a row not yet sequenced counts as newest), never by a writer's
+clock, so a vendor HIT written with a skewed clock after an operator Clear still sorts after it. Existing rows are
+seeded from `time::nano(screened_at)`. Lineage reads are newest-first with a cap of 1000; reaching the cap fails
+closed (`AML_LINEAGE_TOO_LONG`, gate shut, operator review).
+
+**Behaviour changes for existing Identomat lineages** (both conservative): an Identomat follow-up clear after an
+operator Deny no longer reopens the gate (MANUAL_REVIEW), and operator Clear -> follow-up HIT -> follow-up clear is
+MANUAL_REVIEW rather than clear (the operator never saw the HIT). RUNBOOK has the pre-deploy query. Writers dedupe: a vendor row is appended only when the vendor's
 verdict differs from the newest vendor row of that source. Identomat's monitoring follow-ups land in the same
 stream; before this rule a follow-up NO_HIT after an operator Deny reopened the gate (pre-existing bug, fixed by
 the gate reading through `Effective`).
@@ -525,6 +536,19 @@ that feeds both the identity action (`IKycHostedRevocation`) and the AML refresh
 | Declined | otherwise (identity cause, or cause not shown) | revoke -> REJECTED |
 | Kyc Expired | - | expire -> EXPIRED |
 | anything else (In Review, Resubmitted, Awaiting User, Not Started, In Progress, Abandoned, Expired, unknown) | - | suspend |
+
+Rule: **any "None" needs proof the other side acted.** An AML-caused decline is classified only when every
+non-AML feature report on the decision is Approved, and recovery accepts "None" only when the Didit monitor applied
+that evidence to the approval's lineage (`ApplyAsync` = true); otherwise the approval is suspended
+(`provider-declined-aml-unapplied`). If an operator already cleared that same vendor verdict, the clear stands: it
+was decided over this evidence. AML is applied BEFORE the identity transition: a failed AML write aborts the
+callback with no transition, so a restore never commits over a stale clear, and the gate still re-reads AML itself
+(so a restore while AML is adverse leaves the gate shut by AML).
+
+**Restore re-checks who was re-approved:** the decision's subject must be readable, derive (any recipe or alias) the
+person key bound to this user, with the same name and date of birth; the new expiry is the configured validity
+window capped by the document expiry. A different person -> REJECTED (`provider-identity-changed`); an expired
+document -> EXPIRED; an unreadable subject -> stays suspended.
 
 An unreadable read counts one monitoring miss and returns a retry to Didit; the second consecutive miss writes
 MANUAL_REVIEW (`provider_decision = UNREADABLE`).
@@ -549,10 +573,18 @@ suspension. While suspended, a new begin resumes that attempt (it is "active") i
 
 The person key is (document number, issuing state). Recipe 2 (`KycPersonKeyDeriver.CurrentRecipeVersion`) maps a
 1- or 3-letter ISO/ICAO state to alpha-2 for every provider; any other value canonicalises exactly as recipe 1.
-Binding derives BOTH keys: when they differ and a recipe-1 identity exists under the legacy key, the binding reuses
-that record and its keys (same person, same Sybil refusal); otherwise it stores the recipe-2 key with
-`person_key_version = 2`. The raw issuing state is never persisted, so "bindings with a non-alpha-2 state" cannot
+Binding first looks the recipe-2 key up (it also matches `recipe_two_person_key`, an alias written onto a reused
+recipe-1 record). Otherwise it derives the recipe-1 key for every spelling of the state (`LegacyIssuingStates`:
+the given value plus every alias of its alpha-2) in the scope AND in the global scope. A legacy scope record is
+reused with its keys and learns its recipe-2 key; a legacy global key held in another scope is reused so one
+person keeps one global key. With no legacy match the binding stores the recipe-2 key, `person_key_version = 2`. The raw issuing state is never persisted, so "bindings with a non-alpha-2 state" cannot
 be counted directly; the pre-deploy check counts recipe-1 bindings per provider
-(`SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`). The
-legacy lookup can be removed once that count is zero or the operator has confirmed every counted provider sends
-alpha-2 (Identomat's wire model and fixtures do).
+(`SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`). Recipe-1
+records that never re-verify keep only their legacy key, so the legacy lookup can be removed once
+`person_key_version = 1 AND recipe_two_person_key = NONE` counts zero (re-verified or retention-erased), or once the
+operator has confirmed every counted provider sent alpha-2 (Identomat's wire model and fixtures do).
+
+**After a withdrawal.** The binding is not released: the same user may re-verify and get a new approval, while a
+different user presenting the same document is still refused (the record keeps its first user). AML monitors of a
+revoked lineage stay registered at the vendor (Didit keeps monitoring and billing); their callbacks write into a
+lineage no gate reads. Disabling upstream monitoring on revocation is not implemented.

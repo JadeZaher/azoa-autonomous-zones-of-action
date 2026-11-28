@@ -428,6 +428,8 @@ public sealed class DiditStandaloneKycTests
         var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IKycIdentityStore>();
         store.Setup(item => item.GetByPersonKeyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<KycIdentity>.Success(null!));
+        store.Setup(item => item.GetByGlobalPersonKeyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IReadOnlyList<KycIdentity>>.Success([]));
         store.Setup(item => item.BindUserAsync(It.IsAny<KycIdentity>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((KycIdentity candidate, CancellationToken _) => { keys.Add(candidate.PersonKey); return AZOAResult<KycIdentity>.Success(candidate); });
         var binding = new KycIdentityBindingService(store.Object, new KycPersonKeyDeriver(options), options,
@@ -576,6 +578,7 @@ public sealed class DiditStandaloneKycTests
         }
 
         var open = !(await node.Gate(store).RequireVerifiedAsync(node.User)).IsError;
+        KycAmlStreams.Effective(store.SavedResults).Should().Be(ExpectedDecision(events), sequence);
 
         // Specification oracle: written from the rule, not from the implementation.
         var lastOperator = events.FindLastIndex(item => item is AmlEvent.OperatorDeny or AmlEvent.OperatorClear);
@@ -585,6 +588,149 @@ public sealed class DiditStandaloneKycTests
                 && events.Skip(lastOperator + 1).All(item => item == AmlEvent.VendorClear);
         open.Should().Be(expected, sequence);
         if (lastOperator >= 0 && events[lastOperator] == AmlEvent.OperatorDeny) open.Should().BeFalse("the last operator verdict is Deny");
+    }
+
+    // Specification of the effective decision, written from the precedence table in Services/Kyc/AGENTS.md.
+    private static KycScreeningDecision ExpectedDecision(IReadOnlyList<AmlEvent> events)
+    {
+        static KycScreeningDecision Of(AmlEvent item) => item switch
+        {
+            AmlEvent.OperatorDeny or AmlEvent.VendorHit => KycScreeningDecision.HIT,
+            AmlEvent.OperatorClear or AmlEvent.VendorClear => KycScreeningDecision.NO_HIT,
+            _ => KycScreeningDecision.MANUAL_REVIEW,
+        };
+        var lastOperator = events.ToList().FindLastIndex(item => item is AmlEvent.OperatorDeny or AmlEvent.OperatorClear);
+        if (lastOperator < 0) return Of(events[^1]);
+        var after = events.Skip(lastOperator + 1).Select(Of).ToList();
+        if (after.Count == 0) return Of(events[lastOperator]);
+        if (events[lastOperator] == AmlEvent.OperatorDeny)
+            return after[^1] == KycScreeningDecision.NO_HIT ? KycScreeningDecision.MANUAL_REVIEW : KycScreeningDecision.HIT;
+        if (after[^1] != KycScreeningDecision.NO_HIT) return after[^1];
+        return after.Any(decision => decision != KycScreeningDecision.NO_HIT) ? KycScreeningDecision.MANUAL_REVIEW : KycScreeningDecision.NO_HIT;
+    }
+
+    [Fact]
+    public async Task AmlCausedDecline_WithNoMonitorOwningTheSession_SuspendsInsteadOfTrustingAStaleClear()
+    {
+        using var node = new Node();
+        await node.Approve();
+        foreach (var monitor in node.Screening.SavedMonitors) monitor.State = KycMonitorState.REMOVED;
+        node.Http.Enqueue(_ => node.Decision("Declined", amlStatus: "Declined"));
+
+        (await node.Deliver(node.Webhook("evt-aml-decline", "Declined"))).Should().BeOfType<AcceptedResult>();
+
+        node.Submission.Status.Should().Be(KycStatus.IN_REVIEW);
+        node.Submission.SuspensionReason.Should().Be("provider-declined-aml-unapplied");
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Restore_RequiresTheSamePerson_ElseRevokes(bool samePerson)
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision("Resubmitted"));
+        await node.Deliver(node.Webhook("evt-suspend", "Resubmitted"));
+        node.BoundSubjectMatches = samePerson;
+        node.Http.Enqueue(_ => node.Decision("Approved"));
+
+        await node.Deliver(node.Webhook("evt-reapproved", "Approved"));
+
+        node.Submission.Status.Should().Be(samePerson ? KycStatus.APPROVED : KycStatus.REJECTED);
+        if (samePerson)
+            node.Submission.ExpiresAt.Should().Be(new DateTimeOffset(node.DocumentExpiry.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc)));
+        else
+            node.Submission.RejectionReason.Should().Be("provider-identity-changed");
+        node.Binding.Verify(binding => binding.BindHostedAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<KycProvider>(), It.IsAny<string>(),
+            It.IsAny<HostedSessionSubjectAttributes>(), It.IsAny<KycSubmission>(), It.IsAny<HostedSession>(), It.IsAny<CancellationToken>()), Times.Once,
+            "the re-approved document is compared with the original binding, never bound in its place");
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().Be(!samePerson);
+    }
+
+    [Fact]
+    public async Task AmlWriteFailureDuringRestore_LeavesTheApprovalSuspended()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision("In Review"));
+        await node.Deliver(node.Webhook("evt-suspend", "In Review"));
+        node.Screening.FailMonitorLookup = true;
+        node.Http.Enqueue(_ => node.Decision("Approved"));
+
+        (await node.Deliver(node.Webhook("evt-reapproved", "Approved"))).Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(503);
+
+        node.Submission.Status.Should().Be(KycStatus.IN_REVIEW);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LineageAtTheReadCap_FailsClosedWithADistinctCode()
+    {
+        using var node = new Node();
+        await node.Approve();
+        var approvalRow = node.Screening.SavedResults.Single();
+        for (var index = 1; index < KycAmlStreams.LineageReadLimit; index++)
+            await node.Screening.SaveResultAsync(new KycScreeningResult { Id = Guid.NewGuid().ToString("N"), SubjectUserId = approvalRow.SubjectUserId,
+                LineageKey = approvalRow.LineageKey, Decision = KycScreeningDecision.NO_HIT, ScreeningSource = "didit", ScreenedAt = DateTimeOffset.UtcNow });
+
+        var read = await KycAmlStreams.ReadAsync(node.Screening, node.User, null, approvalRow.LineageKey!, default);
+
+        read.Code.Should().Be(KycScreeningErrorCodes.LineageTooLong);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SkewedVendorClock_CannotSortAHitBehindAnOperatorClear()
+    {
+        using var node = new Node();
+        await node.Approve(amlStatus: "In Review");
+        (await node.Decide(AmlManualReviewDecisionRequest.Clear)).IsError.Should().BeFalse();
+        var skewed = new SkewedClock(TimeSpan.FromHours(-1));
+        var source = new DiditScreeningSource(node.Didit, node.Screening, Mock.Of<IKycTenantQuota>(), Options.Create(node.Settings), clock: skewed);
+        var hit = new HostedSessionAmlEvidence { Source = "didit", ProviderReference = node.RemoteId,
+            ScreeningsJson = "[{\"status\":\"Declined\",\"total_hits\":1,\"score\":100}]" };
+        var rows = node.Screening.SavedResults.Count;
+
+        (await source.ApplyAsync(node.RemoteId, hit)).Result.Should().BeTrue();
+        (await source.ApplyAsync(node.RemoteId, hit)).Result.Should().BeTrue();
+
+        node.Screening.SavedResults.Should().HaveCount(rows + 1, "the repeated verdict is deduplicated by sequence order");
+        KycAmlStreams.Effective(node.Screening.SavedResults).Should().Be(KycScreeningDecision.HIT);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    private sealed class SkewedClock(TimeSpan skew) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.Add(skew);
+    }
+
+    [Fact]
+    public async Task LegacyGlobalKeyFromAnotherScope_IsReused_SoOnePersonKeepsOneGlobalKey()
+    {
+        var options = Options.Create(new KycSettings { Identity = new KycIdentitySettings { PersonKeySecret = new string('s', 48) } });
+        var deriver = new KycPersonKeyDeriver(options);
+        var legacyGlobal = deriver.DeriveLegacyPersonKey(deriver.GlobalScope, "CAA000000", "ESP")!;
+        var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IKycIdentityStore>();
+        store.Setup(item => item.GetByPersonKeyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<KycIdentity>.Success(null!));
+        store.Setup(item => item.GetByGlobalPersonKeyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IReadOnlyList<KycIdentity>>.Success([]));
+        store.Setup(item => item.GetByGlobalPersonKeyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string key, CancellationToken _) => AZOAResult<IReadOnlyList<KycIdentity>>.Success(key == legacyGlobal
+                ? [new KycIdentity { Id = "tenant-a-binding", TenantScope = Guid.NewGuid().ToString("N"), GlobalPersonKey = legacyGlobal, PersonKeyVersion = 1 }]
+                : []));
+        KycIdentity? written = null;
+        store.Setup(item => item.BindUserAsync(It.IsAny<KycIdentity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((KycIdentity candidate, CancellationToken _) => { written = candidate; return AZOAResult<KycIdentity>.Success(candidate); });
+        var binding = new KycIdentityBindingService(store.Object, deriver, options, NullLogger<KycIdentityBindingService>.Instance);
+
+        var user = Guid.NewGuid();
+        (await binding.BindAsync(user, Guid.NewGuid(), KycProvider.DIDIT, "didit", new HostedSessionSubjectAttributes
+            { FirstName = "Carmen", LastName = "Example", Birthday = "1980-01-01", DocumentNumber = "CAA000000", IssuingState = "ES" })).IsError.Should().BeFalse();
+
+        written!.GlobalPersonKey.Should().Be(legacyGlobal);
     }
 
     [Fact]
@@ -601,6 +747,8 @@ public sealed class DiditStandaloneKycTests
         var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IKycIdentityStore>();
         store.Setup(item => item.GetByPersonKeyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<KycIdentity>.Success(null!));
+        store.Setup(item => item.GetByGlobalPersonKeyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IReadOnlyList<KycIdentity>>.Success([]));
         store.Setup(item => item.GetByPersonKeyAsync(scope, legacyKey, It.IsAny<CancellationToken>())).ReturnsAsync(AZOAResult<KycIdentity>.Success(legacy));
         KycIdentity? written = null;
         store.Setup(item => item.BindUserAsync(It.IsAny<KycIdentity>(), It.IsAny<CancellationToken>()))
@@ -614,6 +762,7 @@ public sealed class DiditStandaloneKycTests
         written!.Id.Should().Be(legacy.Id, "the same person keeps the record it was bound under");
         written.PersonKey.Should().Be(legacyKey);
         written.PersonKeyVersion.Should().Be(KycPersonKeyDeriver.LegacyRecipeVersion);
+        written.RecipeTwoPersonKey.Should().Be(deriver.DerivePersonKey(scope, "CAA000000", "ES"), "the record learns its recipe-2 key");
     }
 
     private sealed class Node : IDisposable
@@ -644,6 +793,7 @@ public sealed class DiditStandaloneKycTests
         public HostedIdentityRecovery Recovery { get; }
         private readonly Mock<IKycStore> _kyc = new();
         public Guid Operator { get; } = AZOA.WebAPI.Services.Admin.NodeOperatorIdentity.UserId;
+        public bool BoundSubjectMatches { get; set; } = true;
         private readonly HttpClient _client;
         private readonly Dictionary<string, HostedProviderCallback> _receipts = [];
         private HostedProviderAttempt? _attempt;
@@ -703,14 +853,18 @@ public sealed class DiditStandaloneKycTests
                     return AZOAResult<KycSubmission>.Success(expected);
                 });
             _kyc.As<IKycHostedRevocationStore>().Setup(store => store.TryRestoreHostedApprovalAsync(It.IsAny<KycSubmission>(),
-                    It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((KycSubmission expected, DateTimeOffset _, CancellationToken _) =>
+                    It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((KycSubmission expected, DateTimeOffset _, DateTimeOffset expiresAt, CancellationToken _) =>
                 {
                     expected.Status = KycStatus.APPROVED;
+                    expected.ExpiresAt = expiresAt;
                     expected.SuspendedAt = null;
                     expected.SuspensionReason = null;
                     return AZOAResult<KycSubmission>.Success(expected);
                 });
+            Binding.Setup(binding => binding.MatchesBoundIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(),
+                    It.IsAny<HostedSessionSubjectAttributes>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => AZOAResult<bool>.Success(BoundSubjectMatches));
             Binding.Setup(binding => binding.BindHostedAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<KycProvider>(), It.IsAny<string>(),
                     It.IsAny<HostedSessionSubjectAttributes>(), It.IsAny<KycSubmission>(), It.IsAny<HostedSession>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<KycIdentity>.Success(new KycIdentity { Id = "binding-1" }));

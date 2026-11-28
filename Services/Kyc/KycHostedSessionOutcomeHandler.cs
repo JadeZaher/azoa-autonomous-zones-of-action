@@ -279,10 +279,12 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
     }
 
     /// <inheritdoc/>
-    public async Task<AZOAResult<bool>> ApplyPostCompletionAsync(HostedSession session, KycPostCompletionAction action, string reason,
-        CancellationToken ct = default)
+    public async Task<AZOAResult<bool>> ApplyPostCompletionAsync(HostedSession session, HostedPostCompletionRead read, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(read);
+        var action = read.Action;
+        var reason = read.Reason;
         if (action == KycPostCompletionAction.None) return AZOAResult<bool>.Success(false);
         if (string.IsNullOrWhiteSpace(reason) || !Guid.TryParseExact(session.Id ?? string.Empty, "N", out var attemptId))
             return AZOAResult<bool>.Failure("A provider transition must name the attempt and a reason.");
@@ -294,6 +296,20 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
             return AZOAResult<bool>.FailureWithCode("This KYC store cannot apply provider transitions.", AzoaErrorCodes.DependencyUnavailable);
         var suspended = submission is { Status: KycStatus.IN_REVIEW, SuspendedAt: not null };
         var now = _clock.GetUtcNow();
+        DateTimeOffset restoredExpiry = default;
+        if (action == KycPostCompletionAction.Restore && suspended)
+        {
+            // Restore only the SAME person: same person key (any recipe/alias), name and birth date, unexpired document.
+            if (read.Subject is null || !Guid.TryParseExact(submission.UserId ?? string.Empty, "N", out var userId))
+                return AZOAResult<bool>.Success(false);
+            Guid? tenantId = Guid.TryParseExact(submission.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
+            var same = await _binding.MatchesBoundIdentityAsync(userId, tenantId, read.Subject, ct);
+            if (same.IsError) return AZOAResult<bool>.FailureWithCode(same.Message, same.Code ?? AzoaErrorCodes.DependencyUnavailable);
+            restoredExpiry = KycApprovalValidity.ResolveExpiry(_configuration, now);
+            if (read.EvidenceValidUntil is { } documentExpiry && documentExpiry < restoredExpiry) restoredExpiry = documentExpiry;
+            if (!same.Result) (action, reason) = (KycPostCompletionAction.Revoke, "provider-identity-changed");
+            else if (restoredExpiry <= now) (action, reason) = (KycPostCompletionAction.Expire, "provider-document-expired");
+        }
         var changed = action switch
         {
             KycPostCompletionAction.Revoke or KycPostCompletionAction.Expire when submission.Status == KycStatus.APPROVED || suspended
@@ -302,7 +318,7 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
             KycPostCompletionAction.Suspend when submission.Status == KycStatus.APPROVED
                 => await transitions.TrySuspendHostedApprovalAsync(submission, now, reason, ct),
             // Only a vendor suspension is lifted by the vendor; an operator AML Clear can never lift it.
-            KycPostCompletionAction.Restore when suspended => await transitions.TryRestoreHostedApprovalAsync(submission, now, ct),
+            KycPostCompletionAction.Restore when suspended => await transitions.TryRestoreHostedApprovalAsync(submission, now, restoredExpiry, ct),
             _ => null,
         };
         if (changed is null) return AZOAResult<bool>.Success(false);

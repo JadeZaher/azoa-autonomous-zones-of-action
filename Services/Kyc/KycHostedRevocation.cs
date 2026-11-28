@@ -26,7 +26,12 @@ public enum KycPostCompletionAction
 }
 
 /// <summary>One authoritative post-completion read: the identity action and the AML reports of the same decision.</summary>
-public sealed record HostedPostCompletionRead(KycPostCompletionAction Action, string Reason, HostedSessionAmlEvidence Aml);
+public sealed record HostedPostCompletionRead(KycPostCompletionAction Action, string Reason, HostedSessionAmlEvidence Aml,
+    HostedSessionSubjectAttributes? Subject = null, DateTimeOffset? EvidenceValidUntil = null)
+{
+    /// <summary>A copy with a different action (e.g. an unproven "None" failing closed to Suspend).</summary>
+    public HostedPostCompletionRead As(KycPostCompletionAction action, string reason) => this with { Action = action, Reason = reason };
+}
 
 /// <summary>A hosted provider that re-reads a completed session's decision once per callback.</summary>
 public interface IHostedPostCompletionStatus
@@ -39,7 +44,7 @@ public interface IHostedPostCompletionStatus
 public interface IKycHostedRevocation
 {
     /// <summary>Success(true) when this call changed the submission, Success(false) when nothing applied.</summary>
-    Task<AZOAResult<bool>> ApplyPostCompletionAsync(HostedSession session, KycPostCompletionAction action, string reason, CancellationToken ct = default);
+    Task<AZOAResult<bool>> ApplyPostCompletionAsync(HostedSession session, HostedPostCompletionRead read, CancellationToken ct = default);
 }
 
 /// <summary>CAS transitions of a completed hosted submission; a changed row returns null.</summary>
@@ -55,5 +60,5 @@ public interface IKycHostedRevocationStore
 
     /// <summary>Vendor-suspended IN_REVIEW -> APPROVED, suspension cleared; never from any other state.</summary>
     Task<AZOAResult<KycSubmission>> TryRestoreHostedApprovalAsync(
-        KycSubmission expected, DateTimeOffset now, CancellationToken ct = default);
+        KycSubmission expected, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken ct = default);
 }

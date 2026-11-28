@@ -21,6 +21,7 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         Fields = new[] { "tenant_scope", "person_key" },
         Unique = true)]
     [Index("kyc_identity_global_person", Fields = new[] { "global_person_key" })]
+    [Index("kyc_identity_scope_recipe_two", Fields = new[] { "tenant_scope", "recipe_two_person_key" })]
     [Index("kyc_identity_scope_users", Fields = new[] { "tenant_scope", "user_ids" })]
     [Index("kyc_identity_retention", Fields = new[] { "retention_expires_at" })]
     public partial class KycIdentity : ISurrealRecord
@@ -55,6 +56,9 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         /// </summary>
         [Required(NotEmpty = true)]
         public string GlobalPersonKey { get; set; } = string.Empty;
+
+        /// <summary>Recipe-2 key of a recipe-1 record, written when that person re-verifies; lookups match it directly.</summary>
+        public string? RecipeTwoPersonKey { get; set; }
 
         /// <summary>Version of the derivation recipe, so a rotation is auditable.</summary>
         [Default("1")]

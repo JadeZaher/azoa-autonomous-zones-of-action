@@ -228,6 +228,12 @@ Configure `Kyc__Didit__ApiKey`, `Kyc__Didit__WebhookSecret`, `Kyc__Didit__Workfl
 `https://<api-host>/api/kyc/callback/didit` as the Didit webhook destination. AML source rules:
 `Services/Kyc/AGENTS.md` §screening-sources.
 
+**Callback rate limit.** `/api/kyc/callback/didit` shares the `kyc-callback` fixed-window limiter
+(`RateLimiting:KycCallback:PermitLimit` / `WindowSeconds`, default 60 per 60 s per remote IP, no queue). Every Didit
+delivery comes from Didit's addresses, so the whole node shares one partition, and Didit does not retry a 429:
+a burst above the limit loses webhooks (pending attempts are recovered by the attempt worker; monitoring news is
+not). Raising the limit for this route is an owner decision; the default is unchanged.
+
 ## Callback routing
 
 `HostedIdentityCallbackController` maps each route to its adapter explicitly (`veriff`, `generic-hosted`,

@@ -53,6 +53,8 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
             ScreenedAt = screenedAt ?? DateTimeOffset.UtcNow,
             CreatedDate = screenedAt ?? DateTimeOffset.UtcNow,
         };
+        // Seeded history is sequenced like migrated rows: from its screened-at instant (ticks stand in for nanoseconds).
+        result.Sequence = result.ScreenedAt.UtcTicks;
         _results.Add(result);
         return result;
     }
@@ -88,6 +90,10 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
     public Task<AZOAResult<KycScreeningResult>> SaveResultAsync(
         KycScreeningResult result, CancellationToken ct = default)
     {
+        // Mirrors the store: per-lineage max + 1, independent of any writer's clock.
+        if (!string.IsNullOrWhiteSpace(result.LineageKey))
+            result.Sequence = _results.Where(item => item.LineageKey == result.LineageKey)
+                .Select(item => item.Sequence ?? 0).DefaultIfEmpty(0).Max() + 1;
         _results.Add(result);
         return Task.FromResult(AZOAResult<KycScreeningResult>.Success(result));
     }
@@ -111,9 +117,11 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
         if (FailReads)
             return Task.FromResult(AZOAResult<IReadOnlyList<KycScreeningResult>>.Failure("store unavailable"));
 
-        return Task.FromResult(AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(
-            MatchingResults(userId, tenantId).Where(item => item.LineageKey == lineageKey)
-                .OrderBy(item => item.ScreenedAt).ToList()));
+        var rows = MatchingResults(userId, tenantId).Where(item => item.LineageKey == lineageKey).ToList();
+        if (rows.Count >= KycAmlStreams.LineageReadLimit)
+            return Task.FromResult(AZOAResult<IReadOnlyList<KycScreeningResult>>.FailureWithCode("lineage too long",
+                KycScreeningErrorCodes.LineageTooLong));
+        return Task.FromResult(AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(KycAmlStreams.Ordered(rows)));
     }
 
     public Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetResultsForUserAsync(

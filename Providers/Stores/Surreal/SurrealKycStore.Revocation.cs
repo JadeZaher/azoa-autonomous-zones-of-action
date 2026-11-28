@@ -36,12 +36,14 @@ public sealed partial class SurrealKycStore : IKycHostedRevocationStore
     }
 
     /// <inheritdoc/>
-    public Task<AZOAResult<KycSubmission>> TryRestoreHostedApprovalAsync(KycSubmission expected, DateTimeOffset now, CancellationToken ct = default)
+    public Task<AZOAResult<KycSubmission>> TryRestoreHostedApprovalAsync(KycSubmission expected, DateTimeOffset now, DateTimeOffset expiresAt,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(expected);
         if (expected is not { Status: KycStatus.IN_REVIEW, SuspendedAt: not null }) return Task.FromResult(AZOAResult<KycSubmission>.Success(null!));
         var mutation = Bound(expected).Where(row => row.SuspendedAt != null).Set(row => row.Status, KycStatus.APPROVED)
             .Set(row => row.SuspendedAt, (DateTimeOffset?)null).Set(row => row.SuspensionReason, (string?)null)
+            .Set(row => row.ExpiresAt, (DateTimeOffset?)expiresAt)
             .Set(row => row.ModifiedDate, (DateTimeOffset?)now);
         return ExecuteTransitionAsync(expected, mutation, ct);
     }
