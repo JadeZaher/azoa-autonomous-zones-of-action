@@ -10,6 +10,20 @@ public sealed partial class SurrealGovernanceStore
     public async Task<AZOAResult<GovernanceCommandReceipt>> VoteAsync(GovernanceProposal proposal,
         PersonOperationClaim claim, KycSubmission approval, string identityId, GovernanceCommandReceipt receipt, CancellationToken ct)
     {
+        // AML: decided by the one precedence rule (Services/Kyc/AGENTS.md §aml-streams), then fenced in-transaction on the
+        // lineage head so any newer AML write (serialized by KycEvidenceFence) invalidates this evaluation.
+        var user = SurrealLink.ToLink("user", receipt.ActorId);
+        var tenant = SurrealLink.ToLink("user", proposal.TenantId);
+        var lineageKey = approval.AmlLineageKey!;
+        var lineage = await executor.QueryAsync<KycScreeningResult>(SurrealQuery<KycScreeningResult>.From()
+            .Where(row => row.SubjectUserId == user && row.TenantId == tenant && row.LineageKey == lineageKey)
+            .OrderByDescending(row => row.Sequence!).Limit(AZOA.WebAPI.Services.Kyc.KycAmlStreams.LineageReadLimit), ct);
+        if (lineage.Count >= AZOA.WebAPI.Services.Kyc.KycAmlStreams.LineageReadLimit)
+            return AZOAResult<GovernanceCommandReceipt>.Failure("Election authority or state changed; refresh and retry.");
+        var (amlClear, amlHead) = AZOA.WebAPI.Services.Kyc.KycAmlStreams.FenceFor(lineage);
+        if (!amlClear || amlHead is null)
+            return AZOAResult<GovernanceCommandReceipt>.Failure("Election authority or state changed; refresh and retry.");
+
         // raw: election cutoff, live membership, exact KYC/AML lineage, person claim and receipt commit together.
         SurrealQuery[] guard = [SurrealQuery.Of("""
                 LET $_proposal = (UPDATE ONLY type::record('governance_proposal', $_proposal_id) SET version += 1
@@ -69,11 +83,15 @@ public sealed partial class SurrealGovernanceStore
                 { THROW 'GOVERNANCE_CONCURRENT_OR_UNAUTHORIZED' }
                 """),
             SurrealQuery.Of("""
-                LET $_aml = (SELECT * FROM kyc_screening_result WHERE subject_user_id = type::record('user', $_voter_id)
-                AND tenant_id = type::record('user', $_tenant) AND lineage_key = $_lineage ORDER BY screened_at DESC LIMIT 1)
+                LET $_aml = (SELECT VALUE sequence FROM kyc_screening_result WHERE subject_user_id = type::record('user', $_voter_id)
+                AND tenant_id = type::record('user', $_tenant) AND lineage_key = $_lineage ORDER BY sequence DESC LIMIT 1)
                 """),
             SurrealQuery.Of("""
-                IF array::len($_aml) != 1 OR $_aml[0].decision != 'NO_HIT' OR $_aml[0].results_truncated
+                LET $_aml_unsequenced = (SELECT VALUE id FROM kyc_screening_result WHERE subject_user_id = type::record('user', $_voter_id)
+                AND tenant_id = type::record('user', $_tenant) AND lineage_key = $_lineage AND sequence = NONE LIMIT 1)
+                """),
+            SurrealQuery.Of("""
+                IF array::len($_aml) != 1 OR $_aml[0] != $_aml_head OR array::len($_aml_unsequenced) != 0
                 { THROW 'GOVERNANCE_CONCURRENT_OR_UNAUTHORIZED' }
                 """),
             // lock: the claim row read here is upserted in this batch.
@@ -89,7 +107,7 @@ public sealed partial class SurrealGovernanceStore
             .WithParam("_proposal_id", proposal.Id).WithParam("_definition", proposal.DefinitionHash).WithParam("_electorate", proposal.ElectorateJson)
             .WithParam("_voter_id", receipt.ActorId).WithParam("_tenant", proposal.TenantId)
             .WithParam("_approval_id", SurrealLink.FromLink(approval.Id)).WithParam("_approval_envelope", approval.ProviderResult!)
-            .WithParam("_lineage", approval.AmlLineageKey!).WithParam("_claim_id", claim.Id)
+            .WithParam("_lineage", approval.AmlLineageKey!).WithParam("_aml_head", amlHead).WithParam("_claim_id", claim.Id)
             .WithParam("_identity_id", identityId).WithParam("_selection_version", approval.ProviderSelectionVersion)
             .WithParam("_trust_revision", approval.ProviderTrustRevision)
             .WithParam("_global", proposal.UniquenessScope != proposal.TenantId).WithParam("_person", claim.PersonKey)];

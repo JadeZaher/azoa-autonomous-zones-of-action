@@ -159,6 +159,9 @@ public static class KycAmlStreams
     public static KycScreeningDecision? Effective(IReadOnlyList<KycScreeningResult> lineage)
     {
         if (lineage.Count == 0) return null;
+        // A row without its store-assigned order among ordered rows cannot be placed: fail closed.
+        if (lineage.Any(row => row.Sequence is null) && lineage.Any(row => row.Sequence is not null))
+            return KycScreeningDecision.MANUAL_REVIEW;
         var ordered = Ordered(lineage).ToList();
         var operatorIndex = ordered.FindLastIndex(IsOperatorVerdict);
         if (operatorIndex < 0) return Plain(ordered[^1]);
@@ -186,6 +189,13 @@ public static class KycAmlStreams
         return AZOAResult<(KycScreeningResult?, KycScreeningDecision?)>.Success(
             (Ordered(lineage).LastOrDefault(), Effective(lineage)));
     }
+
+    /// <summary>
+    /// For a database-side guard: whether the lineage is clear under <see cref="Effective"/>, and the head sequence the
+    /// guard must still see inside its transaction (any newer write invalidates the evaluation).
+    /// </summary>
+    public static (bool Clear, long? Head) FenceFor(IReadOnlyList<KycScreeningResult> lineage)
+        => (Effective(lineage) == KycScreeningDecision.NO_HIT, lineage.Max(row => row.Sequence));
 
     /// <summary>True only when the lineage's effective decision is NO_HIT.</summary>
     public static bool IsClear(IReadOnlyList<KycScreeningResult> lineage) => Effective(lineage) == KycScreeningDecision.NO_HIT;

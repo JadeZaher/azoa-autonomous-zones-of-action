@@ -701,6 +701,44 @@ public sealed class DiditStandaloneKycTests
         (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AnUnsequencedRowAmongSequencedOnes_CannotOpenTheGate()
+    {
+        using var node = new Node();
+        await node.Approve();
+        var approvalRow = node.Screening.SavedResults.Single();
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeFalse();
+        var store = new InMemoryKycScreeningStore();
+        await store.SaveResultAsync(approvalRow);
+        await store.SaveResultAsync(new KycScreeningResult { Id = "half-written", SubjectUserId = approvalRow.SubjectUserId,
+            LineageKey = approvalRow.LineageKey, Decision = KycScreeningDecision.NO_HIT, ScreeningSource = "didit", ScreenedAt = DateTimeOffset.UtcNow });
+        store.SavedResults[^1].Sequence = null; // a write whose ordering never landed
+
+        KycAmlStreams.Effective(store.SavedResults).Should().Be(KycScreeningDecision.MANUAL_REVIEW);
+        (await node.Gate(store).RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("deny-then-vendor-clear")]
+    [InlineData("skewed-hit-after-clear")]
+    public void GovernanceFence_DeniesWhenTheEffectiveDecisionIsNotClear_ThoughTheRawNewestRowIsClear(string race)
+    {
+        var now = DateTimeOffset.UtcNow;
+        KycScreeningResult Row(KycScreeningDecision decision, string policy, long sequence, DateTimeOffset at) => new()
+            { Id = Guid.NewGuid().ToString("N"), LineageKey = "lineage", Decision = decision, PolicyVersion = policy, Sequence = sequence, ScreenedAt = at };
+        var lineage = race == "deny-then-vendor-clear"
+            ? new[] { Row(KycScreeningDecision.NO_HIT, DiditScreeningSource.PolicyVersion, 1, now), Row(KycScreeningDecision.HIT, KycAmlStreams.OperatorPolicyVersion, 2, now.AddSeconds(1)),
+                Row(KycScreeningDecision.NO_HIT, DiditScreeningSource.PolicyVersion, 3, now.AddSeconds(2)) }
+            : new[] { Row(KycScreeningDecision.NO_HIT, KycAmlStreams.OperatorPolicyVersion, 1, now), Row(KycScreeningDecision.HIT, DiditScreeningSource.PolicyVersion, 2, now.AddHours(-1)) };
+
+        var (clear, head) = KycAmlStreams.FenceFor(lineage);
+
+        lineage.OrderBy(row => row.ScreenedAt).Last().Decision.Should().Be(KycScreeningDecision.NO_HIT,
+            "the raw newest-by-time row reads clear, which is what the old guard trusted");
+        clear.Should().BeFalse();
+        head.Should().Be(lineage.Max(row => row.Sequence));
+    }
+
     private sealed class SkewedClock(TimeSpan skew) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.Add(skew);

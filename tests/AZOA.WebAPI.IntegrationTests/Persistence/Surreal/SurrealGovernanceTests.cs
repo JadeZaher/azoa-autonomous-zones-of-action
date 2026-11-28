@@ -60,7 +60,7 @@ public sealed partial class SurrealGovernanceTests : IAsyncLifetime
         await Save(new KycIdentity { Id = _identity, TenantScope = _tenant, TenantId = "user:" + _tenant, PersonKey = "person",
             GlobalPersonKey = "global-person", UserIds = [_voter], Provider = KycProvider.IDENTOMAT, ProviderKey = "identity" });
         await Save(new KycScreeningResult { Id = "clearance", SubjectUserId = "user:" + _voter, TenantId = "user:" + _tenant,
-            LineageKey = "lineage", Decision = KycScreeningDecision.NO_HIT, ResultsTruncated = false, PolicyVersion = "v1", ScreenedAt = DateTimeOffset.UtcNow });
+            LineageKey = "lineage", Decision = KycScreeningDecision.NO_HIT, ResultsTruncated = false, PolicyVersion = "v1", ScreenedAt = DateTimeOffset.UtcNow, Sequence = 1 });
         var id = Guid.NewGuid().ToString("N");
         _proposal = new() { Id = id, TenantId = _tenant, CreatorId = _tenant, DefinitionHash = "definition", IntentHash = "create",
             DefinitionJson = "{}", ElectorateJson = JsonSerializer.Serialize(new[] { _tenant, _voter }.Order(StringComparer.Ordinal)),
@@ -142,6 +142,8 @@ public sealed partial class SurrealGovernanceTests : IAsyncLifetime
     [InlineData("approval")]
     [InlineData("selection")]
     [InlineData("aml")]
+    [InlineData("aml-deny-then-vendor-clear")]
+    [InlineData("aml-skewed-hit-after-clear")]
     [InlineData("cancel")]
     [InlineData("cutoff")]
     public async Task Vote_rechecks_current_authority_inside_commit(string change)
@@ -154,6 +156,15 @@ public sealed partial class SurrealGovernanceTests : IAsyncLifetime
             case "approval": await Execute(SurrealWriter.UpdateOnly<KycSubmission>(_approval.Id).Where(seed => true).Set(row => row.Status, KycStatus.REJECTED).Build()); break;
             case "selection": await Execute(SurrealWriter.UpdateOnly<TenantKycProviderSelection>(_tenant).Where(seed => true).Set(row => row.SelectionVersion, 2L).Build()); break;
             case "aml": await Execute(SurrealWriter.UpdateOnly<KycScreeningResult>("clearance").Where(seed => true).Set(row => row.Decision, KycScreeningDecision.HIT).Build()); break;
+            // Raw newest row is clear, effective decision is not (Services/Kyc/AGENTS.md §aml-streams).
+            case "aml-deny-then-vendor-clear":
+                await Save(AmlRow("operator-deny", KycScreeningDecision.HIT, "azoa-manual-review-v1", 2, DateTimeOffset.UtcNow));
+                await Save(AmlRow("vendor-clear", KycScreeningDecision.NO_HIT, "didit-aml-status-v1", 3, DateTimeOffset.UtcNow.AddSeconds(1)));
+                break;
+            // A vendor HIT stamped an hour early by a skewed clock still sorts after the clear by sequence.
+            case "aml-skewed-hit-after-clear":
+                await Save(AmlRow("vendor-hit", KycScreeningDecision.HIT, "didit-aml-status-v1", 2, DateTimeOffset.UtcNow.AddHours(-1)));
+                break;
             case "cancel": await Execute(SurrealWriter.UpdateOnly<RunRow>(receipt.RunId).Where(seed => true).Set(row => row.Status, RunRow.ActionRunStatusKind.Cancelled).Build()); break;
             case "cutoff": await Execute(SurrealWriter.UpdateOnly<GovernanceProposal>(_proposal.Id).Where(seed => true).Set(row => row.ClosesAt, DateTimeOffset.UtcNow.AddSeconds(-1)).Build()); break;
         }
@@ -162,6 +173,12 @@ public sealed partial class SurrealGovernanceTests : IAsyncLifetime
         (await _store.DecisionsAsync(_proposal, default)).Should().BeEmpty();
         (await _store.ReceiptAsync(receipt.Id, default)).Should().BeNull();
     }
+
+    private KycScreeningResult AmlRow(string id, KycScreeningDecision decision, string policy, long sequence, DateTimeOffset at) => new()
+    {
+        Id = id, SubjectUserId = "user:" + _voter, TenantId = "user:" + _tenant, LineageKey = "lineage", Decision = decision,
+        PolicyVersion = policy, ScreeningSource = policy == "didit-aml-status-v1" ? "didit" : null, ScreenedAt = at, Sequence = sequence,
+    };
 
     [Fact]
     public async Task Vote_replay_cannot_overwrite_a_later_revote_and_second_account_for_same_person_cannot_vote()
@@ -220,6 +237,23 @@ public sealed partial class SurrealGovernanceTests : IAsyncLifetime
         (await _store.VoteAsync(_proposal, Claim("yes"), _approval, _identity, await Command(_voter), default)).IsError.Should().BeTrue();
         await Execute(SurrealWriter.UpdateOnly<ConsentGrant>("participation").Where(seed => true).Set(row => row.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(10)).Build());
         (await _store.VoteAsync(_proposal, Claim("yes"), _approval, _identity, await Command(_voter), default)).IsError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Screening_rows_read_back_with_their_store_assigned_lineage_sequence()
+    {
+        await SeedProposal();
+        var screening = new SurrealKycScreeningStore(_executor);
+        foreach (var decision in new[] { KycScreeningDecision.HIT, KycScreeningDecision.NO_HIT })
+            (await screening.SaveResultAsync(new KycScreeningResult { Id = Guid.NewGuid().ToString("N"), SubjectUserId = _voter, TenantId = _tenant,
+                LineageKey = "lineage", Decision = decision, PolicyVersion = "v1", ScreeningSource = "didit", ScreenedAt = DateTimeOffset.UtcNow.AddHours(-1) }))
+                .Result!.Sequence.Should().NotBeNull();
+
+        var lineage = (await screening.GetLineageResultsAsync(Guid.ParseExact(_voter, "N"), Guid.ParseExact(_tenant, "N"), "lineage")).Result!;
+
+        lineage.Select(row => row.Sequence).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems().And.NotContainNulls();
+        lineage[^1].Decision.Should().Be(KycScreeningDecision.NO_HIT, "the newest write is last despite its early timestamp");
+        lineage[^1].ScreeningSource.Should().Be("didit");
     }
 
     [Fact]

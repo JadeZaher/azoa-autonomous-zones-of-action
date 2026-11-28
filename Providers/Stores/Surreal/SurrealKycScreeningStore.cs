@@ -57,60 +57,59 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(result);
+        // Sequence is never taken from the body: the same transaction assigns it (see AssignSequence).
         var body = ToStorage(result);
         var scoped = !string.IsNullOrWhiteSpace(result.SubjectUserId);
-        var query = scoped ? KycEvidenceFence.Mutation(result.SubjectUserId, result.TenantId, SurrealWriter.Upsert(body))
-            : SurrealWriter.Upsert(body);
+        var sequenced = !string.IsNullOrWhiteSpace(result.LineageKey);
+        var statements = new List<SurrealQuery> { SurrealQuery.Of("BEGIN") };
+        if (scoped) statements.Add(KycEvidenceFence.Create(result.SubjectUserId, result.TenantId));
+        var upsertIndex = statements.Count;
+        statements.Add(SurrealWriter.Upsert(body));
+        if (sequenced) statements.AddRange(AssignSequence(result.Id, result.LineageKey!));
+        statements.Add(SurrealQuery.Of("COMMIT"));
+        var query = SurrealQuery.Combine(statements.ToArray());
 
-        var response = await KycEvidenceFence.ExecuteAsync(_executor, query, ct);
-        response.EnsureAllOk();
-        var saved = response.GetValues<KycScreeningResult>(scoped ? 2 : 0).FirstOrDefault();
-        var stored = saved is null ? result : FromStorage(saved);
-        if (!string.IsNullOrWhiteSpace(result.LineageKey))
-        {
-            var sequence = await AssignSequenceAsync(result.Id, result.LineageKey, ct);
-            if (sequence is null)
-                return AZOAResult<KycScreeningResult>.FailureWithCode("The screening row could not be ordered in its lineage.",
-                    AzoaErrorCodes.DependencyUnavailable);
-            stored.Sequence = sequence;
-        }
-        return AZOAResult<KycScreeningResult>.Success(stored, "Saved.");
-    }
-
-    // Total, writer-clock-independent order: previous max + 1 under UNIQUE(lineage_key, sequence); a concurrent
-    // writer that took the same number loses the index and retries. See Services/Kyc/AGENTS.md §aml-streams.
-    private async Task<long?> AssignSequenceAsync(string id, string lineageKey, CancellationToken ct)
-    {
-        var bare = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : id;
-        for (var attempt = 0; attempt < 5; attempt++)
+        // The row and its order commit together or not at all; a concurrent writer that took the same number loses the
+        // UNIQUE(lineage_key, sequence) index, its whole transaction rolls back, and it retries.
+        for (var attempt = 0; ; attempt++)
         {
             try
             {
-                var previous = SurrealQuery.Of("""
-                        LET $_seq_prev = (SELECT VALUE sequence FROM kyc_screening_result
-                            WHERE lineage_key = $_seq_lineage AND sequence != NONE AND id != type::record($_seq_table, $_seq_id)
-                            ORDER BY sequence DESC LIMIT 1)
-                        """)
-                    .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
-                    .WithParam("_seq_id", bare)
-                    .WithParam("_seq_lineage", lineageKey);
-                var assign = SurrealQuery.Of("""
-                        UPDATE type::record($_seq_table, $_seq_id) SET sequence = (array::first($_seq_prev) ?? 0) + 1 RETURN AFTER
-                        """)
-                    .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
-                    .WithParam("_seq_id", bare);
-                var query = SurrealQuery.Combine(previous, assign);
                 var response = await KycEvidenceFence.ExecuteAsync(_executor, query, ct);
-                response.EnsureAllOk();
-                var row = response.GetValues<KycScreeningResult>(1).FirstOrDefault();
-                if (row?.Sequence is { } assigned) return assigned;
+                var saved = response.GetValues<KycScreeningResult>(sequenced ? statements.Count - 2 : upsertIndex).FirstOrDefault();
+                var stored = saved is null ? result : FromStorage(saved);
+                if (sequenced && stored.Sequence is null)
+                    return AZOAResult<KycScreeningResult>.FailureWithCode("The screening row could not be ordered in its lineage.",
+                        AzoaErrorCodes.DependencyUnavailable);
+                return AZOAResult<KycScreeningResult>.Success(stored, "Saved.");
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (sequenced && attempt < 4 && exception is not OperationCanceledException)
             {
-                _logger.LogWarning(exception, "Screening sequence assignment for lineage collided (attempt {Attempt}); retrying.", attempt + 1);
+                _logger.LogWarning(exception, "Screening write lost the lineage sequence race (attempt {Attempt}); retrying.", attempt + 1);
             }
         }
-        return null;
+    }
+
+    // Total, writer-clock-independent order: previous max + 1, inside the writing transaction. See Services/Kyc/AGENTS.md §aml-streams.
+    private static SurrealQuery[] AssignSequence(string id, string lineageKey)
+    {
+        var bare = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : id;
+        return
+        [
+            SurrealQuery.Of("""
+                LET $_seq_prev = (SELECT VALUE sequence FROM kyc_screening_result
+                    WHERE lineage_key = $_seq_lineage AND sequence != NONE AND id != type::record($_seq_table, $_seq_id)
+                    ORDER BY sequence DESC LIMIT 1)
+                """)
+                .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
+                .WithParam("_seq_id", bare)
+                .WithParam("_seq_lineage", lineageKey),
+            SurrealQuery.Of("""
+                UPDATE type::record($_seq_table, $_seq_id) SET sequence = (array::first($_seq_prev) ?? 0) + 1 RETURN AFTER
+                """)
+                .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
+                .WithParam("_seq_id", bare),
+        ];
     }
 
     /// <inheritdoc />
@@ -530,6 +529,9 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
             ? null
             : SurrealLink.ToLink("user", result.TenantId),
         LineageKey = result.LineageKey,
+        ScreeningSource = result.ScreeningSource,
+        ProviderReference = result.ProviderReference,
+        ProviderDecision = result.ProviderDecision,
         QueryFullName = result.QueryFullName,
         QueryBirthdayTimeFrom = result.QueryBirthdayTimeFrom,
         ScoreThreshold = result.ScoreThreshold,
@@ -559,6 +561,9 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
             ? null
             : SurrealLink.FromLink(result.TenantId),
         LineageKey = result.LineageKey,
+        ScreeningSource = result.ScreeningSource,
+        ProviderReference = result.ProviderReference,
+        ProviderDecision = result.ProviderDecision,
         QueryFullName = result.QueryFullName,
         QueryBirthdayTimeFrom = result.QueryBirthdayTimeFrom,
         ScoreThreshold = result.ScoreThreshold,
@@ -576,12 +581,15 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         ScreenedAt = result.ScreenedAt,
         CreatedDate = result.CreatedDate,
         ModifiedDate = result.ModifiedDate,
+        Sequence = result.Sequence,
     };
 
     private static KycScreeningMonitor ToStorage(KycScreeningMonitor monitor) => new()
     {
         Id = monitor.Id,
         ProviderMonitorId = monitor.ProviderMonitorId,
+        ScreeningSource = monitor.ScreeningSource,
+        ReferenceKind = monitor.ReferenceKind,
         TenantScope = monitor.TenantScope,
         SubjectUserId = string.IsNullOrWhiteSpace(monitor.SubjectUserId)
             ? null
@@ -611,6 +619,8 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
     {
         Id = monitor.Id,
         ProviderMonitorId = monitor.ProviderMonitorId,
+        ScreeningSource = monitor.ScreeningSource,
+        ReferenceKind = monitor.ReferenceKind,
         TenantScope = monitor.TenantScope,
         SubjectUserId = string.IsNullOrWhiteSpace(monitor.SubjectUserId)
             ? null

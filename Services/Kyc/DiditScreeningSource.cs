@@ -210,6 +210,8 @@ public sealed class DiditScreeningSource(
         var row = NewResult(vendor, assessment, reference, monitor.LineageKey!, monitor.SubjectUserId, monitor.TenantId, monitor.QueryFullName,
             string.IsNullOrEmpty(monitor.QueryBirthdayTimeFrom) ? null : monitor.QueryBirthdayTimeFrom, monitor.Id, now);
         row.ProviderDecision = vendorVerdict;
+        // Belt and braces for any timestamp consumer; ordering itself is the store-assigned sequence.
+        if (lineage.FirstOrDefault() is { } latest && row.ScreenedAt <= latest.ScreenedAt) row.ScreenedAt = latest.ScreenedAt.AddTicks(1);
         var saved = await store.SaveResultAsync(row, ct);
         return saved.IsError ? AZOAResult<bool>.FailureWithCode(saved.Message, AzoaErrorCodes.DependencyUnavailable) : AZOAResult<bool>.Success(true);
     }

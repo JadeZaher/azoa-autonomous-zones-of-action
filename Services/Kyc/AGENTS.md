@@ -515,6 +515,27 @@ clock, so a vendor HIT written with a skewed clock after an operator Clear still
 seeded from `time::nano(screened_at)`. Lineage reads are newest-first with a cap of 1000; reaching the cap fails
 closed (`AML_LINEAGE_TOO_LONG`, gate shut, operator review).
 
+**Write atomicity.** `SurrealKycScreeningStore.SaveResultAsync` writes the row AND assigns its sequence in one
+transaction (BEGIN; evidence fence; UPSERT; LET previous max; UPDATE sequence; COMMIT), retrying when it loses the
+unique index; the row is never committed unsequenced. `Effective` fails closed (MANUAL_REVIEW) if a lineage mixes
+sequenced and unsequenced rows, so a row that somehow lacks its order can only close a gate. `sequence`,
+`screening_source`, `provider_reference`, `provider_decision` (and the monitor's `screening_source`,
+`reference_kind`) are mapped in both storage directions. Writers still bump `screened_at` past the newest row they
+read, as a fallback for timestamp consumers; no decision reads it.
+
+**Every reader of `kyc_screening_result`** (repo-wide grep, 2026-11-28):
+
+| reader | what it does now |
+| :-- | :-- |
+| `KycGateService.IsAmlClearAsync` | `KycAmlStreams.ReadAsync` -> `Effective` |
+| `KycControlPlaneManager` review queue, decide, decision response | `ReadAsync`; item `Decision` = effective, `LatestRowDecision` = raw newest |
+| `TenantCustodialAccountManager` AML projection | `ReadAsync` -> `Effective` |
+| `SurrealGovernanceStore.VoteAsync` (database-side guard) | reads the lineage in code, decides with `KycAmlStreams.FenceFor` (= `Effective`), then fences IN the transaction on the lineage head sequence and on "no unsequenced row"; any AML write after the evaluation (serialized by `KycEvidenceFence`) changes the head and aborts the vote, so the SurrealQL cannot drift from the rule |
+| `DiditScreeningSource` writer / dedupe | lineage read, `Ordered` |
+| `IdentomatScreeningService` follow-ups | writers only; their meaning is decided by readers above |
+| `KycIdentityErasureService` / retention sweep | tombstones query fields only; no decision |
+| `GetLatestResultAsync` / `GetResultsForUserAsync` | no production decision callers remain (tests only) |
+
 **Behaviour changes for existing Identomat lineages** (both conservative): an Identomat follow-up clear after an
 operator Deny no longer reopens the gate (MANUAL_REVIEW), and operator Clear -> follow-up HIT -> follow-up clear is
 MANUAL_REVIEW rather than clear (the operator never saw the HIT). RUNBOOK has the pre-deploy query. Writers dedupe: a vendor row is appended only when the vendor's
