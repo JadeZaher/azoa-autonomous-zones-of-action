@@ -51,7 +51,9 @@ public sealed class JsonlExceptionLogger : ILogger
 
         if (exception is not null)
         {
-            surrealStatement = exception.Data["SurrealStatement"] as string;
+            // Statement text can embed literal values, so it gets the Stripe value-pattern pass too.
+            var rawStatement = exception.Data["SurrealStatement"] as string;
+            surrealStatement = rawStatement is null ? null : RedactionFilter.RedactSecretValues(rawStatement);
             if (exception.Data["SurrealParams"] is IEnumerable<KeyValuePair<string, object?>> rawParams)
             {
                 surrealParams = RedactionFilter.Redact(rawParams, _options.RedactionKeys);
