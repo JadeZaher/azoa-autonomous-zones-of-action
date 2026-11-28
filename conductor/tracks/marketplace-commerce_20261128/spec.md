@@ -32,6 +32,7 @@ make fiat a unit rail.
 | O4 | Glitxz: soft-close timed auctions, card holds, group bids, notary ownership record, POD owner share (counsel first), Glitxz-only resale royalties, memberships | §10, §11 |
 | O5 | Sign-in via AZOA OIDC (other session); one KYC/KYB/AML provider per node (Identomat) | §12 |
 | O6 | Return URLs only for registered partner hosts | §9 |
+| O7 (2026-11-28, later) | Commerce tenants are provisioned dynamically (OverseasGenAI clients become business tenants after KYB, self-serve); a tenant may be administered by another tenant under a delegation grant designed elsewhere | §6a, §17 |
 
 ## 3. Grounding: what exists today
 
@@ -149,6 +150,19 @@ Policy fields (Aevani values shown; every unset value disables the dependent mon
 | `identity.affiliate` / `identity.seller` | `kyc_at_first_payout` / `kyb_at_approval` | |
 
 Policy write route is tenant-admin only, audited, and itself a security-reviewed path.
+
+## 6a. N tenants, onboarded self-serve
+
+Aevani and Glitxz are the first two tenants, not a fixed pair. Everything per tenant is **data, not
+deployment**: a commerce tenant is a `commerce_tenant` row created by a self-serve onboarding flow that
+requires the tenant's KYB to be approved (Identomat) first. Credentials (§7), webhook endpoints (§7),
+policy (§6), partner hosts (§9), money switches and launch-gate evidence (§13) are all rows keyed by
+`tenant_id`. **No per-tenant env variable, appsettings key or deploy** exists anywhere in this design; node
+config holds only node-wide limits (e.g. max tenants, the global commerce kill switch). Product-specific
+behaviour (auctions, POD, memberships) is enabled per tenant by `commerce_tenant.capabilities`, not by
+product name, so a new OverseasGenAI client tenant can switch on any subset. Gate state is per tenant
+(`commerce_tenant_gate` rows GC1-GC5 with evidence + who recorded it); one tenant going live never moves
+another. The architecture test also forbids tenant ids or product names as literals in `Services/Commerce`.
 
 ## 7. Per-tenant Stripe credentials and webhook routing
 
@@ -298,7 +312,16 @@ Storefront flow uses **hosted Stripe Checkout first** (no card data or Stripe.js
 SAQ A, reuses the creation fence and `expires_at` pin). Embedded Checkout (`ui_mode=embedded`) is a later
 option behind the same API (Phase 5) once partner-host CSP is designed.
 
-Routes (OIDC bearer from AZOA's provider; tenant from the token's audience/client, never a body field):
+**Acting principal and tenant are separate inputs.** Every command resolves `actor` (the authenticated
+principal: user, tenant service client, or a delegate tenant's principal) and `tenant` (the tenant acted
+for, from the route `/api/commerce/tenants/{tenantId}/...` for admin routes, or from the storefront
+client's registration for buyer routes) independently, then authorises the pair: own-tenant role, or a
+delegation grant (designed elsewhere; consumed through one `ICommerceActingAuthority` seam). Every
+ledger-affecting command writes `acted_by` (principal id + kind), `acting_for_tenant_id`, `via_grant_id`
+(null when not delegated) and `request_key` onto the command's durable row and every
+`commerce_ledger_event` it produces, so "who acted, for which tenant" is answerable from the ledger alone.
+
+Routes (OIDC bearer from AZOA's provider; tenant never a body field):
 - `POST /api/commerce/orders` (cart: product refs + qty; prices come from the tenant catalog adapter,
   never from the client) -> order + `request_key`.
 - `POST /api/commerce/orders/{id}/checkout` -> `{ url, expiresAt }`; `success_url`/`cancel_url` must
@@ -405,6 +428,27 @@ supply: tax registrations, product tax codes, and whether it is a marketplace fa
   moves before securities counsel (§10.6). Group ownership records likewise.
 - **Affiliate/seller tax reporting (1099-K/1099-NEC):** tenant responsibility via Stripe Connect tax
   reporting; flagged for the tenant onboarding checklist.
+
+## 17. Delegated administration
+
+Delegation itself (grant model, issuance, revocation, scoping) is designed elsewhere; this track only
+consumes it. A delegate (e.g. OverseasGenAI administering a client tenant) may create and manage the
+tenant's commerce workflows — catalog references, orders, fulfilment marks, refunds within policy,
+refund allocation, building payout batches, drafting policy versions — always recorded with
+`via_grant_id`. A delegate may **never do these alone**; each needs a step-up approval by a principal of
+the tenant itself (`IStepUpGuard` with the tenant's own subject), whatever the grant says:
+
+| Action | `actionKind` |
+|---|---|
+| Change a payee's payout account (connected account / bank) | `commerce.payee_account.change` |
+| Register, rotate or revoke the tenant's Stripe credentials or webhook endpoints | `commerce.stripe_credential.change` |
+| Approve a payout batch | `payout.batch.approve` |
+| Add a payee (seller, artist, owner, affiliate) | `commerce.payee.add` |
+| Activate a policy version or flip a money switch / launch gate | `commerce.policy.activate` |
+
+A delegate's draft of any of these is stored as `awaiting_tenant_approval` and expires; nothing moves money
+until the tenant approves. Tests: delegate alone is refused on each row above; delegate + tenant step-up
+succeeds and records both principals.
 
 ## 16. Out of scope (see also `plan.md` §What is deliberately not in this track)
 Managed fractional custody; non-USD; secondary-market trading of ownership shares; tax computation;

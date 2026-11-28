@@ -270,7 +270,8 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
   tenant-scoped webhook endpoints. This is a second, separate **goods rail** (`Services/Commerce/**`,
   `/api/commerce/*`): it never mints, redeems or moves platform units, so the unit rail's real-value gates
   (Blockchain mode, D27/D36 custody) neither block it nor can be bypassed through it; goods have their own
-  launch gates GC1-GC5. D43 and D44 still bind. Track:
+  launch gates GC1-GC5. Tenants are provisioned dynamically (self-serve after KYB), with no per-tenant
+  deploy or env variable. D43 and D44 still bind. Track:
   [marketplace-commerce_20261128](tracks/marketplace-commerce_20261128/spec.md).
 - **D46** — KYC is uniform: full document KYC plus a provisioned custodial wallet.
 - **D13/D15** — amounts carry currency (no `ulong`); USD only for now.

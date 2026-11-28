@@ -26,7 +26,10 @@ Tasks
 - [ ] Ship/deliver routes; release worker (`release_at`); `ICommerceBalanceReader` v1.
 - [ ] Single-payee payout instruction (batch of one, approval via `IStepUpGuard`, float check) with find-first + `azoa-cx-po-<id>`.
 - [ ] Full refund via AZOA: before release -> `reversed`; after payout -> nettable `debt`.
-- [ ] Architecture tests: rail separation (spec §13) and one-reader.
+- [ ] Architecture tests: rail separation (spec §13), one-reader, and no tenant ids/product names as literals.
+- [ ] Self-serve tenant onboarding (KYB-approved precondition), all tenant state as rows (spec §6a); `acted_by` / `acting_for_tenant_id` / `via_grant_id` on every command and ledger event; `ICommerceActingAuthority` seam with own-tenant-only implementation (delegation plugs in later) and the spec §17 never-alone list enforced.
+
+Flow tests (added): two tenants onboarded at runtime with no config change each complete the slice independently; a delegate alone is refused on every §17 action.
 
 Flow tests: happy path paid->accrued->released->transferred (balances at each step); crash after Stripe transfer create before DB write -> resume adopts, one transfer; duplicate and out-of-order webhooks; cross-tenant event rejected; refund before and after payout; switch off / reserve unset -> nothing sent; sentinel key never logged.
 Review: `/security-review` + `/code-review high` (money correctness).
@@ -86,7 +89,11 @@ Total rough size: ~57 engineering days.
 3. **Dispute fee bearer** (Aevani policy is silent). Options: (a) tenant; (b) seller(s) by allocation share; (c) seller only when the dispute is lost for non-delivery. **Recommend (c).**
 4. **POD owner share before securities counsel.** Options: (a) not computed at all, artist + platform only; (b) computed and escrowed as a ledger liability, not paid; (c) paid to the artist. **Recommend (a)** — no liability accrues before counsel.
 5. **Tax source.** Options: (a) Stripe Tax `automatic_tax` on the tenant's Checkout Session; (b) tenant supplies tax amounts per order; (c) both, per tenant. **Recommend (a)** for both tenants.
-6. **Glitxz payout approval.** Options: (a) same as Aevani (every batch manual with step-up); (b) auto-send under a threshold; (c) per-artist auto. **Recommend (a)** until three months of clean reconciliation.
+6. **Delegate refunds** (a delegate tenant such as OverseasGenAI issuing refunds for a client tenant). Options: (a) delegates may refund within policy alone; (b) alone up to a per-grant amount cap, above it tenant step-up; (c) never alone. **Recommend (b)** with the cap unset = (c).
+
+Stated default (formerly an open question): every tenant, Glitxz and new tenants included, starts with
+Aevani's payout approval rule (every batch manual with step-up, threshold 0); a tenant may relax it only
+through a policy version activated by the tenant itself.
 
 ## What is deliberately not in this track
 
