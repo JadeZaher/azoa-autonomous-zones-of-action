@@ -34,6 +34,26 @@ state and must not present simulated verification as production KYC.
 
 ---
 
+## Sign in with AZOA (`azoa-sdk/auth`, `/auth/react`, `/auth/node`)
+
+OIDC relying-party kit for the AZOA provider: authorization code + PKCE (S256), ES256 ID tokens, WebCrypto only (no new dependency).
+
+```ts
+import { createAzoaOidcClient } from "azoa-sdk/auth";
+const client = createAzoaOidcClient({ issuer, clientId, redirectUri });
+location.assign(await client.startSignIn());          // the host navigates
+const { claims, accessToken } = await client.handleCallback(location.href); // on the redirect URI
+```
+
+- **Identity key is `claims.iss` + `claims.sub`.** `sub` is pairwise per site. **Never link or merge accounts by `email`.** It appears only when AZOA has proven the mailbox, and a verified email is not an identity.
+- `claims.azoa_id` (cross-site AZOA id) is present only with scope `azoa` and either a first-party client or the person's per-site consent. Absence is normal, never an error.
+- Each callback `state` is accepted once; `nonce`, `at_hash`, `iss`, `aud`, `azp`, `exp` are checked; only `ES256` is accepted, and the JWKS is refetched once for an unknown `kid`.
+- Elements: `defineAzoaElements()` registers `<azoa-sign-in issuer client-id redirect-uri prompt label auto-redirect>` (fires cancelable `azoa-redirect {url}`) and `<azoa-approve request-id status-url poll-interval>` (polls your backend's status route; fires `azoa-approval-decided`). Neither contains an input; they never collect credentials.
+- React (`azoa-sdk/auth/react`): `<AzoaAuthProvider client>`, `useAzoaAuth()`, `<SignInButton>`, `<ApproveRequest>`; `slots` and `messages` override the markup and copy, `onRedirect` receives URLs.
+- Node (`azoa-sdk/auth/node`): `verifyAzoaToken(token, { issuer, audience })` (audience is `{issuer}/connect/userinfo`), `azoaAuthMiddleware(options)` (Express/Connect shaped; sets `req.azoa`), `verifyAzoaWebhook(jwt, { issuer, audience: clientId })` for step-up webhooks.
+
+---
+
 ## Money UI (`azoa-sdk/money`, `azoa-sdk/react`)
 
 Host apps render AZOA's add-funds, cash-out, KYC and consent UI without holding a credential in the
