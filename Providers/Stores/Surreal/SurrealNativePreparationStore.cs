@@ -14,19 +14,22 @@ public sealed class SurrealNativePreparationStore(ISurrealExecutor executor) : I
         => executor.QuerySingleAsync<NativePreparation>(SurrealQuery<NativePreparation>.Key(id), ct);
 
     /// <inheritdoc/>
-    public async Task<NativePreparation> ClaimAsync(NativePreparation candidate, CancellationToken ct = default)
-    {
-        try
+    public Task<NativePreparation> ClaimAsync(NativePreparation candidate, CancellationToken ct = default)
+        => SurrealWriteConflictRetry.ExecuteAsync(async attempt =>
         {
-            var response = await executor.ExecuteAsync(SurrealWriter.Create(candidate), ct);
-            response.EnsureAllOk();
-            return response.GetValues<NativePreparation>(0).Single();
-        }
-        catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message))
-        {
-            return await GetAsync(candidate.Id, ct) ?? throw new InvalidOperationException("Native preparation claim disappeared.");
-        }
-    }
+            // After a write conflict the winner may already have committed: re-read before creating again.
+            if (attempt > 0 && await GetAsync(candidate.Id, ct) is { } existing) return existing;
+            try
+            {
+                var response = await executor.ExecuteAsync(SurrealWriter.Create(candidate), ct);
+                response.EnsureAllOk();
+                return response.GetValues<NativePreparation>(0).Single();
+            }
+            catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message))
+            {
+                return await GetAsync(candidate.Id, ct) ?? throw new InvalidOperationException("Native preparation claim disappeared.");
+            }
+        }, ct);
 
     /// <inheritdoc/>
     public async Task<NativePreparation> SavePreparedAsync(string id, string intentHash, string preparedJson, CancellationToken ct = default)
