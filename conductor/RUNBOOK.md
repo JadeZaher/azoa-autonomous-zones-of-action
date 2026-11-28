@@ -263,7 +263,20 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
 **Standing decisions from the prior runbook that still bind** (full text: `git show 0522fdf:conductor/RUNBOOK.md`):
 - **D8** — Identomat callback is an untrusted trigger; `/result/` is the only authority.
 - **D23/D24/D25** — person-key uniqueness per tenant by default; AML screening ships with KYC; `KycIdentity` has retention + erasure.
-- **D43/D45** — AZOA owns the Stripe rail (fiat is first-class, no sidecar). **D44** — token-native, chain-first; fiat is only on/off-ramp.
+- **D43/D45** — AZOA owns the Stripe rail (fiat is first-class, no sidecar). **D44** — token-native, chain-first; fiat is only on/off-ramp. *D45's "on/off-ramp only, not project checkout" scope is superseded by D56.*
+- **D56 (2026-11-28, owner) — supersedes D45.** AZOA runs marketplace commerce for its tenant products,
+  checkout included (Aevani goods store; Glitxz auctions, memberships, print-on-demand). Each tenant keeps
+  its own Stripe account as merchant of record; AZOA acts on it with tenant-scoped restricted keys and
+  tenant-scoped webhook endpoints. This is a second, separate **goods rail** (`Services/Commerce/**`,
+  `/api/commerce/*`): it never mints, redeems or moves platform units, so the unit rail's real-value gates
+  (Blockchain mode, D27/D36 custody) neither block it nor can be bypassed through it; goods have their own
+  launch gates GC1-GC5. Tenants are provisioned dynamically (self-serve after KYB), with no per-tenant
+  deploy or env variable. D43 and D44 still bind. Track:
+  [marketplace-commerce_20261128](tracks/marketplace-commerce_20261128/spec.md).
+  *Considered and not chosen:* a narrower option where AZOA provides per-tenant Stripe credentials, the
+  webhook inbox, identity/KYB/AML and step-up as services while Aevani and Glitxz keep their own ledgers
+  (about 30 days, less migration risk). It was set aside because it leaves two ledgers to maintain and gives
+  new OverseasGenAI tenants nothing until a full commerce rail exists; O1 chose the single AZOA ledger.
 - **D46** — KYC is uniform: full document KYC plus a provisioned custodial wallet.
 - **D13/D15** — amounts carry currency (no `ulong`); USD only for now.
 - **D22** — the bridge is generic over capability and protocol.
