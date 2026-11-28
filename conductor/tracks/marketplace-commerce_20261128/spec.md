@@ -47,6 +47,7 @@ memberships and delegated administration beyond the acting-authority seam move t
 | O15 | Key custody v1: separate versioned KEK in a sealed Railway variable behind `IKeyWrapper`; move to a cloud key vault when the first tenant reaches `established` | §8.1 |
 | O16 | Lots: 96 h continuous-hold by default, at most 6 h total soft-close extension; longer lots (up to 7 days) opt-in per tenant via the re-authorisation path | §12.1, §12.4 |
 | O17 (revised) | Countered dispute fee follows the received-fee rule: seller carries it when the dispute is lost for non-delivery, otherwise the tenant; Stripe returns it on a win. "Sellers own the dispute" | §9.4 |
+| O18 | Lost dispute, any reason: both Stripe fees (received, countered) become the seller's debt, split by seller share; won: tenant keeps the non-returnable received fee, Stripe returns the countered fee; fees sit on the tenant loss account while open. Node operator: Escherbridge | §9.4, §10.4 |
 
 ## 3. Grounding: what exists today, and what does not
 
@@ -198,8 +199,8 @@ never rewrites past orders.
 | `affiliate.rate_bps`, `base`, `attribution_days` | 250, `item_price`, 60 | |
 | `affiliate.exclude_self_purchase`, `exclude_own_products`, `restore_on_dispute_won` | true, true, true | |
 | `clawback_after_payout` | `net_later_batches` | never invoiced |
-| `dispute_fee_bearer` | `tenant_except_non_delivery_loss` (O10, O17) |
-| `dispute.evidence_deadline_hours` | 96 | seller evidence due to the tenant; must end before Stripe's response deadline | countered fee: same rule (O17) |
+| `dispute_fee_bearer` | `seller_on_any_loss` (O10, O17, O18) |
+| `dispute.evidence_deadline_hours` | 96 | seller evidence due to the tenant; must end before Stripe's response deadline | both fees to seller(s) on any loss (O18) |
 | `debt_writeoff_after_days` | 180 | values >180 do not delay Stripe's own collection |
 | `payout.affiliate_minimum_minor` | 5000 | |
 | `payout.approval_threshold_minor` / `step_up_required` | 0 / true | every batch needs approval (stated default for all tenants) |
@@ -442,11 +443,11 @@ small orders: allocation sum == charge, residual only to the tenant, commission 
   Stripe account holder that submits** the evidence (AZOA never submits on a seller's behalf directly).
 - Countering incurs Stripe's separate countered fee (disputes after 2025-06-17): charged to the tenant's
   loss account when incurred; returned by Stripe on a win -> `fee_credited`.
-- `closed` **lost** with reason `product_not_received`: payee-scope `dispute_fee` debts move **both** the
-  received and the countered fee to the seller(s) of the disputed lines per allocation share (O10, O17).
-  Other lost reasons: the tenant keeps both fees (open owner question, plan.md).
+- `closed` **lost**, for **any** reason (O18): payee-scope `dispute_fee` debts move **both** the received
+  and the countered fee from the tenant's loss account to the seller(s) of the disputed lines, by each
+  seller's allocation share. Fees sit on the tenant's loss account only while the dispute is open.
 - `closed` **won**: `*_credited` rows naming each clawback row + `commission_restored`. The received fee is
-  not returned by Stripe and stays with whoever bears it.
+  not returned by Stripe and stays with the **tenant** as its own cost; Stripe returns the countered fee.
 - **Lost is not terminal:** a later `won` (re-fetch shows status change) applies credits once
   (`outcome_seq` monotone), including crediting a seller `dispute_fee` debt.
 - Out-of-order events: re-fetch, apply current state once.
@@ -572,7 +573,7 @@ tenant's own principal can do it.
 
 Grant schema: canonical in the managed-tenant-delegation track spec §5 (AZOA PR #19); this track consumes it
 and defines no grant fields of its own. Owner decisions from that track, binding here: the node is operated by
-an entity separate from OverseasGenAI; in v1 a managing tenant may run **only ordinary payments and refunds
+an entity separate from OverseasGenAI — the named node operator is **Escherbridge**; in v1 a managing tenant may run **only ordinary payments and refunds
 to client-approved payees**; caps apply per approved workflow and per client grant (the lower wins), plus a
 **node-set daily ceiling per manager tenant** that neither the manager nor the client can raise.
 

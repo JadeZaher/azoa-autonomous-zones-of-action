@@ -107,7 +107,7 @@ Review: security + `/code-review high`. Gate: PASS. Partition: P1.
 
 ## Phase 2 — Disputes, fees, debt reservation · ~10 days
 Tasks: dispute ingestion keyed on funds withdrawn (inquiries no reversal); fee timing (tenant at withdrawal;
-seller at lost/`product_not_received` for both received and countered fee; countered fee credited on win; seller notified at once and evidence collected through the tenant by the policy deadline); lost -> won; refunds
+both received and countered fee moved to seller(s) by share at closed-lost for any reason (O18); countered fee credited on win; seller notified at once and evidence collected through the tenant by the policy deadline); lost -> won; refunds
 refused while disputed; debt reservation protocol (spec §9.7); write-off + suspension; integrity reconciler;
 dispute evidence (verify file-upload permission name).
 Flow tests: lost before/after payout; won after loss; closed-before-created; reversal interleaved with a
@@ -178,11 +178,8 @@ Answered 2026-11-28 and recorded as spec §2 O15 (key custody: sealed-variable K
 vault at the first `established` tenant), O16 (96 h lots, ≤ 6 h extension, longer lots opt-in via
 re-authorisation — Phase 6 keeps the re-auth work) and O17 (countered fee follows the received-fee rule; sellers own the dispute).
 
-1. **Fees on other lost reasons** — does "sellers own the dispute" also mean the seller carries both fees
-   when a dispute is lost for reasons other than non-delivery (e.g. `product_unacceptable`, not as
-   described)? Options: (a) yes, seller carries both fees for any lost reason tied to their goods
-   (recommended; matches seller ownership); (b) no, non-delivery only, tenant carries the rest (current spec
-   text). Note: this would amend O10.
+O18 (2026-11-28): on any lost dispute both fees become the seller(s)' debt by share; on a win the tenant
+keeps the received fee and Stripe returns the countered fee. No open questions remain.
 
 Stated default: every tenant starts with every batch manual with step-up (threshold 0).
 
