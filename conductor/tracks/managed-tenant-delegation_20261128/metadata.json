@@ -1,0 +1,58 @@
+{
+  "id": "managed-tenant-delegation_20261128",
+  "description": "A manager tenant (first: OverseasGenAI) acts for client business tenants under an explicit, revocable, 90-day ManagerGrant checked by one resolver per request; client-approved workflows run within client-set per-payment/per-day caps and payee allow-lists enforced in the value handlers at fire time; no free-standing value:execute. Stage 1 (close the authority gaps + architecture test) has no dependencies. First draft for an adversarial design sweep.",
+  "type": "feature",
+  "created_at": "2026-11-28T00:00:00Z",
+  "status": "pending",
+  "horizon": "alpha",
+  "phase": "Draft spec and plan; awaiting adversarial design sweep. Nothing started.",
+  "depends_on": [
+    "azoa-authenticator:identity-tenancy (registered-client authorize flow, tenant device step-up, RFC 8693 act) - stages 2-5",
+    "marketplace-commerce_20261128 (ICommerceActingAuthority seam, never-alone list) - stages 3-5"
+  ],
+  "blocks": [],
+  "related": ["tenant-consent-delegation", "user-dapp-rbac", "tenant-economic-workflow-ai_20261018"],
+  "cross_links": {
+    "ogai_track": "overseasgenai (Gitea) conductor/tracks/venture-deployment-engine_20261128, branch docs/venture-deployment-engine"
+  },
+  "partitions": {
+    "computed_at": "2026-11-28T00:00:00Z",
+    "computed_at_commit": "1e16598f",
+    "confidence": "hypothesis",
+    "note": "Stage 1 paths verified to exist at 1e16598f by git ls-files; new files marked future. Program.cs is integrator-owned. Stages 2-5 depend on unwritten seams and are confidence none.",
+    "slices": [
+      {
+        "id": "stage-1-resolver",
+        "owns": [
+          "Helpers/TenantAuthority.cs",
+          { "path": "Services/Authority/TenantAuthorityResolver.cs", "status": "future" },
+          "Controllers/FiatCheckoutController.cs",
+          "Controllers/FiatPayoutController.cs",
+          "Controllers/ProjectTreasuryTenantController.cs",
+          "Controllers/TenantPriceScheduleController.cs",
+          "Services/Fiat/OffRamp/TenantPayoutBalanceController.cs"
+        ]
+      },
+      {
+        "id": "stage-1-kyb-handlers",
+        "owns": [
+          "Services/Actions/Handlers/TransferNodeHandler.cs",
+          "Services/Actions/Handlers/SwapNodeHandler.cs",
+          "Services/Actions/Handlers/HoldNodeHandler.cs"
+        ]
+      },
+      {
+        "id": "stage-1-architecture-test",
+        "owns": [
+          { "path": "tests/AZOA.WebAPI.Tests/Architecture/TenantAuthorityResolverBoundaryTests.cs", "status": "future" },
+          { "path": "tests/AZOA.WebAPI.Tests/Architecture/Inventories/TenantProvisionConsentBindings.json", "status": "future" }
+        ]
+      },
+      { "id": "integrator", "owns": ["Program.cs"] },
+      { "id": "stage-2", "confidence": "none" },
+      { "id": "stage-3", "confidence": "none" },
+      { "id": "stage-4", "confidence": "none" },
+      { "id": "stage-5", "confidence": "none" }
+    ]
+  }
+}
