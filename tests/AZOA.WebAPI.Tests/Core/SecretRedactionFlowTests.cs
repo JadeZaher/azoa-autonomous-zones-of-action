@@ -8,7 +8,7 @@ namespace AZOA.WebAPI.Tests.Core;
 public sealed class SecretRedactionFlowTests
 {
     // Assembled at runtime so the repo never contains a literal that secret scanners flag.
-    private static readonly string Sentinel = "rk_" + "test_SENTINEL51abc";
+    private static readonly string Sentinel = "rk_" + "test_SENTINEL51abcDEF4567890";
 
     [Fact]
     public async Task SecretRedaction_StripeKeyInMessageStatementAndParams_NeverReachesJsonl()
@@ -77,11 +77,19 @@ public sealed class SecretRedactionFlowTests
     [InlineData("key:{0}", "key:[REDACTED]")]
     [InlineData("\"{0}\"", "\"[REDACTED]\"")]
     [InlineData("/v1/{0}/charge", "/v1/[REDACTED]/charge")]
+    [InlineData("key%3D{0}", "key%3D[REDACTED]")]
+    [InlineData("a%20{0}", "a%20[REDACTED]")]
+    [InlineData("line\n{0}", "line\n[REDACTED]")]
+    [InlineData("line\\n{0}", "line\\n[REDACTED]")]
+    [InlineData("a {0}", "a [REDACTED]")]
+    [InlineData("token{0}", "token[REDACTED]")]
+    [InlineData("{0}-and-more_text", "[REDACTED]-and-more_text")]
     [InlineData("{{\"auth\":\"{0}\",\"id\":\"task_test_retry\"}}", "{\"auth\":\"[REDACTED]\",\"id\":\"task_test_retry\"}")]
     public void SecretRedaction_RealKeyShapesAreRedactedAtEveryBoundary(string template, string expected)
     {
         RedactionFilter.RedactSecretValues(string.Format(template, Sentinel)).Should().Be(expected);
-        RedactionFilter.RedactSecretValues(string.Format(template, "whsec_" + "SENTINEL51abc")).Should().Be(expected);
+        // whsec bodies are base64-ish ('/', '+', '=' belong to the body), so a following '/' is over-redacted by design; the secret itself must never survive.
+        RedactionFilter.RedactSecretValues(string.Format(template, "whsec_" + "SENTINEL51abcDEF4567890")).Should().NotContain("SENTINEL51").And.Contain("[REDACTED]");
         RedactionFilter.RedactJson(string.Format(template, Sentinel), []).Should().Be(expected);
     }
 

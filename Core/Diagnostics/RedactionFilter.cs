@@ -34,9 +34,10 @@ public static partial class RedactionFilter
         return StripeSecretValue().Replace(text, Replacement);
     }
 
-    // Value-pattern rule: the prefix is the signal, so it applies whatever the key is named; the lookbehind keeps
-    // ordinary words that merely end in "sk"/"rk" (task_test_x, risk_live_x) intact.
-    [GeneratedRegex("(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+|whsec_[A-Za-z0-9_]+)", RegexOptions.CultureInvariant)]
+    // Value-pattern rule: the prefix plus a long alphanumeric body is the signal, whatever the key is named and whatever
+    // precedes it (no left boundary: escapes like %3D, %20 or a backslash-n end in an alphanumeric and would hide one). Real Stripe
+    // secrets have 24+ body characters with no underscore; ordinary words (task_test_retry) have short or underscored tails.
+    [GeneratedRegex("(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{16,}", RegexOptions.CultureInvariant)]
     private static partial Regex StripeSecretValue();
 
     private static object? RedactSecretsInValue(object? value) => value switch
