@@ -21,12 +21,13 @@ public interface IKycScreeningStore
         CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the latest exact user/tenant result, restricted to lineage when supplied; gates require lineage.
+    /// Saves only while the lineage head is still <paramref name="expectedLineageHead"/> (optimistic concurrency for
+    /// operator decisions); a moved head fails with <c>AML_LINEAGE_CHANGED</c> inside the write transaction.
     /// </summary>
-    Task<AZOAResult<KycScreeningResult>> GetLatestResultAsync(
-        Guid userId,
-        Guid? tenantId,
-        CancellationToken ct = default, string? lineageKey = null);
+    Task<AZOAResult<KycScreeningResult>> SaveResultIfLineageHeadAsync(
+        KycScreeningResult result,
+        long expectedLineageHead,
+        CancellationToken ct = default);
 
     /// <summary>Every result of one exact user/tenant lineage, oldest first (both verdict streams; Services/Kyc/AGENTS.md §aml-streams).</summary>
     Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetLineageResultsAsync(

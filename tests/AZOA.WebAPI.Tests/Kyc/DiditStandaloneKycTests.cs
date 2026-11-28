@@ -739,6 +739,126 @@ public sealed class DiditStandaloneKycTests
         head.Should().Be(lineage.Max(row => row.Sequence));
     }
 
+    [Fact]
+    public async Task OperatorDecision_OverAHitThatLandedAfterTheRead_IsRefused()
+    {
+        using var node = new Node();
+        await node.Approve(amlStatus: "In Review");
+        var review = node.Latest;
+        node.Screening.BeforeNextSave = () => node.Screening.SaveResultAsync(new KycScreeningResult { Id = "racing-hit",
+            SubjectUserId = review.SubjectUserId, LineageKey = review.LineageKey, Decision = KycScreeningDecision.HIT,
+            PolicyVersion = DiditScreeningSource.PolicyVersion, ScreeningSource = "didit", ScreenedAt = DateTimeOffset.UtcNow }).GetAwaiter().GetResult();
+
+        var cleared = await node.Decide(AmlManualReviewDecisionRequest.Clear);
+
+        cleared.IsError.Should().BeTrue("the operator never saw the HIT");
+        node.Screening.SavedResults.Should().NotContain(row => row.PolicyVersion == KycAmlStreams.OperatorPolicyVersion);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RepeatedDiditAmlDecline_OverAnOperatorClear_SuspendsRatherThanTrustingTheClear()
+    {
+        using var node = new Node();
+        await node.Approve(amlStatus: "Declined");
+        (await node.Decide(AmlManualReviewDecisionRequest.Clear)).IsError.Should().BeFalse();
+        node.Http.Enqueue(_ => node.Decision("Declined", amlStatus: "Declined"));
+
+        await node.Deliver(node.Webhook("evt-repeat-decline", "Declined"));
+
+        node.Submission.Status.Should().Be(KycStatus.IN_REVIEW, "an AML clear cannot overrule a provider that declined the whole session");
+        node.Submission.SuspensionReason.Should().Be("provider-declined-aml-unapplied");
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MonitorWithoutASubject_IsNotAppliedEvidence()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Screening.SavedMonitors.Single().SubjectUserId = "not-a-guid";
+        var source = new DiditScreeningSource(node.Didit, node.Screening, Mock.Of<IKycTenantQuota>(), Options.Create(node.Settings));
+
+        var applied = await source.ApplyAsync(node.RemoteId, new HostedSessionAmlEvidence { Source = "didit", ProviderReference = node.RemoteId,
+            ScreeningsJson = "[{\"status\":\"Declined\",\"total_hits\":1}]" });
+
+        applied.IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Restore_NeverLengthensTheApproval()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision("In Review"));
+        await node.Deliver(node.Webhook("evt-suspend", "In Review"));
+        var shortened = DateTimeOffset.UtcNow.AddDays(10);
+        node.Submission.ExpiresAt = shortened;
+        node.Http.Enqueue(_ => node.Decision("Approved"));
+
+        await node.Deliver(node.Webhook("evt-restore", "Approved"));
+
+        node.Submission.Status.Should().Be(KycStatus.APPROVED);
+        node.Submission.ExpiresAt.Should().Be(shortened, "the document is valid for 100 days but the original approval ended sooner");
+    }
+
+    [Fact]
+    public async Task Restore_WithOnlyANameDifference_StaysSuspendedForOperatorReview()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision("In Review"));
+        await node.Deliver(node.Webhook("evt-suspend", "In Review"));
+        node.BoundSubject = KycIdentityMatch.NameMismatch;
+        node.Http.Enqueue(_ => node.Decision("Approved"));
+
+        await node.Deliver(node.Webhook("evt-restore", "Approved"));
+
+        node.Submission.Status.Should().Be(KycStatus.IN_REVIEW);
+        node.Submission.SuspensionReason.Should().Be("provider-name-mismatch-review");
+    }
+
+    [Theory]
+    [InlineData("Müller", "MUELLER", true)]
+    [InlineData("Müller", "Muller", true)]
+    [InlineData("José", "JOSE", true)]
+    [InlineData("Anne-Marie", "ANNE  MARIE", true)]
+    [InlineData("Straße", "STRASSE", true)]
+    [InlineData("Łukasz", "LUKASZ", true)]
+    [InlineData("Øster", "OSTER", true)]
+    [InlineData("Smith", "Smyth", false)]
+    [InlineData("Anna", "Hanna", false)]
+    [InlineData("", "ANNA", false)]
+    public void NamesCompareAcrossVendorSpellings(string stored, string verified, bool same)
+        => KycNameMatching.SameName(stored, verified).Should().Be(same);
+
+    [Theory]
+    [InlineData("1980-01-01", "1980-01-01", true)]
+    [InlineData("1980-01-01", " 1980-01-01 ", true)]
+    [InlineData("1980-01-01", "1980-01-02", false)]
+    [InlineData("1980-01-01", "01/01/1980", false)]
+    public void BirthdaysCompareAsDates(string stored, string verified, bool same)
+        => KycNameMatching.SameBirthday(stored, verified).Should().Be(same);
+
+    [Fact]
+    public async Task ObjectValuedFailingFeature_MeansTheDeclineIsNotAmlOnly()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ =>
+        {
+            var response = node.Decision("Declined", amlStatus: "Declined");
+            var body = JsonDocument.Parse(response.Content.ReadAsStringAsync().Result).RootElement;
+            var map = JsonSerializer.Deserialize<Dictionary<string, object?>>(body.GetRawText())!;
+            map["database_validation"] = new { status = "Declined" };
+            return node.Json(map);
+        });
+
+        await node.Deliver(node.Webhook("evt-decline", "Declined"));
+
+        node.Submission.Status.Should().Be(KycStatus.REJECTED, "an unknown failing check means the cause is unknown: revoke");
+    }
+
     private sealed class SkewedClock(TimeSpan skew) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.Add(skew);
@@ -832,6 +952,7 @@ public sealed class DiditStandaloneKycTests
         private readonly Mock<IKycStore> _kyc = new();
         public Guid Operator { get; } = AZOA.WebAPI.Services.Admin.NodeOperatorIdentity.UserId;
         public bool BoundSubjectMatches { get; set; } = true;
+        public KycIdentityMatch? BoundSubject { get; set; }
         private readonly HttpClient _client;
         private readonly Dictionary<string, HostedProviderCallback> _receipts = [];
         private HostedProviderAttempt? _attempt;
@@ -902,7 +1023,7 @@ public sealed class DiditStandaloneKycTests
                 });
             Binding.Setup(binding => binding.MatchesBoundIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(),
                     It.IsAny<HostedSessionSubjectAttributes>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => AZOAResult<bool>.Success(BoundSubjectMatches));
+                .ReturnsAsync(() => AZOAResult<KycIdentityMatch>.Success(BoundSubject ?? (BoundSubjectMatches ? KycIdentityMatch.SamePerson : KycIdentityMatch.DifferentPerson)));
             Binding.Setup(binding => binding.BindHostedAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<KycProvider>(), It.IsAny<string>(),
                     It.IsAny<HostedSessionSubjectAttributes>(), It.IsAny<KycSubmission>(), It.IsAny<HostedSession>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<KycIdentity>.Success(new KycIdentity { Id = "binding-1" }));

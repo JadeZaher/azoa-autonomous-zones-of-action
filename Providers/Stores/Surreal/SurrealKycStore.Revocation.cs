@@ -29,8 +29,10 @@ public sealed partial class SurrealKycStore : IKycHostedRevocationStore
         KycSubmission expected, DateTimeOffset now, string reason, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        if (expected.Status != KycStatus.APPROVED) return Task.FromResult(AZOAResult<KycSubmission>.Success(null!));
-        var mutation = Bound(expected).Set(row => row.Status, KycStatus.IN_REVIEW).Set(row => row.SuspendedAt, (DateTimeOffset?)now)
+        // From APPROVED, or re-reasoned while already vendor-suspended (expiry untouched either way: restore reuses it).
+        if (expected.Status != KycStatus.APPROVED && expected is not { Status: KycStatus.IN_REVIEW, SuspendedAt: not null })
+            return Task.FromResult(AZOAResult<KycSubmission>.Success(null!));
+        var mutation = Bound(expected).Set(row => row.Status, KycStatus.IN_REVIEW).Set(row => row.SuspendedAt, (DateTimeOffset?)(expected.SuspendedAt ?? now))
             .Set(row => row.SuspensionReason, reason).Set(row => row.ModifiedDate, (DateTimeOffset?)now);
         return ExecuteTransitionAsync(expected, mutation, ct);
     }

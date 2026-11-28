@@ -70,7 +70,10 @@ public sealed partial class SurrealGovernanceTests
         await ShouldBeAllOrNothing(refused, receipt);
         (await _store.VoteAsync(_proposal, Claim("no"), _approval, _identity, await Command(_voter), default)).IsError
             .Should().BeTrue("membership ended with the revocation, whichever transaction committed first");
-        (await _store.DecisionsAsync(_proposal, default)).Should().OnlyContain(decision => decision.DecisionOption == "yes");
+        // Either serial order is legal: the vote won (one "yes") or the revocation won (nothing recorded).
+        var decisions = await _store.DecisionsAsync(_proposal, default);
+        if (refused) decisions.Should().BeEmpty();
+        else decisions.Should().ContainSingle().Which.DecisionOption.Should().Be("yes");
     }
 
     [Fact]

@@ -71,7 +71,7 @@
   },
   {
     "store": "IKycScreeningStore",
-    "method": "GetLatestResultAsync",
+    "method": "SaveResultIfLineageHeadAsync",
     "tenantCheck": "tenant_scope column; already-exists never returns another tenant's row"
   },
   {

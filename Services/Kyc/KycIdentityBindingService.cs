@@ -18,10 +18,10 @@ namespace AZOA.WebAPI.Services.Kyc;
 /// </summary>
 public interface IKycIdentityBindingService
 {
-    /// <summary>True when the verified attributes name the person already bound to this user (any key recipe, same name and birth date).</summary>
-    Task<AZOAResult<bool>> MatchesBoundIdentityAsync(Guid userId, Guid? tenantId, HostedSessionSubjectAttributes attributes,
+    /// <summary>Whether the verified attributes name the person already bound to this user (any key recipe); see AGENTS.md §restore-identity.</summary>
+    Task<AZOAResult<KycIdentityMatch>> MatchesBoundIdentityAsync(Guid userId, Guid? tenantId, HostedSessionSubjectAttributes attributes,
         CancellationToken ct = default)
-        => Task.FromResult(AZOAResult<bool>.Failure("This binding service cannot compare identities."));
+        => Task.FromResult(AZOAResult<KycIdentityMatch>.Failure("This binding service cannot compare identities."));
 
     /// <summary>
     /// Derives the scope-salted person key and binds the user to it. Fails closed
@@ -232,28 +232,26 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
     }
 
     /// <inheritdoc/>
-    public async Task<AZOAResult<bool>> MatchesBoundIdentityAsync(Guid userId, Guid? tenantId, HostedSessionSubjectAttributes attributes,
+    public async Task<AZOAResult<KycIdentityMatch>> MatchesBoundIdentityAsync(Guid userId, Guid? tenantId, HostedSessionSubjectAttributes attributes,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(attributes);
-        if (!_deriver.IsConfigured) return AZOAResult<bool>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+        if (!_deriver.IsConfigured) return AZOAResult<KycIdentityMatch>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
         var scope = _deriver.ScopeFor(tenantId);
         var bound = await _store.GetByUserAsync(scope, userId.ToString("N"), ct);
-        if (bound.IsError) return AZOAResult<bool>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
-        if (bound.Result is not { } identity) return AZOAResult<bool>.Success(false);
+        if (bound.IsError) return AZOAResult<KycIdentityMatch>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+        if (bound.Result is not { } identity) return AZOAResult<KycIdentityMatch>.Success(KycIdentityMatch.DifferentPerson);
         var keys = KycPersonKeyDeriver.LegacyIssuingStates(attributes.IssuingState)
             .Select(state => _deriver.DeriveLegacyPersonKey(scope, attributes.DocumentNumber, state))
             .Append(_deriver.DerivePersonKey(scope, attributes.DocumentNumber, attributes.IssuingState))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var samePerson = (keys.Contains(identity.PersonKey) || (identity.RecipeTwoPersonKey is { } alias && keys.Contains(alias)))
-            && Same(identity.FirstName, attributes.FirstName) && Same(identity.LastName, attributes.LastName)
-            && Same(identity.Birthday, attributes.Birthday);
-        return AZOAResult<bool>.Success(samePerson);
+        var sameDocument = keys.Contains(identity.PersonKey) || (identity.RecipeTwoPersonKey is { } alias && keys.Contains(alias));
+        // Document or birth date differs: a different person. Only the name differs: a human must look (vendors transliterate).
+        if (!sameDocument || !KycNameMatching.SameBirthday(identity.Birthday, attributes.Birthday))
+            return AZOAResult<KycIdentityMatch>.Success(KycIdentityMatch.DifferentPerson);
+        return AZOAResult<KycIdentityMatch>.Success(KycNameMatching.SameName(identity.FirstName, attributes.FirstName)
+            && KycNameMatching.SameName(identity.LastName, attributes.LastName) ? KycIdentityMatch.SamePerson : KycIdentityMatch.NameMismatch);
     }
-
-    private static bool Same(string? stored, string? verified)
-        => !string.IsNullOrWhiteSpace(stored) && !string.IsNullOrWhiteSpace(verified)
-            && string.Equals(stored.Trim(), verified.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public async Task<AZOAResult<KycEligibilityDecision>> EvaluateEligibilityAsync(
         Guid userId,

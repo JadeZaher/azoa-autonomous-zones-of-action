@@ -133,6 +133,7 @@ public sealed class DiditScreeningSource(
 
         var now = _clock.GetUtcNow();
         var missed = false;
+        var contradicted = false;
         foreach (var monitor in monitors)
         {
             var read = fetch ? await ReadMonitoredReportAsync(canonical, sessionId, monitor, ct)
@@ -159,8 +160,20 @@ public sealed class DiditScreeningSource(
             var applied = await ApplyVendorVerdictAsync(monitor, canonical, assessment.Decision, assessment.Decision.ToString(), assessment, now, ct);
             if (applied.IsError) return applied;
             await store.RecordMonitorFollowUpAsync(monitor.Id, lastScreenedAt, now, ct);
+            // Invariant, not trust in the write: adverse evidence that does not leave the lineage adverse (dedupe over an
+            // operator Clear, say) is reported as not applied, so recovery suspends instead of accepting "None".
+            if (assessment.Decision != KycScreeningDecision.NO_HIT && await LineageIsClearAsync(monitor, ct) is not false) contradicted = true;
         }
-        return missed ? AZOAResult<bool>.Failure("The Didit AML report could not be re-read.") : AZOAResult<bool>.Success(true);
+        return missed ? AZOAResult<bool>.Failure("The Didit AML report could not be re-read.") : AZOAResult<bool>.Success(fetch || !contradicted);
+    }
+
+    // Null when unreadable (treated as not proven clear by callers).
+    private async Task<bool?> LineageIsClearAsync(KycScreeningMonitor monitor, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(monitor.SubjectUserId ?? string.Empty, "N", out var userId)) return null;
+        Guid? tenantId = Guid.TryParseExact(monitor.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
+        var read = await KycAmlStreams.ReadAsync(store, userId, tenantId, monitor.LineageKey!, ct);
+        return read.IsError ? null : read.Result.Effective == KycScreeningDecision.NO_HIT;
     }
 
     /// <summary>Re-reads one monitored report through the decision endpoint; null when it cannot be read or verified.</summary>
@@ -196,7 +209,8 @@ public sealed class DiditScreeningSource(
     private async Task<AZOAResult<bool>> ApplyVendorVerdictAsync(KycScreeningMonitor monitor, string reference, KycScreeningDecision vendor,
         string vendorVerdict, Assessment assessment, DateTimeOffset now, CancellationToken ct)
     {
-        if (!Guid.TryParseExact(monitor.SubjectUserId ?? string.Empty, "N", out var userId)) return AZOAResult<bool>.Success(true);
+        if (!Guid.TryParseExact(monitor.SubjectUserId ?? string.Empty, "N", out var userId))
+            return AZOAResult<bool>.Failure("The monitored lineage names no subject; its evidence cannot be applied.");
         Guid? tenantId = Guid.TryParseExact(monitor.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
         var history = await store.GetLineageResultsAsync(userId, tenantId, monitor.LineageKey!, ct);
         if (history.IsError) return AZOAResult<bool>.FailureWithCode(history.Message, AzoaErrorCodes.DependencyUnavailable);

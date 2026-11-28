@@ -609,3 +609,49 @@ operator has confirmed every counted provider sent alpha-2 (Identomat's wire mod
 different user presenting the same document is still refused (the record keeps its first user). AML monitors of a
 revoked lineage stay registered at the vendor (Didit keeps monitoring and billing); their callbacks write into a
 lineage no gate reads. Disabling upstream monitoring on revocation is not implemented.
+
+## §deploy-order
+
+Supported order: **schema migration first, then the API**. The Railway blueprint already enforces it (azoa-schema is
+release order 2/4; azoa-api deploys only after the matching schema digest reaches SUCCESS), and this build adds two
+guards so neither window can break AML:
+
+- **New code on the old schema never serves.** `Observability/KycSchemaReadinessHealthCheck` ("kyc-schema", tagged
+  ready, Unhealthy) inspects `INFO FOR TABLE` and fails `/health` until every field/index this build writes exists. The
+  API service's healthcheck is `/health`, so a rolling deploy keeps the previous pod. (Empirically on SurrealDB 3.2.0, a
+  SCHEMAFULL table REJECTS a write to an undefined field: "Found field 'sequence', but no such field exists"; it is not
+  silently dropped, so without this guard every AML write would fail.)
+- **Old code after the migration self-heals.** A previous-build pod still writes rows without `sequence`. Readers treat
+  such a lineage as MANUAL_REVIEW (fail closed, never open), and it is repaired, not locked out: every new AML write
+  first numbers the lineage's unsequenced rows after its max in (screened_at, created_date, id) order inside its own
+  transaction, and `Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql` does the same for every
+  lineage and is idempotent.
+
+Steps: (1) deploy azoa-schema (applies migration 20261127_120000); (2) deploy azoa-api and wait until `/health` is
+Healthy including `kyc-schema`; (3) after the previous API version is fully drained, run the maintenance script once
+(`surreal sql ... < Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql`) and re-run it whenever
+in doubt; a second run changes nothing.
+
+SurrealDB 3.2.0 facts verified on the pinned image (tests/AZOA.WebAPI.IntegrationTests KycScreeningSequenceMigrationTests):
+UNIQUE(`lineage_key`, `sequence`) does not treat (NONE, NONE) or (L, NONE) tuples as conflicts, so lineage-less and
+not-yet-sequenced rows coexist; but with that index present the planner answers `lineage_key != NONE` (and the same
+shape on `sequence`) INCLUDING NONE rows, so every predicate here uses `type::is_string` / `type::is_int` instead.
+
+## §restore-identity
+
+A restore compares the re-verified subject with the identity bound to the user (`KycIdentityBindingService.
+MatchesBoundIdentityAsync`): the person key under any recipe or alias, the birth date as a date, and the names after
+`KycNameMatching` (NFKD, combining marks stripped, special letters folded, separators collapsed, upper-cased; umlauts
+also compared in their ICAO transliteration, so "Müller" equals MRZ "MUELLER"). A different document or birth date
+revokes (`provider-identity-changed`); a name-only difference keeps the approval suspended with
+`provider-name-mismatch-review` for an operator to resolve. A restore reuses the expiry kept through the suspension
+(the original approval window), capped by the re-verified document's expiry: it can never lengthen an approval.
+
+**An operator AML Clear cannot overrule a provider that declined the whole session.** If Didit keeps reporting the
+session Declined over an AML hit the operator cleared, the approval stays vendor-suspended
+(`provider-declined-aml-unapplied`); resolve it in the Didit console (review the hit there and re-approve the session),
+after which the next callback restores it.
+
+**Operator decisions are optimistic-concurrency writes.** `DecideAmlReviewAsync` passes the head sequence of the case
+it read to `SaveResultIfLineageHeadAsync`; a row that landed in between aborts the decision inside the write
+transaction (`AML_LINEAGE_CHANGED`) and the operator is told to reload.

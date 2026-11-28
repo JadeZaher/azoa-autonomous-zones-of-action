@@ -24,6 +24,7 @@ public static class KycScreeningErrorCodes
     public const string EvidenceMissing = "AML_SCREENING_EVIDENCE_MISSING";
     public const string MonitoringUnavailable = "AML_MONITORING_UNAVAILABLE";
     public const string LineageTooLong = "AML_LINEAGE_TOO_LONG";
+    public const string LineageChanged = "AML_LINEAGE_CHANGED";
 }
 
 /// <summary>Everything a screening source may use: the verified subject, its lineage, and the authoritative outcome.</summary>

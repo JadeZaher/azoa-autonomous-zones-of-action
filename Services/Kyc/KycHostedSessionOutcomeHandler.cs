@@ -305,9 +305,12 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
             Guid? tenantId = Guid.TryParseExact(submission.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
             var same = await _binding.MatchesBoundIdentityAsync(userId, tenantId, read.Subject, ct);
             if (same.IsError) return AZOAResult<bool>.FailureWithCode(same.Message, same.Code ?? AzoaErrorCodes.DependencyUnavailable);
-            restoredExpiry = KycApprovalValidity.ResolveExpiry(_configuration, now);
+            // A restore never lengthens an approval: the expiry kept through the suspension (the original window), capped
+            // by the re-verified document's expiry.
+            restoredExpiry = submission.ExpiresAt ?? now;
             if (read.EvidenceValidUntil is { } documentExpiry && documentExpiry < restoredExpiry) restoredExpiry = documentExpiry;
-            if (!same.Result) (action, reason) = (KycPostCompletionAction.Revoke, "provider-identity-changed");
+            if (same.Result == KycIdentityMatch.DifferentPerson) (action, reason) = (KycPostCompletionAction.Revoke, "provider-identity-changed");
+            else if (same.Result == KycIdentityMatch.NameMismatch) (action, reason) = (KycPostCompletionAction.Suspend, "provider-name-mismatch-review");
             else if (restoredExpiry <= now) (action, reason) = (KycPostCompletionAction.Expire, "provider-document-expired");
         }
         var changed = action switch
@@ -316,6 +319,7 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
                 => await transitions.TryRevokeHostedApprovalAsync(submission,
                     action == KycPostCompletionAction.Expire ? KycStatus.EXPIRED : KycStatus.REJECTED, now, reason, ct),
             KycPostCompletionAction.Suspend when submission.Status == KycStatus.APPROVED
+                    || (suspended && !string.Equals(submission.SuspensionReason, reason, StringComparison.Ordinal))
                 => await transitions.TrySuspendHostedApprovalAsync(submission, now, reason, ct),
             // Only a vendor suspension is lifted by the vendor; an operator AML Clear can never lift it.
             KycPostCompletionAction.Restore when suspended => await transitions.TryRestoreHostedApprovalAsync(submission, now, restoredExpiry, ct),

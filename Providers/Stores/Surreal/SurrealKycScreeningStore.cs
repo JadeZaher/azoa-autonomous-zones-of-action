@@ -52,9 +52,15 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
     // ── Results ─────────────────────────────────────────────────────────────
 
     /// <inheritdoc />
-    public async Task<AZOAResult<KycScreeningResult>> SaveResultAsync(
-        KycScreeningResult result,
+    public Task<AZOAResult<KycScreeningResult>> SaveResultAsync(KycScreeningResult result, CancellationToken ct = default)
+        => SaveCoreAsync(result, null, ct);
+
+    /// <inheritdoc />
+    public Task<AZOAResult<KycScreeningResult>> SaveResultIfLineageHeadAsync(KycScreeningResult result, long expectedLineageHead,
         CancellationToken ct = default)
+        => SaveCoreAsync(result, expectedLineageHead, ct);
+
+    private async Task<AZOAResult<KycScreeningResult>> SaveCoreAsync(KycScreeningResult result, long? expectedHead, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(result);
         // Sequence is never taken from the body: the same transaction assigns it (see AssignSequence).
@@ -63,6 +69,20 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         var sequenced = !string.IsNullOrWhiteSpace(result.LineageKey);
         var statements = new List<SurrealQuery> { SurrealQuery.Of("BEGIN") };
         if (scoped) statements.Add(KycEvidenceFence.Create(result.SubjectUserId, result.TenantId));
+        if (expectedHead is { } head && sequenced)
+        {
+            // Inside the write transaction: a row that landed after the operator read the case aborts this decision.
+            // Same scope the operator read: exact subject, tenant (NONE for node scope) and lineage.
+            statements.Add(SurrealQuery.Of("""
+                LET $_expected_head_now = (SELECT VALUE sequence FROM kyc_screening_result WHERE lineage_key = $_head_lineage
+                    AND subject_user_id = $_head_subject AND tenant_id = ($_head_tenant ?? NONE) ORDER BY sequence DESC LIMIT 1)
+                """).WithParam("_head_lineage", result.LineageKey)
+                .WithParam("_head_subject", SurrealRecordParam.Of("user", result.SubjectUserId))
+                .WithParam("_head_tenant", SurrealRecordParam.Of("user", result.TenantId)));
+            statements.Add(SurrealQuery.Of("""
+                IF (array::first($_expected_head_now) ?? -1) != $_expected_head { THROW 'AML_LINEAGE_CHANGED' }
+                """).WithParam("_expected_head", head));
+        }
         var upsertIndex = statements.Count;
         statements.Add(SurrealWriter.Upsert(body));
         if (sequenced) statements.AddRange(AssignSequence(result.Id, result.LineageKey!));
@@ -83,9 +103,17 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
                         AzoaErrorCodes.DependencyUnavailable);
                 return AZOAResult<KycScreeningResult>.Success(stored, "Saved.");
             }
-            catch (Exception exception) when (sequenced && attempt < 4 && exception is not OperationCanceledException)
+            catch (SurrealStatementException exception) when (exception.Message.Contains(KycScreeningErrorCodes.LineageChanged, StringComparison.Ordinal))
             {
-                _logger.LogWarning(exception, "Screening write lost the lineage sequence race (attempt {Attempt}); retrying.", attempt + 1);
+                return AZOAResult<KycScreeningResult>.FailureWithCode("The case changed since it was read; reload it.", KycScreeningErrorCodes.LineageChanged);
+            }
+            // Only the UNIQUE(lineage_key, sequence) race is retried; the losing transaction rolled back entirely.
+            catch (SurrealStatementException exception) when (sequenced && SurrealIdempotencyLedger.IsUniqueViolation(exception.Message))
+            {
+                if (attempt >= 4)
+                    return AZOAResult<KycScreeningResult>.FailureWithCode("The screening row could not be ordered in its lineage.",
+                        AzoaErrorCodes.Conflict);
+                _logger.LogWarning("Screening write lost the lineage sequence race (attempt {Attempt}); retrying.", attempt + 1);
             }
         }
     }
@@ -96,9 +124,26 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
         var bare = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : id;
         return
         [
+            // Self-heal: rows an older build wrote unsequenced into this lineage are numbered first, after the current
+            // max in (screened_at, created_date, id) order, so a rolling-deploy window can never lock a lineage out.
+            SurrealQuery.Of("""
+                LET $_seq_rows = (SELECT VALUE id FROM kyc_screening_result WHERE lineage_key = $_seq_lineage AND sequence = NONE
+                    AND id != type::record($_seq_table, $_seq_id) ORDER BY screened_at, created_date, id)
+                """)
+                .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
+                .WithParam("_seq_id", bare)
+                .WithParam("_seq_lineage", lineageKey),
+            SurrealQuery.Of("""
+                LET $_seq_base = (SELECT VALUE sequence FROM kyc_screening_result WHERE lineage_key = $_seq_lineage AND type::is_int(sequence)
+                    ORDER BY sequence DESC LIMIT 1)[0] ?? 0
+                """)
+                .WithParam("_seq_lineage", lineageKey),
+            SurrealQuery.Of("""
+                FOR $_seq_index IN array::range(0, array::len($_seq_rows)) { UPDATE $_seq_rows[$_seq_index] SET sequence = $_seq_base + $_seq_index + 1 }
+                """),
             SurrealQuery.Of("""
                 LET $_seq_prev = (SELECT VALUE sequence FROM kyc_screening_result
-                    WHERE lineage_key = $_seq_lineage AND sequence != NONE AND id != type::record($_seq_table, $_seq_id)
+                    WHERE lineage_key = $_seq_lineage AND type::is_int(sequence) AND id != type::record($_seq_table, $_seq_id)
                     ORDER BY sequence DESC LIMIT 1)
                 """)
                 .WithParam("_seq_table", KycScreeningResult.SchemaNameConst)
@@ -135,30 +180,6 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
             return AZOAResult<IReadOnlyList<KycScreeningResult>>.FailureWithCode(
                 "This person's AML history is too long to evaluate; an operator must review it.", KycScreeningErrorCodes.LineageTooLong);
         return AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(rows.Select(FromStorage).Reverse().ToList());
-    }
-
-    /// <inheritdoc />
-    public async Task<AZOAResult<KycScreeningResult>> GetLatestResultAsync(
-        Guid userId,
-        Guid? tenantId,
-        CancellationToken ct = default, string? lineageKey = null)
-    {
-        var user = SurrealLink.ToLink("user", userId.ToString("N"));
-        var tenant = tenantId.HasValue && tenantId.Value != Guid.Empty
-            ? SurrealLink.ToLink("user", tenantId.Value.ToString("N")) : null;
-        var query = SurrealQuery<KycScreeningResult>.From()
-            .Where(row => row.SubjectUserId == user);
-        query = tenant is null ? query.Where(row => row.TenantId == null) : query.Where(row => row.TenantId == tenant);
-        if (lineageKey is not null)
-            query = query.Where(row => row.LineageKey == lineageKey);
-        var latest = query.OrderByDescending(row => row.ScreenedAt).Limit(1).AsUntyped();
-
-        var row = await _executor.QuerySingleAsync<KycScreeningResult>(latest, ct);
-        return new AZOAResult<KycScreeningResult>
-        {
-            Message = row is null ? "No screening result found." : "Success",
-            Result = row is null ? null : FromStorage(row),
-        };
     }
 
     /// <inheritdoc />

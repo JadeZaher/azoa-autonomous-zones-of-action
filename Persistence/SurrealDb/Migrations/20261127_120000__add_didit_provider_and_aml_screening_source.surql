@@ -15,10 +15,17 @@ DEFINE FIELD OVERWRITE recipe_two_person_key ON TABLE kyc_identity TYPE option<s
 DEFINE INDEX OVERWRITE kyc_identity_scope_recipe_two ON TABLE kyc_identity FIELDS tenant_scope, recipe_two_person_key;
 DEFINE FIELD OVERWRITE screening_source ON TABLE kyc_screening_monitor TYPE option<string>;
 DEFINE FIELD OVERWRITE reference_kind ON TABLE kyc_screening_monitor TYPE option<string>;
--- Before this migration Identomat was the only screening source, so every existing row is its evidence.
-UPDATE kyc_screening_result SET screening_source = "identomat" WHERE screening_source = NONE;
+-- Every statement below is idempotent and ordered so that a failure at any point leaves a state a re-run completes:
+-- fields first, then backfills guarded by `= NONE`, the UNIQUE index last.
+-- Before this migration Identomat was the only screening source, so every non-operator row is its evidence.
+UPDATE kyc_screening_result SET screening_source = "identomat" WHERE screening_source = NONE AND policy_version != "azoa-manual-review-v1";
 UPDATE kyc_screening_monitor SET screening_source = "identomat" WHERE screening_source = NONE;
--- Existing rows were ordered by screened_at; their nanosecond timestamp seeds the per-lineage sequence, and new
--- writes continue at max + 1. A same-lineage nanosecond tie makes the UNIQUE index below fail loudly, never silently.
-UPDATE kyc_screening_result SET sequence = time::nano(screened_at) WHERE sequence = NONE AND lineage_key != NONE;
+-- Per-lineage sequence: unsequenced rows are numbered after the lineage's current max in (screened_at, created_date, id)
+-- order -- exactly the old screened_at order with deterministic tie-breaks -- in one transaction. Lineage-less rows
+-- keep (NONE, NONE), which never conflicts in a SurrealDB UNIQUE index (verified on 3.2.0). The same statements are
+-- Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql, re-runnable after old pods drain.
+BEGIN TRANSACTION;
+LET $kyc_sequence_plan = (SELECT id, ((SELECT VALUE sequence FROM kyc_screening_result WHERE lineage_key = $parent.lineage_key AND type::is_int(sequence) ORDER BY sequence DESC LIMIT 1)[0] ?? 0) + count((SELECT id FROM kyc_screening_result WHERE lineage_key = $parent.lineage_key AND sequence = NONE AND (screened_at < $parent.screened_at OR (screened_at = $parent.screened_at AND (created_date < $parent.created_date OR (created_date = $parent.created_date AND id < $parent.id)))))) + 1 AS seq FROM kyc_screening_result WHERE sequence = NONE AND type::is_string(lineage_key));
+FOR $kyc_sequence_row IN $kyc_sequence_plan { UPDATE $kyc_sequence_row.id SET sequence = $kyc_sequence_row.seq; };
+COMMIT TRANSACTION;
 DEFINE INDEX OVERWRITE kyc_screening_result_lineage_sequence ON TABLE kyc_screening_result FIELDS lineage_key, sequence UNIQUE;

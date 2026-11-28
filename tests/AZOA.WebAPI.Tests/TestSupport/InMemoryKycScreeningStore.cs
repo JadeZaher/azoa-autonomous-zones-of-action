@@ -87,6 +87,22 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
         return monitor;
     }
 
+    public Task<AZOAResult<KycScreeningResult>> SaveResultIfLineageHeadAsync(
+        KycScreeningResult result, long expectedLineageHead, CancellationToken ct = default)
+    {
+        var racing = BeforeNextSave;
+        BeforeNextSave = null;
+        racing?.Invoke();
+        var head = _results.Where(item => item.LineageKey == result.LineageKey && item.SubjectUserId == result.SubjectUserId
+                && item.TenantId == result.TenantId).Select(item => item.Sequence ?? 0).DefaultIfEmpty(-1).Max();
+        return head == expectedLineageHead
+            ? SaveResultAsync(result, ct)
+            : Task.FromResult(AZOAResult<KycScreeningResult>.FailureWithCode("lineage changed", KycScreeningErrorCodes.LineageChanged));
+    }
+
+    /// <summary>Hook run just before the next save is applied (tests inject a racing write here).</summary>
+    public Action? BeforeNextSave { get; set; }
+
     public Task<AZOAResult<KycScreeningResult>> SaveResultAsync(
         KycScreeningResult result, CancellationToken ct = default)
     {
@@ -98,6 +114,7 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
         return Task.FromResult(AZOAResult<KycScreeningResult>.Success(result));
     }
 
+    /// <summary>Test helper (no longer a store method): newest row by screened_at, for legacy fixture assertions only.</summary>
     public Task<AZOAResult<KycScreeningResult>> GetLatestResultAsync(
         Guid userId, Guid? tenantId, CancellationToken ct = default, string? lineageKey = null)
     {

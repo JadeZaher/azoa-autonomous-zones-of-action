@@ -232,14 +232,30 @@ public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHost
         catch (JsonException) { return Invalid<HostedPostCompletionRead>(); }
     }
 
-    // Every feature report other than identity/biometrics/AML present on the decision must be Approved.
+    // Keys that carry no verification verdict of their own (decision_trace mirrors the session status).
+    private static readonly HashSet<string> NonFeatureKeys = new(StringComparer.Ordinal)
+        { "decision_trace", "reviews", "metadata", "expected_details", "contact_details", "callback", "features", "status" };
+
+    // Any other key carrying a status (array entries or an object) must be Approved; an unknown failing key means the
+    // cause is unknown, so the decline is never classified AML-only.
     private static bool OtherFeaturesApproved(JsonElement root)
-        => root.EnumerateObject()
-            .Where(property => property.Name is not ("id_verifications" or "liveness_checks" or "face_matches" or "aml_screenings")
-                && property.Value.ValueKind == JsonValueKind.Array)
-            .SelectMany(property => property.Value.EnumerateArray())
-            .Where(entry => entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("status", out _))
-            .All(entry => HostedIdentityProtocol.Text(entry, "status") == "Approved");
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name is "id_verifications" or "liveness_checks" or "face_matches" or "aml_screenings" || NonFeatureKeys.Contains(property.Name))
+                continue;
+            var entries = property.Value.ValueKind switch
+            {
+                JsonValueKind.Array => property.Value.EnumerateArray().ToList(),
+                JsonValueKind.Object => [property.Value],
+                _ => [],
+            };
+            if (entries.Any(entry => entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("status", out _)
+                    && HostedIdentityProtocol.Text(entry, "status") != "Approved"))
+                return false;
+        }
+        return true;
+    }
 
     // The checks the original approval passed: every identity report approved, plus the required biometrics.
     private bool IdentityChecksApproved(JsonElement root)

@@ -45,7 +45,10 @@ public sealed class SurrealHostedProviderAttemptTests : IAsyncLifetime
         (await Task.WhenAll(appends)).Should().OnlyContain(result => !result.IsError);
         var guard = await _executor.QuerySingleAsync<KycAuthorityGuard>(SurrealQuery<KycAuthorityGuard>.Key(KycEvidenceFence.GuardId(user, tenant)));
         guard!.AuthorityRevision.Should().Be(8);
-        (await screening.GetLatestResultAsync(Guid.ParseExact(user, "N"), Guid.ParseExact(tenant, "N"), lineageKey: "lineage")).Result!.Decision.Should().Be(KycScreeningDecision.HIT);
+        // Eight concurrent writers in one lineage: every row committed with a distinct store-assigned sequence 1..8.
+        var lineage = (await screening.GetLineageResultsAsync(Guid.ParseExact(user, "N"), Guid.ParseExact(tenant, "N"), "lineage")).Result!;
+        lineage.Select(row => row.Sequence).Should().BeEquivalentTo(Enumerable.Range(1, 8).Select(value => (long?)value));
+        lineage.Should().ContainSingle(row => row.Decision == KycScreeningDecision.HIT);
         await screening.SaveResultAsync(new KycScreeningResult { Id = Guid.NewGuid().ToString("N"), Decision = KycScreeningDecision.NO_HIT,
             PolicyVersion = "operator-query", ScreenedAt = now, CreatedDate = now });
         (await _executor.QueryAsync<KycAuthorityGuard>(SurrealQuery<KycAuthorityGuard>.From())).Should().ContainSingle();

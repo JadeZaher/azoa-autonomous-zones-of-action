@@ -600,7 +600,12 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             CreatedDate = decidedAt,
             ModifiedDate = decidedAt,
         };
-        var saved = await _screening.SaveResultAsync(superseding, ct);
+        // Optimistic concurrency: the decision commits only over the exact case the operator read (head sequence).
+        if (current.Sequence is not { } expectedHead)
+            return Conflict<AmlManualReviewItem>("The case is being re-ordered; reload it and decide again.");
+        var saved = await _screening.SaveResultIfLineageHeadAsync(superseding, expectedHead, ct);
+        if (saved.IsError && saved.Code == KycScreeningErrorCodes.LineageChanged)
+            return Conflict<AmlManualReviewItem>("A newer screening arrived while this review was open. Reload the queue and read the current one before deciding.");
         if (saved.IsError)
             return CopyFailure<KycScreeningResult, AmlManualReviewItem>(saved);
 

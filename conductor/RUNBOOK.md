@@ -30,6 +30,12 @@ type: runbook
   `SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`
   (read-only). Recipe-1 bindings are matched through the legacy-key lookup; remove that lookup once the count is
   zero for `person_key_version = 1 AND recipe_two_person_key = NONE` (re-verified records learn their recipe-2 key) or each counted provider is confirmed to send alpha-2 (`Services/Kyc/AGENTS.md` §person-key-country).
+- **KYC deploy order (PR #16).** Schema first, then API (the blueprint's release order). The API reports `/health`
+  Unhealthy (`kyc-schema`) until migration 20261127_120000 is applied, so it never serves on the old schema. After the
+  previous API version is fully drained, run
+  `surreal sql --endpoint <url> --user <owner> --pass <pass> --ns azoa --db azoa < Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql`
+  once (idempotent; re-run any time). Until then, rows the old pod wrote read MANUAL_REVIEW and are healed by the next
+  AML write of that person (Services/Kyc/AGENTS.md §deploy-order).
 - **Pre-deploy check (AML precedence).** Lineages whose effective AML decision can change under the new stream rule
   are exactly those with an operator verdict followed by a later non-operator row. Upper-bound count (read-only):
   `SELECT count() FROM (SELECT lineage_key FROM kyc_screening_result WHERE policy_version != "azoa-manual-review-v1" AND lineage_key IN (SELECT VALUE lineage_key FROM kyc_screening_result WHERE policy_version = "azoa-manual-review-v1") GROUP BY lineage_key) GROUP ALL;`
