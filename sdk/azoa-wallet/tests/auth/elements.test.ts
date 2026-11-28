@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { defineAzoaElements } from "../../src/auth/elements/index.js";
+import type { AzoaSignInElement } from "../../src/auth/elements/index.js";
+import { createAzoaOidcClient } from "../../src/auth/oidc-client.js";
+import { CLIENT_ID, ISSUER, REDIRECT_URI, createFakeOp, createSigningKey } from "./jwt-fixtures.js";
 
 beforeAll(() => {
   defineAzoaElements();
@@ -27,6 +30,8 @@ describe("<azoa-sign-in>", () => {
 
   it("hands the URL to the host via a cancelable azoa-redirect event and does not navigate when prevented", async () => {
     const element = mount(`<azoa-sign-in issuer="https://issuer.azoa.test" client-id="c1" redirect-uri="https://rp.test/cb" auto-redirect></azoa-sign-in>`);
+    const op = createFakeOp([await createSigningKey("k1")]);
+    (element as AzoaSignInElement).client = createAzoaOidcClient({ issuer: ISSUER, clientId: CLIENT_ID, redirectUri: REDIRECT_URI, fetch: op.fetch });
     const seen: CustomEvent[] = [];
     element.addEventListener("azoa-redirect", (event) => {
       seen.push(event as CustomEvent);

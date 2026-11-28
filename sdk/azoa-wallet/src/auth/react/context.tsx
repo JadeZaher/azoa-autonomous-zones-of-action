@@ -79,14 +79,18 @@ function callHost<Args extends unknown[]>(callback: ((...args: Args) => void) | 
 export function AzoaAuthProvider(props: AzoaAuthProviderProps) {
   const { client, subject, onRedirect, onError, messages, slots, children } = props;
   const identity = useMemo(() => ({}), [client, subject]);
-  const [state, setState] = useState<{ identity: object; session: AzoaSession | null; busy: boolean; error: unknown }>({
+  const [state, setState] = useState<{ identity: object; client: AzoaOidcClient; session: AzoaSession | null; busy: boolean; error: unknown }>({
     identity,
+    client,
     session: client.getSession(),
     busy: false,
     error: null,
   });
   // A new person/client: reset during render so the first paint never shows the previous session.
-  if (state.identity !== identity) setState({ identity, session: client.getSession(), busy: false, error: null });
+  // The same client under a new subject still holds the previous person's session, so it is dropped, not re-read.
+  if (state.identity !== identity) {
+    setState({ identity, client, session: state.client === client ? null : client.getSession(), busy: false, error: null });
+  }
   const committed = useRef(identity);
   useEffect(() => {
     committed.current = identity;

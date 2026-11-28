@@ -6,6 +6,7 @@ const payload = (overrides: Record<string, unknown> = {}) => ({
   iss: ISSUER,
   aud: CLIENT_ID,
   iat: nowSeconds(),
+  exp: nowSeconds() + 3600,
   jti: "evt-1",
   type: "stepup.approval.decided",
   request_id: "req-1",

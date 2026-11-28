@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { verifyIdToken } from "../../src/auth/verify-id-token.js";
+import { JwksResolver } from "../../src/auth/jwks.js";
+import { verifyIdToken as verifyWith } from "../../src/auth/verify-id-token.js";
 import {
   CLIENT_ID, ISSUER, atHash, createFakeOp, createSigningKey, forgeJwt, idTokenClaims, nowSeconds, signJwt,
 } from "./jwt-fixtures.js";
 
-const options = (op: ReturnType<typeof createFakeOp>, extra: Record<string, unknown> = {}) => ({
-  issuer: ISSUER,
-  clientId: CLIENT_ID,
-  nonce: "n",
-  fetch: op.fetch,
-  ...extra,
-});
+const resolverFor = (op: ReturnType<typeof createFakeOp>) => new JwksResolver(`${ISSUER}/.well-known/jwks.json`, op.fetch);
+const options = (extra: Record<string, unknown> = {}) => ({ issuer: ISSUER, clientId: CLIENT_ID, nonce: "n", ...extra });
+const verifyIdToken = (token: string, verifier: { resolver: JwksResolver; options: ReturnType<typeof options> }) =>
+  verifyWith(token, verifier.resolver, verifier.options);
+const verifier = (op: ReturnType<typeof createFakeOp>, extra: Record<string, unknown> = {}) => ({ resolver: resolverFor(op), options: options(extra) });
 
 describe("verifyIdToken", () => {
   it("accepts a well-formed ES256 token and checks at_hash when an access token is given", async () => {
@@ -18,10 +17,10 @@ describe("verifyIdToken", () => {
     const op = createFakeOp([key]);
     const token = await signJwt(key, idTokenClaims({ at_hash: await atHash("at-1") }));
 
-    const claims = await verifyIdToken(token, options(op, { accessToken: "at-1" }));
+    const claims = await verifyIdToken(token, verifier(op, { accessToken: "at-1" }));
 
     expect(claims.sub).toBe("pairwise-sub-1");
-    await expect(verifyIdToken(token, options(op, { accessToken: "a-different-token" }))).rejects.toThrow();
+    await expect(verifyIdToken(token, verifier(op, { accessToken: "a-different-token" }))).rejects.toThrow();
   });
 
   it.each<[string, (key: Awaited<ReturnType<typeof createSigningKey>>) => Promise<string>]>([
@@ -37,14 +36,14 @@ describe("verifyIdToken", () => {
     const key = await createSigningKey("k1");
     const op = createFakeOp([key]);
 
-    await expect(verifyIdToken(await mint(key), options(op))).rejects.toThrow();
+    await expect(verifyIdToken(await mint(key), verifier(op))).rejects.toThrow();
   });
 
   it("refetches the key set once for an unknown kid, then verifies; a kid that never appears fails after that single refetch", async () => {
     const oldKey = await createSigningKey("old");
     const rotated = await createSigningKey("new");
     const op = createFakeOp([oldKey]);
-    const cache = options(op);
+    const cache = verifier(op);
     await verifyIdToken(await signJwt(oldKey, idTokenClaims()), cache);
     const fetchesBefore = op.jwksFetches();
     op.setKeys(oldKey, rotated);

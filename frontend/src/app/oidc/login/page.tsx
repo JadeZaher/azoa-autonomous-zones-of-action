@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -68,10 +67,6 @@ export default function OidcLoginPage() {
         </div>
         <Button type="submit" className="h-11 w-full" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'}</Button>
       </form>
-      <p className="text-center text-sm">
-        New to AZOA?{' '}
-        <Link href={requestHref('/oidc/create', state.requestId)} className="font-medium text-primary underline-offset-4 hover:underline">Create an account</Link>
-      </p>
       <p className="text-xs text-muted-foreground">{ACCOUNT_STATEMENT}</p>
     </AuthShell>
   )

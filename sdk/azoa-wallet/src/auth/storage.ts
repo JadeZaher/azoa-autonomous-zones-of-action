@@ -1,19 +1,15 @@
-// Transient sign-in state keyed by `state`; one-shot (`takePending` deletes).
-export interface AuthStorage {
-  get(key: string): string | null;
-  set(key: string, value: string): void;
-  remove(key: string): void;
-}
+// Transient sign-in state keyed by `state`; one-shot (`takePending` deletes). Web-Storage shaped so `sessionStorage` fits directly.
+export type AuthStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export class MemoryAuthStorage implements AuthStorage {
   private readonly entries = new Map<string, string>();
-  get(key: string): string | null {
+  getItem(key: string): string | null {
     return this.entries.get(key) ?? null;
   }
-  set(key: string, value: string): void {
+  setItem(key: string, value: string): void {
     this.entries.set(key, value);
   }
-  remove(key: string): void {
+  removeItem(key: string): void {
     this.entries.delete(key);
   }
 }
@@ -40,14 +36,14 @@ const PENDING_PREFIX = "azoa.oidc.pending.";
 const PENDING_MAX_AGE_MS = 10 * 60 * 1000;
 
 export function savePending(storage: AuthStorage, state: string, pending: PendingSignIn): void {
-  storage.set(PENDING_PREFIX + state, JSON.stringify(pending));
+  storage.setItem(PENDING_PREFIX + state, JSON.stringify(pending));
 }
 
 /** Reads and deletes in one step so a callback URL is handled once. Expired or malformed entries read as absent. */
 export function takePending(storage: AuthStorage, state: string, now: number): PendingSignIn | null {
   const key = PENDING_PREFIX + state;
-  const raw = storage.get(key);
-  storage.remove(key);
+  const raw = storage.getItem(key);
+  storage.removeItem(key);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<PendingSignIn>;

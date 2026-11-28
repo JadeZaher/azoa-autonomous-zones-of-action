@@ -8,6 +8,8 @@ export interface AuthorizeRequestPublic {
   clientDomain: string
   firstParty: boolean
   prompt: string[]
+  /** True only for a `prompt=create` request whose site is allowed to create accounts. */
+  canCreateAccount: boolean
 }
 
 export interface AuthorizeContext {
@@ -72,6 +74,10 @@ export const oidcApi = {
   deny: (requestId: string) => call<{ redirectUri: string }>('POST', `/connect/authorize/${id(requestId)}/deny`),
   completeEndSession: (requestId: string) =>
     call<{ redirectUri?: string }>('POST', `/connect/endsession/${id(requestId)}/complete`, undefined, true),
+
+  /** Client-scoped signup bound to this pending request; never the open `/api/auth/register`. */
+  signUp: (requestId: string, body: { username: string; email: string; password: string }) =>
+    call<unknown>('POST', `/connect/authorize/${id(requestId)}/signup`, body, true),
 
   startEmailProof: () => call<unknown>('POST', '/connect/account/email-proof'),
   confirmEmailProof: (code: string) => call<unknown>('POST', '/connect/account/email-proof/confirm', { code }),

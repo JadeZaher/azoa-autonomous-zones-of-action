@@ -13,3 +13,4 @@ export { verifyIdToken, verifyEs256Jwt, accessTokenHash } from "./verify-id-toke
 export type { JwtClaims, VerifiedJwt, VerifyIdTokenOptions, VerifyJwtOptions } from "./verify-id-token.js";
 export { defineAzoaElements } from "./elements/index.js";
 export type { AzoaRedirectDetail, AzoaSignInElement, ApprovalStatus, AzoaApprovalDecidedDetail, AzoaApproveElement } from "./elements/index.js";
+export { canonicalJson } from "./canonical-json.js";

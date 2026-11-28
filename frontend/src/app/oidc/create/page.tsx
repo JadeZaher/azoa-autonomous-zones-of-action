@@ -16,7 +16,7 @@ type Step = 'account' | 'email-code'
 
 export default function OidcCreatePage() {
   const state = useOidcRequest()
-  const { register } = useAzoaAuth()
+  const { login } = useAzoaAuth()
   const router = useRouter()
   const [step, setStep] = useState<Step>('account')
   const [username, setUsername] = useState('')
@@ -30,15 +30,27 @@ export default function OidcCreatePage() {
   if (state.phase === 'loading') return <AuthShell title="Create account"><p role="status">Loading…</p></AuthShell>
   if (state.phase !== 'ready') return <AuthShell title="Create account"><p role="alert">This sign-in request is missing or expired. Return to the site and start again.</p></AuthShell>
   const { requestId, request } = state
+  if (!request.canCreateAccount) {
+    return (
+      <AuthShell title="Create account">
+        <p role="alert">This site does not offer account creation here.</p>
+        <p className="text-center text-sm">
+          <Link href={requestHref('/oidc/login', requestId)} className="font-medium text-primary underline-offset-4 hover:underline">Sign in</Link>
+        </p>
+      </AuthShell>
+    )
+  }
   const continueHref = requestHref('/oidc/consent', requestId)
 
   async function createAccount(event: FormEvent) {
     event.preventDefault()
     if (busy) return
     setError(null); setBusy(true)
-    const result = await register({ username, email, password })
+    const created = await oidcApi.signUp(requestId, { username, email, password })
+    if (!created.ok) { setBusy(false); setError(created.message); return }
+    const session = await login(email, password)
     setBusy(false)
-    if (!result.success) { setError(result.error ?? 'Registration failed'); return }
+    if (!session.success) { setError(session.error ?? 'Account created. Sign in to continue.'); return }
     setPassword('')
     setStep('email-code')
   }
