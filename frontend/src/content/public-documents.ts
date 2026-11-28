@@ -28,6 +28,7 @@ export const PRIVATE_PREFIXES = [
   '/callback',
   '/claim',
   '/consent',
+  '/documents',
   '/linked-accounts',
   '/operator',
   '/api',
