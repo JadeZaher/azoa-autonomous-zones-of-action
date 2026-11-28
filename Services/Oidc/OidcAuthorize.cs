@@ -96,7 +96,8 @@ public sealed class OidcAuthorizeService(
     {
         if (await LoadLivePendingAsync(requestId, ct) is not { } pending
             || await store.GetClientAsync(pending.ClientId, ct) is not { Status: "active" } client) return null;
-        return new PublicAuthorizeRequest(client.DisplayName, client.VerifiedDomain, client.FirstParty, PromptTokens(pending));
+        return new PublicAuthorizeRequest(client.DisplayName, client.VerifiedDomain, client.FirstParty, PromptTokens(pending),
+            CanCreateAccount: client.AllowSignup && PromptTokens(pending).Contains("create"));
     }
 
     /// <inheritdoc/>
@@ -160,6 +161,7 @@ public sealed class OidcAuthorizeService(
                 UserId = userIdN,
                 Status = "active",
                 ShareAzoaId = share,
+                Roles = membership?.Roles ?? [],
                 JoinedAt = membership is { Status: "active" } ? membership.JoinedAt : now,
             }, ct);
         }

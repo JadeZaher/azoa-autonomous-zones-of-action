@@ -23,13 +23,19 @@ public sealed class StepUpTestFactory : OidcTestFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.UseSetting("StepUp:WebhookRetryBaseDelay", "00:00:01");
-        builder.ConfigureTestServices(services => services.AddSingleton<IHttpClientFactory>(new CapturingClientFactory(this)));
-    }
-
-    private sealed class CapturingClientFactory(StepUpTestFactory owner) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(new Handler(owner));
+        builder.UseSetting("Webhooks:BaseBackoffSeconds", "1");
+        builder.UseSetting("Webhooks:PollSeconds", "1");
+        builder.UseSetting("Webhooks:StartupDelaySeconds", "0");
+        // The receiver is a reserved name that never resolves; give the SSRF guard a public address so the delivery is attempted.
+        builder.ConfigureTestServices(services => services.AddSingleton(_ =>
+        {
+            var guard = new AZOA.WebAPI.Core.Webhooks.WebhookSsrfGuard();
+            guard.UseResolver(_ => [System.Net.IPAddress.Parse("8.8.8.8")]);
+            return guard;
+        }));
+        // Only the webhook transport is captured; every other named client (notably the SurrealDB SDK's) stays real.
+        builder.ConfigureTestServices(services => services.AddHttpClient(AZOA.WebAPI.Services.Webhooks.WebhookOptions.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new Handler(this)));
     }
 
     private sealed class Handler(StepUpTestFactory owner) : HttpMessageHandler
@@ -97,7 +103,7 @@ public sealed class StepUpScenario
         Device.DeviceToken = Pick(body, "deviceToken");
     }
 
-    public object ApprovalBody(string actionKind = "payout.release", string amountMinor = "250000", string resourceId = "po-1") => new
+    public object ApprovalBody(string actionKind = "order.refund", string amountMinor = "250000", string resourceId = "po-1") => new
     {
         clientId = ClientId,
         sub = Sub,

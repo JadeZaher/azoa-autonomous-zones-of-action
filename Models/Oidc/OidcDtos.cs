@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AZOA.WebAPI.Models.Oidc;
 
 /// <summary>Public subset of a parked authorize request, for the login page.</summary>
-public sealed record PublicAuthorizeRequest(string ClientName, string ClientDomain, bool FirstParty, IReadOnlyList<string> Prompt);
+public sealed record PublicAuthorizeRequest(string ClientName, string ClientDomain, bool FirstParty, IReadOnlyList<string> Prompt, bool CanCreateAccount);
 
 /// <summary>Per-user view of a parked authorize request; <c>EmailProven</c> means a mailbox proof matches the current address.</summary>
 public sealed record AuthorizeContextResponse(
@@ -37,6 +37,7 @@ public sealed class RegisterClientRequest
     public string VerifiedDomain { get; set; } = string.Empty;
     public string? TenantId { get; set; }
     public bool FirstParty { get; set; }
+    public bool AllowSignup { get; set; }
     public bool Confidential { get; set; }
     public List<string> RedirectUris { get; set; } = new();
     public List<string> PostLogoutRedirectUris { get; set; } = new();
@@ -48,7 +49,15 @@ public sealed class RegisterClientRequest
 public sealed record RegisterClientResponse(string ClientId, string? ClientSecret);
 
 /// <summary>Allowlist projection of a client for operators.</summary>
-public sealed record ClientView(string ClientId, string DisplayName, string VerifiedDomain, string? TenantId, bool FirstParty, string Status, IReadOnlyList<string> RedirectUris);
+public sealed record ClientView(string ClientId, string DisplayName, string VerifiedDomain, string? TenantId, bool FirstParty, bool AllowSignup, string Status, IReadOnlyList<string> RedirectUris);
+
+/// <summary>Body of <c>POST connect/authorize/{id}/signup</c>.</summary>
+public sealed class ClientSignupRequest
+{
+    public string Username { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+}
 
 public sealed record RotateKeysResponse(string OidcKid, string WebhookKid);
 

@@ -16,6 +16,9 @@ public static class ApprovalEnvelope
 {
     public const string Context = "AZOA-APPROVE-v1";
 
+    /// <summary>Signed tenant of an AZOA-level action that belongs to no tenant (device enrolment, a hold with no tenant).</summary>
+    public const string PlatformTenant = "platform";
+
     /// <summary><c>"sha3-256:" + lowercase hex SHA3-256(UTF-8(canonicalJson(detail)))</c>.</summary>
     public static string DigestDetail(JsonNode detail)
     {
@@ -53,7 +56,7 @@ public static class ApprovalEnvelope
     }
 
     /// <summary>Detail = relying-party detail overlaid by the server-bound fields, which always win.</summary>
-    public static JsonObject MergeDetail(JsonObject? relyingPartyDetail, string resourceType, string resourceId,
+    public static JsonObject MergeDetail(JsonObject? relyingPartyDetail, string tenant, string resourceType, string resourceId,
         string? amountMinor, string? currency, JsonObject? extra = null)
     {
         var merged = new JsonObject();
@@ -69,6 +72,8 @@ public static class ApprovalEnvelope
                 extra.Remove(pair.Key);
                 merged[pair.Key] = pair.Value;
             }
+        // One Stripe platform account holds funds for many tenants, so the tenant is always signed (never RP-supplied).
+        merged["tenant"] = tenant;
         merged["resourceType"] = resourceType;
         merged["resourceId"] = resourceId;
         if (amountMinor is not null) merged["amountMinor"] = amountMinor;

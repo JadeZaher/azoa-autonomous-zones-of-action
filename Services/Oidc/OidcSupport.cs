@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using AZOA.WebAPI.Helpers;
 
 namespace AZOA.WebAPI.Services.Oidc;
 
@@ -44,10 +43,13 @@ public static class OidcRuntimeSafety
         RequirePositive(options.KeyOverlap, nameof(options.KeyOverlap));
 
         // Allowlist, not denylist: any environment name other than a local/test one (Demo, QA, ...) gets the strict rules.
-        if (environment.IsDevelopment() || environment.IsEnvironment("Testing") || environment.IsEnvironment("Test")) return options;
+        if (environment.IsDevelopment() || environment.IsEnvironment("Testing") || environment.IsEnvironment("Test") || environment.IsEnvironment("IntegrationTest")) return options;
 
         if (!Uri.TryCreate(options.Issuer, UriKind.Absolute, out var issuer) || issuer.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Oidc:Issuer must be an absolute https URL outside Development/Test.");
+        // Signing keys are sealed with Data Protection (azoa.oidc.signing-key.v1); an ephemeral ring orphans them on every restart.
+        if (string.IsNullOrWhiteSpace(configuration["DataProtection:KeyRingPath"]))
+            throw new InvalidOperationException("DataProtection:KeyRingPath must name durable storage outside Development/Test: OIDC signing keys are sealed with it.");
         if (Encoding.UTF8.GetByteCount(options.PairwiseSecret ?? string.Empty) < MinimumSecretBytes)
             throw new InvalidOperationException("Oidc:PairwiseSecret must be at least 32 bytes outside Development/Test.");
         if (!Uri.TryCreate(options.FrontendBaseUrl, UriKind.Absolute, out var frontend) || frontend.Scheme != Uri.UriSchemeHttps)

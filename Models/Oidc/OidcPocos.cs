@@ -35,6 +35,9 @@ namespace AZOA.WebAPI.Models.Oidc
 
         public bool FirstParty { get; set; }
 
+        /// <summary>Operator opt-in: a pending authorize request with <c>prompt=create</c> for this client may create an account.</summary>
+        public bool AllowSignup { get; set; }
+
         [Inside("none", "client_secret_basic")]
         public string TokenEndpointAuthMethod { get; set; } = "none";
 
@@ -84,6 +87,9 @@ namespace AZOA.WebAPI.Models.Oidc
 
         /// <summary>Space-delimited prompt tokens.</summary>
         public string? Prompt { get; set; }
+
+        /// <summary>CAS flag: the one account this request may create has been created.</summary>
+        public bool SignupClaimed { get; set; }
 
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset ExpiresAt { get; set; }
@@ -301,6 +307,10 @@ namespace AZOA.WebAPI.Models.Oidc
         public string Status { get; set; } = "active";
 
         public bool ShareAzoaId { get; set; }
+
+        /// <summary>Explicit human roles (<c>owner</c>, <c>finance_approver</c>); none implies another and an active membership is always <c>member</c>.</summary>
+        public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
+
         public DateTimeOffset JoinedAt { get; set; }
         public DateTimeOffset? EndedAt { get; set; }
     }

@@ -1,4 +1,4 @@
-using AZOA.WebAPI.Helpers;
+using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Models.StepUp;
 using AZOA.WebAPI.Services.Auth;
@@ -92,7 +92,8 @@ public sealed class StepUpApprovalsController(IStepUpApprovalService approvals) 
 
     // Only a tenant's own API key that explicitly carries stepup:request; never a login JWT or a delegated child token.
     private Guid? TenantOfRequestingKey()
-        => User.IsApiKey() && User.GetActingTenantId() is null && User.HasScope(StepUpErrorCodes.RequestScope)
-            ? User.GetActingTenantOrPrincipalTenantId()
+        => User.IsApiKey() && User.GetActingTenantOrPrincipalTenantId() is { } tenant
+           && TenantAuthorityResolver.Resolve(User, tenant, AzoaScopes.StepUpRequest) is TenantAuthorityDecision.Owner
+            ? tenant
             : null;
 }

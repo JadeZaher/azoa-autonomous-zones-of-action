@@ -35,7 +35,21 @@ public class UserManager : IUserManager
         // future non-HTTP caller inherits, so the gate cannot be routed around.
         if (!SelfRegistrationPolicy.IsAllowed(_config, _environment))
             return AZOAResult<IUser>.FailureWithCode(SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
+        return await CreateAccountAsync(model);
+    }
 
+    /// <inheritdoc/>
+    public async Task<AZOAResult<IUser>> RegisterForClientAsync(UserRegisterModel model, ClientSignupAuthorization authorization)
+    {
+        ArgumentNullException.ThrowIfNull(authorization);
+        // Only an explicit node-wide "off" stops a client-scoped signup; the Production acknowledgement is for anonymous strangers.
+        if (!SelfRegistrationPolicy.IsClientScopedAllowed(_config))
+            return AZOAResult<IUser>.FailureWithCode(SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
+        return await CreateAccountAsync(model);
+    }
+
+    private async Task<AZOAResult<IUser>> CreateAccountAsync(UserRegisterModel model)
+    {
         var email = NormalizeIdentityValue(model.Email);
         var username = NormalizeIdentityValue(model.Username);
         if (string.Equals(email, NodeOperatorIdentity.ReservedEmail, StringComparison.OrdinalIgnoreCase))
@@ -407,6 +421,17 @@ public static class SelfRegistrationPolicy
     /// <summary>Wire code for the refusal, shared by password, wallet and federated sign-up.</summary>
     public const string DisabledCode = "SELF_REGISTRATION_DISABLED";
 
+    /// <summary>
+    /// Client-scoped signup (OIDC <c>prompt=create</c> for a client with <c>allowSignup</c>): the operator's client registration
+    /// is the consent, so the Production acknowledgement is not required, but the node-wide switch still turns it off.
+    /// An unparseable switch reads as OFF, as in <see cref="IsAllowed"/>.
+    /// </summary>
+    public static bool IsClientScopedAllowed(IConfiguration? configuration)
+    {
+        var switchValue = configuration?[EnabledKey];
+        return switchValue is null || (bool.TryParse(switchValue, out var enabled) && enabled);
+    }
+
     /// <summary>True only when the node allows anonymous account creation right now.</summary>
     public static bool IsAllowed(IConfiguration? configuration, IHostEnvironment? environment)
     {
@@ -424,4 +449,23 @@ public static class SelfRegistrationPolicy
         return bool.TryParse(configuration[ProductionAcknowledgementKey], out var acknowledged)
             && acknowledged;
     }
+}
+
+/// <summary>
+/// Proof that an OIDC signup was bound to a live pending authorize request for a client with <c>allowSignup</c>;
+/// only <c>OidcSignupService</c> can construct it, so <c>/api/auth/register</c> stays closed.
+/// </summary>
+public sealed class ClientSignupAuthorization
+{
+    internal ClientSignupAuthorization(string clientId, string requestId)
+    {
+        ClientId = clientId;
+        RequestId = requestId;
+    }
+
+    public string ClientId { get; }
+    public string RequestId { get; }
+
+    /// <summary>Mints the proof; callable only inside the assembly, by the OIDC signup service.</summary>
+    internal static ClientSignupAuthorization For(string clientId, string requestId) => new(clientId, requestId);
 }

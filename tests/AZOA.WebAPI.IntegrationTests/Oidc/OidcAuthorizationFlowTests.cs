@@ -12,10 +12,10 @@ public sealed class OidcAuthorizationFlowTests(OidcTestFactory factory) : IClass
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
         _protocol.Dispose();
-        await factory.DropAsync();
+        return Task.CompletedTask;
     }
 
     private async Task<(Guid UserId, HttpClient Session)> SignedInUserAsync(string? email = null)
@@ -76,7 +76,7 @@ public sealed class OidcAuthorizationFlowTests(OidcTestFactory factory) : IClass
         response.StatusCode.Should().BeOneOf(HttpStatusCode.Redirect, HttpStatusCode.Found, HttpStatusCode.SeeOther);
         var target = response.Headers.Location!;
         target.GetLeftPart(UriPartial.Path).Should().Be(OidcFlow.RedirectUri, "after client and redirect_uri validate, errors go to the client");
-        OidcFlow.Param(target, "error").Should().Be("invalid_request");
+        OidcFlow.Param(target, "error").Should().Be(defect == "response-type-token" ? "unsupported_response_type" : "invalid_request");
         OidcFlow.Param(target, "state").Should().Be("st1");
     }
 
@@ -286,11 +286,12 @@ public sealed class OidcAuthorizationFlowTests(OidcTestFactory factory) : IClass
         registered!.ToString().Should().StartWith(OidcTestFactory.FrontendBaseUrl + "/oidc/logout?request=");
         var requestId = OidcFlow.Param(registered, "request");
         using var finish = await _protocol.PostAsync($"connect/endsession/{requestId}/complete", null);
-        finish.Headers.Location!.GetLeftPart(UriPartial.Path).Should().Be(OidcFlow.PostLogoutUri);
-        OidcFlow.Param(finish.Headers.Location, "state").Should().Be("bye");
+        var onward = new Uri((await finish.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("redirectUri").GetString()!);
+        onward.GetLeftPart(UriPartial.Path).Should().Be(OidcFlow.PostLogoutUri);
+        OidcFlow.Param(onward, "state").Should().Be("bye");
 
         (unregistered?.Host ?? "").Should().NotBe("evil.test");
-        if (unregistered is not null)
-            OidcFlow.Param(unregistered, "request").Should().BeNull("no pending end-session for an unregistered uri, so no onward link");
+        using var unregisteredFinish = await _protocol.PostAsync($"connect/endsession/{OidcFlow.Param(unregistered!, "request")}/complete", null);
+        unregisteredFinish.StatusCode.Should().Be(HttpStatusCode.NoContent, "an unregistered post-logout URI yields no onward link"); 
     }
 }

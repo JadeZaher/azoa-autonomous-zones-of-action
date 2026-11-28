@@ -63,8 +63,22 @@ public sealed class OidcSigningKeyService(
             active = (await store.ListKeysAsync(purpose, ct)).First(k => k.State == "active");
         }
 
+        byte[] pkcs8;
+        try
+        {
+            pkcs8 = Convert.FromBase64String(_protector.Unprotect(active.PrivateKeyProtected));
+        }
+        catch (CryptographicException)
+        {
+            // The Data Protection key ring that sealed this key is gone (see Services/Oidc/AGENTS.md §signing-keys): it can never
+            // sign again, so rotate. Its public half stays in JWKS as retiring, so tokens it already issued still verify.
+            await RotateAsync(purpose, ct);
+            active = (await store.ListKeysAsync(purpose, ct)).First(k => k.State == "active");
+            pkcs8 = Convert.FromBase64String(_protector.Unprotect(active.PrivateKeyProtected));
+        }
+
         var ecdsa = ECDsa.Create();
-        ecdsa.ImportPkcs8PrivateKey(Convert.FromBase64String(_protector.Unprotect(active.PrivateKeyProtected)), out _);
+        ecdsa.ImportPkcs8PrivateKey(pkcs8, out _);
         return new SigningCredentials(new ECDsaSecurityKey(ecdsa) { KeyId = active.Id }, SecurityAlgorithms.EcdsaSha256);
     }
 

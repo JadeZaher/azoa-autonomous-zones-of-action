@@ -7,7 +7,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AZOA.WebAPI.Core;
-using AZOA.WebAPI.Helpers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Models.StepUp;
@@ -75,7 +74,7 @@ public sealed class StepUpDeviceService(
         if (existing is not null)
         {
             // Second device: an already-enrolled device must approve, seeing the fingerprint the new device shows.
-            var approval = await approvalService.CreateAsync(new ApprovalSpec(userId, existing.Id, "azoa", null, null,
+            var approval = await approvalService.CreateAsync(new ApprovalSpec(userId, existing.Id, "azoa", null, ApprovalEnvelope.PlatformTenant,
                 "device.enrol", "Add a new device", "device", fingerprint, null, null, null,
                 new JsonObject { ["tokenFingerprint"] = fingerprint }, "azoa:" + userId, Sha256Hex(token)), ct);
             approvalId = approval.Id;

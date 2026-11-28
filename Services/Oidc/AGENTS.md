@@ -19,3 +19,12 @@ P-256 keys, PKCS#8 stored as DataProtection ciphertext (`azoa.oidc.signing-key.v
 
 ## Store
 `IOidcStore`/`SurrealOidcStore` (one typed store for all ten tables; the plan's per-table `Stores/` split was collapsed). Only typed `SurrealQuery<T>`, `SurrealWriter.Create/Upsert/UpdateOnly/DeleteOnly`; no raw SurrealQL.
+
+## §client-scoped-signup
+`POST connect/authorize/{requestId}/signup` (anonymous, `financial` limiter) is the only account-creation path OIDC adds, and `/api/auth/register` stays exactly as `SelfRegistrationPolicy` leaves it. It succeeds only for a live parked authorize request with `prompt=create` whose client has `allow_signup` (operator opt-in at registration), once per request (`signup_claimed` CAS, released only if creation fails); every other case answers one 404. It calls `IUserManager.RegisterForClientAsync` with a `ClientSignupAuthorization` that only `OidcSignupService` can construct. Policy: the node-wide `Registration:Enabled=false` still blocks it (an unparseable value reads as off); the Production acknowledgement (`AllowPublicSelfServiceInProduction`) is NOT required, because registering the client is the operator's consent (`SelfRegistrationPolicy.IsClientScopedAllowed`). Revisit if signup should also need KYC or a CAPTCHA.
+
+## §tenant-roles
+`tenant_membership.roles` holds explicit `owner` / `finance_approver` (no role implies another; an active membership is always `member`). Authority is decided only by `ITenantAuthorityResolver.ResolveRoleAsync` (decision case `TenantRole`), through the policies `TenantRoleOwner`, `TenantRoleFinanceApprover`, `TenantRoleMember` which read the explicit `{tenantId}` route value. No endpoint uses them yet; assigning roles is deferred until the tenant-onboarding track defines who may grant `owner`. `OidcAuthorizeService.CompleteAsync` carries existing roles across re-completion.
+
+## §data-protection
+Signing keys are sealed with Data Protection (`azoa.oidc.signing-key.v1`, never `Jwt:Key` or `AZOA:WalletEncryptionKey`). The key ring is the existing `DataProtection:KeyRingPath` volume (deploy/railway/DEPLOY.md; `Program.cs` already refuses to boot without it outside Development/IntegrationTest) and `OidcRuntimeSafety` repeats the requirement for the OIDC keys. If the ring is ever lost, `GetActiveSigningCredentialsAsync` rotates instead of failing forever; the orphaned key stays in JWKS as `retiring` so tokens it signed still verify.

@@ -77,13 +77,25 @@ public sealed class OidcDiscoveryController(IOidcSigningKeyService keys, IOption
 [CredentialFreePublicEndpoint]
 [EnableRateLimiting("financial")]
 [SuppressDebugExceptionDetails]
-public sealed class OidcAuthorizeController(IOidcAuthorizeService authorize) : ControllerBase
+public sealed class OidcAuthorizeController(IOidcAuthorizeService authorize, IOidcSignupService signup) : ControllerBase
 {
     [HttpGet("connect/authorize")]
     public async Task<IActionResult> Authorize(CancellationToken ct)
     {
         Response.NoStore();
         return Redirect(await authorize.BeginAsync(Request.Query.ToParameters(), ct));
+    }
+
+    /// <summary>
+    /// Client-scoped account creation: only for a live parked request with <c>prompt=create</c> whose client has
+    /// <c>allowSignup</c>, once per request. This is not <c>/api/auth/register</c> and never reopens it.
+    /// </summary>
+    [HttpPost("connect/authorize/{requestId}/signup")]
+    public async Task<IActionResult> SignUp(string requestId, [FromBody] ClientSignupRequest body, CancellationToken ct)
+    {
+        Response.NoStore();
+        var outcome = await signup.SignUpAsync(requestId, body ?? new ClientSignupRequest(), ct);
+        return outcome.Created ? StatusCode(outcome.Status) : StatusCode(outcome.Status, new OidcErrorResponse { Error = outcome.Error! });
     }
 
     /// <summary>Public subset the login page may show before sign-in.</summary>

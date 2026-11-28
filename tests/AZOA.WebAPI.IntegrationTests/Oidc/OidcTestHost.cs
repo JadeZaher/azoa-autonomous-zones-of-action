@@ -12,7 +12,7 @@ using AZOA.WebAPI.IntegrationTests.Persistence.Surreal;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Oidc;
-using AZOA.WebAPI.Services.Oidc.Stores;
+using AZOA.WebAPI.Services.Oidc;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -51,8 +51,12 @@ public class OidcTestFactory : AZOATestWebApplicationFactory
         builder.UseSetting("Oidc:Issuer", Issuer);
         builder.UseSetting("Oidc:FrontendBaseUrl", FrontendBaseUrl);
         builder.UseSetting("Oidc:PairwiseSecret", Convert.ToBase64String(new byte[48].Select((_, i) => (byte)(i + 7)).ToArray()));
+        // The flows below make dozens of anonymous protocol calls from one address; the limiter itself is production behaviour.
+        builder.UseSetting("RateLimiting:Financial:PermitLimit", "100000");
+        builder.UseSetting("AZOA:DebugErrors", "true");
         builder.UseSetting("StepUp:Mode", "Enforce");
         builder.UseSetting("StepUp:RequiredActions:0", "payout.release");
+        builder.UseSetting("StepUp:RequiredActions:1", "hold.start");
     }
 
     /// <summary>A browser-like client: anonymous, never follows the 302 the authorize endpoint answers with.</summary>
@@ -61,7 +65,12 @@ public class OidcTestFactory : AZOATestWebApplicationFactory
     /// <summary>The frontend: holds the AZOA login session for <paramref name="userId"/> (a fresh <c>auth_time</c>).</summary>
     public HttpClient CreateSessionClient(Guid userId) => CreateAuthenticatedClientForUser(userId);
 
-    public async Task DropAsync() => await SurrealTestSchema.DropAsync(TestNamespace);
+    /// <summary>The namespace is shared by every test of the class fixture, so it is dropped once, when the fixture goes.</summary>
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) SurrealTestSchema.DropAsync(TestNamespace).GetAwaiter().GetResult();
+    }
 }
 
 /// <summary>Same host, but the real JWT bearer pipeline (HS256 <c>Jwt:Key</c>, <c>OnTokenValidated</c>) instead of the synthetic principal.</summary>
@@ -135,24 +144,27 @@ public static class OidcFlow
     }
 
     public static async Task<string> SeedClientAsync(IServiceProvider host, bool firstParty = false, string status = "active",
-        string authMethod = "none", string? secret = null, Guid? tenantId = null, string? stepUpWebhookUrl = null)
+        string authMethod = "none", string? secret = null, Guid? tenantId = null, string? stepUpWebhookUrl = null, bool allowSignup = false)
     {
         using var scope = host.CreateScope();
         var clientId = "c_" + Guid.NewGuid().ToString("N")[..16];
-        var saved = await scope.ServiceProvider.GetRequiredService<IOidcClientStore>().UpsertAsync(new OidcClient
+        var created = await scope.ServiceProvider.GetRequiredService<IOidcStore>().CreateClientAsync(new OidcClient
         {
             Id = clientId,
             DisplayName = "Example RP",
+            VerifiedDomain = "rp.example.test",
             RedirectUris = [RedirectUri],
             PostLogoutRedirectUris = [PostLogoutUri],
             TokenEndpointAuthMethod = authMethod,
             SecretDigest = secret is null ? null : OpaqueTokenDigest.Compute(secret),
             FirstParty = firstParty,
+            AllowSignup = allowSignup,
             Status = status,
-            TenantId = tenantId,
+            TenantId = tenantId?.ToString("N"),
             StepUpWebhookUrl = stepUpWebhookUrl,
-        });
-        if (saved.IsError) throw new InvalidOperationException($"client seed failed: {saved.Message}");
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, CancellationToken.None);
+        if (!created) throw new InvalidOperationException("client seed failed");
         return clientId;
     }
 
@@ -160,13 +172,13 @@ public static class OidcFlow
     public static async Task SeedEmailProofAsync(IServiceProvider host, Guid userId, string email)
     {
         using var scope = host.CreateScope();
-        var saved = await scope.ServiceProvider.GetRequiredService<IOidcEmailProofStore>().UpsertAsync(new OidcEmailProof
+        await scope.ServiceProvider.GetRequiredService<IOidcStore>().UpsertEmailProofAsync(new OidcEmailProof
         {
-            UserId = userId,
-            EmailDigest = OpaqueTokenDigest.Compute(email.Trim().ToLowerInvariant()),
+            Id = userId.ToString("N"),
+            EmailDigest = OidcClaimsBuilder.EmailDigest(email),
             Method = "azoa-mailbox",
-        });
-        if (saved.IsError) throw new InvalidOperationException($"email proof seed failed: {saved.Message}");
+            VerifiedAt = DateTimeOffset.UtcNow,
+        }, CancellationToken.None);
     }
 
     public static string NewVerifier() => Base64Url(RandomNumberGenerator.GetBytes(32));

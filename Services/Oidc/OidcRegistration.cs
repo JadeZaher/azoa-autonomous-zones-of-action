@@ -13,6 +13,7 @@ public static class OidcRegistration
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddScoped<IOidcStore, SurrealOidcStore>();
+        services.AddSingleton<ITenantRoleDirectory, OidcTenantRoleDirectory>();
         services.AddScoped<IOidcSigningKeyService, OidcSigningKeyService>();
         services.AddScoped<IPairwiseSubjectService, PairwiseSubjectService>();
         services.AddScoped<OidcTokenValidator>();
@@ -20,6 +21,7 @@ public static class OidcRegistration
         services.AddScoped<IOidcUserInfoService, OidcUserInfoService>();
         services.AddScoped<IOidcAuthorizeService, OidcAuthorizeService>();
         services.AddScoped<IOidcEndSessionService, OidcEndSessionService>();
+        services.AddScoped<IOidcSignupService, OidcSignupService>();
         services.AddScoped<IOidcMembershipService, OidcMembershipService>();
         services.AddScoped<IOidcClientRegistry, OidcClientRegistry>();
         services.AddScoped<IOidcEmailProofService, OidcEmailProofService>();

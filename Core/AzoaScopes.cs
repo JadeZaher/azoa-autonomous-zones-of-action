@@ -18,6 +18,12 @@ public static class AzoaScopes
     /// <summary>May create/list child users and issue child credentials.</summary>
     public const string TenantProvision = "tenant:provision";
 
+    /// <summary>
+    /// A tenant's own API key may ask a person's enrolled device to approve one action (<c>POST api/stepup/approvals</c>).
+    /// A key never satisfies a step-up itself: it can only request one, and only for its own OIDC clients.
+    /// </summary>
+    public const string StepUpRequest = "stepup:request";
+
     /// <summary>A child credential may create/manage wallets for its user.</summary>
     public const string WalletManage = "wallet:manage";
 
@@ -295,6 +301,7 @@ public static class AzoaScopes
             WalletManage,
             KycRead,
             KycSubmit,
+            StepUpRequest,
             NftMint,
             ActionExecute,
             UnitsIssue,
@@ -338,6 +345,7 @@ public static class AzoaScopes
             [WalletManage]    = "Create and manage wallets.",
             [KycRead]         = "Read a minimal authoritative KYC status.",
             [KycSubmit]       = "Begin and submit identity verification.",
+            [StepUpRequest]   = "Ask a person's enrolled device to approve one action for your site.",
             [NftMint]         = "Mint and transfer NFTs, and burn your own.",
             [ActionExecute]    = "Execute actions (non-value participation).",
             [UnitsIssue]      = "Have units credited into an account from the platform reserve.",

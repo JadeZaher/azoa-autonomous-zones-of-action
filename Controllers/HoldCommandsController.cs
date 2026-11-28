@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Blockchain;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Services.Hold;
 using AZOA.WebAPI.Services.Signing;
+using AZOA.WebAPI.Services.StepUp;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,7 +15,7 @@ namespace AZOA.WebAPI.Controllers;
 /// <summary>Authenticated hold quote, participant consent and exact-operation recovery.</summary>
 [ApiController, Authorize, Route("api/hold-commands")]
 public sealed class HoldCommandsController(HoldCommandService commands, SigningAdmissionAuthorityFactory authority,
-    HoldLiabilityReadService liabilities) : ControllerBase
+    HoldLiabilityReadService liabilities, IStepUpGuard stepUp) : ControllerBase
 {
     /// <summary>Lists liabilities the caller owns, receives, or holds in custody as a tenant.</summary>
     [HttpGet("liabilities")]
@@ -50,6 +52,10 @@ public sealed class HoldCommandsController(HoldCommandService commands, SigningA
         if (request?.Intent is null) return BadRequest("An exact hold command is required.");
         var captured = await authority.CaptureCredentialAsync(User, ct);
         if (captured.IsError || captured.Result is null) return BadRequest(captured);
+        var intent = request.Intent;
+        var denied = await RequireStepUpAsync("hold.start", intent.HoldId, StepUpTenant(intent.TenantId ?? intent.CustodyTenantId), intent.Asset, intent.Definition?.QuantityBaseUnits,
+            $"hold.start:{intent.RequestKey}", StartDetail(intent), ct);
+        if (denied is not null) return denied;
         return Render(await commands.AdmitAsync(request.Intent, request.SenderWalletId, request.RecipientWalletId, captured.Result, ct));
     }
 
@@ -90,6 +96,13 @@ public sealed class HoldCommandsController(HoldCommandService commands, SigningA
     {
         var captured = await authority.CaptureCredentialAsync(User, ct);
         if (captured.IsError || captured.Result is null) return BadRequest(captured);
+        var denied = await RequireStepUpForExistingAsync("hold.accept", id, request.RequestId, new JsonObject
+        {
+            ["version"] = request.Version,
+            ["quoteId"] = request.QuoteId,
+            ["maximumNetworkFeeBaseUnits"] = request.MaximumNetworkFeeBaseUnits,
+        }, ct);
+        if (denied is not null) return denied;
         return Render(await commands.AcceptAsync(id, request, captured.Result, ct));
     }
 
@@ -147,8 +160,63 @@ public sealed class HoldCommandsController(HoldCommandService commands, SigningA
     {
         var captured = await authority.CaptureCredentialAsync(User, ct);
         if (captured.IsError || captured.Result is null) return BadRequest(captured);
+        var denied = await RequireStepUpForExistingAsync("hold.cancel", id, request.RequestId, new JsonObject
+        {
+            ["version"] = request.Version,
+            ["reason"] = request.Reason,
+        }, ct);
+        if (denied is not null) return denied;
         return Render(await commands.CancelAsync(id, request, captured.Result, ct));
     }
+
+    /// <summary>Accept/cancel act on a stored hold: its asset, amount and ids are read from the server, never from the request body.</summary>
+    private async Task<IActionResult?> RequireStepUpForExistingAsync(string actionKind, string commandId, Guid requestId,
+        JsonObject requestDetail, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        var current = await commands.GetAsync(commandId, actor, User.GetActingTenantId(), ct);
+        if (current.IsError || current.Result is not { } view) return NotFound(current);
+        requestDetail["operationId"] = view.OperationId;
+        requestDetail["holdRecordId"] = view.HoldRecordId;
+        requestDetail["beneficiaryUserId"] = view.BeneficiaryUserId.ToString("N");
+        return await RequireStepUpAsync(actionKind, view.HoldRecordId, StepUpTenant(view.TenantId ?? view.CustodyTenantId), view.Asset, view.QuantityBaseUnits,
+            $"{actionKind}:{view.OperationId}:{requestId:N}", requestDetail, ct);
+    }
+
+    /// <summary>
+    /// Server-side step-up gate: the signed detail is rebuilt here from the hold being executed, so the approval the person
+    /// saw on the device is the exact hold that runs. Null means proceed; otherwise the 403 <c>STEP_UP_REQUIRED</c> answer.
+    /// </summary>
+    private async Task<IActionResult?> RequireStepUpAsync(string actionKind, string holdId, string tenant, HoldAssetIdentity asset,
+        string? quantityBaseUnits, string idempotencyKey, JsonObject detail, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        detail["chainType"] = asset.ChainType;
+        detail["network"] = asset.Network.ToString();
+        detail["assetId"] = asset.AssetId;
+        detail["protocolIdentity"] = asset.ProtocolIdentity;
+        detail["holdingAddress"] = asset.HoldingAddress;
+        var approval = Request.Headers[StepUpErrorCodes.ApprovalHeader].FirstOrDefault();
+        var decision = await stepUp.RequireAsync(new StepUpRequirement(actor, tenant, actionKind, "hold", holdId, quantityBaseUnits,
+            asset.AssetId, $"{actionKind.Replace('.', ' ')} {holdId}", detail, idempotencyKey), approval, ct);
+        return decision.IsAllowed ? null : StatusCode(StatusCodes.Status403Forbidden, decision.ToBody());
+    }
+
+    /// <summary>The tenant the hold belongs to; a hold with no tenant is signed as the explicit <c>platform</c> scope, never left blank.</summary>
+    private static string StepUpTenant(Guid? tenantId) => tenantId?.ToString("N") ?? ApprovalEnvelope.PlatformTenant;
+
+    private static JsonObject StartDetail(HoldCommandIntent intent) => new()
+    {
+        ["kind"] = intent.Kind,
+        ["requestKey"] = intent.RequestKey,
+        ["ownerUserId"] = intent.OwnerUserId.ToString("N"),
+        ["tenantId"] = intent.TenantId?.ToString("N"),
+        ["custodyTenantId"] = intent.CustodyTenantId?.ToString("N"),
+        ["beneficiaryUserId"] = intent.Definition?.BeneficiaryUserId.ToString("N"),
+        ["fundingSource"] = intent.Definition?.FundingSource,
+        ["releaseNotBefore"] = intent.Definition?.ReleaseNotBefore?.ToUnixTimeSeconds(),
+        ["autoRelease"] = intent.Definition?.AutoRelease,
+    };
 
     private Guid? Actor() => Guid.TryParse(User.FindFirstValue("UserId") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? User.FindFirstValue("sub"), out var id) && id != Guid.Empty ? id : null;

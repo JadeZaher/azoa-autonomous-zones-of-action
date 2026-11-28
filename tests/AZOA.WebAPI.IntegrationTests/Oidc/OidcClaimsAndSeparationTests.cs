@@ -12,10 +12,10 @@ public sealed class OidcTokenSeparationTests(OidcRealBearerFactory factory) : IC
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
         _protocol.Dispose();
-        await factory.DropAsync();
+        return Task.CompletedTask;
     }
 
     private async Task<(Guid UserId, HttpClient Session)> LoggedInAsync(DateTimeOffset? authTime = null, string tokenUse = "login")
@@ -94,10 +94,10 @@ public sealed class OidcKeyRotationTests(OidcTestFactory factory) : IClassFixtur
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
         _protocol.Dispose();
-        await factory.DropAsync();
+        return Task.CompletedTask;
     }
 
     private async Task<string> IdTokenAsync(string clientId, HttpClient session)

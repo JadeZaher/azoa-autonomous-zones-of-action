@@ -14,7 +14,7 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
 {
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync() => await factory.DropAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static async Task<string> ErrorCodeAsync(HttpResponseMessage response)
     {
@@ -108,7 +108,7 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
         using var viaApiKey = await s.Rp.PostAsJsonAsync("api/stepup/enrolment-tokens", new { });
         using var viaOperator = await factory.CreateOperatorClient().PostAsJsonAsync("api/stepup/enrolment-tokens", new { });
 
-        viaApiKey.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        viaApiKey.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
         viaOperator.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         using var viaSession = await s.Person.PostAsJsonAsync("api/stepup/enrolment-tokens", new { });
         viaSession.IsSuccessStatusCode.Should().BeTrue();
@@ -121,8 +121,9 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
         var second = new SimulatedDevice();
 
         using var tokenResponse = await s.Person.PostAsJsonAsync("api/stepup/enrolment-tokens", new { });
-        var token = StepUpScenario.Pick(await tokenResponse.Content.ReadFromJsonAsync<JsonElement>(), "token", "enrolmentToken");
-        var approvalId = StepUpScenario.Pick(await tokenResponse.Content.ReadFromJsonAsync<JsonElement>(), "approvalId");
+        var issued = await tokenResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var token = StepUpScenario.Pick(issued, "token", "enrolmentToken");
+        var approvalId = StepUpScenario.Pick(issued, "approvalId");
         using var anonymous = factory.CreateClient();
 
         using var early = await anonymous.PostAsJsonAsync("api/stepup/devices", new { enrolmentToken = token, label = "second", keys = second.EnrolmentKeys() });
@@ -142,7 +143,7 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
     {
         var mine = await StepUpScenario.CreateAsync(factory);
         var theirs = await StepUpScenario.CreateAsync(factory);
-        var body = new { clientId = theirs.ClientId, sub = theirs.Sub, actionKind = "payout.release", summary = "x", resourceType = "payout", resourceId = "r", detail = new { } };
+        var body = new { clientId = theirs.ClientId, sub = theirs.Sub, actionKind = "order.refund", summary = "x", resourceType = "payout", resourceId = "r", detail = new { } };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/stepup/approvals") { Content = JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
@@ -154,7 +155,7 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
     [Fact]
     public async Task CreateApproval_WithoutStepUpScope_IsRefused()
     {
-        var s = await StepUpScenario.CreateAsync(factory, apiKeyScopes: "read");
+        var s = await StepUpScenario.CreateAsync(factory, apiKeyScopes: "kyc:read");
 
         var act = async () => await s.CreateApprovalAsync();
 

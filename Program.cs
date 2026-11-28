@@ -609,6 +609,11 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy("TenantScope", p =>
         p.RequireAssertion(ctx =>
             AZOA.WebAPI.Helpers.ProvisioningScopeGate.HasProvisioningScope(ctx.User)));
+    // Tenant human roles (identity-tenancy §13): evaluated only through ITenantAuthorityResolver.ResolveRoleAsync against the
+    // explicit {tenantId} route value; roles never imply each other and API keys / child credentials never qualify.
+    o.AddPolicy("TenantRoleOwner", p => p.RequireAuthenticatedUser().AddRequirements(new AZOA.WebAPI.Helpers.TenantRoleRequirement(AZOA.WebAPI.Core.TenantRoles.Owner)));
+    o.AddPolicy("TenantRoleFinanceApprover", p => p.RequireAuthenticatedUser().AddRequirements(new AZOA.WebAPI.Helpers.TenantRoleRequirement(AZOA.WebAPI.Core.TenantRoles.FinanceApprover)));
+    o.AddPolicy("TenantRoleMember", p => p.RequireAuthenticatedUser().AddRequirements(new AZOA.WebAPI.Helpers.TenantRoleRequirement(AZOA.WebAPI.Core.TenantRoles.Member)));
     o.AddPolicy("TenantBusinessVerification", p =>
     {
         p.RequireAuthenticatedUser();
@@ -1261,6 +1266,8 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.IHostedSessionOut
     AZOA.WebAPI.Services.HostedSessions.HostedSessionOutcomeRouter>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AZOA.WebAPI.Helpers.ITenantAuthorityResolver, AZOA.WebAPI.Helpers.TenantAuthorityResolver>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AZOA.WebAPI.Helpers.TenantRoleAuthorizationHandler>();
 builder.Services.Configure<AZOA.WebAPI.Settings.KybSettings>(builder.Configuration.GetSection(AZOA.WebAPI.Settings.KybSettings.SectionName));
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyb.IdentomatKybProvider>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IKybVerificationStore,

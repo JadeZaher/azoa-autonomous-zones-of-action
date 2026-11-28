@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using AZOA.WebAPI.Helpers;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Models.StepUp;
 using Microsoft.Extensions.Options;
@@ -46,7 +45,8 @@ public sealed partial class StepUpApprovalService(
 
         // Unknown client, retired client, foreign tenant and unknown subject are one answer: nothing is confirmed to a caller.
         var client = await oidc.GetActiveClientAsync(request.ClientId, ct);
-        if (client is null || client.TenantId != tenantId.ToString("N"))
+        // A client with no tenant cannot request money-bearing approvals: the signed detail must name a tenant.
+        if (client is null || string.IsNullOrEmpty(client.TenantId) || client.TenantId != tenantId.ToString("N"))
             return Fail<ApprovalCreatedResponse>("No such subject.", StepUpErrorCodes.NotFound);
         var userId = await oidc.ResolveUserAsync(client.ClientId, request.Sub, ct);
         // Left the site or revoked consent: same answer as an unknown subject, so the RP learns nothing about devices.
@@ -81,12 +81,14 @@ public sealed partial class StepUpApprovalService(
     /// <inheritdoc/>
     public async Task<StepUpApproval> CreateAsync(ApprovalSpec spec, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(spec.TenantId))
+            throw new InvalidOperationException("A step-up approval must name the tenant it acts for.");
         var issuer = configuration["Oidc:Issuer"]
             ?? throw new InvalidOperationException("Oidc:Issuer is required to issue step-up approvals.");
         var now = Now();
         var requestId = Guid.NewGuid().ToString("N");
         var expiresAt = now + options.Value.ClampedApprovalTtl;
-        var detail = ApprovalEnvelope.MergeDetail(spec.RelyingPartyDetail, spec.ResourceType, spec.ResourceId,
+        var detail = ApprovalEnvelope.MergeDetail(spec.RelyingPartyDetail, spec.TenantId, spec.ResourceType, spec.ResourceId,
             spec.AmountMinor, spec.Currency, spec.ExtraDetail);
         var built = ApprovalEnvelope.Build(requestId, issuer, spec.UserId, spec.DeviceId, spec.ActionKind, spec.Summary,
             detail, now, expiresAt);

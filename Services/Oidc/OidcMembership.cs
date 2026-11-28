@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
-using AZOA.WebAPI.Helpers;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models;
@@ -163,6 +162,7 @@ public sealed class OidcClientRegistry(IOidcStore store, IUserStore users, IHost
             VerifiedDomain = request.VerifiedDomain.Trim().ToLowerInvariant(),
             TenantId = tenantId,
             FirstParty = request.FirstParty,
+            AllowSignup = request.AllowSignup,
             TokenEndpointAuthMethod = secret is null ? "none" : "client_secret_basic",
             SecretDigest = secret is null ? null : OpaqueTokenDigest.Compute(secret),
             RedirectUris = request.RedirectUris.ToList(),
@@ -190,7 +190,7 @@ public sealed class OidcClientRegistry(IOidcStore store, IUserStore users, IHost
     /// <inheritdoc/>
     public async Task<IReadOnlyList<ClientView>> ListAsync(CancellationToken ct)
         => (await store.ListClientsAsync(ct))
-            .Select(c => new ClientView(c.Id, c.DisplayName, c.VerifiedDomain, c.TenantId, c.FirstParty, c.Status, c.RedirectUris))
+            .Select(c => new ClientView(c.Id, c.DisplayName, c.VerifiedDomain, c.TenantId, c.FirstParty, c.AllowSignup, c.Status, c.RedirectUris))
             .ToList();
 
     private bool IsValidRedirect(string value)

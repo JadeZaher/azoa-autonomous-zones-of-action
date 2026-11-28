@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using AZOA.WebAPI.Core.Surreal;
 using AZOA.WebAPI.Models.Oidc;
 using AZOA.WebAPI.Services.Oidc;
 using Microsoft.IdentityModel.Tokens;

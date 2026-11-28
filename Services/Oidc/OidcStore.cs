@@ -26,6 +26,12 @@ public interface IOidcStore
     /// <summary>Single-use delete; true only for the caller that removed the row.</summary>
     Task<bool> TryDeletePendingAsync(string id, CancellationToken ct);
 
+    /// <summary>Single-use CAS: true for exactly one caller per pending request (the one account it may create).</summary>
+    Task<bool> TryClaimSignupAsync(string id, CancellationToken ct);
+
+    /// <summary>Releases the claim when account creation failed, so the person can correct the form.</summary>
+    Task ReleaseSignupAsync(string id, CancellationToken ct);
+
     Task CreateCodeAsync(OidcAuthorizationCode code, CancellationToken ct);
     Task<OidcAuthorizationCode?> GetCodeAsync(string codeId, CancellationToken ct);
     /// <summary>Single-use CAS on <c>consumed_at = NONE AND expires_at &gt; now</c>; true for exactly one caller.</summary>
@@ -113,6 +119,16 @@ public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
         var query = SurrealWriter.DeleteOnly<OidcPendingRequest>(id).Where(r => r.ClientId != "").Build();
         return await AffectedOneAsync<OidcPendingRequest>(query, ct);
     }
+
+    /// <inheritdoc/>
+    public async Task<bool> TryClaimSignupAsync(string id, CancellationToken ct)
+        => await AffectedOneAsync<OidcPendingRequest>(SurrealWriter.UpdateOnly<OidcPendingRequest>(id)
+            .Where(r => r.SignupClaimed == false).Set(r => r.SignupClaimed, true).Build(), ct);
+
+    /// <inheritdoc/>
+    public async Task ReleaseSignupAsync(string id, CancellationToken ct)
+        => await AffectedOneAsync<OidcPendingRequest>(SurrealWriter.UpdateOnly<OidcPendingRequest>(id)
+            .Where(r => r.SignupClaimed == true).Set(r => r.SignupClaimed, false).Build(), ct);
 
     /// <inheritdoc/>
     public Task CreateCodeAsync(OidcAuthorizationCode code, CancellationToken ct) => CreateAsync(code, ct);
@@ -249,14 +265,14 @@ public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
     public async Task<IReadOnlyList<TenantMembership>> ListMembershipsByTenantAsync(string tenantId, CancellationToken ct)
         => await executor.QueryAsync<TenantMembership>(SurrealQuery<TenantMembership>.From().Where(m => m.TenantId == tenantId), ct);
 
-    private async Task CreateAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord
+    private async Task CreateAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord, new()
     {
         var response = await executor.ExecuteAsync(SurrealWriter.Create(row), ct);
         response.EnsureAllOk();
     }
 
     /// <summary>Create that reports a unique/record-id collision as false instead of throwing.</summary>
-    private async Task<bool> TryCreateAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord
+    private async Task<bool> TryCreateAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord, new()
     {
         try
         {
@@ -269,13 +285,13 @@ public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
         }
     }
 
-    private async Task UpsertAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord
+    private async Task UpsertAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord, new()
     {
         var response = await executor.ExecuteAsync(SurrealWriter.Upsert(row), ct);
         response.EnsureAllOk();
     }
 
-    private async Task<bool> AffectedOneAsync<T>(SurrealQuery query, CancellationToken ct) where T : class, ISurrealRecord
+    private async Task<bool> AffectedOneAsync<T>(SurrealQuery query, CancellationToken ct) where T : class, ISurrealRecord, new()
     {
         var response = await executor.ExecuteAsync(query, ct);
         response.EnsureAllOk();

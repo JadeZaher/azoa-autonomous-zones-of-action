@@ -66,6 +66,10 @@ public static partial class NodeAdminRoutePermissions
         // Tenant keys, key rotation, catalog
         ["POST api/apikey/tenant"] = Recent(NodeAdminPermissions.TenantsKeysMint),
         ["POST api/admin/key-rotation/rotate"] = Recent(NodeAdminPermissions.KeysRotate),
+        ["POST api/admin/oidc/keys/rotate"] = Recent(NodeAdminPermissions.KeysRotate),
+        ["POST api/admin/oidc/clients"] = Recent(NodeAdminPermissions.CatalogManage),
+        ["POST api/admin/oidc/clients/{clientid}/retire"] = Recent(NodeAdminPermissions.CatalogManage),
+        ["GET api/admin/oidc/clients"] = Read(NodeAdminPermissions.CatalogManage),
         ["POST api/holon-types"] = Recent(NodeAdminPermissions.CatalogManage),
         ["POST api/holon-types/{assettype}/deactivate"] = Recent(NodeAdminPermissions.CatalogManage),
         ["DELETE api/holon-types/{assettype}"] = Recent(NodeAdminPermissions.CatalogManage),
