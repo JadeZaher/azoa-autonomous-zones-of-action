@@ -15,8 +15,8 @@ using Microsoft.Extensions.Options;
 namespace AZOA.WebAPI.Services.Kyc;
 
 /// <summary>
-/// Didit AML: the in-session <c>aml_screenings[]</c> for a Didit approval, the standalone <c>POST /v3/aml/</c>
-/// for any other provider. Verdicts come from Didit's documented status field. See Services/Kyc/AGENTS.md §didit-aml.
+/// Didit AML: the in-session <c>aml_screenings[]</c> for a Didit approval, a saved standalone <c>POST /v3/aml/</c>
+/// screening for any other provider. Verdicts come from Didit's documented status field. See Services/Kyc/AGENTS.md §didit-aml.
 /// </summary>
 public sealed class DiditScreeningSource(
     DiditKycProviderService didit,
@@ -27,6 +27,11 @@ public sealed class DiditScreeningSource(
     TimeProvider? clock = null) : IKycScreeningProvider, IKycScreeningMonitorRefresh
 {
     public const string PolicyVersion = "didit-aml-status-v1";
+    public const string SessionReference = "session";
+    public const string StandaloneReference = "standalone";
+
+    /// <summary>Vendor-stream marker for a report Didit could not be read back for; it never reads clear.</summary>
+    public const string UnreadableVerdict = "UNREADABLE";
 
     private readonly ILogger _logger = logger ?? NullLogger<DiditScreeningSource>.Instance;
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -49,7 +54,7 @@ public sealed class DiditScreeningSource(
             // In-session AML from the same authoritative decision that approved the identity.
             if (!string.Equals(evidence.ProviderReference, request.Session.ProviderSessionId, StringComparison.Ordinal))
                 return AZOAResult<KycScreeningResult>.Failure("The AML evidence does not belong to this verification session.");
-            assessment = AssessJson(evidence.ScreeningsJson, requireMonitoring: true);
+            assessment = AssessJson(evidence.ScreeningsJson);
             reference = evidence.ProviderReference;
         }
         else
@@ -70,7 +75,7 @@ public sealed class DiditScreeningSource(
         }
 
         var now = _clock.GetUtcNow();
-        return await store.SaveResultAsync(NewResult(assessment, reference, request.LineageKey,
+        return await store.SaveResultAsync(NewResult(assessment.Decision, assessment, reference, request.LineageKey,
             request.SubjectUserId == Guid.Empty ? null : request.SubjectUserId.ToString("N"),
             request.TenantId is null || request.TenantId == Guid.Empty ? null : request.TenantId.Value.ToString("N"),
             request.FullName.Trim(), Birthday(request.Subject.Birthday), null, now), ct);
@@ -80,7 +85,7 @@ public sealed class DiditScreeningSource(
     public async Task<AZOAResult<KycScreeningMonitor>> RegisterMonitorAsync(
         KycScreeningRequest request, KycScreeningResult screened, CancellationToken ct = default)
     {
-        // Didit monitors the screened session itself; the local row lets its callbacks find this lineage.
+        // Didit monitors the screened session itself (monitoring was verified on it); the row lets its callbacks find this lineage.
         if (string.IsNullOrWhiteSpace(screened.ProviderReference) || screened.ScreeningSource != SourceKey)
             return AZOAResult<KycScreeningMonitor>.FailureWithCode("The Didit screening carried no monitorable reference.",
                 KycScreeningErrorCodes.MonitoringUnavailable);
@@ -89,6 +94,7 @@ public sealed class DiditScreeningSource(
         {
             Id = Guid.NewGuid().ToString("N"),
             ProviderMonitorId = screened.ProviderReference,
+            ReferenceKind = request.Outcome.AmlEvidence is { Source: DiditKycProviderService.ProviderKeyValue } ? SessionReference : StandaloneReference,
             TenantScope = KycPersonKeyDeriver.ScopeValue(request.TenantId),
             LineageKey = request.LineageKey,
             ScreeningSource = SourceKey,
@@ -114,49 +120,80 @@ public sealed class DiditScreeningSource(
         var monitors = (known.Result ?? []).Where(row => row.ScreeningSource == SourceKey && row.State == KycMonitorState.ACTIVE
             && row.ErasedAt is null && !string.IsNullOrWhiteSpace(row.LineageKey)).ToList();
         if (monitors.Count == 0) return AZOAResult<bool>.Success(false);
-        if (!didit.GetHostedCapabilities().Available) return AZOAResult<bool>.Failure("The Didit screening source is not fully configured.");
 
+        var now = _clock.GetUtcNow();
+        foreach (var monitor in monitors)
+        {
+            var read = await ReadMonitoredReportAsync(canonical, sessionId, monitor, ct);
+            if (read is null)
+            {
+                // Two consecutive unreadable refreshes stop the retry loop by closing the gate instead.
+                if (monitor.LastPolledAt is { } failedAt && (monitor.LastFollowUpAt is null || monitor.LastFollowUpAt < failedAt))
+                {
+                    var unreadable = await ApplyVendorVerdictAsync(monitor, canonical, KycScreeningDecision.MANUAL_REVIEW, UnreadableVerdict,
+                        Assessment.Empty, now, ct);
+                    if (unreadable.IsError) return unreadable;
+                    await store.RecordMonitorFollowUpAsync(monitor.Id, null, now, ct);
+                    continue;
+                }
+                await store.TouchMonitorPolledAsync(monitor.Id, now, ct);
+                return AZOAResult<bool>.Failure("The Didit AML report could not be re-read.");
+            }
+
+            var (assessment, lastScreenedAt) = read.Value;
+            var applied = await ApplyVendorVerdictAsync(monitor, canonical, assessment.Decision, assessment.Decision.ToString(), assessment, now, ct);
+            if (applied.IsError) return applied;
+            await store.RecordMonitorFollowUpAsync(monitor.Id, lastScreenedAt, now, ct);
+        }
+        return AZOAResult<bool>.Success(true);
+    }
+
+    /// <summary>Re-reads one monitored report through the decision endpoint; null when it cannot be read or verified.</summary>
+    private async Task<(Assessment, string?)?> ReadMonitoredReportAsync(string canonical, Guid sessionId, KycScreeningMonitor monitor, CancellationToken ct)
+    {
+        if (!didit.GetHostedCapabilities().Available) return null;
+        // A saved standalone screening is a Didit session too: request_id works with GET /v3/session/{id}/decision/.
         var response = await didit.SendAsync(HttpMethod.Get, $"/v3/session/{canonical}/decision/", null, null, ct);
-        if (response.IsError || response.Result is null || response.Result.Status != HttpStatusCode.OK)
-            return AZOAResult<bool>.Failure("The Didit AML report could not be re-read.");
-        Assessment assessment;
-        string? lastScreenedAt;
+        if (response.IsError || response.Result is null || response.Result.Status != HttpStatusCode.OK) return null;
         try
         {
             using var document = HostedIdentityProtocol.Parse(response.Result.Body, DiditKycProviderService.MaxPayloadBytes);
             var root = document.RootElement;
             if (!Guid.TryParse(HostedIdentityProtocol.Text(root, "session_id"), out var echoed) || echoed != sessionId || !didit.EnvironmentMatches(root))
-                return AZOAResult<bool>.Failure("The Didit AML report did not match the monitored session.");
+                return null;
+            // A standalone screening was created with vendor_data = its lineage key; anything else is not this lineage's report.
+            if (monitor.ReferenceKind == StandaloneReference && HostedIdentityProtocol.Text(root, "vendor_data") != monitor.LineageKey)
+                return null;
             var screenings = root.TryGetProperty("aml_screenings", out var array) && array.ValueKind == JsonValueKind.Array ? array.GetRawText() : null;
-            assessment = AssessJson(screenings, requireMonitoring: false);
-            // A post-approval change that leaves no readable verdict closes the gate; it never keeps a clear one.
-            if (assessment.Error is not null) assessment = Assessment.Review(assessment);
-            assessment = HostedIdentityProtocol.Text(root, "status") switch
-            {
-                "Declined" => assessment with { Decision = KycScreeningDecision.HIT },
-                "Approved" => assessment,
-                _ => assessment.Decision == KycScreeningDecision.NO_HIT ? assessment with { Decision = KycScreeningDecision.MANUAL_REVIEW } : assessment,
-            };
-            lastScreenedAt = LastScreenedAt(screenings);
+            var assessment = AssessJson(screenings, requireMonitoring: false);
+            // Present but unreadable/unfinished AML after approval never reads clear.
+            if (assessment.Error is not null) assessment = Assessment.Empty with { Decision = KycScreeningDecision.MANUAL_REVIEW };
+            return (assessment, LastScreenedAt(screenings));
         }
-        catch (JsonException) { return AZOAResult<bool>.Failure("The Didit AML report was unreadable."); }
+        catch (JsonException) { return null; }
+    }
 
-        var now = _clock.GetUtcNow();
-        foreach (var monitor in monitors)
-        {
-            if (!Guid.TryParseExact(monitor.SubjectUserId ?? string.Empty, "N", out var userId)) continue;
-            Guid? tenantId = Guid.TryParseExact(monitor.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
-            var latest = await store.GetLatestResultAsync(userId, tenantId, ct, monitor.LineageKey);
-            if (latest.IsError) return AZOAResult<bool>.FailureWithCode(latest.Message, AzoaErrorCodes.DependencyUnavailable);
-            // Callbacks repeat and arrive out of order; only a changed verdict writes a row.
-            if (latest.Result is { } current && current.Decision == assessment.Decision && current.HitCount == assessment.HitCount
-                && current.TopScore == assessment.TopScore && !current.ResultsTruncated) continue;
-            var saved = await store.SaveResultAsync(NewResult(assessment, canonical, monitor.LineageKey!, monitor.SubjectUserId, monitor.TenantId,
-                monitor.QueryFullName, string.IsNullOrEmpty(monitor.QueryBirthdayTimeFrom) ? null : monitor.QueryBirthdayTimeFrom, monitor.Id, now), ct);
-            if (saved.IsError) return AZOAResult<bool>.FailureWithCode(saved.Message, AzoaErrorCodes.DependencyUnavailable);
-            await store.RecordMonitorFollowUpAsync(monitor.Id, lastScreenedAt, now, ct);
-        }
-        return AZOAResult<bool>.Success(true);
+    /// <summary>Writes a vendor-stream row only when the vendor's own verdict changed; the written decision honours operator precedence.</summary>
+    private async Task<AZOAResult<bool>> ApplyVendorVerdictAsync(KycScreeningMonitor monitor, string reference, KycScreeningDecision vendor,
+        string vendorVerdict, Assessment assessment, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(monitor.SubjectUserId ?? string.Empty, "N", out var userId)) return AZOAResult<bool>.Success(true);
+        Guid? tenantId = Guid.TryParseExact(monitor.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
+        var history = await store.GetResultsForUserAsync(userId, tenantId, 500, ct);
+        if (history.IsError) return AZOAResult<bool>.FailureWithCode(history.Message, AzoaErrorCodes.DependencyUnavailable);
+        var lineage = (history.Result ?? []).Where(row => row.LineageKey == monitor.LineageKey).OrderByDescending(row => row.ScreenedAt).ToList();
+        var lastVendor = lineage.FirstOrDefault(row => row.ScreeningSource == SourceKey && !KycAmlStreams.IsOperatorVerdict(row));
+        // Repeated and unrelated callbacks carry the same vendor verdict: nothing to write, an operator decision stands.
+        if (lastVendor is not null && string.Equals(lastVendor.ProviderDecision ?? lastVendor.Decision.ToString(), vendorVerdict, StringComparison.Ordinal)
+            && lastVendor.HitCount == assessment.HitCount && lastVendor.TopScore == assessment.TopScore)
+            return AZOAResult<bool>.Success(true);
+        var effective = KycAmlStreams.EffectiveDecision(vendor, lineage.FirstOrDefault());
+        var row = NewResult(effective, assessment, reference, monitor.LineageKey!, monitor.SubjectUserId, monitor.TenantId, monitor.QueryFullName,
+            string.IsNullOrEmpty(monitor.QueryBirthdayTimeFrom) ? null : monitor.QueryBirthdayTimeFrom, monitor.Id, now);
+        row.ProviderDecision = vendorVerdict;
+        if (lineage.FirstOrDefault() is { } latest && row.ScreenedAt <= latest.ScreenedAt) row.ScreenedAt = latest.ScreenedAt.AddTicks(1);
+        var saved = await store.SaveResultAsync(row, ct);
+        return saved.IsError ? AZOAResult<bool>.FailureWithCode(saved.Message, AzoaErrorCodes.DependencyUnavailable) : AZOAResult<bool>.Success(true);
     }
 
     private async Task<AZOAResult<(Assessment, string)?>> ScreenStandaloneAsync(KycScreeningRequest request, CancellationToken ct)
@@ -170,9 +207,10 @@ public sealed class DiditScreeningSource(
                 ? citizenship.ToUpperInvariant() : null,
             ["document_number"] = string.IsNullOrWhiteSpace(request.Subject.DocumentNumber) ? null : request.Subject.DocumentNumber.Trim(),
             ["include_adverse_media"] = false,
+            // Ongoing monitoring requires a saved screening (Didit returns 400 otherwise), so it is persisted at Didit.
             ["include_ongoing_monitoring"] = true,
             ["save_api_request"] = true,
-            ["vendor_data"] = request.Session.Id,
+            ["vendor_data"] = request.LineageKey,
         }.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value);
         // The lineage key makes a retried screening return the first response instead of billing a second one.
         var response = await didit.SendAsync(HttpMethod.Post, "/v3/aml/", JsonSerializer.Serialize(body), request.LineageKey, ct);
@@ -180,24 +218,44 @@ public sealed class DiditScreeningSource(
             return AZOAResult<(Assessment, string)?>.FailureWithCode(response.Message, AzoaErrorCodes.DependencyUnavailable);
         if (response.Result.Status != HttpStatusCode.OK)
             return AZOAResult<(Assessment, string)?>.FailureWithCode("The Didit AML screening was refused.", AzoaErrorCodes.DependencyUnavailable);
+        Guid requestId;
         try
         {
             using var document = HostedIdentityProtocol.Parse(response.Result.Body, DiditKycProviderService.MaxPayloadBytes);
             var root = document.RootElement;
-            if (!Guid.TryParse(HostedIdentityProtocol.Text(root, "request_id"), out var requestId)
-                || HostedIdentityProtocol.Text(root, "vendor_data") != request.Session.Id
+            if (!Guid.TryParse(HostedIdentityProtocol.Text(root, "request_id"), out requestId)
+                || HostedIdentityProtocol.Text(root, "vendor_data") != request.LineageKey
                 || !root.TryGetProperty("aml", out var aml) || aml.ValueKind != JsonValueKind.Object)
                 return AZOAResult<(Assessment, string)?>.Failure("The Didit AML screening response did not satisfy the documented shape.");
-            return AZOAResult<(Assessment, string)?>.Success((AssessJson("[" + aml.GetRawText() + "]", requireMonitoring: false), requestId.ToString("D")));
         }
         catch (JsonException)
         {
             return AZOAResult<(Assessment, string)?>.Failure("The Didit AML screening response was unreadable.");
         }
+
+        // The standalone response does not document the monitoring flag; the saved screening's report does. Read it back.
+        var reference = requestId.ToString("D");
+        var saved = await didit.SendAsync(HttpMethod.Get, $"/v3/session/{reference}/decision/", null, null, ct);
+        if (saved.IsError || saved.Result is null || saved.Result.Status != HttpStatusCode.OK)
+            return AZOAResult<(Assessment, string)?>.FailureWithCode("The saved Didit AML screening could not be read back.", AzoaErrorCodes.DependencyUnavailable);
+        try
+        {
+            using var document = HostedIdentityProtocol.Parse(saved.Result.Body, DiditKycProviderService.MaxPayloadBytes);
+            var root = document.RootElement;
+            if (!Guid.TryParse(HostedIdentityProtocol.Text(root, "session_id"), out var echoed) || echoed != requestId
+                || !didit.EnvironmentMatches(root) || HostedIdentityProtocol.Text(root, "vendor_data") != request.LineageKey)
+                return AZOAResult<(Assessment, string)?>.Failure("The saved Didit AML screening did not match this request.");
+            var screenings = root.TryGetProperty("aml_screenings", out var array) && array.ValueKind == JsonValueKind.Array ? array.GetRawText() : null;
+            return AZOAResult<(Assessment, string)?>.Success((AssessJson(screenings), reference));
+        }
+        catch (JsonException)
+        {
+            return AZOAResult<(Assessment, string)?>.Failure("The saved Didit AML screening was unreadable.");
+        }
     }
 
     /// <summary>Classifies Didit AML reports by their documented <c>status</c>; the worst report wins.</summary>
-    internal static Assessment AssessJson(string? screeningsJson, bool requireMonitoring)
+    internal static Assessment AssessJson(string? screeningsJson, bool requireMonitoring = true)
     {
         if (string.IsNullOrWhiteSpace(screeningsJson))
             return Assessment.Fail("The approved verification carried no AML screening.", KycScreeningErrorCodes.EvidenceMissing);
@@ -212,8 +270,7 @@ public sealed class DiditScreeningSource(
         var people = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries.EnumerateArray())
         {
-            var status = HostedIdentityProtocol.Text(entry, "status");
-            var verdict = status switch
+            var verdict = HostedIdentityProtocol.Text(entry, "status") switch
             {
                 "Approved" => KycScreeningDecision.NO_HIT,
                 "In Review" => KycScreeningDecision.MANUAL_REVIEW,
@@ -222,9 +279,8 @@ public sealed class DiditScreeningSource(
             };
             if (verdict is null)
                 return Assessment.Fail("The AML screening has not finished.", KycScreeningErrorCodes.EvidenceMissing);
+            // Absent is not enabled: an approval needs every report under ongoing monitoring.
             if (requireMonitoring && !(entry.TryGetProperty("is_ongoing_monitoring_enabled", out var monitored) && monitored.ValueKind == JsonValueKind.True))
-                return Assessment.Fail("Ongoing AML monitoring is not enabled for this screening.", KycScreeningErrorCodes.MonitoringUnavailable);
-            if (!requireMonitoring && entry.TryGetProperty("is_ongoing_monitoring_enabled", out var flag) && flag.ValueKind == JsonValueKind.False)
                 return Assessment.Fail("Ongoing AML monitoring is not enabled for this screening.", KycScreeningErrorCodes.MonitoringUnavailable);
             decision = Worse(decision, verdict.Value);
             if (entry.TryGetProperty("score", out var score) && score.ValueKind == JsonValueKind.Number)
@@ -240,19 +296,20 @@ public sealed class DiditScreeningSource(
         return new Assessment(decision, topScore, hitCount, topics.ToList(), people.ToList(), null, null);
     }
 
-    private KycScreeningResult NewResult(Assessment assessment, string reference, string lineageKey, string? subjectUserId, string? tenantId,
-        string? fullName, string? birthday, string? monitorId, DateTimeOffset now) => new()
+    private KycScreeningResult NewResult(KycScreeningDecision decision, Assessment assessment, string reference, string lineageKey,
+        string? subjectUserId, string? tenantId, string? fullName, string? birthday, string? monitorId, DateTimeOffset now) => new()
     {
         Id = Guid.NewGuid().ToString("N"),
         LineageKey = lineageKey,
         ScreeningSource = SourceKey,
         ProviderReference = reference,
+        ProviderDecision = assessment.Decision.ToString(),
         SubjectUserId = subjectUserId,
         TenantId = tenantId,
         QueryFullName = fullName,
         QueryBirthdayTimeFrom = birthday,
         ScoreThreshold = 0,
-        Decision = assessment.Decision,
+        Decision = decision,
         TopScore = assessment.TopScore,
         HitCount = assessment.HitCount,
         Topics = assessment.Topics,
@@ -278,7 +335,7 @@ public sealed class DiditScreeningSource(
     {
         if (screeningsJson is null) return null;
         using var document = JsonDocument.Parse(screeningsJson);
-        return document.RootElement.EnumerateArray()
+        return document.RootElement.ValueKind != JsonValueKind.Array ? null : document.RootElement.EnumerateArray()
             .Select(entry => HostedIdentityProtocol.Text(entry, "last_ongoing_screening_at"))
             .Where(value => HostedIdentityProtocol.SafeToken(value, 64)).Max(StringComparer.Ordinal);
     }
@@ -286,7 +343,7 @@ public sealed class DiditScreeningSource(
     internal sealed record Assessment(KycScreeningDecision Decision, int TopScore, int HitCount, IReadOnlyList<string> Topics,
         IReadOnlyList<string> PersonIds, string? Error, string? Code)
     {
-        public static Assessment Fail(string error, string code) => new(KycScreeningDecision.MANUAL_REVIEW, 0, 0, [], [], error, code);
-        public static Assessment Review(Assessment failed) => failed with { Decision = KycScreeningDecision.MANUAL_REVIEW, Error = null, Code = null };
+        public static readonly Assessment Empty = new(KycScreeningDecision.MANUAL_REVIEW, 0, 0, [], [], null, null);
+        public static Assessment Fail(string error, string code) => Empty with { Error = error, Code = code };
     }
 }

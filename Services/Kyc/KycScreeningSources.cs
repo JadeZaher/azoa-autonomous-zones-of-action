@@ -125,6 +125,33 @@ public sealed class IdentomatScreeningSource(IIdentomatScreeningService screenin
             request.LineageKey, ct);
 }
 
+/// <summary>
+/// Vendor verdicts and operator verdicts are separate streams over one lineage; this decides what a vendor change
+/// writes into the row the gate reads. See Services/Kyc/AGENTS.md §aml-streams.
+/// </summary>
+public static class KycAmlStreams
+{
+    /// <summary>Policy version stamped on every operator Clear/Deny row.</summary>
+    public const string OperatorPolicyVersion = "azoa-manual-review-v1";
+
+    public static bool IsOperatorVerdict(KycScreeningResult? row)
+        => row is not null && string.Equals(row.PolicyVersion, OperatorPolicyVersion, StringComparison.Ordinal);
+
+    /// <summary>The vendor's own verdict on a vendor-stream row (legacy rows: their decision).</summary>
+    public static KycScreeningDecision? VendorVerdict(KycScreeningResult? row)
+        => row is null || IsOperatorVerdict(row) ? null
+            : Enum.TryParse<KycScreeningDecision>(row.ProviderDecision, out var parsed) ? parsed : row.Decision;
+
+    /// <summary>
+    /// The effective decision for a CHANGED vendor verdict. Over an operator verdict, a vendor "clear" never clears on its
+    /// own: it keeps an operator Clear and turns an operator Deny into MANUAL_REVIEW for the operator to re-decide.
+    /// Adverse vendor verdicts always apply.
+    /// </summary>
+    public static KycScreeningDecision EffectiveDecision(KycScreeningDecision vendor, KycScreeningResult? latest)
+        => vendor != KycScreeningDecision.NO_HIT || !IsOperatorVerdict(latest) ? vendor
+            : latest!.Decision == KycScreeningDecision.NO_HIT ? KycScreeningDecision.NO_HIT : KycScreeningDecision.MANUAL_REVIEW;
+}
+
 /// <summary>A screening source whose monitoring updates arrive as authenticated provider callbacks.</summary>
 public interface IKycScreeningMonitorRefresh
 {

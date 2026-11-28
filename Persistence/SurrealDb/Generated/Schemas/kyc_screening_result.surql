@@ -26,6 +26,7 @@ DEFINE FIELD IF NOT EXISTS tenant_id ON TABLE kyc_screening_result TYPE option<r
 DEFINE FIELD IF NOT EXISTS lineage_key ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS screening_source ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS provider_reference ON TABLE kyc_screening_result TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS provider_decision ON TABLE kyc_screening_result TYPE option<string>;
 
 -- Exact query shape submitted to the provider (retained PII)
 DEFINE FIELD IF NOT EXISTS query_full_name ON TABLE kyc_screening_result TYPE option<string>;

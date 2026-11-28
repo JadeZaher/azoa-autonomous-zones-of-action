@@ -87,7 +87,7 @@ public sealed class KycPersonKeyDeriver : IKycPersonKeyDeriver
             return null;
 
         var canonicalDocument = Canonicalize(documentNumber);
-        var canonicalState = Canonicalize(issuingState);
+        var canonicalState = CanonicalizeIssuingState(issuingState);
         if (canonicalDocument.Length == 0 || canonicalState.Length == 0)
             return null;
 
@@ -155,6 +155,17 @@ public sealed class KycPersonKeyDeriver : IKycPersonKeyDeriver
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// One country form for every provider: an alpha-3 / ICAO code becomes alpha-2; any other value (including every
+    /// valid alpha-2 a provider sent before) canonicalises exactly as before, so existing person keys do not move.
+    /// See Services/Kyc/AGENTS.md §person-key-country.
+    /// </summary>
+    public static string CanonicalizeIssuingState(string? value)
+    {
+        var canonical = Canonicalize(value);
+        return canonical.Length is 1 or 3 && AZOA.WebAPI.Providers.Kyc.IsoCountryCodes.ToAlpha2(canonical) is { } alpha2 ? alpha2 : canonical;
     }
 
     private static string Base64UrlNoPadding(byte[] value)

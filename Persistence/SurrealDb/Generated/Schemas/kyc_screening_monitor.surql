@@ -31,6 +31,7 @@ DEFINE FIELD IF NOT EXISTS subject_user_id ON TABLE kyc_screening_monitor TYPE o
 DEFINE FIELD IF NOT EXISTS tenant_id ON TABLE kyc_screening_monitor TYPE option<record<user>>;
 DEFINE FIELD IF NOT EXISTS lineage_key ON TABLE kyc_screening_monitor TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS screening_source ON TABLE kyc_screening_monitor TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS reference_kind ON TABLE kyc_screening_monitor TYPE option<string>;
 
 -- Exact registered query shape (the provider's monitor key)
 DEFINE FIELD IF NOT EXISTS query_full_name ON TABLE kyc_screening_monitor TYPE option<string>;

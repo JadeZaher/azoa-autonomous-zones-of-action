@@ -48,6 +48,9 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         /// <summary>Source-side screening reference (Didit session / AML request id); NONE for Identomat.</summary>
         public string? ProviderReference { get; set; }
 
+        /// <summary>The vendor's own verdict before operator precedence (vendor stream); NONE on operator and legacy rows.</summary>
+        public string? ProviderDecision { get; set; }
+
         /// <summary>Exact <c>query.fullName</c> submitted; NONE once erased (D25).</summary>
         [FieldGroup("Exact query shape submitted to the provider (retained PII)")]
         public string? QueryFullName { get; set; }

@@ -28,9 +28,26 @@ public static class IsoCountryCodes
         .Select(pair => pair.Split(':'))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 
-    /// <summary>The alpha-2 code for an upper-case alpha-3 code, or null when it is not an assigned code.</summary>
-    public static string? ToAlpha2(string? alpha3)
-        => alpha3 is { Length: 3 } && Alpha2ByAlpha3.TryGetValue(alpha3, out var alpha2) ? alpha2 : null;
+    // ICAO Doc 9303 issuing-state codes with an unambiguous country: Germany's one-letter "D", Kosovo (XKX/RKS).
+    private static readonly IReadOnlyDictionary<string, string> IcaoExtras = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["D"] = "DE", ["XKX"] = "XK", ["RKS"] = "XK",
+    };
+
+    private static readonly HashSet<string> Alpha2Codes = Alpha2ByAlpha3.Values.Append("XK").ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Alpha-2 for an alpha-3 / ICAO issuing-state code (or an already-valid alpha-2), case-insensitive; null when the code
+    /// names no single country (XXA/XXB/XXC stateless or refugee, UNO/UNA/UNK, EUE, unassigned).
+    /// </summary>
+    public static string? ToAlpha2(string? code)
+    {
+        var value = code?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(value)) return null;
+        if (IcaoExtras.TryGetValue(value, out var extra)) return extra;
+        if (value.Length == 2) return Alpha2Codes.Contains(value) ? value : null;
+        return value.Length == 3 && Alpha2ByAlpha3.TryGetValue(value, out var alpha2) ? alpha2 : null;
+    }
 
     /// <summary>Number of mapped codes (drift guard).</summary>
     public static int Count => Alpha2ByAlpha3.Count;

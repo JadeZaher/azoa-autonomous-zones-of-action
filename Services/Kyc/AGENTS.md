@@ -469,14 +469,49 @@ complete.
 - **Didit approval**: the `aml_screenings[]` of the same authoritative decision that approved the identity.
   Every report must carry `is_ongoing_monitoring_enabled: true`, else `AML_MONITORING_UNAVAILABLE`.
 - **Any other provider mapped to `didit`**: `POST /v3/aml/` with `include_ongoing_monitoring: true`,
-  `save_api_request: true`, `Idempotency-Key` = lineage key (a retry returns the first response and is not
-  billed twice), `vendor_data` = attempt id, nationality only when it is alpha-2. Consumes the tenant
-  screening quota. `request_id` is the persisted Didit session of that screening.
-- **Monitoring**: the monitor row's `provider_monitor_id` is the Didit session id. Didit pushes changes as
-  signed `status.updated`/`data.updated` webhooks to `/api/kyc/callback/didit`; `HostedIdentityRecovery`
-  hands a callback for a completed attempt (or for an AML-only session with no attempt) to
-  `IKycScreeningMonitorRefresh`, which re-reads `GET /v3/session/{id}/decision/` and appends a result
-  under each monitored lineage only when the verdict changed. Post-approval the session `status` also
-  counts: `Declined` -> HIT, any other non-`Approved` status cannot read clear. An unreadable report
-  reads MANUAL_REVIEW, never clear. Didit retries a webhook at most twice; a webhook lost past that is a
-  missed monitoring change until the next delivery (open question in the PR).
+  `save_api_request: true` (Didit requires a saved screening for monitoring, so the screened name, DOB and
+  document number are stored at Didit), `Idempotency-Key` = lineage key (a retry returns the first response
+  and is not billed twice), `vendor_data` = lineage key, nationality only when it is alpha-2. Consumes the
+  tenant screening quota. The standalone response does not document the monitoring flag, so the saved
+  screening (`request_id` is a Didit session) is read back through `GET /v3/session/{request_id}/decision/`
+  and its reports must carry `is_ongoing_monitoring_enabled: true` exactly like an in-session approval.
+- **Monitoring**: the monitor row's `provider_monitor_id` is the Didit session id and `reference_kind` says
+  whether it is the KYC session (`session`) or a saved standalone screening (`standalone`; its report must
+  echo `vendor_data` = the monitor's lineage key). Didit pushes changes as signed webhooks to
+  `/api/kyc/callback/didit`; `HostedIdentityRecovery` hands a callback for a completed attempt (or for an
+  AML-only session with no attempt) to `IKycScreeningMonitorRefresh`, which re-reads
+  `GET /v3/session/{id}/decision/` and applies only the AML reports (§aml-streams); the session's identity
+  status is handled by §approval-revocation, never here. A report that is present but unfinished reads
+  MANUAL_REVIEW. A refresh that cannot read or verify the report retries once (Didit redelivers); the second
+  consecutive miss writes MANUAL_REVIEW (`provider_decision = UNREADABLE`) instead of retrying forever.
+  Didit retries a webhook at most twice, so a delivery lost past that is a missed change until the next one.
+
+## §aml-streams
+
+One lineage carries two verdict streams: vendor rows (`screening_source` = the source, `provider_decision`
+= the vendor's own verdict) and operator rows (`policy_version = azoa-manual-review-v1`, written by
+`KycControlPlaneManager.DecideAmlReviewAsync`). The gate reads the latest row of either. A vendor callback
+compares its verdict with the latest VENDOR row of that source only, and writes nothing when it is
+unchanged, so an unrelated `data.updated` never disturbs an operator decision. A changed vendor verdict
+writes `KycAmlStreams.EffectiveDecision`: adverse verdicts (HIT, MANUAL_REVIEW) always apply; a vendor
+clear over an operator Clear stays clear, and over an operator Deny becomes MANUAL_REVIEW for the operator
+to re-decide. No automatic path moves an operator HIT to clear.
+
+## §approval-revocation
+
+Before Didit no provider could withdraw a completed approval (Identomat's verdict is terminal; "an accepted
+outcome is not silently reversed"). Didit can (`Declined` or `Kyc Expired` after `Approved`), so a minimal
+path was added: `KycHostedSessionOutcomeHandler.RevokeApprovalAsync` (`IKycHostedRevocation`) checks the
+attempt belongs to the session and is APPROVED, then `IKycHostedRevocationStore.TryRevokeHostedApprovalAsync`
+CASes it to REJECTED or EXPIRED with `expires_at = now` and a reason (`provider-declined-after-approval` /
+`provider-kyc-expired`), logged as a warning audit line. The gate closes because the approval is gone; an
+operator AML Clear requires a current approval, so it cannot reopen it.
+
+## §person-key-country
+
+The person key is (document number, issuing state). `KycPersonKeyDeriver.CanonicalizeIssuingState` maps a
+1- or 3-letter ISO/ICAO code to alpha-2 for every provider and leaves every other value exactly as before.
+Veriff and generic require alpha-2 at the adapter; Identomat's wire model and every fixture carry alpha-2
+(`GB`, `GE`), so their existing keys are unchanged. If a deployed Identomat identity was ever bound from an
+alpha-3 value its key changes under this rule; the remedy is a re-derivation migration (or a dual lookup on
+the legacy key) before enabling a second vendor on that node.

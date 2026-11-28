@@ -1,6 +1,7 @@
 using AZOA.WebAPI.Interfaces.HostedSessions;
 using AZOA.WebAPI.Interfaces.Providers;
 using AZOA.WebAPI.Models.HostedSessions;
+using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Kyc;
@@ -11,7 +12,8 @@ namespace AZOA.WebAPI.Services.HostedSessions;
 /// <summary>Recovers persisted provider requests and dispatches authenticated callback triggers.</summary>
 public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts, IHostedSessionStore sessions,
     IHostedSessionFlow flow, VeriffKycProviderService veriff, GenericHostedKycProviderService generic, IKycProviderRegistry registry,
-    DiditKycProviderService? didit = null, IEnumerable<IKycScreeningMonitorRefresh>? monitors = null)
+    DiditKycProviderService? didit = null, IEnumerable<IKycScreeningMonitorRefresh>? monitors = null,
+    IKycHostedRevocation? revocation = null)
 {
     private readonly IReadOnlyDictionary<string, PreparedHostedKycProvider> _adapters =
         new PreparedHostedKycProvider?[] { veriff, generic, didit }.OfType<PreparedHostedKycProvider>()
@@ -75,6 +77,19 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
             if (candidate is not null && session.ProviderSessionId is not null)
             {
                 if (candidate != session.ProviderSessionId) return AZOAResult<HostedSession>.Failure("The callback identifies another session.");
+                // A provider that withdraws a completed approval acts on the submission itself, never through AML evidence.
+                if (session.State == HostedSessionStates.Completed && provider is IHostedPostCompletionStatus postCompletion)
+                {
+                    if (revocation is null) return AZOAResult<HostedSession>.Failure("Approval withdrawal is not wired on this node.");
+                    var withdrawn = await postCompletion.FetchPostCompletionRevocationAsync(candidate, ct);
+                    if (withdrawn.IsError) return AZOAResult<HostedSession>.Failure(withdrawn.Message);
+                    if (withdrawn.Result is { } status)
+                    {
+                        var revoked = await revocation.RevokeApprovalAsync(session, status,
+                            status == KycStatus.EXPIRED ? "provider-kyc-expired" : "provider-declined-after-approval", ct);
+                        if (revoked.IsError) return AZOAResult<HostedSession>.Failure(revoked.Message);
+                    }
+                }
                 // After completion a callback can only carry ongoing-monitoring news; the screening source re-reads it.
                 var monitorRefreshed = await RefreshMonitorAsync(attempt.AdapterKey, candidate, ct);
                 if (monitorRefreshed is false) return AZOAResult<HostedSession>.Failure("The monitored AML screening could not be refreshed.");

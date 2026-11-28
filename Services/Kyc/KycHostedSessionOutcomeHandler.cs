@@ -12,7 +12,7 @@ using AZOA.WebAPI.Services.HostedSessions;
 namespace AZOA.WebAPI.Services.Kyc;
 
 /// <summary>Applies verified hosted identity outcomes; see AGENTS.md hosted-outcome safety.</summary>
-public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandler, IHostedSessionProgressHandler
+public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandler, IHostedSessionProgressHandler, IKycHostedRevocation
 {
     private const string SubmissionExpiryDaysKey = "Kyc:SubmissionExpiryDays";
     private const int DefaultSubmissionExpiryDays = 30;
@@ -276,6 +276,31 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
             && submission.ExpiresAt is { } expiresAt && expiresAt > now
                 ? HostedOutcomeRelevance.Live
                 : HostedOutcomeRelevance.Dead;
+    }
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<bool>> RevokeApprovalAsync(HostedSession session, KycStatus status, string reason, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (status is not (KycStatus.REJECTED or KycStatus.EXPIRED) || string.IsNullOrWhiteSpace(reason)
+            || !Guid.TryParseExact(session.Id ?? string.Empty, "N", out var attemptId))
+            return AZOAResult<bool>.Failure("A provider withdrawal must name the attempt and a terminal status.");
+        var attempt = await _kycStore.GetSubmissionByIdAsync(attemptId, ct);
+        if (attempt.IsError) return AZOAResult<bool>.FailureWithCode(PersistenceMessage, AzoaErrorCodes.DependencyUnavailable);
+        if (attempt.Result is not { } submission || !MatchesSession(submission, session))
+            return AZOAResult<bool>.Failure("The withdrawn approval does not belong to this hosted session.");
+        if (submission.Status != KycStatus.APPROVED) return AZOAResult<bool>.Success(false);
+        if (_kycStore is not IKycHostedRevocationStore revocations)
+            return AZOAResult<bool>.FailureWithCode("This KYC store cannot withdraw approvals.", AzoaErrorCodes.DependencyUnavailable);
+        var now = _clock.GetUtcNow();
+        var revoked = await revocations.TryRevokeHostedApprovalAsync(submission, status, now, reason, ct);
+        if (revoked.IsError) return AZOAResult<bool>.FailureWithCode(PersistenceMessage, AzoaErrorCodes.DependencyUnavailable);
+        if (revoked.Result is null) return AZOAResult<bool>.FailureWithCode("The KYC approval changed during withdrawal; retry.", AzoaErrorCodes.Conflict);
+        // Audit record: the approval was withdrawn by the provider, not by AZOA policy or an operator.
+        _logger.LogWarning(
+            "KYC approval {SubmissionId} for user {UserId} withdrawn to {Status} by provider {ProviderKey} (session {SessionId}) at {WithdrawnAt}: {Reason}.",
+            submission.Id, submission.UserId, status, session.ProviderKey, session.Id, now, reason);
+        return AZOAResult<bool>.Success(true);
     }
 
     private static bool MatchesSession(KycSubmission submission, HostedSession session)

@@ -26,6 +26,11 @@ type: runbook
   AML screening is provider-neutral (`Kyc:Screening:Sources`, fail-closed `AML_SCREENING_SOURCE_UNCONFIGURED`)
   and Didit is a second complete KYC+AML provider (`/api/kyc/callback/didit`). No Didit sandbox run yet:
   `Providers/Kyc/AGENTS.md` §didit, `Services/Kyc/AGENTS.md` §screening-sources / §didit-aml.
+- **Open item: KYC erasure does not reach vendors.** `KycIdentityErasureService` tombstones local PII only;
+  it has no provider hook. Data still held at vendors after an AZOA erasure: Identomat (session result,
+  registered AML monitor query = name + DOB), Didit (KYC session with document images and biometrics; saved
+  standalone AML screenings with name, DOB, document number). Didit `DELETE /v3/session/{id}/delete/` exists
+  (`DiditKycProviderService.DeleteProviderSessionAsync`) but is wired only for late-session cleanup.
 
 - **Branches.** All 22 remote branches except `codex/c7-storage-maintenance-image-20261102` are
   already in `main` (ancestors) or squash-merged (PRs #1-#15 all MERGED). That one branch is a

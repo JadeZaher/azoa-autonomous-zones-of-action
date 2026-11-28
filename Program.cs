@@ -1193,7 +1193,8 @@ builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.HostedIdentityHttp>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecovery>(sp =>
     ActivatorUtilities.CreateInstance<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecovery>(sp,
         sp.GetRequiredService<AZOA.WebAPI.Providers.Kyc.DiditKycProviderService>(),
-        sp.GetServices<AZOA.WebAPI.Services.Kyc.IKycScreeningMonitorRefresh>()));
+        sp.GetServices<AZOA.WebAPI.Services.Kyc.IKycScreeningMonitorRefresh>(),
+        (AZOA.WebAPI.Services.Kyc.IKycHostedRevocation)sp.GetRequiredService<AZOA.WebAPI.Services.Kyc.KycHostedSessionOutcomeHandler>()));
 builder.Services.AddHttpClient(AZOA.WebAPI.Providers.Kyc.HostedIdentityHttp.ClientName)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHostedService<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecoveryWorker>();

@@ -205,12 +205,20 @@ Source of every wire fact below: `.omc/research/didit-*-2026-11-27.md` (docs.did
   | Declined, Kyc Expired, Expired, Abandoned | terminal not approved |
   | anything else | refused (fail closed) |
 
-- **Subject.** From `id_verifications[0]` (every `id_verifications`, `liveness_checks` and `face_matches`
-  entry present must be `Approved`): `first_name`, `last_name`, `date_of_birth`, `document_number`,
+- **Subject.** From `id_verifications[0]`. Every `id_verifications` entry must be `Approved`, and
+  `liveness_checks` and `face_matches` must be present and `Approved` unless the operator explicitly sets
+  `Kyc__Didit__RequireLiveness=false` / `Kyc__Didit__RequireFaceMatch=false` for a document-only workflow.
+  Fields: `first_name`, `last_name`, `date_of_birth`, `document_number`,
   `issuing_state` and `nationality`. Didit sends ISO alpha-3; both are mapped to alpha-2
   (`IsoCountryCodes`) because the person key is (document number, issuing state) and Veriff/generic
-  already use alpha-2. An unmapped code refuses the approval rather than forking one person into two
-  keys. `expiration_date` becomes `EvidenceValidUntil`.
+  already use alpha-2. Case-insensitive; ICAO `D` -> DE and Kosovo `XKX`/`RKS` -> XK. A code naming no single
+  country (`XXA`/`XXB`/`XXC`, `UNO`/`UNA`/`UNK`, `EUE`, unassigned) is a TERMINAL refusal
+  (`KYC_DOCUMENT_COUNTRY_UNSUPPORTED` on the rejected submission), never a retry loop.
+  `expiration_date` becomes `EvidenceValidUntil`. A decision for another `workflow_id` is refused.
+- **After approval.** A callback for a completed attempt re-reads the decision twice over: the identity status
+  first (`IHostedPostCompletionStatus`): `Declined` revokes the submission (REJECTED), `Kyc Expired` expires
+  it, through `IKycHostedRevocation` (`Services/Kyc/AGENTS.md` §approval-revocation); then the AML report
+  (§didit-aml). An identity withdrawal is never written as AML evidence.
 - **Pinning.** The terminal pin covers the identity verdict only (status, subject, validity). AML is
   screening evidence and is read fresh on each resume (`HostedSessionOutcome.AmlEvidence`), so an
   ongoing-monitoring change cannot wedge a pending approval on a pin conflict.

@@ -90,13 +90,14 @@ reference consumer**, used only as a concrete example.
 | Action engine that orchestrates the project→fund→work lifecycle | **AZOA node** |
 | Starting / driving an action **run** (as the acting identity) | **User** (self) or **consumer under a consent grant** |
 
-### 1.1 KYC policy is node-level, not per-tenant (D46, D48)
+### 1.1 KYC policy is node-operator-owned (D46, D48)
 
 AZOA hosts the KYC document-capture flow (verification is provider-neutral:
 Identomat, Didit and Veriff are implemented hosted-session providers, each
 paired with an explicit AML screening source). **Policy — vendor, trust profile, assurance level,
-AML screening — is a node-operator decision, not a per-tenant choice** (D46,
-D48): the operator sets it once for the whole node. The consumer still owns
+AML screening — is a node-operator decision** (D46, D48): the operator defines
+the provider profiles, trust policy and screening sources; a tenant may only
+select among operator-enabled profiles (`ResolveTenantAsync`). The consumer still owns
 the investment/escrow record of truth (above); AZOA never becomes a system of
 record for the underlying investment.
 

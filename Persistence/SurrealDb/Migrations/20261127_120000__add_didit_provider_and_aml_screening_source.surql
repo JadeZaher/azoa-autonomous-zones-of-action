@@ -7,7 +7,9 @@ DEFINE PARAM OVERWRITE $kyc_submission_provider VALUE ["MANUAL", "VERIFF", "GENE
 DEFINE PARAM OVERWRITE $kyc_identity_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT"];
 DEFINE FIELD OVERWRITE screening_source ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD OVERWRITE provider_reference ON TABLE kyc_screening_result TYPE option<string>;
+DEFINE FIELD OVERWRITE provider_decision ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD OVERWRITE screening_source ON TABLE kyc_screening_monitor TYPE option<string>;
+DEFINE FIELD OVERWRITE reference_kind ON TABLE kyc_screening_monitor TYPE option<string>;
 -- Before this migration Identomat was the only screening source, so every existing row is its evidence.
 UPDATE kyc_screening_result SET screening_source = "identomat" WHERE screening_source = NONE;
 UPDATE kyc_screening_monitor SET screening_source = "identomat" WHERE screening_source = NONE;

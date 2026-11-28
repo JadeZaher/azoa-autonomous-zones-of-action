@@ -15,6 +15,11 @@
     "tenantCheck": "CAS on the attempt bound to the hosted session id; evidence fence scoped to (user, tenant)"
   },
   {
+    "store": "IKycHostedRevocationStore",
+    "method": "TryRevokeHostedApprovalAsync",
+    "tenantCheck": "CAS on the APPROVED attempt bound to the hosted session id; evidence fence scoped to (user, tenant)"
+  },
+  {
     "store": "IKycCustodialAdmissionStore",
     "method": "CreateCustodialSubmissionAsync",
     "tenantCheck": "TenantCustodialAuthorityFence guards: child owned by tenant, live membership and grant"

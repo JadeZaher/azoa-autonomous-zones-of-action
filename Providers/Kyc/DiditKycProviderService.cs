@@ -15,9 +15,13 @@ namespace AZOA.WebAPI.Providers.Kyc;
 /// <summary>Didit v3 hosted verification: signed webhooks trigger, the decision endpoint decides. See AGENTS.md §didit.</summary>
 public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHostedProviderAttemptStore attempts,
     IHostedSessionStore sessions, HostedIdentityHttp transport, IHostEnvironment? environment = null)
-    : PreparedHostedKycProvider(attempts, sessions, transport), IDeletableHostedSessionProvider
+    : PreparedHostedKycProvider(attempts, sessions, transport), IDeletableHostedSessionProvider,
+        AZOA.WebAPI.Services.Kyc.IHostedPostCompletionStatus
 {
     public const string ProviderKeyValue = "didit";
+
+    /// <summary>Terminal refusal detail for a document whose issuing state or nationality names no single country.</summary>
+    public const string UnsupportedCountryCode = "KYC_DOCUMENT_COUNTRY_UNSUPPORTED";
     public const int MaxPayloadBytes = 512 * 1024;
     public const int TimestampToleranceSeconds = 300;
 
@@ -151,9 +155,16 @@ public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHost
             HostedSessionSubjectAttributes? subject = null;
             DateTimeOffset? validUntil = null;
             HostedSessionAmlEvidence? aml = null;
+            string? detail = null;
             if (status == "Approved")
             {
-                if (!TryReadSubject(root, out subject, out validUntil)) return Invalid<HostedSessionOutcome>();
+                var read = TryReadSubject(root, out subject, out validUntil);
+                if (read == SubjectRead.Invalid) return Invalid<HostedSessionOutcome>();
+                // A country no person key can name is a terminal refusal, never an endless retry.
+                if (read == SubjectRead.UnsupportedCountry) { status = "Country Unsupported"; detail = UnsupportedCountryCode; subject = null; validUntil = null; }
+            }
+            if (status == "Approved")
+            {
                 aml = new() { Source = ProviderKeyValue, ProviderReference = canonical,
                     ScreeningsJson = root.TryGetProperty("aml_screenings", out var screenings) && screenings.ValueKind == JsonValueKind.Array
                         ? screenings.GetRawText() : null };
@@ -164,9 +175,38 @@ public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHost
                 status, subject, validUntil }));
             if (!await Attempts.PinTerminalAsync(attempt.Id, canonical, decisionId, digest, ct)) return Invalid<HostedSessionOutcome>();
             return AZOAResult<HostedSessionOutcome>.Success(new() { SessionExists = true, IsTerminal = true, IsApproved = status == "Approved",
-                Outcome = status!.ToUpperInvariant().Replace(' ', '_'), Subject = subject, EvidenceValidUntil = validUntil, AmlEvidence = aml });
+                Outcome = status!.ToUpperInvariant().Replace(' ', '_'), Detail = detail, Subject = subject, EvidenceValidUntil = validUntil, AmlEvidence = aml });
         }
         catch (JsonException) { return Invalid<HostedSessionOutcome>(); }
+    }
+
+    /// <summary>
+    /// After completion, a Didit identity status other than Approved acts on the approval itself: Declined revokes it,
+    /// Kyc Expired expires it. Null means the approval stands. See Providers/Kyc/AGENTS.md §didit.
+    /// </summary>
+    public async Task<AZOAResult<KycStatus?>> FetchPostCompletionRevocationAsync(string providerSessionId, CancellationToken ct = default)
+    {
+        if (!GetHostedCapabilities().Available || !Guid.TryParse(providerSessionId, out var sessionId)) return Invalid<KycStatus?>();
+        var canonical = sessionId.ToString("D");
+        var attempt = await Attempts.GetByRemoteAsync(AdapterKey, Origin, canonical, ct);
+        if (attempt is null) return Invalid<KycStatus?>();
+        var response = await SendAsync(HttpMethod.Get, $"/v3/session/{canonical}/decision/", null, null, ct);
+        if (response.IsError || response.Result is null || response.Result.Status != HttpStatusCode.OK) return Invalid<KycStatus?>();
+        try
+        {
+            using var document = HostedIdentityProtocol.Parse(response.Result.Body, MaxPayloadBytes);
+            var root = document.RootElement;
+            if (!Guid.TryParse(HostedIdentityProtocol.Text(root, "session_id"), out var echoed) || echoed != sessionId
+                || HostedIdentityProtocol.Text(root, "vendor_data") != attempt.Id || !EnvironmentMatches(root) || !SameWorkflow(root))
+                return Invalid<KycStatus?>();
+            return AZOAResult<KycStatus?>.Success(HostedIdentityProtocol.Text(root, "status") switch
+            {
+                "Declined" => KycStatus.REJECTED,
+                "Kyc Expired" => KycStatus.EXPIRED,
+                _ => null,
+            });
+        }
+        catch (JsonException) { return Invalid<KycStatus?>(); }
     }
 
     /// <inheritdoc/>
@@ -211,32 +251,38 @@ public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHost
         return matched;
     }
 
-    private static bool TryReadSubject(JsonElement root, out HostedSessionSubjectAttributes? subject, out DateTimeOffset? validUntil)
+    private enum SubjectRead { Ok, Invalid, UnsupportedCountry }
+
+    private SubjectRead TryReadSubject(JsonElement root, out HostedSessionSubjectAttributes? subject, out DateTimeOffset? validUntil)
     {
         subject = null;
         validUntil = null;
-        if (!AllApproved(root, "id_verifications", required: true) || !AllApproved(root, "liveness_checks", required: false)
-            || !AllApproved(root, "face_matches", required: false)) return false;
+        // Liveness and face match are required unless the operator explicitly configured a document-only workflow.
+        if (!AllApproved(root, "id_verifications", required: true) || !AllApproved(root, "liveness_checks", required: Settings.RequireLiveness)
+            || !AllApproved(root, "face_matches", required: Settings.RequireFaceMatch)) return SubjectRead.Invalid;
         var identity = root.GetProperty("id_verifications")[0];
         var first = HostedIdentityProtocol.Text(identity, "first_name");
         var last = HostedIdentityProtocol.Text(identity, "last_name");
         var birth = HostedIdentityProtocol.Text(identity, "date_of_birth");
         var number = HostedIdentityProtocol.Text(identity, "document_number");
-        var issuing = IsoCountryCodes.ToAlpha2(HostedIdentityProtocol.Text(identity, "issuing_state"));
-        var citizenship = IsoCountryCodes.ToAlpha2(HostedIdentityProtocol.Text(identity, "nationality"));
+        var issuingCode = HostedIdentityProtocol.Text(identity, "issuing_state");
+        var nationalityCode = HostedIdentityProtocol.Text(identity, "nationality");
         if (!HostedIdentityProtocol.SafeToken(first, 200) || !HostedIdentityProtocol.SafeToken(last, 200)
             || !DateOnly.TryParseExact(birth, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birthday)
-            || birthday > DateOnly.FromDateTime(DateTime.UtcNow) || issuing is null || citizenship is null
-            || !HostedIdentityProtocol.SafeToken(number, 128)) return false;
+            || birthday > DateOnly.FromDateTime(DateTime.UtcNow) || !HostedIdentityProtocol.SafeToken(issuingCode, 8)
+            || !HostedIdentityProtocol.SafeToken(nationalityCode, 8) || !HostedIdentityProtocol.SafeToken(number, 128)) return SubjectRead.Invalid;
+        var issuing = IsoCountryCodes.ToAlpha2(issuingCode);
+        var citizenship = IsoCountryCodes.ToAlpha2(nationalityCode);
+        if (issuing is null || citizenship is null) return SubjectRead.UnsupportedCountry;
         var expiration = HostedIdentityProtocol.Text(identity, "expiration_date");
         if (expiration is not null)
         {
-            if (!DateOnly.TryParseExact(expiration, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var expiry)) return false;
+            if (!DateOnly.TryParseExact(expiration, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var expiry)) return SubjectRead.Invalid;
             validUntil = new DateTimeOffset(expiry.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
         }
         subject = new() { FirstName = first!.Trim(), LastName = last!.Trim(), Birthday = birth, IssuingState = issuing,
             DocumentNumber = number!.Trim(), Citizenship = citizenship };
-        return true;
+        return SubjectRead.Ok;
     }
 
     private static bool AllApproved(JsonElement root, string feature, bool required)

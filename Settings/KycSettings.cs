@@ -300,6 +300,12 @@ public sealed class DiditKycSettings
 
     /// <summary><c>live</c> or <c>sandbox</c>; webhooks and decisions from the other environment are refused.</summary>
     public string? ExpectedEnvironment { get; set; }
+
+    /// <summary>An approval must carry an approved liveness check; set false only for a deliberately document-only workflow.</summary>
+    public bool RequireLiveness { get; set; } = true;
+
+    /// <summary>An approval must carry an approved face match; set false only for a deliberately document-only workflow.</summary>
+    public bool RequireFaceMatch { get; set; } = true;
 }
 
 /// <summary>A rotated Didit webhook secret; <c>AcceptUntil</c> may be at most 24h after <c>RetiredAt</c>.</summary>

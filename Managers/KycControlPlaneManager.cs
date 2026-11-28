@@ -19,7 +19,7 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
     private const int MaxAuditCursorLength = 256;
 
     /// <summary>Risk-policy stamp on a screening row a human decided, not the scoring engine.</summary>
-    public const string ManualReviewPolicyVersion = "azoa-manual-review-v1";
+    public const string ManualReviewPolicyVersion = AZOA.WebAPI.Services.Kyc.KycAmlStreams.OperatorPolicyVersion;
 
     private const int MaxReviewReasonLength = 2000;
     private const int MaxScreeningIdLength = 128;
