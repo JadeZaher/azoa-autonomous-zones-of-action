@@ -548,7 +548,10 @@ check). Phase 0b swaps in `IStepUpGuard` once merged.
 ### 10.3 Never-alone actions
 
 Need step-up by a human of the tenant itself holding the required role, whoever initiated (tenant staff or
-delegate):
+delegate). Rule: **money approvals** (payout batch approval, a refund above a delegate's cap) need
+`finance_approver`; **configuration and trust changes** (policy activation, money switches and launch gates,
+Stripe credentials and webhook endpoints, payee add and payout-account change, partner hosts, grant and cap
+changes, capability enablement) need `owner`.
 
 | Action | `actionKind` | `requiredRole` |
 |---|---|---|
@@ -560,14 +563,15 @@ delegate):
 | Enable a capability | `commerce.capability.enable` | `owner` |
 | Register or change partner hosts / return URLs | `commerce.partner_host.change` | `owner` |
 | Change a delegation grant or a delegate's refund cap | `commerce.refund_cap.change` | `owner` |
-| Refund above the cap, or any refund when the cap is unset | `commerce.refund.over_cap` | `owner` |
+| Refund above the cap, or any refund when the cap is unset | `commerce.refund.over_cap` | `finance_approver` |
 
 `delegation.grant.change` (issuing, widening or re-capping a grant) is **never delegatable**: only the
 tenant's own principal can do it.
 
 ### 10.4 Delegate limits (seam in 0a, enforced in 0b)
 
-Owner decisions from the delegation track (`azoa-delegation-plan`), binding here: the node is operated by
+Grant schema: canonical in the managed-tenant-delegation track spec §5 (AZOA PR #19); this track consumes it
+and defines no grant fields of its own. Owner decisions from that track, binding here: the node is operated by
 an entity separate from OverseasGenAI; in v1 a managing tenant may run **only ordinary payments and refunds
 to client-approved payees**; caps apply per approved workflow and per client grant (the lower wins), plus a
 **node-set daily ceiling per manager tenant** that neither the manager nor the client can raise.
