@@ -37,6 +37,8 @@ make fiat a unit rail.
 | O10 | Dispute fee: tenant carries it, except the seller carries it when the dispute is lost for non-delivery | §8.3 |
 | O11 | Tax v1: Stripe Tax `automatic_tax` on the tenant's own Stripe account for all tenants; tenant-supplied amounts out of v1 | §14 |
 | O12 | Aevani affiliates are identity-verified (KYC) at first payout | §6, §12 |
+| O13 | POD owner share before counsel: not computed at all; print sales split artist + platform only; no owner liability accrues; owner-share computation is a later counsel-gated switch per tenant | §10.6 |
+| O14 | Delegate refunds: alone only up to a per-grant cap set by the client tenant; above it the client's step-up is required; cap unset = never alone | §16 |
 | O7 (2026-11-28, later) | Commerce tenants are provisioned dynamically (OverseasGenAI clients become business tenants after KYB, self-serve); a tenant may be administered by another tenant under a delegation grant designed elsewhere | §6a, §16 |
 
 ## 3. Grounding: what exists today
@@ -389,7 +391,9 @@ managed fractional custody is deferred.
 ### 10.6 POD owner share and royalties
 POD split per work: artist majority, owners and platform minor (numbers per work, not final). **The
 owner revenue share is a securities flag: no owner-share money is computed or paid until counsel signs off**
-(switch `owner_share.enabled`, off; open owner question 1 in `plan.md`). Resale royalties apply only to resales on Glitxz (a later lot of
+(O13: until then the owner share is **not computed at all** — print sales split artist + platform only and
+no liability to owners accrues; `owner_share.enabled` is a later per-tenant switch, off, flipped only with
+counsel sign-off recorded). Resale royalties apply only to resales on Glitxz (a later lot of
 the same work credits the artist a `royalty` allocation per policy).
 
 ## 11. Migration
@@ -452,8 +456,7 @@ supply: tax registrations, product tax codes, and whether it is a marketplace fa
 
 Delegation itself (grant model, issuance, revocation, scoping) is designed elsewhere; this track only
 consumes it. A delegate (e.g. OverseasGenAI administering a client tenant) may create and manage the
-tenant's commerce workflows — catalog references, orders, fulfilment marks, refunds within policy,
-refund allocation, building payout batches, drafting policy versions — always recorded with
+tenant's commerce workflows — catalog references, orders, fulfilment marks, refund allocation, building payout batches, drafting policy versions — always recorded with
 `via_grant_id`. A delegate may **never do these alone**; each needs a step-up approval by a principal of
 the tenant itself (`IStepUpGuard` with the tenant's own subject), whatever the grant says:
 
@@ -464,6 +467,11 @@ the tenant itself (`IStepUpGuard` with the tenant's own subject), whatever the g
 | Approve a payout batch | `payout.batch.approve` |
 | Add a payee (seller, artist, owner, affiliate) | `commerce.payee.add` |
 | Activate a policy version or flip a money switch / launch gate | `commerce.policy.activate` |
+| Refund above the grant's refund cap, or any refund when the cap is unset (O14) | `commerce.refund.over_cap` |
+
+Refunds (O14): a delegate may refund alone only while the refund amount is within `refund_cap_minor` on its
+grant, set by the client tenant; the cap is read from the grant at command time and recorded on the refund
+row. Unset cap = no refund alone.
 
 A delegate's draft of any of these is stored as `awaiting_tenant_approval` and expires; nothing moves money
 until the tenant approves. Tests: delegate alone is refused on each row above; delegate + tenant step-up

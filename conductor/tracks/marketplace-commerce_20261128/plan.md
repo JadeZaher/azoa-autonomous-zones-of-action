@@ -84,11 +84,8 @@ Total rough size: ~66 engineering days (was ~57): Phase 0 +6, Phase 2 +1, Phase 
 
 ## Open questions for the owner
 
-Decided 2026-11-28 and moved into the spec as O8-O12: unrecoverable debt, auction capture failure,
-dispute fee bearer, tax source, affiliate identity at first payout. Two remain open:
-
-1. **POD owner share before securities counsel.** Options: (a) not computed at all, artist + platform only; (b) computed and escrowed as a ledger liability, not paid; (c) paid to the artist. **Recommend (a)** — no liability accrues before counsel.
-2. **Delegate refunds** (a delegate tenant such as OverseasGenAI issuing refunds for a client tenant). Options: (a) delegates may refund within policy alone; (b) alone up to a per-grant amount cap, above it tenant step-up; (c) never alone. **Recommend (b)** with the cap unset = (c).
+None. All owner questions were answered on 2026-11-28 and are recorded in `spec.md` §2 as decisions
+O8-O14.
 
 Stated default (formerly an open question): every tenant, Glitxz and new tenants included, starts with
 Aevani's payout approval rule (every batch manual with step-up, threshold 0); a tenant may relax it only
