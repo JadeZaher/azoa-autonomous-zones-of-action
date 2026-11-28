@@ -425,3 +425,238 @@ poll runs wherever an Identomat `ConfigId` is set (plan A-4); `false` still turn
 `IdentomatScreeningService.RegisterMonitorAsync` takes a required `lineageKey`: a NONE
 `lineage_key` escapes the UNIQUE `kyc_screening_monitor_query` index (W1 probe), so a
 lineage-less monitor would not be single-winner.
+
+## §screening-sources
+
+AML screening is provider-neutral. `KycHostedSessionOutcomeHandler` asks `IKycScreeningSourceResolver`
+for the `IKycScreeningProvider` (Strategy) that screens THIS approval, chosen from the KYC provider that
+produced it:
+
+1. `Kyc:Screening:Sources:<profile key>` (a tenant profile id), else
+2. `Kyc:Screening:Sources:<adapter key>` (`veriff`, `generic-hosted`, `identomat`, `didit`), else
+3. the provider's own AML: Identomat -> `identomat`, Didit -> `didit`, else
+4. **fail closed**: `AML_SCREENING_SOURCE_UNCONFIGURED`, before any screening, binding or ledger write.
+
+Veriff and generic-hosted have no AML API in this codebase, so they need an explicit mapping. Nothing is
+ever skipped: an unknown source key resolves the same refusal. The order inside the handler is unchanged
+(screen -> bind -> monitor -> complete), the lineage key is unchanged, and the value gate is untouched: it
+still reads the latest result for the approval's lineage, whatever source wrote it. Every result and
+monitor row records `screening_source`; legacy rows are backfilled to `identomat` by migration
+`20261127_120000`.
+
+`IdentomatScreeningSource` forwards to `IIdentomatScreeningService` with the exact pre-seam arguments, so
+Identomat behaviour (wire calls, quota, monitor registration, cold poll) is unchanged. The legacy handler
+constructor taking `IIdentomatScreeningService` wires only that source, so only an IDENTOMAT submission
+resolves through it.
+
+**Monitoring is mandatory per source.** Every source implements `RegisterMonitorAsync`; a source that
+cannot monitor must fail it (`AML_MONITORING_UNAVAILABLE`), and that fails the approval exactly as an
+Identomat registration failure does. There is deliberately no "unmonitored" path, so no expiry policy has
+to compensate for one. Identomat monitors by cold poll (below); Didit by provider push (§didit-aml).
+
+## §didit-aml
+
+`DiditScreeningSource` decides from Didit's documented per-report `status`
+(`Approved` | `In Review` | `Declined`, plus `Not Finished`/`Resub Requested` on session reports):
+`Approved` -> NO_HIT, `In Review` -> MANUAL_REVIEW, `Declined` -> HIT; the worst report wins. Didit derives
+that status from its own two-score model and the workflow's thresholds (`aml_score_approve_threshold`,
+`aml_score_review_threshold`, `aml_match_score_threshold`), so the thresholds are operator console
+configuration, not AZOA policy. `score`, `total_hits`, `warnings[].risk` and `hits[].id` are recorded as
+`top_score`, `hit_count`, `topics`, `person_ids` (`policy_version = didit-aml-status-v1`). A missing/empty
+`aml_screenings` or any unfinished report is `AML_SCREENING_EVIDENCE_MISSING`: the approval does not
+complete.
+
+- **Didit approval**: the `aml_screenings[]` of the same authoritative decision that approved the identity.
+  Every report must carry `is_ongoing_monitoring_enabled: true`, else `AML_MONITORING_UNAVAILABLE`.
+- **Any other provider mapped to `didit`**: `POST /v3/aml/` with `include_ongoing_monitoring: true`,
+  `save_api_request: true` (Didit requires a saved screening for monitoring, so the screened name, DOB and
+  document number are stored at Didit), `Idempotency-Key` = lineage key (a retry returns the first response
+  and is not billed twice), `vendor_data` = lineage key, nationality only when it is alpha-2. Consumes the
+  tenant screening quota. The standalone response does not document the monitoring flag, so the saved
+  screening (`request_id` is a Didit session) is read back through `GET /v3/session/{request_id}/decision/`
+  and its reports must carry `is_ongoing_monitoring_enabled: true` exactly like an in-session approval.
+- **Monitoring**: the monitor row's `provider_monitor_id` is the Didit session id and `reference_kind` says
+  whether it is the KYC session (`session`) or a saved standalone screening (`standalone`; its report must
+  echo `vendor_data` = the monitor's lineage key). Didit pushes changes as signed webhooks to
+  `/api/kyc/callback/didit`; `HostedIdentityRecovery` hands a callback for a completed attempt (or for an
+  AML-only session with no attempt) to `IKycScreeningMonitorRefresh`, which re-reads
+  `GET /v3/session/{id}/decision/` and applies only the AML reports (§aml-streams); the session's identity
+  status is handled by §approval-revocation, never here. A report that is present but unfinished reads
+  MANUAL_REVIEW. A refresh that cannot read or verify the report retries once (Didit redelivers); the second
+  consecutive miss writes MANUAL_REVIEW (`provider_decision = UNREADABLE`) instead of retrying forever.
+  Didit retries a webhook at most twice, so a delivery lost past that is a missed change until the next one.
+
+## §aml-streams
+
+One lineage carries two verdict streams: vendor rows (`screening_source`, `provider_decision` = the vendor's
+own verdict, stored as-is) and operator rows (`policy_version = azoa-manual-review-v1`, written by
+`KycControlPlaneManager.DecideAmlReviewAsync`). Nobody reads "the newest row": the gate (`KycGateService`),
+the review desk (queue + "is a review open"), the tenant projection and every writer go through ONE function,
+`KycAmlStreams.Effective(lineage)`, over the whole lineage (`IKycScreeningStore.GetLineageResultsAsync`).
+A truncated NO_HIT counts as MANUAL_REVIEW. With O = the newest operator verdict and V = vendor rows after it:
+
+| O | V | effective |
+| :-- | :-- | :-- |
+| none | any | newest row as-is (vendor HIT then vendor clear = clear) |
+| Deny | none | HIT |
+| Deny | newest is clear | MANUAL_REVIEW (a human must re-decide) |
+| Deny | newest is HIT / MANUAL_REVIEW / unreadable | HIT (never weaker than the Deny) |
+| Clear | none | NO_HIT |
+| Clear | newest is HIT / MANUAL_REVIEW / unreadable | that verdict |
+| Clear | newest is clear, nothing adverse in V | NO_HIT |
+| Clear | newest is clear, something adverse or unreadable in V | MANUAL_REVIEW (news the operator never saw) |
+
+Only a newer operator verdict moves past a Deny.
+
+**Order is total and writer-independent.** The store assigns `sequence` = per-lineage max + 1 at write time under
+UNIQUE(`lineage_key`, `sequence`); a writer that loses the race retries. Every reader orders by
+`KycAmlStreams.Ordered` (sequence, then time, then id; a row not yet sequenced counts as newest), never by a writer's
+clock, so a vendor HIT written with a skewed clock after an operator Clear still sorts after it. Existing rows are
+seeded from `time::nano(screened_at)`. Lineage reads are newest-first with a cap of 1000; reaching the cap fails
+closed (`AML_LINEAGE_TOO_LONG`, gate shut, operator review).
+
+**Write atomicity.** `SurrealKycScreeningStore.SaveResultAsync` writes the row AND assigns its sequence in one
+transaction (BEGIN; evidence fence; UPSERT; LET previous max; UPDATE sequence; COMMIT), retrying when it loses the
+unique index; the row is never committed unsequenced. `Effective` fails closed (MANUAL_REVIEW) if a lineage mixes
+sequenced and unsequenced rows, so a row that somehow lacks its order can only close a gate. `sequence`,
+`screening_source`, `provider_reference`, `provider_decision` (and the monitor's `screening_source`,
+`reference_kind`) are mapped in both storage directions. Writers still bump `screened_at` past the newest row they
+read, as a fallback for timestamp consumers; no decision reads it.
+
+**Every reader of `kyc_screening_result`** (repo-wide grep, 2026-11-28):
+
+| reader | what it does now |
+| :-- | :-- |
+| `KycGateService.IsAmlClearAsync` | `KycAmlStreams.ReadAsync` -> `Effective` |
+| `KycControlPlaneManager` review queue, decide, decision response | `ReadAsync`; item `Decision` = effective, `LatestRowDecision` = raw newest |
+| `TenantCustodialAccountManager` AML projection | `ReadAsync` -> `Effective` |
+| `SurrealGovernanceStore.VoteAsync` (database-side guard) | reads the lineage in code, decides with `KycAmlStreams.FenceFor` (= `Effective`), then fences IN the transaction on the lineage head sequence and on "no unsequenced row"; any AML write after the evaluation (serialized by `KycEvidenceFence`) changes the head and aborts the vote, so the SurrealQL cannot drift from the rule |
+| `DiditScreeningSource` writer / dedupe | lineage read, `Ordered` |
+| `IdentomatScreeningService` follow-ups | writers only; their meaning is decided by readers above |
+| `KycIdentityErasureService` / retention sweep | tombstones query fields only; no decision |
+| `GetLatestResultAsync` / `GetResultsForUserAsync` | no production decision callers remain (tests only) |
+
+**Behaviour changes for existing Identomat lineages** (both conservative): an Identomat follow-up clear after an
+operator Deny no longer reopens the gate (MANUAL_REVIEW), and operator Clear -> follow-up HIT -> follow-up clear is
+MANUAL_REVIEW rather than clear (the operator never saw the HIT). RUNBOOK has the pre-deploy query. Writers dedupe: a vendor row is appended only when the vendor's
+verdict differs from the newest vendor row of that source. Identomat's monitoring follow-ups land in the same
+stream; before this rule a follow-up NO_HIT after an operator Deny reopened the gate (pre-existing bug, fixed by
+the gate reading through `Effective`).
+
+## §post-completion
+
+After a Didit approval, a callback triggers ONE `GET /v3/session/{id}/decision/` (`IHostedPostCompletionStatus`)
+that feeds both the identity action (`IKycHostedRevocation`) and the AML refresh (`IKycScreeningMonitorRefresh.ApplyAsync`).
+"Identity checks" = every `id_verifications` report Approved plus liveness / face match when required.
+
+| Didit status | condition | action on the submission |
+| :-- | :-- | :-- |
+| Approved | identity checks pass | restore, only if vendor-suspended |
+| Approved | identity checks fail | suspend |
+| Declined | identity checks pass AND an AML report is Declined/In Review | none: AML cause, the AML HIT shuts the gate and is operator-reviewable |
+| Declined | otherwise (identity cause, or cause not shown) | revoke -> REJECTED |
+| Kyc Expired | - | expire -> EXPIRED |
+| anything else (In Review, Resubmitted, Awaiting User, Not Started, In Progress, Abandoned, Expired, unknown) | - | suspend |
+
+Rule: **any "None" needs proof the other side acted.** An AML-caused decline is classified only when every
+non-AML feature report on the decision is Approved, and recovery accepts "None" only when the Didit monitor applied
+that evidence to the approval's lineage (`ApplyAsync` = true); otherwise the approval is suspended
+(`provider-declined-aml-unapplied`). If an operator already cleared that same vendor verdict, the clear stands: it
+was decided over this evidence. AML is applied BEFORE the identity transition: a failed AML write aborts the
+callback with no transition, so a restore never commits over a stale clear, and the gate still re-reads AML itself
+(so a restore while AML is adverse leaves the gate shut by AML).
+
+**Restore re-checks who was re-approved:** the decision's subject must be readable, derive (any recipe or alias) the
+person key bound to this user, with the same name and date of birth; the new expiry is the configured validity
+window capped by the document expiry. A different person -> REJECTED (`provider-identity-changed`); an expired
+document -> EXPIRED; an unreadable subject -> stays suspended.
+
+An unreadable read counts one monitoring miss and returns a retry to Didit; the second consecutive miss writes
+MANUAL_REVIEW (`provider_decision = UNREADABLE`).
+
+## §approval-revocation
+
+Before Didit no provider could move a completed approval (Identomat's verdict is terminal). The minimal path:
+`KycHostedSessionOutcomeHandler.ApplyPostCompletionAsync` checks the attempt belongs to the session, then CASes via
+`IKycHostedRevocationStore` and logs a warning audit line:
+
+- revoke/expire: APPROVED or vendor-suspended -> REJECTED / EXPIRED, `expires_at = now`, reason in
+  `rejection_reason`;
+- suspend: APPROVED -> IN_REVIEW with `suspended_at` + `suspension_reason` (the existing IN_REVIEW status means
+  "not decided", so every gate, projection and operator check already treats it as not approved; the two new
+  fields are what makes it reversible and distinguishable from a pending attempt);
+- restore: only IN_REVIEW with `suspended_at` -> APPROVED, fields cleared.
+
+An operator AML Clear needs a current APPROVED submission, so it can neither reopen a revoked approval nor lift a
+suspension. While suspended, a new begin resumes that attempt (it is "active") instead of starting another.
+
+## §person-key-country
+
+The person key is (document number, issuing state). Recipe 2 (`KycPersonKeyDeriver.CurrentRecipeVersion`) maps a
+1- or 3-letter ISO/ICAO state to alpha-2 for every provider; any other value canonicalises exactly as recipe 1.
+Binding first looks the recipe-2 key up (it also matches `recipe_two_person_key`, an alias written onto a reused
+recipe-1 record). Otherwise it derives the recipe-1 key for every spelling of the state (`LegacyIssuingStates`:
+the given value plus every alias of its alpha-2) in the scope AND in the global scope. A legacy scope record is
+reused with its keys and learns its recipe-2 key; a legacy global key held in another scope is reused so one
+person keeps one global key. With no legacy match the binding stores the recipe-2 key, `person_key_version = 2`. The raw issuing state is never persisted, so "bindings with a non-alpha-2 state" cannot
+be counted directly; the pre-deploy check counts recipe-1 bindings per provider
+(`SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`). Recipe-1
+records that never re-verify keep only their legacy key, so the legacy lookup can be removed once
+`person_key_version = 1 AND recipe_two_person_key = NONE` counts zero (re-verified or retention-erased), or once the
+operator has confirmed every counted provider sent alpha-2 (Identomat's wire model and fixtures do).
+
+**After a withdrawal.** The binding is not released: the same user may re-verify and get a new approval, while a
+different user presenting the same document is still refused (the record keeps its first user). AML monitors of a
+revoked lineage stay registered at the vendor (Didit keeps monitoring and billing); their callbacks write into a
+lineage no gate reads. Disabling upstream monitoring on revocation is not implemented.
+
+## §deploy-order
+
+Supported order: **schema migration first, then the API**. The Railway blueprint already enforces it (azoa-schema is
+release order 2/4; azoa-api deploys only after the matching schema digest reaches SUCCESS), and this build adds two
+guards so neither window can break AML:
+
+- **New code on the old schema never serves.** `Observability/KycSchemaReadinessHealthCheck` ("kyc-schema", tagged
+  ready, Unhealthy) inspects `INFO FOR TABLE` and fails `/health` until every field/index this build writes exists. The
+  API service's healthcheck is `/health`, so a rolling deploy keeps the previous pod. (Empirically on SurrealDB 3.2.0, a
+  SCHEMAFULL table REJECTS a write to an undefined field: "Found field 'sequence', but no such field exists"; it is not
+  silently dropped, so without this guard every AML write would fail.)
+- **Old code after the migration self-heals.** A previous-build pod still writes rows without `sequence`. Readers treat
+  such a lineage as MANUAL_REVIEW (fail closed, never open), and it is repaired, not locked out: every new AML write
+  first numbers the lineage's unsequenced rows after its max in (screened_at, created_date, id) order inside its own
+  transaction, and `Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql` does the same for every
+  lineage and is idempotent. A healed row is numbered above the lineage's sequenced rows; when it is OLDER (screened_at)
+  than the current sequenced head it is marked `healed_out_of_order`, and a marked clearing row (operator Clear or vendor
+  NO_HIT) reads MANUAL_REVIEW, so an in-flight old-pod Clear cannot overrule a newer HIT. Marked adverse rows keep their
+  meaning. An operator decision refused because of an unsequenced row heals the lineage before returning the conflict,
+  so the reload shows that row and the next decision can commit.
+
+Steps: (1) deploy azoa-schema (applies migration 20261127_120000); (2) deploy azoa-api and wait until `/health` is
+Healthy including `kyc-schema`; (3) after the previous API version is fully drained, run the maintenance script once
+(`surreal sql ... < Persistence/SurrealDb/Maintenance/resequence_kyc_screening_result.surql`) and re-run it whenever
+in doubt; a second run changes nothing.
+
+SurrealDB 3.2.0 facts verified on the pinned image (tests/AZOA.WebAPI.IntegrationTests KycScreeningSequenceMigrationTests):
+UNIQUE(`lineage_key`, `sequence`) does not treat (NONE, NONE) or (L, NONE) tuples as conflicts, so lineage-less and
+not-yet-sequenced rows coexist; but with that index present the planner answers `lineage_key != NONE` (and the same
+shape on `sequence`) INCLUDING NONE rows, so every predicate here uses `type::is_string` / `type::is_int` instead.
+
+## §restore-identity
+
+A restore compares the re-verified subject with the identity bound to the user (`KycIdentityBindingService.
+MatchesBoundIdentityAsync`): the person key under any recipe or alias, the birth date as a date, and the names after
+`KycNameMatching` (NFKD, combining marks stripped, special letters folded, separators collapsed, upper-cased; umlauts
+also compared in their ICAO transliteration, so "Müller" equals MRZ "MUELLER"). A different document or birth date
+revokes (`provider-identity-changed`); a name-only difference keeps the approval suspended with
+`provider-name-mismatch-review` for an operator to resolve. A restore reuses the expiry kept through the suspension
+(the original approval window), capped by the re-verified document's expiry: it can never lengthen an approval.
+
+**An operator AML Clear cannot overrule a provider that declined the whole session.** If Didit keeps reporting the
+session Declined over an AML hit the operator cleared, the approval stays vendor-suspended
+(`provider-declined-aml-unapplied`); resolve it in the Didit console (review the hit there and re-approve the session),
+after which the next callback restores it.
+
+**Operator decisions are optimistic-concurrency writes.** `DecideAmlReviewAsync` passes the head sequence of the case
+it read to `SaveResultIfLineageHeadAsync`; a row that landed in between aborts the decision inside the write
+transaction (`AML_LINEAGE_CHANGED`) and the operator is told to reload. Any unsequenced row in that subject/tenant/lineage also aborts it: the heal
+would otherwise number the unseen row just below the decision. The governance vote guard refuses on the same condition.

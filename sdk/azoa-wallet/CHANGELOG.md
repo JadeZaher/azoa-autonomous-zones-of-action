@@ -2,6 +2,11 @@
 
 `azoa-sdk` follows semver; while the major version is 0, a breaking change bumps the minor version.
 
+## Unreleased
+
+- `DEFAULT_REDIRECT_ORIGINS` admits `https://verify.didit.me` (the Didit hosted KYC flow), and
+  `KycProviderKind` gains `"DIDIT"`.
+
 ## 0.6.1
 
 First publication of the commercial surface that was added to the source after 0.6.0 was published.

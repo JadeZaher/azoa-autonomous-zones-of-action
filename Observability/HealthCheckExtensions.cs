@@ -22,6 +22,10 @@ public static class HealthCheckExtensions
                 name: "storage-db",
                 failureStatus: HealthStatus.Unhealthy,
                 tags: ["ready", "db"])
+            .AddCheck<KycSchemaReadinessHealthCheck>(
+                name: "kyc-schema",
+                failureStatus: HealthStatus.Unhealthy,
+                tags: ["ready", "db"])
             .AddCheck<ProviderHealthMonitorHealthCheck>(
                 name: "provider-monitor",
                 failureStatus: HealthStatus.Degraded,

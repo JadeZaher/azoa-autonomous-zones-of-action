@@ -109,12 +109,9 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
     private async Task<bool> IsAmlClearAsync(Guid userId, Guid? tenantId, string? lineageKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(lineageKey)) return false;
-        var screening = await _screeningStore.GetLatestResultAsync(userId, tenantId, ct, lineageKey);
-        if (screening.IsError || screening.Result is null)
-            return false;
-
-        return string.Equals(screening.Result.LineageKey, lineageKey, StringComparison.Ordinal)
-            && KycAmlClearance.IsClear(screening.Result);
+        // Precedence over the whole lineage, not the newest row: see Services/Kyc/AGENTS.md §aml-streams.
+        var screening = await KycAmlStreams.ReadAsync(_screeningStore, userId, tenantId, lineageKey, ct);
+        return !screening.IsError && screening.Result.Effective == KycScreeningDecision.NO_HIT;
     }
 
     /// <inheritdoc/>

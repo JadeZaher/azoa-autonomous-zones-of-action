@@ -43,7 +43,7 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         public long ProviderTrustRevision { get; set; }
 
         [FieldGroup("Verification provider that owns this submission")]
-        [Inside("MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT")]
+        [Inside("MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT")]
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public KycProvider Provider { get; set; }
 
@@ -60,6 +60,12 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         public string? ReviewNotes { get; set; }
 
         public string? RejectionReason { get; set; }
+
+        /// <summary>Set when a provider suspended a completed approval (status IN_REVIEW); only these rows may be restored.</summary>
+        public DateTimeOffset? SuspendedAt { get; set; }
+
+        /// <summary>Why the provider suspended the approval (e.g. <c>provider-status:In Review</c>).</summary>
+        public string? SuspensionReason { get; set; }
 
         [FieldGroup("Provider session linkage (manual provider stamps the user id as a pseudo-session)")]
         public string? ProviderSessionId { get; set; }

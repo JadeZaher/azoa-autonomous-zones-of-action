@@ -154,6 +154,7 @@ public sealed class IdentomatScreeningService : IIdentomatScreeningService
         {
             Id = Guid.NewGuid().ToString("N"),
             LineageKey = lineageKey,
+            ScreeningSource = KycScreeningSourceKeys.Identomat,
             SubjectUserId = subjectUserId == Guid.Empty ? null : subjectUserId.ToString("N"),
             TenantId = tenantId is null || tenantId == Guid.Empty ? null : tenantId.Value.ToString("N"),
             QueryFullName = fullName.Trim(),
@@ -307,6 +308,7 @@ public sealed class IdentomatScreeningService : IIdentomatScreeningService
                 ProviderMonitorId = providerMonitorId,
                 TenantScope = scope,
                 LineageKey = lineageKey,
+                ScreeningSource = KycScreeningSourceKeys.Identomat,
                 SubjectUserId = subjectUserId == Guid.Empty ? null : subjectUserId.ToString("N"),
                 TenantId = tenantId is null || tenantId == Guid.Empty ? null : tenantId.Value.ToString("N"),
                 QueryFullName = canonicalName,
@@ -675,6 +677,7 @@ public sealed class IdentomatScreeningService : IIdentomatScreeningService
             {
                 Id = Guid.NewGuid().ToString("N"),
                 LineageKey = monitor.LineageKey,
+                ScreeningSource = KycScreeningSourceKeys.Identomat,
                 SubjectUserId = monitor.SubjectUserId,
                 TenantId = monitor.TenantId,
                 QueryFullName = monitor.QueryFullName,

@@ -15,6 +15,21 @@
     "tenantCheck": "CAS on the attempt bound to the hosted session id; evidence fence scoped to (user, tenant)"
   },
   {
+    "store": "IKycHostedRevocationStore",
+    "method": "TryRevokeHostedApprovalAsync",
+    "tenantCheck": "CAS on the APPROVED attempt bound to the hosted session id; evidence fence scoped to (user, tenant)"
+  },
+  {
+    "store": "IKycHostedRevocationStore",
+    "method": "TrySuspendHostedApprovalAsync",
+    "tenantCheck": "CAS on the APPROVED attempt bound to the hosted session id; evidence fence scoped to (user, tenant)"
+  },
+  {
+    "store": "IKycHostedRevocationStore",
+    "method": "TryRestoreHostedApprovalAsync",
+    "tenantCheck": "CAS on the vendor-suspended attempt bound to the hosted session id; evidence fence scoped to (user, tenant)"
+  },
+  {
     "store": "IKycCustodialAdmissionStore",
     "method": "CreateCustodialSubmissionAsync",
     "tenantCheck": "TenantCustodialAuthorityFence guards: child owned by tenant, live membership and grant"
@@ -56,8 +71,13 @@
   },
   {
     "store": "IKycScreeningStore",
-    "method": "GetLatestResultAsync",
+    "method": "SaveResultIfLineageHeadAsync",
     "tenantCheck": "tenant_scope column; already-exists never returns another tenant's row"
+  },
+  {
+    "store": "IKycScreeningStore",
+    "method": "GetLineageResultsAsync",
+    "tenantCheck": "exact subject_user_id + tenant_id (NONE for node scope) + lineage_key"
   },
   {
     "store": "IHostedProviderAttemptStore",

@@ -580,20 +580,20 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
         }
 
         var screening = string.IsNullOrWhiteSpace(lineageKey)
-            ? new AZOAResult<AZOA.WebAPI.Persistence.SurrealDb.Models.KycScreeningResult>()
-            : await _screening.GetLatestResultAsync(userId, tenantId, ct, lineageKey);
+            ? AZOAResult<(AZOA.WebAPI.Persistence.SurrealDb.Models.KycScreeningResult?, KycScreeningDecision?)>.Success((null, null))
+            : await KycAmlStreams.ReadAsync(_screening, userId, tenantId, lineageKey, ct);
         if (screening.IsError)
         {
             return AZOAResult<AmlReviewProjection>.Failure(
                 "TENANT_KYC_UNAVAILABLE: KYC status is temporarily unavailable.");
         }
 
-        if (screening.Result?.LineageKey == lineageKey && KycAmlClearance.IsClear(screening.Result))
+        if (screening.Result.Item2 == KycScreeningDecision.NO_HIT)
             return AZOAResult<AmlReviewProjection>.Success(new AmlReviewProjection(false, null, null));
 
         var sla = KycAmlClearance.ResolveManualReviewSla(_configuration);
-        var reviewDueAt = KycAmlClearance.ReviewDueAt(screening.Result, sla);
-        if (screening.Result is null)
+        var reviewDueAt = KycAmlClearance.ReviewDueAt(screening.Result.Item1, sla);
+        if (screening.Result.Item1 is null)
         {
             // An approved identity with no screening row at all. It projects
             // UnderReview and every value gate denies it, but it owns no row in the

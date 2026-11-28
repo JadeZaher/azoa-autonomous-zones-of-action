@@ -46,6 +46,9 @@ public enum KycProvider
     /// <summary>Identomat hosted identity verification + AML screening.</summary>
     IDENTOMAT,
 
+    /// <summary>Didit v3 hosted identity verification + AML screening.</summary>
+    DIDIT,
+
     /// <summary>Unknown or invalid provider configuration; never persisted.</summary>
     UNAVAILABLE
 }

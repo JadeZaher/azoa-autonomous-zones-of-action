@@ -301,6 +301,7 @@ it never replaces it. `http:` on loopback needs `policy.allowLoopbackHttp` (a de
 | `https://checkout.stripe.com` | checkout `paymentUrl` (Stripe Checkout Session `url`) | `Providers/Fiat/StripeGateway.cs` reads the session `url` → `FiatRailProvider` `PaymentUrl`; Stripe API docs, Checkout Session object (`url: https://checkout.stripe.com/c/pay/cs_test_…`) |
 | `https://connect.stripe.com` | payout `setupUrl` (Stripe Connect Account Link `url`) | `Providers/Fiat/StripeConnectGateway.cs` `CreateAccountLinkAsync` (`/v1/account_links`) → `PayoutAccountService` `SetupUrl`; Stripe API docs, Account Link object (`url: https://connect.stripe.com/setup/c/…`). Dormant once Option C (platform-collected setup, `setupUrl` always null) lands |
 | `https://widget.identomat.com` | KYC `verificationUrl` (Identomat `/begin` `url`) | `Providers/Kyc/IdentomatKycProviderService.cs` (`RedirectUrl` → `VerificationUrl`); `appsettings.json` `Kyc:Provider: identomat`, `ResultBaseUrl`; `.omc/research/identomat-api-2026-10-15.md` (`"url": "https://widget.identomat.com/?session_token=…"`) |
+| `https://verify.didit.me` | KYC `verificationUrl` (Didit `POST /v3/session/` `url`) | `Providers/Kyc/DiditKycProviderService.cs` (`url` checked against `Kyc:Didit:RedirectOrigins`, default `https://verify.didit.me`); Didit create-session docs (`"url": "https://verify.didit.me/session/…"`) |
 
 Not built in, because the node pins them per deployment: Veriff (`Kyc:VeriffRedirectOrigins`) and the
 generic hosted adapter (`Kyc:Hosted:RedirectOrigins`). A host using either lists that origin.

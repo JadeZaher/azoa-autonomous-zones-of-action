@@ -118,6 +118,7 @@ public sealed class SurrealKycIdentityStore : IKycIdentityStore
                     tenant_id = $_binding_tenant ?? NONE,
                     person_key = $_binding_person_key,
                     global_person_key = $_binding_global_person_key,
+                    recipe_two_person_key = $_binding_recipe_two ?? recipe_two_person_key ?? NONE,
                     person_key_version = $_binding_key_version,
                     user_ids = IF (user_ids = NONE
                             OR array::len(user_ids) = 0
@@ -141,6 +142,7 @@ public sealed class SurrealKycIdentityStore : IKycIdentityStore
             .WithParam("_binding_tenant", SurrealRecordParam.Of("user", candidate.TenantId))
             .WithParam("_binding_person_key", body.PersonKey)
             .WithParam("_binding_global_person_key", body.GlobalPersonKey)
+            .WithParam("_binding_recipe_two", body.RecipeTwoPersonKey)
             .WithParam("_binding_key_version", body.PersonKeyVersion)
             .WithParam("_binding_new_user", newUser)
             .WithParam("_binding_new_users", string.IsNullOrWhiteSpace(newUser)
@@ -161,7 +163,7 @@ public sealed class SurrealKycIdentityStore : IKycIdentityStore
         string tenantScope, string personKey, CancellationToken ct = default)
     {
         var row = await _executor.QuerySingleAsync<KycIdentity>(SurrealQuery<KycIdentity>.From()
-            .Where(item => item.TenantScope == tenantScope && item.PersonKey == personKey).Limit(1), ct);
+            .Where(item => item.TenantScope == tenantScope && (item.PersonKey == personKey || item.RecipeTwoPersonKey == personKey)).Limit(1), ct);
         return AZOAResult<KycIdentity>.Success(row is null ? null! : FromStorage(row));
     }
 
@@ -224,6 +226,7 @@ public sealed class SurrealKycIdentityStore : IKycIdentityStore
             : SurrealLink.ToLink("user", identity.TenantId),
         PersonKey = identity.PersonKey,
         GlobalPersonKey = identity.GlobalPersonKey,
+        RecipeTwoPersonKey = identity.RecipeTwoPersonKey,
         PersonKeyVersion = identity.PersonKeyVersion,
         UserIds = identity.UserIds,
         FirstName = identity.FirstName,
@@ -248,6 +251,7 @@ public sealed class SurrealKycIdentityStore : IKycIdentityStore
             : SurrealLink.FromLink(identity.TenantId),
         PersonKey = identity.PersonKey,
         GlobalPersonKey = identity.GlobalPersonKey,
+        RecipeTwoPersonKey = identity.RecipeTwoPersonKey,
         PersonKeyVersion = identity.PersonKeyVersion,
         UserIds = identity.UserIds,
         FirstName = identity.FirstName,

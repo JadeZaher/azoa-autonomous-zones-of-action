@@ -1186,10 +1186,15 @@ builder.Services.Configure<AZOA.WebAPI.Settings.KycSettings>(
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.ManualKycProviderService>();
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.VeriffKycProviderService>();
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.GenericHostedKycProviderService>();
+builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.DiditKycProviderService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.HostedSessions.IHostedProviderAttemptStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealHostedProviderAttemptStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.HostedIdentityHttp>();
-builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecovery>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecovery>(sp =>
+    ActivatorUtilities.CreateInstance<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecovery>(sp,
+        sp.GetRequiredService<AZOA.WebAPI.Providers.Kyc.DiditKycProviderService>(),
+        sp.GetServices<AZOA.WebAPI.Services.Kyc.IKycScreeningMonitorRefresh>(),
+        (AZOA.WebAPI.Services.Kyc.IKycHostedRevocation)sp.GetRequiredService<AZOA.WebAPI.Services.Kyc.KycHostedSessionOutcomeHandler>()));
 builder.Services.AddHttpClient(AZOA.WebAPI.Providers.Kyc.HostedIdentityHttp.ClientName)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHostedService<AZOA.WebAPI.Services.HostedSessions.HostedIdentityRecoveryWorker>();
@@ -1238,7 +1243,8 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IPersonUniquenessGate
     AZOA.WebAPI.Services.Kyc.PersonUniquenessGate>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IKycIdentityErasureService,
     AZOA.WebAPI.Services.Kyc.KycIdentityErasureService>();
-builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.KycHostedSessionOutcomeHandler>();
+// Two constructors (resolver seam + Identomat-only legacy); ActivatorUtilities honours [ActivatorUtilitiesConstructor].
+builder.Services.AddScoped(sp => ActivatorUtilities.CreateInstance<AZOA.WebAPI.Services.Kyc.KycHostedSessionOutcomeHandler>(sp));
 builder.Services.AddScoped<AZOA.WebAPI.Services.Kyb.KybHostedSessionOutcomeHandler>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.IHostedSessionOutcomeHandler,
     AZOA.WebAPI.Services.HostedSessions.HostedSessionOutcomeRouter>();
@@ -1295,6 +1301,17 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.IHostedSessionFlo
 builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IIdentomatScreeningService,
     AZOA.WebAPI.Services.Kyc.IdentomatScreeningService>();
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyc.IdentomatKycProviderService>();
+// AML screening is provider-neutral: the source follows the approving provider (Services/Kyc/AGENTS.md §screening-sources).
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IdentomatScreeningSource>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.DiditScreeningSource>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IKycScreeningProvider>(sp =>
+    sp.GetRequiredService<AZOA.WebAPI.Services.Kyc.IdentomatScreeningSource>());
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IKycScreeningProvider>(sp =>
+    sp.GetRequiredService<AZOA.WebAPI.Services.Kyc.DiditScreeningSource>());
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IKycScreeningMonitorRefresh>(sp =>
+    sp.GetRequiredService<AZOA.WebAPI.Services.Kyc.DiditScreeningSource>());
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.IKycScreeningSourceResolver,
+    AZOA.WebAPI.Services.Kyc.KycScreeningSourceResolver>();
 // Cold poll for AML ongoing monitoring. There is NO push channel for monitoring at
 // all, so this worker is the only change-detection path; it runs wherever an Identomat
 // config id is set unless Kyc:Identomat:Screening:MonitorPollEnabled is false.
@@ -1338,6 +1355,10 @@ switch (configuredKycProvider)
     case AZOA.WebAPI.Providers.Kyc.IdentomatKycProviderService.ProviderKeyValue:
         builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Providers.IKycProviderService>(sp =>
             sp.GetRequiredService<AZOA.WebAPI.Providers.Kyc.IdentomatKycProviderService>());
+        break;
+    case AZOA.WebAPI.Providers.Kyc.DiditKycProviderService.ProviderKeyValue:
+        builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Providers.IKycProviderService>(sp =>
+            sp.GetRequiredService<AZOA.WebAPI.Providers.Kyc.DiditKycProviderService>());
         break;
     default:
         builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Providers.IKycProviderService,

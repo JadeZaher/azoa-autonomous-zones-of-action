@@ -24,6 +24,11 @@ DEFINE FIELD IF NOT EXISTS id ON TABLE kyc_screening_result TYPE string
 DEFINE FIELD IF NOT EXISTS subject_user_id ON TABLE kyc_screening_result TYPE option<record<user>>;
 DEFINE FIELD IF NOT EXISTS tenant_id ON TABLE kyc_screening_result TYPE option<record<user>>;
 DEFINE FIELD IF NOT EXISTS lineage_key ON TABLE kyc_screening_result TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS screening_source ON TABLE kyc_screening_result TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS provider_reference ON TABLE kyc_screening_result TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS provider_decision ON TABLE kyc_screening_result TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS sequence ON TABLE kyc_screening_result TYPE option<int>;
+DEFINE FIELD IF NOT EXISTS healed_out_of_order ON TABLE kyc_screening_result TYPE option<bool>;
 
 -- Exact query shape submitted to the provider (retained PII)
 DEFINE FIELD IF NOT EXISTS query_full_name ON TABLE kyc_screening_result TYPE option<string>;
@@ -68,3 +73,8 @@ DEFINE INDEX IF NOT EXISTS kyc_screening_result_decision
 DEFINE INDEX IF NOT EXISTS kyc_screening_result_retention
     ON TABLE kyc_screening_result
     FIELDS retention_expires_at;
+
+DEFINE INDEX IF NOT EXISTS kyc_screening_result_lineage_sequence
+    ON TABLE kyc_screening_result
+    FIELDS lineage_key, sequence
+    UNIQUE;

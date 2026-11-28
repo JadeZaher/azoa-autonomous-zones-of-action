@@ -54,6 +54,12 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         /// <summary>Exact hosted attempt, session and verified-subject correlation.</summary>
         public string? LineageKey { get; set; }
 
+        /// <summary>Screening source that owns this monitor (<c>identomat</c> | <c>didit</c>); NONE on legacy Identomat rows.</summary>
+        public string? ScreeningSource { get; set; }
+
+        /// <summary>What <c>provider_monitor_id</c> names: <c>session</c> (in-session AML) or <c>standalone</c> (AML-only screening).</summary>
+        public string? ReferenceKind { get; set; }
+
         /// <summary>Exact <c>query.fullName</c> registered; the monitor key, not a display name.</summary>
         [FieldGroup("Exact registered query shape (the provider's monitor key)")]
         public string? QueryFullName { get; set; }

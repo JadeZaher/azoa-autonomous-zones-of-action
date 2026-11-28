@@ -42,20 +42,23 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
         IdentomatKycProviderService identomat,
         IOptions<KycSettings> settings,
         IHostEnvironment environment,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        DiditKycProviderService? didit = null)
     {
         _store = store;
         _nodeSettings = settings.Value;
         _environment = environment;
         _configuration = configuration;
         _identomat = identomat;
-        _adapters = new Dictionary<string, IKycProviderService>(StringComparer.Ordinal)
+        var adapters = new Dictionary<string, IKycProviderService>(StringComparer.Ordinal)
         {
             ["manual"] = manual,
             ["veriff"] = veriff,
             ["generic-hosted"] = hosted,
             [IdentomatKycProviderService.ProviderKeyValue] = identomat,
         };
+        if (didit is not null) adapters[DiditKycProviderService.ProviderKeyValue] = didit;
+        _adapters = adapters;
     }
 
     public async Task<AZOAResult<KycProviderResolution>> ResolveTenantAsync(
@@ -229,9 +232,11 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
                         : KycProviderReadinessCodes.Ready;
         var needsApiKey = profile.AdapterKey is "veriff"
             or "generic-hosted"
-            or IdentomatKycProviderService.ProviderKeyValue;
+            or IdentomatKycProviderService.ProviderKeyValue
+            or DiditKycProviderService.ProviderKeyValue;
         var needsWebhook = profile.AdapterKey is "generic-hosted"
-            or IdentomatKycProviderService.ProviderKeyValue;
+            or IdentomatKycProviderService.ProviderKeyValue
+            or DiditKycProviderService.ProviderKeyValue;
         var requiredKeys = RequiredConfigurationKeys(profile.AdapterKey);
         var missingKeys = MissingConfigurationKeys(profile.AdapterKey);
         return new KycProviderProfileResponse
@@ -270,6 +275,7 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
             "Identomat",
             policyVersion,
             assuranceLevel);
+        yield return BuiltIn(DiditKycProviderService.ProviderKeyValue, "Didit", policyVersion, assuranceLevel);
     }
 
     private static KycProviderProfile BuiltIn(
@@ -303,6 +309,8 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
             VeriffBaseUrl = _nodeSettings.VeriffBaseUrl,
             Hosted = _nodeSettings.Hosted,
             Identomat = _nodeSettings.Identomat,
+            Didit = _nodeSettings.Didit,
+            Screening = _nodeSettings.Screening,
             Identity = _nodeSettings.Identity,
             SubmissionExpiryDays = _nodeSettings.SubmissionExpiryDays,
             SessionExpiryMinutes = _nodeSettings.SessionExpiryMinutes,
@@ -319,7 +327,7 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
         => adapterKey switch
         {
             "manual" => true,
-            "veriff" or "generic-hosted" => MissingConfigurationKeys(adapterKey).Count == 0,
+            "veriff" or "generic-hosted" or DiditKycProviderService.ProviderKeyValue => MissingConfigurationKeys(adapterKey).Count == 0,
             IdentomatKycProviderService.ProviderKeyValue =>
                 MissingConfigurationKeys(adapterKey).Count == 0,
             _ => false,
@@ -332,6 +340,7 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
             "generic-hosted" => !string.IsNullOrWhiteSpace(_nodeSettings.Hosted.ApiKey),
             IdentomatKycProviderService.ProviderKeyValue =>
                 !string.IsNullOrWhiteSpace(_nodeSettings.Identomat.CompanyKey),
+            DiditKycProviderService.ProviderKeyValue => !string.IsNullOrWhiteSpace(_nodeSettings.Didit.ApiKey),
             _ => false,
         };
 
@@ -342,6 +351,7 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
             "generic-hosted" => !string.IsNullOrWhiteSpace(_nodeSettings.Hosted.WebhookSecret),
             IdentomatKycProviderService.ProviderKeyValue =>
                 IdentomatKycProviderService.IsUsableCallbackSecret(_nodeSettings.Identomat.CallbackApiKey),
+            DiditKycProviderService.ProviderKeyValue => _nodeSettings.Didit.WebhookSecret is { Length: >= 32 },
             _ => false,
         };
 
@@ -362,12 +372,16 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
                 IdentomatKycSettings.CompanyKeyName,
                 IdentomatKycSettings.ConfigIdName,
                 IdentomatKycSettings.CallbackApiKeyName],
+            DiditKycProviderService.ProviderKeyValue => [
+                DiditKycSettings.ApiKeyName, DiditKycSettings.WebhookSecretName, DiditKycSettings.BaseUrlName,
+                DiditKycSettings.WorkflowIdName, DiditKycSettings.ReturnUrlName, DiditKycSettings.RedirectOriginsName,
+                DiditKycSettings.ExpectedEnvironmentName],
             _ => Array.Empty<string>(),
         };
 
     private IReadOnlyList<string> MissingConfigurationKeys(string adapterKey)
     {
-        if (adapterKey is "veriff" or "generic-hosted" && _adapters.TryGetValue(adapterKey, out var adapter)
+        if (adapterKey is "veriff" or "generic-hosted" or DiditKycProviderService.ProviderKeyValue && _adapters.TryGetValue(adapterKey, out var adapter)
             && adapter is IHostedSessionProvider hosted) return hosted.GetHostedCapabilities().MissingConfigurationKeys;
         var missing = new List<string>();
         if (adapterKey == "veriff")
@@ -404,6 +418,7 @@ public sealed class KycProviderRegistry : IKycProviderRegistry
             "veriff" => "veriff",
             "hosted" or "generic-hosted" => "generic-hosted",
             IdentomatKycProviderService.ProviderKeyValue => IdentomatKycProviderService.ProviderKeyValue,
+            DiditKycProviderService.ProviderKeyValue => DiditKycProviderService.ProviderKeyValue,
             _ => null,
         };
 

@@ -109,11 +109,12 @@ export function formatBaseUnits(baseUnits: string, decimals: number): string {
   return `${(value / scale).toLocaleString()}${fraction ? `.${fraction}` : ""}`;
 }
 
-/** The hosted-page origins the AZOA node hands out: Stripe Checkout, Stripe Connect onboarding, the Identomat KYC widget. See `src/money/AGENTS.md` §presentation. */
+/** The hosted-page origins the AZOA node hands out: Stripe Checkout, Stripe Connect onboarding, the Identomat and Didit KYC flows. See `src/money/AGENTS.md` §presentation. */
 export const DEFAULT_REDIRECT_ORIGINS: readonly string[] = Object.freeze([
   "https://checkout.stripe.com",
   "https://connect.stripe.com",
   "https://widget.identomat.com",
+  "https://verify.didit.me",
 ]);
 
 /** Where a hosted page (payment, verification, payout setup) may send the person. */

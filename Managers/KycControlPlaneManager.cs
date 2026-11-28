@@ -19,7 +19,7 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
     private const int MaxAuditCursorLength = 256;
 
     /// <summary>Risk-policy stamp on a screening row a human decided, not the scoring engine.</summary>
-    public const string ManualReviewPolicyVersion = "azoa-manual-review-v1";
+    public const string ManualReviewPolicyVersion = AZOA.WebAPI.Services.Kyc.KycAmlStreams.OperatorPolicyVersion;
 
     private const int MaxReviewReasonLength = 2000;
     private const int MaxScreeningIdLength = 128;
@@ -92,7 +92,7 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             || !string.Equals(providerKey, adapterKey, StringComparison.Ordinal))
         {
             return Invalid<KycProviderProfileResponse>(
-                "Provider keys must identify one allowlisted adapter: manual, veriff, or generic-hosted.");
+                "Provider keys must identify one allowlisted adapter: " + string.Join(", ", AZOA.WebAPI.Services.Kyc.KycRegisteredAdapters.Keys) + ".");
         }
         if (!IsSafe(request.DisplayName, 80)
             || !IsSafe(request.PolicyVersion, 128)
@@ -475,18 +475,21 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             if (!seen.Add((subjectUserId, tenantId)))
                 continue;
 
-            var latest = string.IsNullOrWhiteSpace(submission.AmlLineageKey)
-                ? new AZOAResult<KycScreeningResult>()
-                : await _screening.GetLatestResultAsync(subjectUserId, tenantId, ct, submission.AmlLineageKey);
-            if (latest.IsError)
+            KycScreeningResult? latestRow = null;
+            KycScreeningDecision? effectiveDecision = null;
+            if (!string.IsNullOrWhiteSpace(submission.AmlLineageKey))
             {
+                var stream = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, submission.AmlLineageKey, ct);
                 // One unreadable verdict must not silently shrink the queue: a person
                 // dropped from this list is a person nobody knows to decide about.
-                return CopyFailure<KycScreeningResult, CursorPage<AmlManualReviewItem>>(latest);
+                if (stream.IsError)
+                    return AZOAResult<CursorPage<AmlManualReviewItem>>.FailureWithCode(stream.Message, stream.Code ?? AzoaErrorCodes.DependencyUnavailable);
+                if (stream.Result.Effective == KycScreeningDecision.NO_HIT)
+                    continue;
+                latestRow = stream.Result.Latest;
+                effectiveDecision = stream.Result.Effective;
             }
-            if (KycAmlClearance.IsClear(latest.Result))
-                continue;
-            items.Add(ToAmlReviewItem(subjectUserId, tenantId, latest.Result, sla, now, contact, notice));
+            items.Add(ToAmlReviewItem(subjectUserId, tenantId, latestRow, sla, now, contact, notice, effectiveDecision));
         }
 
         return AZOAResult<CursorPage<AmlManualReviewItem>>.Success(new CursorPage<AmlManualReviewItem>
@@ -548,17 +551,17 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             || string.IsNullOrWhiteSpace(approval.Result.AmlLineageKey))
             return OperationNotAllowed<AmlManualReviewItem>("A current identity approval with linked AML evidence is required.");
         var lineageKey = approval.Result.AmlLineageKey;
-        var latest = await _screening.GetLatestResultAsync(subjectUserId, tenantId, ct, lineageKey);
-        if (latest.IsError)
-            return CopyFailure<KycScreeningResult, AmlManualReviewItem>(latest);
-        var current = latest.Result;
+        var stream = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, lineageKey, ct);
+        if (stream.IsError)
+            return AZOAResult<AmlManualReviewItem>.FailureWithCode(stream.Message, stream.Code ?? AzoaErrorCodes.DependencyUnavailable);
+        var current = stream.Result.Latest;
         if (current is null)
         {
             return OperationNotAllowed<AmlManualReviewItem>(
                 "This person has never been screened, so there is no verdict to supersede. "
                 + "Screen them before recording a decision.");
         }
-        if (KycAmlClearance.IsClear(current))
+        if (stream.Result.Effective == KycScreeningDecision.NO_HIT)
             return OperationNotAllowed<AmlManualReviewItem>("No compliance review is open for this person.");
         if (!string.Equals(BareScreeningId(current), expectedScreeningId, StringComparison.Ordinal))
         {
@@ -597,7 +600,12 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             CreatedDate = decidedAt,
             ModifiedDate = decidedAt,
         };
-        var saved = await _screening.SaveResultAsync(superseding, ct);
+        // Optimistic concurrency: the decision commits only over the exact case the operator read (head sequence).
+        if (current.Sequence is not { } expectedHead)
+            return Conflict<AmlManualReviewItem>("The case is being re-ordered; reload it and decide again.");
+        var saved = await _screening.SaveResultIfLineageHeadAsync(superseding, expectedHead, ct);
+        if (saved.IsError && saved.Code == KycScreeningErrorCodes.LineageChanged)
+            return Conflict<AmlManualReviewItem>("The case changed while it was open: reload it and review the new entries before deciding.");
         if (saved.IsError)
             return CopyFailure<KycScreeningResult, AmlManualReviewItem>(saved);
 
@@ -614,10 +622,10 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             superseding.Id,
             request.Reason.Trim());
 
-        var refreshed = await _screening.GetLatestResultAsync(subjectUserId, tenantId, ct, lineageKey);
+        var refreshed = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, lineageKey, ct);
         if (refreshed.IsError)
-            return CopyFailure<KycScreeningResult, AmlManualReviewItem>(refreshed);
-        if (refreshed.Result is null)
+            return AZOAResult<AmlManualReviewItem>.FailureWithCode(refreshed.Message, refreshed.Code ?? AzoaErrorCodes.DependencyUnavailable);
+        if (refreshed.Result.Latest is null)
         {
             return DependencyUnavailable<AmlManualReviewItem>(
                 "The compliance decision was saved but could not be reloaded.");
@@ -625,11 +633,12 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         return AZOAResult<AmlManualReviewItem>.Success(ToAmlReviewItem(
             subjectUserId,
             tenantId,
-            refreshed.Result,
+            refreshed.Result.Latest,
             KycAmlClearance.ResolveManualReviewSla(_configuration),
             DateTimeOffset.UtcNow,
             KycAmlClearance.ResolveManualReviewContact(_configuration),
-            KycAmlClearance.ResolveUnderReviewReason(_configuration)));
+            KycAmlClearance.ResolveUnderReviewReason(_configuration),
+            refreshed.Result.Effective));
     }
 
     public async Task<AZOAResult<NodeOperatorOverviewResponse>> GetOverviewAsync(CancellationToken ct = default)
@@ -843,7 +852,8 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         TimeSpan sla,
         DateTimeOffset now,
         string? contact,
-        string notice)
+        string notice,
+        KycScreeningDecision? effective = null)
     {
         var reviewDueAt = KycAmlClearance.ReviewDueAt(result, sla);
         return new AmlManualReviewItem
@@ -851,7 +861,8 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             UserId = subjectUserId,
             TenantId = tenantId,
             ScreeningId = result is null ? null : BareScreeningId(result),
-            Decision = result is null ? AmlManualReviewItem.NotScreened : result.Decision.ToString(),
+            Decision = result is null ? AmlManualReviewItem.NotScreened : (effective ?? result.Decision).ToString(),
+            LatestRowDecision = result?.Decision.ToString(),
             TopScore = result?.TopScore ?? 0,
             HitCount = result?.HitCount ?? 0,
             Topics = result?.Topics ?? Array.Empty<string>(),

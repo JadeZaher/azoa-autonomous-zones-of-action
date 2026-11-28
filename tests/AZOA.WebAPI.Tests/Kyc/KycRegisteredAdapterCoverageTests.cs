@@ -28,6 +28,7 @@ public sealed class KycRegisteredAdapterCoverageTests
         ("generic-hosted", KycProvider.GENERIC_HOSTED),
         ("hosted", KycProvider.GENERIC_HOSTED),
         (IdentomatKycProviderService.ProviderKeyValue, KycProvider.IDENTOMAT),
+        (DiditKycProviderService.ProviderKeyValue, KycProvider.DIDIT),
     ];
 
     public static TheoryData<string, KycProvider> RegisteredAdapters()

@@ -10,7 +10,7 @@
 -- ── Enums ─────────────────────────────────────────────────
 
 -- KycIdentity.KycProvider
-DEFINE PARAM IF NOT EXISTS $kyc_identity_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT"];
+DEFINE PARAM IF NOT EXISTS $kyc_identity_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT"];
 
 DEFINE TABLE IF NOT EXISTS kyc_identity SCHEMAFULL;
 
@@ -28,6 +28,7 @@ DEFINE FIELD IF NOT EXISTS person_key ON TABLE kyc_identity TYPE string
     ASSERT $value != NONE AND $value != "";
 DEFINE FIELD IF NOT EXISTS global_person_key ON TABLE kyc_identity TYPE string
     ASSERT $value != NONE AND $value != "";
+DEFINE FIELD IF NOT EXISTS recipe_two_person_key ON TABLE kyc_identity TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS person_key_version ON TABLE kyc_identity TYPE int
     DEFAULT 1;
 
@@ -66,6 +67,10 @@ DEFINE INDEX IF NOT EXISTS kyc_identity_scope_person
 DEFINE INDEX IF NOT EXISTS kyc_identity_global_person
     ON TABLE kyc_identity
     FIELDS global_person_key;
+
+DEFINE INDEX IF NOT EXISTS kyc_identity_scope_recipe_two
+    ON TABLE kyc_identity
+    FIELDS tenant_scope, recipe_two_person_key;
 
 DEFINE INDEX IF NOT EXISTS kyc_identity_scope_users
     ON TABLE kyc_identity

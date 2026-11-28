@@ -22,6 +22,7 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
     [Index("kyc_screening_result_subject", Fields = new[] { "subject_user_id" })]
     [Index("kyc_screening_result_decision", Fields = new[] { "decision" })]
     [Index("kyc_screening_result_retention", Fields = new[] { "retention_expires_at" })]
+    [Index("kyc_screening_result_lineage_sequence", Fields = new[] { "lineage_key", "sequence" }, Unique = true)]
     public partial class KycScreeningResult : ISurrealRecord
     {
         public const string SchemaNameConst = "kyc_screening_result";
@@ -41,6 +42,21 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
 
         /// <summary>Exact hosted attempt, session and verified-subject correlation.</summary>
         public string? LineageKey { get; set; }
+
+        /// <summary>Screening source that produced this verdict (<c>identomat</c> | <c>didit</c>); NONE on legacy Identomat rows.</summary>
+        public string? ScreeningSource { get; set; }
+
+        /// <summary>Source-side screening reference (Didit session / AML request id); NONE for Identomat.</summary>
+        public string? ProviderReference { get; set; }
+
+        /// <summary>The vendor's own verdict before operator precedence (vendor stream); NONE on operator and legacy rows.</summary>
+        public string? ProviderDecision { get; set; }
+
+        /// <summary>Per-lineage write order assigned by the store (previous max + 1); every reader orders by it, never by a writer's clock.</summary>
+        public long? Sequence { get; set; }
+
+        /// <summary>Set when the heal numbered this row above a sequenced head that is newer in time; a marked clear reads MANUAL_REVIEW.</summary>
+        public bool? HealedOutOfOrder { get; set; }
 
         /// <summary>Exact <c>query.fullName</c> submitted; NONE once erased (D25).</summary>
         [FieldGroup("Exact query shape submitted to the provider (retained PII)")]

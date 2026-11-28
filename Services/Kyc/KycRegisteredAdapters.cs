@@ -19,6 +19,7 @@ public static class KycRegisteredAdapters
         "veriff",
         "generic-hosted",
         IdentomatKycProviderService.ProviderKeyValue,
+        DiditKycProviderService.ProviderKeyValue,
     ];
 
     /// <summary>
@@ -30,5 +31,6 @@ public static class KycRegisteredAdapters
     [
         "veriff",
         IdentomatKycProviderService.ProviderKeyValue,
+        DiditKycProviderService.ProviderKeyValue,
     ];
 }

@@ -7,9 +7,9 @@ namespace AZOA.WebAPI.Helpers;
 /// <summary>Strict identity protocol parsing and authenticated transport primitives.</summary>
 public static class HostedIdentityProtocol
 {
-    public static JsonDocument Parse(string body)
+    public static JsonDocument Parse(string body, int maxBytes = 65536)
     {
-        if (System.Text.Encoding.UTF8.GetByteCount(body) > 65536) throw new JsonException("Identity payload is too large.");
+        if (System.Text.Encoding.UTF8.GetByteCount(body) > maxBytes) throw new JsonException("Identity payload is too large.");
         var document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 24 });
         try { CheckDuplicates(document.RootElement); return document; }
         catch { document.Dispose(); throw; }

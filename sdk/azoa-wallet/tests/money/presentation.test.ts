@@ -73,6 +73,7 @@ describe("safeRedirectUrl (LOW-6: only the node's provider origins by default)",
     ["https://checkout.stripe.com/c/pay/cs_test_1", {}, "https://checkout.stripe.com/c/pay/cs_test_1"],
     ["https://connect.stripe.com/setup/c/acct_1/abc", {}, "https://connect.stripe.com/setup/c/acct_1/abc"],
     ["https://widget.identomat.com/?session_token=s1", {}, "https://widget.identomat.com/?session_token=s1"],
+    ["https://verify.didit.me/session/s1", {}, "https://verify.didit.me/session/s1"],
     ["HTTPS://Checkout.Stripe.com/pay", {}, "https://checkout.stripe.com/pay"], // the parsed href, not the raw string
     // Safe default: any other https origin is refused until the host lists it.
     ["https://evil.example/pay", {}, null],
