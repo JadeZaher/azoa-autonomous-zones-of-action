@@ -34,8 +34,9 @@ public static partial class RedactionFilter
         return StripeSecretValue().Replace(text, Replacement);
     }
 
-    // Value-pattern rule: the prefix is the signal, so it applies whatever the key is named.
-    [GeneratedRegex("(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+|whsec_[A-Za-z0-9_]+", RegexOptions.CultureInvariant)]
+    // Value-pattern rule: the prefix is the signal, so it applies whatever the key is named; the lookbehind keeps
+    // ordinary words that merely end in "sk"/"rk" (task_test_x, risk_live_x) intact.
+    [GeneratedRegex("(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+|whsec_[A-Za-z0-9_]+)", RegexOptions.CultureInvariant)]
     private static partial Regex StripeSecretValue();
 
     private static object? RedactSecretsInValue(object? value) => value switch

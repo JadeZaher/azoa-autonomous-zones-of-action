@@ -114,7 +114,7 @@ public sealed class JsonlExceptionLogger : ILogger
     private static string? ScopeString(
         IReadOnlyDictionary<string, object?> values,
         string key)
-        => values.TryGetValue(key, out var value) ? value?.ToString() : null;
+        => values.TryGetValue(key, out var value) && value?.ToString() is { } text ? RedactionFilter.RedactSecretValues(text) : null;
 
     private static int? ScopeInt(
         IReadOnlyDictionary<string, object?> values,
