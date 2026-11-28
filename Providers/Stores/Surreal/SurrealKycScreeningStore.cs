@@ -79,8 +79,20 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
                 """).WithParam("_head_lineage", result.LineageKey)
                 .WithParam("_head_subject", SurrealRecordParam.Of("user", result.SubjectUserId))
                 .WithParam("_head_tenant", SurrealRecordParam.Of("user", result.TenantId)));
+            // An unsequenced row (e.g. written by an older build) would be healed BELOW this decision by AssignSequence; the
+            // operator never saw it, so its mere presence also means the case changed.
             statements.Add(SurrealQuery.Of("""
-                IF (array::first($_expected_head_now) ?? -1) != $_expected_head { THROW 'AML_LINEAGE_CHANGED' }
+                LET $_expected_unsequenced = (SELECT VALUE id FROM kyc_screening_result WHERE lineage_key = $_head_lineage
+                    AND subject_user_id = $_head_subject AND tenant_id = ($_head_tenant ?? NONE) AND sequence = NONE
+                    AND id != type::record($_head_table, $_head_id) LIMIT 1)
+                """).WithParam("_head_lineage", result.LineageKey)
+                .WithParam("_head_subject", SurrealRecordParam.Of("user", result.SubjectUserId))
+                .WithParam("_head_tenant", SurrealRecordParam.Of("user", result.TenantId))
+                .WithParam("_head_table", KycScreeningResult.SchemaNameConst)
+                .WithParam("_head_id", result.Id.Contains(':') ? result.Id[(result.Id.IndexOf(':') + 1)..] : result.Id));
+            statements.Add(SurrealQuery.Of("""
+                IF (array::first($_expected_head_now) ?? -1) != $_expected_head OR array::len($_expected_unsequenced) != 0
+                { THROW 'AML_LINEAGE_CHANGED' }
                 """).WithParam("_expected_head", head));
         }
         var upsertIndex = statements.Count;

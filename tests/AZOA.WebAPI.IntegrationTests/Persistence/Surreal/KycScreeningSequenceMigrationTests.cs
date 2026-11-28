@@ -111,6 +111,38 @@ public sealed class KycScreeningSequenceMigrationTests : IAsyncLifetime
         (await Sequences("L4")).Select(row => row.Id).Should().Equal("h1", "h2");
     }
 
+    [Fact]
+    public async Task An_unseen_unsequenced_vendor_hit_aborts_an_operator_clear_until_the_operator_reloads()
+    {
+        await ApplyMigrationAsync();
+        var store = new SurrealKycScreeningStore(_executor);
+        var at = DateTimeOffset.UtcNow;
+        var review = await store.SaveResultAsync(new KycScreeningResult { Id = "r1", SubjectUserId = _user, LineageKey = "L5",
+            Decision = KycScreeningDecision.MANUAL_REVIEW, PolicyVersion = "v1", ScreenedAt = at, CreatedDate = at });
+        var seenHead = review.Result!.Sequence!.Value;
+        await Row("oldpodhit", "L5", at, at, "HIT", "didit-aml-status-v1"); // an older build: no sequence
+
+        var stale = await store.SaveResultIfLineageHeadAsync(OperatorClear("op1", at), seenHead);
+
+        stale.Code.Should().Be(KycScreeningErrorCodes.LineageChanged);
+        var userId = Guid.ParseExact(_user, "N");
+        (await KycAmlStreams.ReadAsync(store, userId, null, "L5", default)).Result.Effective.Should().NotBe(KycScreeningDecision.NO_HIT);
+
+        // Reload: an ordinary write heals the old row, the operator reads the new head and clears explicitly.
+        await store.SaveResultAsync(new KycScreeningResult { Id = "r2", SubjectUserId = _user, LineageKey = "L5",
+            Decision = KycScreeningDecision.HIT, PolicyVersion = "didit-aml-status-v1", ScreeningSource = "didit", ScreenedAt = at, CreatedDate = at });
+        var reloaded = await KycAmlStreams.ReadAsync(store, userId, null, "L5", default);
+        reloaded.Result.Effective.Should().Be(KycScreeningDecision.HIT);
+        (await store.SaveResultIfLineageHeadAsync(OperatorClear("op2", at), reloaded.Result.Latest!.Sequence!.Value)).IsError.Should().BeFalse();
+        (await KycAmlStreams.ReadAsync(store, userId, null, "L5", default)).Result.Effective.Should().Be(KycScreeningDecision.NO_HIT);
+    }
+
+    private KycScreeningResult OperatorClear(string id, DateTimeOffset at) => new()
+    {
+        Id = id, SubjectUserId = _user, LineageKey = "L5", Decision = KycScreeningDecision.NO_HIT,
+        PolicyVersion = KycAmlStreams.OperatorPolicyVersion, ScreenedAt = at, CreatedDate = at,
+    };
+
     private async Task<HealthCheckResult> Readiness()
         => await new KycSchemaReadinessHealthCheck(_executor).CheckHealthAsync(new HealthCheckContext());
 

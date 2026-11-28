@@ -654,4 +654,5 @@ after which the next callback restores it.
 
 **Operator decisions are optimistic-concurrency writes.** `DecideAmlReviewAsync` passes the head sequence of the case
 it read to `SaveResultIfLineageHeadAsync`; a row that landed in between aborts the decision inside the write
-transaction (`AML_LINEAGE_CHANGED`) and the operator is told to reload.
+transaction (`AML_LINEAGE_CHANGED`) and the operator is told to reload. Any unsequenced row in that subject/tenant/lineage also aborts it: the heal
+would otherwise number the unseen row just below the decision. The governance vote guard refuses on the same condition.

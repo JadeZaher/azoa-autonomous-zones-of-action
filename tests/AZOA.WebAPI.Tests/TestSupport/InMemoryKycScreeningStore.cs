@@ -95,7 +95,9 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
         racing?.Invoke();
         var head = _results.Where(item => item.LineageKey == result.LineageKey && item.SubjectUserId == result.SubjectUserId
                 && item.TenantId == result.TenantId).Select(item => item.Sequence ?? 0).DefaultIfEmpty(-1).Max();
-        return head == expectedLineageHead
+        var unsequenced = _results.Any(item => item.LineageKey == result.LineageKey && item.SubjectUserId == result.SubjectUserId
+            && item.TenantId == result.TenantId && item.Sequence is null && item.Id != result.Id);
+        return head == expectedLineageHead && !unsequenced
             ? SaveResultAsync(result, ct)
             : Task.FromResult(AZOAResult<KycScreeningResult>.FailureWithCode("lineage changed", KycScreeningErrorCodes.LineageChanged));
     }
