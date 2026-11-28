@@ -600,13 +600,13 @@ builder.Services.AddAuthorization(o =>
     });
     o.AddPolicy("TenantScope", p =>
         p.RequireAssertion(ctx =>
-            AZOA.WebAPI.Helpers.TenantAuthorityResolver.IsTenant(ctx.User)));
+            AZOA.WebAPI.Helpers.ProvisioningScopeGate.HasProvisioningScope(ctx.User)));
     o.AddPolicy("TenantBusinessVerification", p =>
     {
         p.RequireAuthenticatedUser();
         p.RequireAssertion(ctx => ctx.User.GetActingTenantId() is null &&
             (ctx.User.FindFirst("AuthMethod")?.Value == "ApiKey"
-                ? AZOA.WebAPI.Helpers.TenantAuthorityResolver.IsTenant(ctx.User)
+                ? AZOA.WebAPI.Helpers.ProvisioningScopeGate.HasProvisioningScope(ctx.User)
                 : ctx.User.FindFirst(AZOA.WebAPI.Core.AzoaClaims.TokenUse)?.Value == AZOA.WebAPI.Core.AzoaClaims.TokenUseLogin));
     });
     // DappDevelop gates authoring writes; DappManage gates lifecycle writes. Both require the

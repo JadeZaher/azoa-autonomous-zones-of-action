@@ -156,11 +156,11 @@ public sealed class ProjectTreasuryTenantController : ControllerBase
         // Restated in code rather than left to the TenantScope policy alone: the method that
         // builds the reference cannot see an attribute, and this action must stay refused if it
         // is ever re-hosted under a different policy.
-        if (TenantAuthorityResolver.ResolveTenant(User, caller.Value) is TenantAuthorityDecision.Denied denied)
+        if (!ProvisioningScopeGate.HasProvisioningScope(User))
         {
             refusal = StatusCode(StatusCodes.Status403Forbidden,
                 AZOAResult<TenantProjectTreasuryResponse>.FailureWithCode(
-                    $"Caller lacks the '{denied.RequiredScope}' scope required to set up a project.",
+                    $"Caller lacks the '{ProvisioningScopeGate.Scope}' scope required to set up a project.",
                     AzoaErrorCodes.Forbidden));
             return false;
         }

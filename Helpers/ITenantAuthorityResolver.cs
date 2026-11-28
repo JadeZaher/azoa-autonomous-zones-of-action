@@ -12,7 +12,7 @@ public abstract record TenantAuthorityDecision
     /// <summary>True when the caller may act as the subject tenant.</summary>
     public bool IsGranted => this is Owner or ChildCredential;
 
-    /// <summary>The caller is the subject tenant (an active owner holding the required scope).</summary>
+    /// <summary>The principal holds the required scope and its own tenant (token subject) equals the explicit subject; stored-state liveness is a separate check.</summary>
     public sealed record Owner(Guid TenantId) : TenantAuthorityDecision;
 
     /// <summary>The caller is a tenant-minted child credential whose act_as_tenant equals the subject; the delegated-credential gate has already run.</summary>
@@ -22,7 +22,7 @@ public abstract record TenantAuthorityDecision
     public sealed record Denied(string RequiredScope) : TenantAuthorityDecision;
 }
 
-/// <summary>The single seam deciding whether a principal may act for a subject tenant; see Helpers/AGENTS.md §tenant-authority-resolver.</summary>
+/// <summary>The tenant-checking entry point for new callers: decides whether a principal may act for an explicit subject tenant. Today's endpoints are scope-gated instead (<see cref="ProvisioningScopeGate"/>); see Helpers/AGENTS.md §tenant-authority-resolver.</summary>
 public interface ITenantAuthorityResolver
 {
     /// <summary>Resolves caller authority over <paramref name="subjectTenantId"/>; the subject is always explicit, never read from the token.</summary>

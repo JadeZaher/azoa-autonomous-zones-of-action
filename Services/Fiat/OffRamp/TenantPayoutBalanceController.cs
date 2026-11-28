@@ -92,7 +92,7 @@ public sealed class TenantPayoutBalanceController(
         if (!Guid.TryParse(sub, out var caller) || caller == Guid.Empty)
             return null;
         var isApiKey = string.Equals(User.FindFirst("AuthMethod")?.Value, "ApiKey", StringComparison.OrdinalIgnoreCase);
-        if (isApiKey && !TenantAuthorityResolver.ResolveTenant(User, caller).IsGranted)
+        if (isApiKey && !ProvisioningScopeGate.HasProvisioningScope(User))
             return null;
         // A delegated principal acting for another tenant is never that tenant's treasurer.
         return User.GetActingTenantId() is { } acting && acting != caller ? null : caller;

@@ -31,13 +31,13 @@ public sealed class TenantAuthorityResolverTests
     }
 
     [Fact]
-    public async Task Decision_names_the_subject_it_was_asked_about_not_the_token_subject()
+    public async Task Owner_key_of_one_tenant_asked_about_another_tenant_is_denied()
     {
         var principal = PrincipalWith(Tenant, AzoaScopes.TenantProvision);
 
         var decision = await new TenantAuthorityResolver().ResolveAsync(principal, OtherTenant, AzoaScopes.TenantProvision);
 
-        decision.Should().BeOfType<TenantAuthorityDecision.Owner>().Which.TenantId.Should().Be(OtherTenant);
+        decision.Should().Be(new TenantAuthorityDecision.Denied(AzoaScopes.TenantProvision));
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class TenantAuthorityResolverTests
 
         decision.Should().Be(new TenantAuthorityDecision.Denied(AzoaScopes.TenantProvision));
         decision.IsGranted.Should().BeFalse();
-        TenantAuthorityResolver.IsTenant(PrincipalWith(Tenant, heldScope)).Should().BeFalse();
+        ProvisioningScopeGate.HasProvisioningScope(PrincipalWith(Tenant, heldScope)).Should().BeFalse();
     }
 
     [Fact]
@@ -76,6 +76,15 @@ public sealed class TenantAuthorityResolverTests
     }
 
     [Fact]
+    public async Task Child_credential_acting_for_one_tenant_asked_about_a_second_tenant_is_denied_even_if_its_subject_is_the_second()
+    {
+        var principal = PrincipalWith(OtherTenant, AzoaScopes.TenantProvision, new Claim("act_as_tenant", Tenant.ToString()));
+
+        (await new TenantAuthorityResolver().ResolveAsync(principal, OtherTenant, AzoaScopes.TenantProvision))
+            .Should().Be(new TenantAuthorityDecision.Denied(AzoaScopes.TenantProvision));
+    }
+
+    [Fact]
     public async Task Child_credential_without_the_required_scope_is_denied()
     {
         var principal = PrincipalWith(Tenant, AzoaScopes.DappManage, new Claim("act_as_tenant", Tenant.ToString()));
@@ -86,12 +95,11 @@ public sealed class TenantAuthorityResolverTests
     }
 
     [Fact]
-    public void Owner_key_path_still_grants_when_an_acting_tenant_names_another_tenant()
+    public void Scope_gate_ignores_the_acting_tenant_claim()
     {
         var principal = PrincipalWith(Tenant, AzoaScopes.TenantProvision, new Claim("act_as_tenant", OtherTenant.ToString()));
 
-        TenantAuthorityResolver.ResolveTenant(principal, Tenant).Should().Be(new TenantAuthorityDecision.Owner(Tenant));
-        TenantAuthorityResolver.IsTenant(principal).Should().BeTrue();
+        ProvisioningScopeGate.HasProvisioningScope(principal).Should().BeTrue();
     }
 
     [Fact]

@@ -71,24 +71,30 @@ KYC control plane and KYB services; unexpected storage exceptions reach the host
 
 ## §tenant-authority-resolver
 
-`TenantAuthorityResolver` is the one caller-authority seam. `Resolve(principal, subjectTenantId, scope)` (also
-`ITenantAuthorityResolver.ResolveAsync`) returns the closed `TenantAuthorityDecision` (private constructor, nested records
+Today's endpoints are scope-gated: they check that the principal holds `tenant:provision` and take the subject tenant
+from the token (the key's owning user). That check is `ProvisioningScopeGate.HasProvisioningScope`, a plain bool that
+names no tenant and proves no tenant match. `TenantAuthorityResolver.Resolve` is the only tenant-checking entry point, and
+the one new callers must use. It is not yet wired to any endpoint; the inline `act_as_tenant` decisions listed below are not
+yet routed through it (stage 2).
+
+`Resolve(principal, subjectTenantId, scope)` (also `ITenantAuthorityResolver.ResolveAsync`) returns the closed `TenantAuthorityDecision` (private constructor, nested records
 only, so a new case such as a later `ManagerGrant` forces every `is`/switch site to be reviewed):
 
-- `Owner(tenantId)`: the principal holds the scope and names no acting tenant (an owner key or login).
+- `Owner(tenantId)`: the principal holds the scope, names no acting tenant, and its own tenant (token `UserId`/subject, never
+  `act_as_tenant`; not `GetActingTenantOrPrincipalTenantId`) equals the explicit subject. One tenant's key asked about another is `Denied`.
 - `ChildCredential(actingTenantId)`: the principal holds the scope and its `act_as_tenant` claim
   (`ClaimsPrincipalExtensions.GetActingTenantId`) equals the explicit subject.
-- `Denied(requiredScope)`: no scope, or an `act_as_tenant` naming a different tenant.
+- `Denied(requiredScope)`: no scope, an empty subject, an owner key for a different tenant, or an `act_as_tenant` naming a different tenant.
 
 The resolver only reads claims. It does not replace `DelegatedChildCredentialGate` (node switch, per-endpoint
 `[DelegatedChildCredential]` allowlist, live grant and issuing-key checks on every request, `Services/Consent/AGENTS.md`
 §Delegated child credentials): the gate runs in `OnTokenValidated` first, so a `ChildCredential` decision means the gate
 already admitted the token. The subject tenant is always passed explicitly, never read from the token.
 
-No behaviour change in this stage. Existing call sites use the owner-key core (`ResolveTenant` = `ResolveOwnerKey` with
-`tenant:provision`; `IsTenant` for policy lambdas), where scope alone decides and an acting-tenant mismatch stays each
-endpoint's own refusal ("The principal names two different acting tenants."), so status codes and problem details are
-unchanged. `Resolve`/`ResolveAsync` is the full model for new callers and the stage-2 delegate lookup.
+The five routed call sites (the former `ResolveTenant` callers in FiatCheckout/FiatPayout/ProjectTreasuryTenant/TenantPriceSchedule/
+TenantPayoutBalance, and the `TenantScope`/`TenantBusinessVerification` policy lambdas) use `ProvisioningScopeGate`: scope alone
+decides, and an acting-tenant mismatch stays each endpoint's own refusal ("The principal names two different acting tenants."),
+so status codes and problem details are unchanged from before the resolver existed.
 `TenantAuthorityResolver.CheckStoredOwnerAsync` is the stored-state check (active user plus live provisioning key, delegating to
 `TenantAuthority.CheckAsync`) and is what `ConsumerGovernanceService(.Finalization)`, `KybService` and
 `KybHostedSessionOutcomeHandler` call. `ActionDesignerController` (x2) and `KycControlPlaneManager` still call
@@ -106,23 +112,39 @@ Endpoints that accept a child credential (every `[DelegatedChildCredential]` act
 `tenant:provision` is never delegated, so no `TenantScope` endpoint is reachable by a child credential, and
 `TenantBusinessVerification` refuses any acting tenant outright.
 
-Every authority-decision site is classified, including policy attributes. `TenantAuthorityBoundaryTests` pins the allow-list
-(lanes: consent binding, storage predicate, scope catalog, resolver), fails on any other file naming `TenantProvision`
+Every `tenant:provision` authority-decision site is classified, including policy attributes. `TenantAuthorityBoundaryTests` pins the allow-list
+per `Type.Member` (lanes: consent binding, storage predicate, scope catalog, resolver; a new check added to an allow-listed file
+outside its listed members fails, proven by a self-test over an in-test source string), fails on any other member naming `TenantProvision`
 (any qualifier, alias or `using static`) or the `"tenant:provision"` literal, and fails on `HasScope(...)` whose argument is that
 constant or a name assigned from it.
 
 | Site | Class | Lane |
 | --- | --- | --- |
-| FiatCheckout/FiatPayout `AuthoriseSubjectAsync`, ProjectTreasuryTenant (`TryResolveTenant`), TenantPriceSchedule, TenantPayoutBalance `ResolveTenant` | caller authority | resolver (`ResolveTenant`) |
-| Program.cs `TenantScope` and `TenantBusinessVerification` policy lambdas | caller authority | resolver (`IsTenant`) |
-| `[Authorize(Policy = "TenantScope")]`: WalletAuthController:70, MemberHandoffController:14, TenantController:25, TenantConsentController:13, ProjectTreasuryTenantController:61 | caller authority, scope only (no tenant binding; the tenant is the key owner) | policy → `IsTenant` |
-| `[Authorize(Policy = "TenantBusinessVerification")]`: TenantBusinessVerificationController:14 | caller authority (rejects acting tenants; API keys need the scope) | policy → `IsTenant` |
+| FiatCheckout/FiatPayout `AuthoriseSubjectAsync`, ProjectTreasuryTenant (`TryResolveTenant`), TenantPriceSchedule, TenantPayoutBalance `ResolveTenant` | caller authority, scope only | `ProvisioningScopeGate` |
+| Program.cs `TenantScope` and `TenantBusinessVerification` policy lambdas | caller authority, scope only | `ProvisioningScopeGate` |
+| `[Authorize(Policy = "TenantScope")]`: WalletAuthController:70, MemberHandoffController:14, TenantController:25, TenantConsentController:13, ProjectTreasuryTenantController:61 | caller authority, scope only (no tenant binding; the tenant is the key owner) | policy → `ProvisioningScopeGate` |
+| `[Authorize(Policy = "TenantBusinessVerification")]`: TenantBusinessVerificationController:14 | caller authority (rejects acting tenants; API keys need the scope) | policy → `ProvisioningScopeGate` |
 | `KybService` x2, `KybHostedSessionOutcomeHandler`, `ConsumerGovernanceService` and `.Finalization` | caller authority, stored owner | resolver (`CheckStoredOwnerAsync`) |
 | `ActionDesignerController` x2, `KycControlPlaneManager.HasCurrentTenantAuthorityAsync` | caller authority, stored owner | `TenantAuthority.CheckAsync` directly; route in a lane owning those files |
 | `FiatRailProvider.cs:524` `kyb.RequireVerifiedTenantAsync` | KYB capability gate, not an authority decision; authority was decided by the calling controller and `KybService`'s stored-owner check | no scope named; nothing to route |
 | `TenantController`, `MemberHandoffService`, `ConsentLifecycleService`, `WebhookRegistrationManagement`, `TenantCustodialAccountManager`, `TenantManager.cs:40`, Surreal stores using `SigningAuthorityFence.ForConsent` / `TenantCustodialAuthorityFence` | consent binding | allow-list: consent binding |
 | `SurrealUserStore.cs:337`, `SurrealGovernanceStore.cs:127` | DB-side scope predicate over stored keys | allow-list: storage predicate |
 | `RateLimitPartitionKey.cs:29`, `ApiKeyController` tenant key list, `TenantManager.cs:279` (removed from the delegable list), `AzoaScopes` definition | scope catalog (partition, issuance, constant) | allow-list: scope catalog |
+
+### Inline `act_as_tenant` / tenant-matching decisions (not yet routed, stage 2)
+
+These are made inline and are not covered by the table above. Each is "not yet routed (stage 2)"; line numbers verified against this tree.
+
+| Site | Decision |
+| --- | --- |
+| `AllocationController.cs:146`, `ExchangeController.cs:225`, `PlatformReserveController.cs:189`, `TenantPriceScheduleController.cs:292` | key owner vs acting tenant; a mismatch is a refusal |
+| `PlatformReserveController.cs:156`, `TenantPriceScheduleController.cs:310` | node-operator branch requires no acting tenant |
+| `BlockchainOperationController.cs:72` | operation's `ActingTenantId` must equal the caller's acting tenant |
+| `BridgeController.cs:202`, `KycController.cs:42,56,69,81,94,103,133,145`, `TenantController.cs:227`, `WalletController.cs:184`, `ActionDesignerController.cs:55` | refuse (or branch on) an acting tenant |
+| `TenantPayoutBalanceController.cs:98` (`Services/Fiat/OffRamp`) | acting tenant other than the caller is never that tenant's treasurer |
+| `Program.cs` policy lambdas :247, :502, :541, :573, :587, :653, :666 and the inline logic :607 (`TenantBusinessVerification`) | a present acting tenant is refused |
+| `Services/NodeAdmin/OperatorActorResolver.cs:41`, `Services/Signing/SigningAdmissionAuthorityFactory.cs:35` (there is no `SigningAdmissionAuthorityFence.cs`; the fence type is only referenced by name), `Services/Consent/DelegatedChildCredentialGate.cs:33` | operator identity, signing-witness tenant, child-credential gate |
+| `NftController.cs:107` | attribution only: `GetActingTenantOrPrincipalTenantId` names the reserve owner and decides no authority |
 
 ## Hosted lease transaction guard
 

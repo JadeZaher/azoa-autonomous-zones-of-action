@@ -257,11 +257,11 @@ public sealed class FiatCheckoutController : ControllerBase
             return (null, null);
         }
 
-        if (TenantAuthorityResolver.ResolveTenant(User, callerUserId) is TenantAuthorityDecision.Denied denied)
+        if (!ProvisioningScopeGate.HasProvisioningScope(User))
         {
             return (null, StatusCode(StatusCodes.Status403Forbidden,
                 AZOAResult<T>.FailureWithCode(
-                    $"Caller lacks the '{denied.RequiredScope}' scope required to act for an account.",
+                    $"Caller lacks the '{ProvisioningScopeGate.Scope}' scope required to act for an account.",
                     AzoaErrorCodes.Forbidden)));
         }
 
