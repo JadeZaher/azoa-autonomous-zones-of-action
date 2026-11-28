@@ -2,6 +2,19 @@
 
 `azoa-sdk` follows semver; while the major version is 0, a breaking change bumps the minor version.
 
+## 0.6.1
+
+First publication of the commercial surface that was added to the source after 0.6.0 was published.
+
+- Publishes the commercial React panels and constants that hosts import: `AccessLinkRideAlongCard`,
+  `AccountDocumentsAndReportsPanel`, `InvoiceAndPaymentRequestPanel`, `OwnershipReceiptsPanel`,
+  `IdentomatVerificationRide`, `ACCESS_LINK_SCOPES`, `ACCOUNT_DOCUMENT_TYPES`, and the
+  `PendingVendorCredentials` verification status.
+- `buildSignedRideAlongUrl` now carries `res` and `returnUrl` when the link has them and sends `exp` as
+  Unix seconds. The node signs all three, so a URL built without them only verified while the node still
+  held the link's metadata.
+- The access-link provider label defaults to `azoa-hmac-v2`, matching the node's signature format.
+
 ## 0.6.0
 
 The transport requirements and API changes below are included before the first 0.6.0 publication.
