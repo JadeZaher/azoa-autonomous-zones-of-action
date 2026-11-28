@@ -107,10 +107,10 @@ Starts only when commerce ships refunds and its delegate hooks (commerce Phase 0
 
 ## Cross-track sync
 
-- identity-tenancy §12 must mirror spec §5 fields (epoch, principalKind, typed caps, refundCap, account fingerprints,
-  binding).
-- Commerce §10.3 lists `commerce.refund.over_cap` as `owner`; identity §13 says `finance_approver` approves refunds
-  above the cap. This track follows identity; commerce to reconcile.
+- identity-tenancy §12.1 mirrors spec §5 as canonical; any field change here is made there in the same change.
+- Commerce rev 2 is consistent: money approvals (payout batches, refunds above cap) need `finance_approver`;
+  configuration and trust changes need `owner`. A lost dispute, for any reason, puts both Stripe dispute fees on the
+  seller (relevant to stage 7: a delegate refund never shifts dispute fees).
 - Commerce follow-on `commerce-delegated-admin` consumes spec §5 and the agency-console token rules in the OGAI spec.
 
 ## Review ledger

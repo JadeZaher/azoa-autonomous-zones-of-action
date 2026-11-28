@@ -43,12 +43,15 @@ Owner decisions (2026-11-28):
   of this track:** refunds become delegable only after the commerce track ships refunds and its delegate hooks
   (commerce Phase 0b); stage 7 below.
 - **D8 Node operator (decided 2026-11-28).** The shared node is operated by an entity **separate from OGAI**
-  (PrimusNeo or Escherbridge). OGAI is only a tenant holding grants (identity §13.2).
+  (PrimusNeo or Escherbridge). OGAI is only a tenant holding grants (identity §13.2). **Named operator (2026-11-28):**
+  Escherbridge, in the OGAI client agreement and DPA.
 - **D9 Caps (decided 2026-11-28).** Caps apply **both per approved workflow and per client grant; the lower wins**,
   plus a **node-set daily ceiling per manager tenant across all its clients**.
 - **D10 Delegable value steps in v1 (decided 2026-11-28).** Only ordinary payments (`Transfer`) and refunds
   (`Refund`, stage 7) to client-approved payees. `Swap`, `Hold`, `Release`, `Bridge`, `BlockchainExecute`, loans,
   token creation, NFT operations and every other handler are **never-delegable in v1** (§8).
+- **D12 Stack scope (2026-11-28):** v1 deploys the AZOA layer plus the OGAI venture site only; NEOS, Fractal Engine
+  and AMP are later layers (OGAI spec §15).
 - **D11 Two delegation forms, one resolver (decided in this track, as identity §12 assigns it).** §3.
 
 Earlier node decisions still in force: one KYC/KYB/AML provider per node (Identomat); card payments per tenant on
@@ -159,7 +162,7 @@ The KYB caller `Providers/Fiat/FiatRailProvider.cs:524` is added to the KYB call
 
 ## 5. Canonical grant schema (this track owns it)
 
-Identity §12 and commerce §10.4 mirror these fields; a change here is a change there.
+Identity §12.1 (now mirroring this section as canonical) and commerce §10.4 mirror these fields; a change here is a change there.
 
 ```
 ManagerGrant {
@@ -267,21 +270,22 @@ imply `finance_approver`. A step-up names `subjectTenant` + `requiredRole`; **an
 never satisfy a step-up**. Owner recovery goes through AZOA's own recovery (identity §6.4) or a second owner, never
 through a managing tenant or any ManagerGrant.
 
-Never alone (client step-up on the client's device, role in brackets): the commerce §10.3 list; plus grant
+Never alone (client step-up on the client's device, role in brackets; money approvals need `finance_approver`,
+configuration and trust changes need `owner`, as in commerce rev 2): the commerce §10.3 list; plus grant
 issue/renew/widen/re-cap [owner] (`delegation.grant.change`, never delegatable); workflow approval [owner]; any run
 above cap or to a new payee [owner]; refund above `refundCap` [finance_approver per identity §13]; KYB submission
 [owner]; related-party payee approval [owner].
 
 ## 11. Operator bounds (D8)
 
-Trust assumption, stated: **the node operator (PrimusNeo or Escherbridge, not OGAI) holds power above every grant
+Trust assumption, stated: **the node operator (Escherbridge, not OGAI) holds power above every grant
 today** — it can mint a tenant key for any tenant and toggle publish approval. The grant model bounds the manager,
 not the operator. Limits this track adds (identity §12 operator rule):
 - Minting `tenant:provision` for an existing self-serve tenant is refused without that tenant owner's step-up.
 - Every operator action on a tenant's resources is projected into that tenant's activity feed.
 - `ActionPublishApprovalPolicy` becomes durable (persisted, not per replica) and audited; it is not used for client
   approval.
-- The OGAI agreement and DPA name the operator.
+- The OGAI agreement and DPA name Escherbridge as the operator (D8).
 
 ## 12. Activity feed (record of truth)
 
@@ -305,7 +309,7 @@ can export it (JSON + chain verification). The manager console reads it; it neve
 | H1 RateLimitPartitionKey as an authority lane row | It picks a rate-limit bucket; recorded as a reviewed `non-authority` exemption, not a lane. |
 | C1 option (a) "ManagerGrant inside the child-credential gate" | Child credentials are user → tenant consent admitted at token validation; merging would change a shipped feature. Option (b) chosen (§3). |
 | Sweep Q3 "Transfer and Refund to off-chain or fiat payees only" | Owner decided Transfer and refunds to client-approved payees (D10); account fingerprints (§6) cover on-chain addresses too. |
-| Sweep Q5 recommendation (AZOA tenant + sign-in + OGAI site) | The owner pointed at `primusneo-next`; the stack is four layers (OGAI spec §2). Only the AZOA layer concerns this track. |
+| Sweep Q5 recommendation (AZOA tenant + sign-in + OGAI site) | The stack is four layers (OGAI spec §2); owner set v1 to AZOA + OGAI site (D12). |
 
 ## 15. Not in this track
 
