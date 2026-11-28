@@ -217,6 +217,24 @@ which already contains `SurrealRuntime`; pinning only the legacy section lets th
 eager SDK binding escape into the shared `azoa` namespace. Apply identical values
 with `UseSetting` before registration and the late in-memory provider.
 
+## §local-windows-surreal — run the suite without Docker/Podman
+
+The engine version is the one `deploy/railway/surreal-contract.json` pins (`python deploy/railway/surreal_contract.py --github-env`; 3.2.0 at time of writing). The official Windows binary is a release asset on github.com/surrealdb/surrealdb; the release publishes no checksum file, so compare against the asset digest (`gh release view v<version> -R surrealdb/surrealdb --json assets`).
+
+```bash
+V=3.2.0; D=/c/Users/<you>/tools/surrealdb-$V; mkdir -p $D && cd $D
+gh release download v$V -R surrealdb/surrealdb -p "surreal-v$V.windows-amd64.exe" -D .
+mv surreal-v$V.windows-amd64.exe surreal.exe && sha256sum surreal.exe   # compare with the asset digest
+./surreal.exe start --log info --user root --pass root --bind 127.0.0.1:8020 memory &   # record the PID
+curl -s -o /dev/null -w "%{http_code}
+" http://127.0.0.1:8020/health                    # 200
+```
+
+- Port 8020 is what `SurrealTestDefaults.DefaultEndpoint` expects; to use another port set `AZOA_TEST_SURREAL_ENDPOINT=http://127.0.0.1:<port>`. Check 8020 is not the dev demo DB first (see §cbor-transport).
+- `memory` storage is enough for everything except the durability/restore gates (G1 crash, G5 restore drill), which need the container and `sync=every` storage and skip or fail without it.
+- Run, mirroring CI's filter: `dotnet test tests/AZOA.WebAPI.IntegrationTests/AZOA.WebAPI.IntegrationTests.csproj --filter "Category!=Chaos&Category!=Perf&Category!=LocalChain&Gate!=WttSixRoute" --blame-hang-timeout 10m` (build first and gate on its exit code; narrow with `FullyQualifiedName~<Class>` and loop a single test to check for flakiness).
+- Stop only the server you started, by PID (`Stop-Process -Id <pid>`), never by name.
+
 ## §node-admin-real-auth — `NodeAdmin/NodeAdminWebApplicationFactory`
 
 Node-admin flows need the production JWT pipeline (the `OnTokenValidated` node-admin branch, the policy
