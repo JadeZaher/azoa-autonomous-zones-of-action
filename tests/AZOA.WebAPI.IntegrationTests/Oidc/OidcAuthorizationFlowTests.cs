@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AZOA.WebAPI.Models.Oidc;
+using AZOA.WebAPI.Services.Oidc;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AZOA.WebAPI.IntegrationTests.Oidc;
 
@@ -262,6 +265,40 @@ public sealed class OidcAuthorizationFlowTests(OidcTestFactory factory) : IClass
         var again = await OidcFlow.AuthorizeAsync(_protocol, OidcFlow.Query(clientId, OidcFlow.NewVerifier()));
         using var noConsent = await session.PostAsJsonAsync($"connect/authorize/{OidcFlow.Param(again, "request")}/complete", new { consent = false });
         noConsent.IsSuccessStatusCode.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LeaveThenRejoin_DoesNotRestoreTenantRoles()
+    {
+        var tenantId = await OidcFlow.SeedUserAsync(factory.Services);
+        var clientId = await OidcFlow.SeedClientAsync(factory.Services, tenantId: tenantId);
+        var (userId, session) = await SignedInUserAsync();
+        var tenant = tenantId.ToString("N");
+        var user = userId.ToString("N");
+        var (_, _) = await OidcFlow.CodeAsync(_protocol, session, clientId, OidcFlow.NewVerifier());
+
+        async Task<TenantMembership> MembershipAsync()
+        {
+            using var scope = factory.Services.CreateScope();
+            return (await scope.ServiceProvider.GetRequiredService<IOidcStore>().GetMembershipAsync(tenant, user, CancellationToken.None))!;
+        }
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var granted = await MembershipAsync();
+            granted.Roles = ["owner", "finance_approver"];
+            await scope.ServiceProvider.GetRequiredService<IOidcStore>().UpsertMembershipAsync(granted, CancellationToken.None);
+        }
+        (await MembershipAsync()).Roles.Should().BeEquivalentTo(["owner", "finance_approver"]);
+
+        using var left = await session.DeleteAsync($"connect/account/memberships/{tenantId}");
+        left.IsSuccessStatusCode.Should().BeTrue();
+        (await MembershipAsync()).Roles.Should().BeEmpty("authority ends when the person leaves");
+
+        await OidcFlow.CodeAsync(_protocol, session, clientId, OidcFlow.NewVerifier());
+        var rejoined = await MembershipAsync();
+        rejoined.Status.Should().Be("active");
+        rejoined.Roles.Should().BeEmpty("rejoining must not resurrect owner or finance_approver");
     }
 
     [Fact]

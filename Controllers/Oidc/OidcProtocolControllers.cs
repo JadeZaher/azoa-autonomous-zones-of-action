@@ -1,5 +1,6 @@
 using System.Text;
 using AZOA.WebAPI.Core.Diagnostics;
+using AZOA.WebAPI.Core.Networking;
 using AZOA.WebAPI.Models.Oidc;
 using AZOA.WebAPI.Services.Auth;
 using AZOA.WebAPI.Services.Oidc;
@@ -94,7 +95,7 @@ public sealed class OidcAuthorizeController(IOidcAuthorizeService authorize, IOi
     public async Task<IActionResult> SignUp(string requestId, [FromBody] ClientSignupRequest body, CancellationToken ct)
     {
         Response.NoStore();
-        var outcome = await signup.SignUpAsync(requestId, body ?? new ClientSignupRequest(), ct);
+        var outcome = await signup.SignUpAsync(requestId, body ?? new ClientSignupRequest(), RateLimitPartitionKey.Address(HttpContext.Connection.RemoteIpAddress), ct);
         return outcome.Created ? StatusCode(outcome.Status) : StatusCode(outcome.Status, new OidcErrorResponse { Error = outcome.Error! });
     }
 

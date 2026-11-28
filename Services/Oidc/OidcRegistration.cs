@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AZOA.WebAPI.Services.Oidc;
@@ -21,6 +22,7 @@ public static class OidcRegistration
         services.AddScoped<IOidcUserInfoService, OidcUserInfoService>();
         services.AddScoped<IOidcAuthorizeService, OidcAuthorizeService>();
         services.AddScoped<IOidcEndSessionService, OidcEndSessionService>();
+        services.AddSingleton<OidcSignupThrottle>();
         services.AddScoped<IOidcSignupService, OidcSignupService>();
         services.AddScoped<IOidcMembershipService, OidcMembershipService>();
         services.AddScoped<IOidcClientRegistry, OidcClientRegistry>();
@@ -34,8 +36,13 @@ public static class OidcRegistration
 /// Decorates the node CORS provider: <see cref="ClientsPolicy"/> admits only origins of active clients' redirect URIs,
 /// <see cref="PublicPolicy"/> is the open credential-free GET policy for discovery and JWKS.
 /// </summary>
-public sealed class OidcCorsPolicyProvider(ICorsPolicyProvider inner, IServiceScopeFactory scopes) : ICorsPolicyProvider
+public sealed class OidcCorsPolicyProvider(ICorsPolicyProvider inner, IServiceScopeFactory scopes, IMemoryCache cache) : ICorsPolicyProvider
 {
+    /// <summary>Cache key of the active-client origin set; <see cref="SurrealOidcStore"/> evicts it on every client write.</summary>
+    public const string OriginsCacheKey = "oidc:client-origins";
+
+    private static readonly TimeSpan OriginsTtl = TimeSpan.FromSeconds(60);
+
     public const string ClientsPolicy = "OidcClients";
     public const string PublicPolicy = "OidcPublic";
 
@@ -50,13 +57,14 @@ public sealed class OidcCorsPolicyProvider(ICorsPolicyProvider inner, IServiceSc
         var origin = context.Request.Headers.Origin.FirstOrDefault();
         if (!string.IsNullOrEmpty(origin))
         {
-            await using var scope = scopes.CreateAsyncScope();
-            var clients = await scope.ServiceProvider.GetRequiredService<IOidcStore>().ListActiveClientsAsync(context.RequestAborted);
-            var allowed = clients
-                .SelectMany(c => c.RedirectUris)
-                .Select(OriginOf)
-                .Any(candidate => string.Equals(candidate, origin, StringComparison.Ordinal));
-            if (allowed) builder.WithOrigins(origin);
+            var origins = await cache.GetOrCreateAsync(OriginsCacheKey, async entry =>
+            {
+                entry.SetSize(1).SetAbsoluteExpiration(OriginsTtl);
+                await using var scope = scopes.CreateAsyncScope();
+                var clients = await scope.ServiceProvider.GetRequiredService<IOidcStore>().ListActiveClientsAsync(context.RequestAborted);
+                return clients.SelectMany(c => c.RedirectUris).Select(OriginOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            });
+            if (origins!.Contains(origin)) builder.WithOrigins(origin);
         }
         return builder.Build();
     }

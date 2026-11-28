@@ -1951,7 +1951,8 @@ builder.Services.AddSingleton<AZOA.WebAPI.Middleware.DynamicCorsPolicyProvider>(
 builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider>(corsProvider =>
     new AZOA.WebAPI.Services.Oidc.OidcCorsPolicyProvider(
         corsProvider.GetRequiredService<AZOA.WebAPI.Middleware.DynamicCorsPolicyProvider>(),
-        corsProvider.GetRequiredService<IServiceScopeFactory>()));
+        corsProvider.GetRequiredService<IServiceScopeFactory>(),
+        corsProvider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>()));
 builder.Services.AddCors();
 
 // ─── Fiat rail boot guard (W4.1) ───

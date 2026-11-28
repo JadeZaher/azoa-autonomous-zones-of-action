@@ -85,6 +85,22 @@ public sealed class OidcClientSignupTests(OidcTestFactory factory) : IClassFixtu
         tooShort.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         corrected.StatusCode.Should().Be(HttpStatusCode.Created);
     }
+
+    [Fact]
+    public async Task Signup_DuplicateIdentity_SpendsTheRequestSoRetriesRevealNothing()
+    {
+        var clientId = await OidcFlow.SeedClientAsync(factory.Services, allowSignup: true);
+        var firstRequest = await ParkAsync(clientId, "create");
+        var secondRequest = await ParkAsync(clientId, "create");
+        using var created = await _protocol.PostAsJsonAsync($"connect/authorize/{firstRequest}/signup", NewAccount("dup"));
+
+        using var taken = await _protocol.PostAsJsonAsync($"connect/authorize/{secondRequest}/signup", NewAccount("dup"));
+        using var retry = await _protocol.PostAsJsonAsync($"connect/authorize/{secondRequest}/signup", NewAccount("dup2"));
+
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        taken.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        retry.StatusCode.Should().Be(HttpStatusCode.Conflict, "a failed attempt keeps the claim, so probing identities costs a new authorize request each time");
+    }
 }
 
 public sealed class OidcClientSignupClosedNodeTests(OidcSignupClosedNodeFactory factory) : IClassFixture<OidcSignupClosedNodeFactory>, IAsyncLifetime

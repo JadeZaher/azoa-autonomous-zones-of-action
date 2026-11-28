@@ -6,6 +6,7 @@ using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Services.Admin;
+using AZOA.WebAPI.Services.Oidc;
 using SurrealForge.Client;
 
 namespace AZOA.WebAPI.Managers;
@@ -16,13 +17,19 @@ public class UserManager : IUserManager
     private readonly IConfiguration _config;
     private readonly IAdminBootstrapStateStore? _adminBootstrapStateStore;
     private readonly IHostEnvironment? _environment;
+    private readonly IOidcStore? _oidcStore;
+    private readonly TimeProvider _clock;
 
     public UserManager(
         IUserStore userStore,
         IConfiguration config,
         IAdminBootstrapStateStore? adminBootstrapStateStore = null,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        IOidcStore? oidcStore = null,
+        TimeProvider? clock = null)
     {
+        _oidcStore = oidcStore;
+        _clock = clock ?? TimeProvider.System;
         _userStore = userStore;
         _config = config;
         _adminBootstrapStateStore = adminBootstrapStateStore;
@@ -42,10 +49,29 @@ public class UserManager : IUserManager
     public async Task<AZOAResult<IUser>> RegisterForClientAsync(UserRegisterModel model, ClientSignupAuthorization authorization)
     {
         ArgumentNullException.ThrowIfNull(authorization);
+        // The proof only names a request; this method re-verifies it and spends it, so no caller can skip either step.
+        if (_oidcStore is null || !await IsSignupRequestLiveAsync(authorization.RequestId))
+            return AZOAResult<IUser>.FailureWithCode("The sign-up request is not available.", ClientSignupAuthorization.RequestInvalidCode);
         // Only an explicit node-wide "off" stops a client-scoped signup; the Production acknowledgement is for anonymous strangers.
         if (!SelfRegistrationPolicy.IsClientScopedAllowed(_config))
             return AZOAResult<IUser>.FailureWithCode(SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
-        return await CreateAccountAsync(model);
+        // One account per request: spent before creation and never released, so a duplicate identity is not distinguishable on retry.
+        if (!await _oidcStore.TryClaimSignupAsync(authorization.RequestId, default))
+            return AZOAResult<IUser>.FailureWithCode("The sign-up request was already used.", ClientSignupAuthorization.RequestClaimedCode);
+        var created = await CreateAccountAsync(model);
+        return created.IsError
+            ? AZOAResult<IUser>.FailureWithCode(RegistrationRefusedMessage, AzoaErrorCodes.InvalidRequest)
+            : created;
+    }
+
+    /// <summary>Live authorize request, <c>prompt=create</c>, owned by an active client with <c>allowSignup</c>.</summary>
+    private async Task<bool> IsSignupRequestLiveAsync(string requestId)
+    {
+        var pending = await _oidcStore!.GetPendingAsync(requestId, default);
+        return pending is { Kind: "authorize" }
+            && pending.ExpiresAt > _clock.GetUtcNow()
+            && (pending.Prompt ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("create")
+            && await _oidcStore.GetClientAsync(pending.ClientId, default) is { Status: "active", AllowSignup: true };
     }
 
     private async Task<AZOAResult<IUser>> CreateAccountAsync(UserRegisterModel model)
@@ -457,15 +483,16 @@ public static class SelfRegistrationPolicy
 /// </summary>
 public sealed class ClientSignupAuthorization
 {
-    internal ClientSignupAuthorization(string clientId, string requestId)
-    {
-        ClientId = clientId;
-        RequestId = requestId;
-    }
+    /// <summary>Wire code: the request is unknown, expired, not <c>prompt=create</c>, or its client did not opt in.</summary>
+    public const string RequestInvalidCode = "OIDC_SIGNUP_REQUEST_INVALID";
 
-    public string ClientId { get; }
+    /// <summary>Wire code: the request already created its one account.</summary>
+    public const string RequestClaimedCode = "OIDC_SIGNUP_REQUEST_CLAIMED";
+
+    private ClientSignupAuthorization(string requestId) => RequestId = requestId;
+
     public string RequestId { get; }
 
-    /// <summary>Mints the proof; callable only inside the assembly, by the OIDC signup service.</summary>
-    internal static ClientSignupAuthorization For(string clientId, string requestId) => new(clientId, requestId);
+    /// <summary>Names the request to verify; callable only inside the assembly, by the OIDC signup service.</summary>
+    internal static ClientSignupAuthorization For(string requestId) => new(requestId);
 }

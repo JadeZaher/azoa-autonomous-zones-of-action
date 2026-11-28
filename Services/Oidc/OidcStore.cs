@@ -1,4 +1,5 @@
 using AZOA.WebAPI.Models.Oidc;
+using Microsoft.Extensions.Caching.Memory;
 using SurrealForge.Client;
 using SurrealForge.Client.Idempotency;
 using SurrealForge.Client.Query;
@@ -26,11 +27,11 @@ public interface IOidcStore
     /// <summary>Single-use delete; true only for the caller that removed the row.</summary>
     Task<bool> TryDeletePendingAsync(string id, CancellationToken ct);
 
+    /// <summary>Deletes pending authorize/end-session rows whose lifetime ended, in bounded batches; returns how many were removed.</summary>
+    Task<int> SweepExpiredPendingAsync(DateTimeOffset now, CancellationToken ct, int batchSize = 200, int maxBatches = 25);
+
     /// <summary>Single-use CAS: true for exactly one caller per pending request (the one account it may create).</summary>
     Task<bool> TryClaimSignupAsync(string id, CancellationToken ct);
-
-    /// <summary>Releases the claim when account creation failed, so the person can correct the form.</summary>
-    Task ReleaseSignupAsync(string id, CancellationToken ct);
 
     Task CreateCodeAsync(OidcAuthorizationCode code, CancellationToken ct);
     Task<OidcAuthorizationCode?> GetCodeAsync(string codeId, CancellationToken ct);
@@ -67,7 +68,7 @@ public interface IOidcStore
 }
 
 /// <inheritdoc/>
-public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
+public sealed class SurrealOidcStore(ISurrealExecutor executor, IMemoryCache cache) : IOidcStore
 {
     /// <inheritdoc/>
     public Task<OidcClient?> GetClientAsync(string clientId, CancellationToken ct)
@@ -86,7 +87,12 @@ public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
         => await executor.QueryAsync<OidcClient>(SurrealQuery<OidcClient>.From().Where(c => c.TenantId == tenantId), ct);
 
     /// <inheritdoc/>
-    public Task<bool> CreateClientAsync(OidcClient client, CancellationToken ct) => TryCreateAsync(client, ct);
+    public async Task<bool> CreateClientAsync(OidcClient client, CancellationToken ct)
+    {
+        var created = await TryCreateAsync(client, ct);
+        cache.Remove(OidcCorsPolicyProvider.OriginsCacheKey);
+        return created;
+    }
 
     /// <inheritdoc/>
     public async Task<bool> RetireClientAsync(string clientId, DateTimeOffset now, CancellationToken ct)
@@ -95,7 +101,9 @@ public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
             .Where(c => c.Status == "active")
             .Set(c => c.Status, "retired")
             .Set(c => c.RetiredAt, now).Build();
-        return await AffectedOneAsync<OidcClient>(query, ct);
+        var retired = await AffectedOneAsync<OidcClient>(query, ct);
+        cache.Remove(OidcCorsPolicyProvider.OriginsCacheKey);
+        return retired;
     }
 
     /// <inheritdoc/>
@@ -121,14 +129,25 @@ public sealed class SurrealOidcStore(ISurrealExecutor executor) : IOidcStore
     }
 
     /// <inheritdoc/>
+    public async Task<int> SweepExpiredPendingAsync(DateTimeOffset now, CancellationToken ct, int batchSize = 200, int maxBatches = 25)
+    {
+        var removed = 0;
+        for (var batch = 0; batch < maxBatches; batch++)
+        {
+            var expired = await executor.QueryAsync<OidcPendingRequest>(
+                SurrealQuery<OidcPendingRequest>.From().Where(r => r.ExpiresAt < now).Limit(batchSize), ct);
+            foreach (var row in expired)
+                if (await AffectedOneAsync<OidcPendingRequest>(SurrealWriter.DeleteOnly<OidcPendingRequest>(row.Id).Where(r => r.ExpiresAt < now).Build(), ct))
+                    removed++;
+            if (expired.Count < batchSize) break;
+        }
+        return removed;
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> TryClaimSignupAsync(string id, CancellationToken ct)
         => await AffectedOneAsync<OidcPendingRequest>(SurrealWriter.UpdateOnly<OidcPendingRequest>(id)
             .Where(r => r.SignupClaimed == false).Set(r => r.SignupClaimed, true).Build(), ct);
-
-    /// <inheritdoc/>
-    public async Task ReleaseSignupAsync(string id, CancellationToken ct)
-        => await AffectedOneAsync<OidcPendingRequest>(SurrealWriter.UpdateOnly<OidcPendingRequest>(id)
-            .Where(r => r.SignupClaimed == true).Set(r => r.SignupClaimed, false).Build(), ct);
 
     /// <inheritdoc/>
     public Task CreateCodeAsync(OidcAuthorizationCode code, CancellationToken ct) => CreateAsync(code, ct);

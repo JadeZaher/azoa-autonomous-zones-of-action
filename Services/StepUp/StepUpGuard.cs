@@ -64,10 +64,8 @@ public sealed class StepUpGuard(
     // Idempotent on user + action + resource + amount + key, so a retry reuses the row instead of prompting twice.
     private async Task<StepUpGuardResult> RequestApprovalAsync(StepUpRequirement requirement, string userId, string deviceId, CancellationToken ct)
     {
-        var scope = "azoa:" + userId;
-        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',
-            userId, requirement.ActionKind, requirement.ResourceType, requirement.ResourceId,
-            requirement.AmountMinor ?? string.Empty, requirement.Currency ?? string.Empty, requirement.IdempotencyKey))));
+        var scope = IdempotencyScopeOf(userId);
+        var digest = RequestDigestOf(userId, requirement);
         var row = await approvalService.CreateAsync(new ApprovalSpec(userId, deviceId, "azoa", null, requirement.Tenant,
             requirement.ActionKind, requirement.Summary, requirement.ResourceType, requirement.ResourceId,
             requirement.AmountMinor, requirement.Currency, requirement.Detail?.DeepClone() as JsonObject, null, scope, digest), ct);
@@ -77,13 +75,19 @@ public sealed class StepUpGuard(
             : new StepUpGuardResult(StepUpGuardOutcome.Refused);
     }
 
+    private static string IdempotencyScopeOf(string userId) => "azoa:" + userId;
+
+    /// <summary>Hash of user + action + resource + amount + request key: what ties one approval to one operation.</summary>
+    private static string RequestDigestOf(string userId, StepUpRequirement requirement)
+        => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',
+            userId, requirement.ActionKind, requirement.ResourceType, requirement.ResourceId,
+            requirement.AmountMinor ?? string.Empty, requirement.Currency ?? string.Empty, requirement.IdempotencyKey))));
+
     private async Task<StepUpGuardResult> ConsumeApprovalAsync(StepUpRequirement requirement, string userId, string approvalId, CancellationToken ct)
     {
         var row = await approvals.GetAsync(approvalId, ct);
-        var matches = row is not null
+        var sameOperation = row is not null
             && row.RequesterKind == "azoa"
-            && row.Status == "approved"
-            && clock.GetUtcNow() < row.ExpiresAt
             && row.UserId == userId
             && row.TenantId == requirement.Tenant
             && row.ActionKind == requirement.ActionKind
@@ -93,9 +97,20 @@ public sealed class StepUpGuard(
             && row.Currency == requirement.Currency
             && TryDeriveDigest(requirement, out var derivedDigest)
             && string.Equals(row.Digest, derivedDigest, StringComparison.Ordinal);
+        if (!sameOperation) return new StepUpGuardResult(StepUpGuardOutcome.Refused);
+
+        // Retry of an operation this approval already released: the downstream admission is idempotent on the request key, so
+        // answer Allowed (spending nothing) and let it replay the original result. Only the SAME request key qualifies.
+        if (row!.Status == "consumed")
+            return row.IdempotencyScope == IdempotencyScopeOf(userId)
+                && string.Equals(row.IdempotencyDigest, RequestDigestOf(userId, requirement), StringComparison.Ordinal)
+                ? new StepUpGuardResult(StepUpGuardOutcome.Allowed, row.Id, row.ExpiresAt, row.Digest)
+                : new StepUpGuardResult(StepUpGuardOutcome.Refused);
+
         // Every mismatch, a lost single-use race and a missing row share one answer.
-        if (!matches || await approvals.TryTransitionAsync(row!, "consumed", null, clock.GetUtcNow(), ct) is null)
+        if (row.Status != "approved" || clock.GetUtcNow() >= row.ExpiresAt
+            || await approvals.TryTransitionAsync(row, "consumed", null, clock.GetUtcNow(), ct) is null)
             return new StepUpGuardResult(StepUpGuardOutcome.Refused);
-        return new StepUpGuardResult(StepUpGuardOutcome.Allowed, row!.Id, row.ExpiresAt, row.Digest);
+        return new StepUpGuardResult(StepUpGuardOutcome.Allowed, row.Id, row.ExpiresAt, row.Digest);
     }
 }

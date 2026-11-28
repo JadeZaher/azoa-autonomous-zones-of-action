@@ -48,8 +48,11 @@ public interface IOidcSigningKeyService
 
 /// <inheritdoc/>
 public sealed class OidcSigningKeyService(
-    IOidcStore store, IDataProtectionProvider protection, IOptions<OidcOptions> options, TimeProvider clock) : IOidcSigningKeyService
+    IOidcStore store, IDataProtectionProvider protection, IOptions<OidcOptions> options, TimeProvider clock, ILogger<OidcSigningKeyService> logger) : IOidcSigningKeyService, IDisposable
 {
+    // Signing keys handed out by this scoped service share its lifetime, so the native key handles are released with the scope.
+    private readonly List<ECDsa> _ownedKeys = [];
+
     private static readonly string[] Purposes = [IOidcSigningKeyService.PurposeOidc, IOidcSigningKeyService.PurposeWebhook];
     private readonly IDataProtector _protector = protection.CreateProtector("azoa.oidc.signing-key.v1");
 
@@ -72,19 +75,33 @@ public sealed class OidcSigningKeyService(
         {
             // The Data Protection key ring that sealed this key is gone (see Services/Oidc/AGENTS.md §signing-keys): it can never
             // sign again, so rotate. Its public half stays in JWKS as retiring, so tokens it already issued still verify.
+            logger.LogWarning("OIDC {Purpose} signing key {Kid} cannot be unsealed (Data Protection key ring lost?); rotating to a new key.", purpose, active.Id);
             await RotateAsync(purpose, ct);
             active = (await store.ListKeysAsync(purpose, ct)).First(k => k.State == "active");
             pkcs8 = Convert.FromBase64String(_protector.Unprotect(active.PrivateKeyProtected));
         }
 
         var ecdsa = ECDsa.Create();
+        _ownedKeys.Add(ecdsa);
         ecdsa.ImportPkcs8PrivateKey(pkcs8, out _);
-        return new SigningCredentials(new ECDsaSecurityKey(ecdsa) { KeyId = active.Id }, SecurityAlgorithms.EcdsaSha256);
+        // Not cached: IdentityModel would otherwise keep a provider wrapping this (soon disposed) instance under the same kid.
+        var uncached = new CryptoProviderFactory { CacheSignatureProviders = false };
+        return new SigningCredentials(new ECDsaSecurityKey(ecdsa) { KeyId = active.Id, CryptoProviderFactory = uncached }, SecurityAlgorithms.EcdsaSha256)
+        {
+            CryptoProviderFactory = uncached,
+        };
     }
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<SecurityKey>> GetValidationKeysAsync(string purpose, CancellationToken ct)
         => (await store.ListKeysAsync(purpose, ct)).Select(PublicKey).ToList();
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        foreach (var key in _ownedKeys) key.Dispose();
+        _ownedKeys.Clear();
+    }
 
     /// <inheritdoc/>
     public async Task<OidcJwks> GetJwksAsync(CancellationToken ct)
@@ -161,8 +178,8 @@ public sealed class OidcSigningKeyService(
     }
 }
 
-/// <summary>Creates the first keys at boot and rotates on <see cref="OidcOptions.KeyRotationInterval"/>.</summary>
-public sealed class OidcKeyRotationWorker(IServiceScopeFactory scopes, ILogger<OidcKeyRotationWorker> logger) : BackgroundService
+/// <summary>Creates the first keys at boot, rotates on <see cref="OidcOptions.KeyRotationInterval"/>, and purges expired pending authorize/end-session rows each tick.</summary>
+public sealed class OidcKeyRotationWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<OidcKeyRotationWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMinutes(5);
 
@@ -176,11 +193,12 @@ public sealed class OidcKeyRotationWorker(IServiceScopeFactory scopes, ILogger<O
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<IOidcSigningKeyService>().MaintainAsync(stoppingToken);
+                await scope.ServiceProvider.GetRequiredService<IOidcStore>().SweepExpiredPendingAsync(clock.GetUtcNow(), stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Long-running worker boundary: log and retry on the next tick.
-                logger.LogError(ex, "OIDC signing-key maintenance failed; retrying next tick.");
+                logger.LogError(ex, "OIDC maintenance (signing keys, expired pending requests) failed; retrying next tick.");
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

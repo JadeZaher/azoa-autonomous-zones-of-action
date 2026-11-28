@@ -66,7 +66,8 @@ public interface IStepUpGuard
     /// <summary>
     /// Allows when the mode is off or the action is not required; otherwise requires an approved, unexpired approval whose
     /// user, action, resource, amount, currency and the SHA3-256 digest re-derived from <see cref="StepUpRequirement.Detail"/>
-    /// all equal <paramref name="requirement"/>, consumed exactly once. An allowed result carries that digest so the caller can
+    /// all equal <paramref name="requirement"/>, consumed exactly once; a retry of the same request key against the already
+    /// consumed approval is allowed again so the caller's idempotent admission can replay (any other request is refused). An allowed result carries that digest so the caller can
     /// re-derive it from what it is about to execute (identity-tenancy §13).
     /// </summary>
     Task<StepUpGuardResult> RequireAsync(StepUpRequirement requirement, string? approvalId, CancellationToken ct);

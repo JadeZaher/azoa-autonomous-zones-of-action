@@ -19,6 +19,12 @@ public sealed class OidcOptions
     public TimeSpan KeyRotationInterval { get; set; } = TimeSpan.FromDays(30);
     public TimeSpan KeyOverlap { get; set; } = TimeSpan.FromMinutes(15);
 
+    /// <summary>Signup attempts allowed per source address per hour (client-scoped signup).</summary>
+    public int SignupPerAddressPerHour { get; set; } = 20;
+
+    /// <summary>Signup attempts allowed per OIDC client per hour.</summary>
+    public int SignupPerClientPerHour { get; set; } = 200;
+
     /// <summary>Issuer without a trailing slash, the form used in every endpoint URL and the <c>iss</c> claim.</summary>
     public string IssuerBase => Issuer.TrimEnd('/');
 

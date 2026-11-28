@@ -98,7 +98,10 @@
         "Kyc__ApprovalPolicy__AllowManualInDevelopment": "false",
         "Kyc__SubmissionExpiryDays": "30",
         "Kyc__SessionExpiryMinutes": "30",
-        "Cors__AllowedOrigins__0": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}"
+        "Cors__AllowedOrigins__0": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}",
+        "Oidc__Issuer": "https://${{azoa-api.RAILWAY_PUBLIC_DOMAIN}}",
+        "Oidc__FrontendBaseUrl": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}",
+        "Oidc__PairwiseSecret": "${{secret(48)}}"
       },
       "volume": { "mountPath": "/app/data" },
       "domain": true

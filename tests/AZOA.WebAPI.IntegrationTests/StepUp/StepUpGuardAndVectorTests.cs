@@ -54,7 +54,13 @@ public sealed class StepUpGuardTests(StepUpTestFactory factory) : IClassFixture<
 
         first.Outcome.Should().Be(StepUpGuardOutcome.Allowed);
         first.Digest.Should().StartWith("sha3-256:", "the guard returns the digest the person signed so the caller can re-derive it");
-        replay.Outcome.Should().Be(StepUpGuardOutcome.Refused, "an approval is single use");
+        replay.Outcome.Should().Be(StepUpGuardOutcome.Allowed, "a retry of the SAME request replays the idempotent admission instead of stranding the caller");
+        replay.Digest.Should().Be(first.Digest);
+
+        var otherRequest = requirement with { IdempotencyKey = requirement.IdempotencyKey + ":another-operation" };
+        (await RequireAsync(otherRequest, blocked.ApprovalId)).Outcome
+            .Should().Be(StepUpGuardOutcome.Refused, "a consumed approval never authorises a different request, even with identical amounts");
+        (await RequireAsync(Requirement(s.PersonId, amountMinor: "1"), blocked.ApprovalId)).Outcome.Should().Be(StepUpGuardOutcome.Refused);
     }
 
     [Fact]

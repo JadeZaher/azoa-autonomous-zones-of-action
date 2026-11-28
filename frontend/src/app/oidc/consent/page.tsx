@@ -23,7 +23,7 @@ export default function OidcConsentPage() {
 
   const ready = state.phase === 'ready' ? state : null
 
-  const finish = useCallback(async (requestId: string, consent: boolean, share: boolean) => {
+  const finish = useCallback(async (requestId: string, consent: boolean, share: boolean | null) => {
     setBusy(true); setError(null)
     const result = await oidcApi.complete(requestId, { consent, shareAzoaId: share })
     if (result.ok && navigateToClient(result.value.redirectUri)) return
@@ -42,7 +42,7 @@ export default function OidcConsentPage() {
       // Returning member with nothing new to approve: no screen needed.
       if (!result.value.consentRequired && !autoCompleted.current) {
         autoCompleted.current = true
-        void finish(ready.requestId, false, false)
+        void finish(ready.requestId, false, null)
       }
     })
     return () => { live = false }

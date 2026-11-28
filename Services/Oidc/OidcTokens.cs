@@ -121,7 +121,8 @@ public sealed class OidcTokenService(
         // Spend first: a wrong verifier or redirect burns the code too (single-use CAS). A lost race is a replay.
         if (!await store.TryConsumeCodeAsync(codeId, now, ct))
         {
-            if (code.ConsumedAt is not null) await store.RevokeCodeAsync(codeId, now, ct);
+            // The row read above predates the CAS; only a fresh read says whether the code was really spent (vs merely expired).
+            if (await store.GetCodeAsync(codeId, ct) is { ConsumedAt: not null }) await store.RevokeCodeAsync(codeId, now, ct);
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
         }
 

@@ -73,6 +73,7 @@ public sealed class OidcMembershipService(
 
         membership.Status = "left";
         membership.EndedAt = now;
+        membership.Roles = []; // authority ends with the membership; a rejoin must not resurrect owner/finance_approver
         await store.UpsertMembershipAsync(membership, ct);
 
         // Same lifecycle path as ConsentController.Revoke, so receipts and audit stay identical.
@@ -100,6 +101,7 @@ public sealed class OidcMembershipService(
             if (membership.Status != "active") continue;
             membership.Status = "ended_by_site";
             membership.EndedAt = now;
+            membership.Roles = [];
             await store.UpsertMembershipAsync(membership, ct);
         }
 

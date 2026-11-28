@@ -69,7 +69,7 @@ const id = encodeURIComponent
 export const oidcApi = {
   readRequest: (requestId: string) => call<AuthorizeRequestPublic>('GET', `/connect/authorize/${id(requestId)}`, undefined, true),
   readContext: (requestId: string) => call<AuthorizeContext>('GET', `/connect/authorize/${id(requestId)}/context`),
-  complete: (requestId: string, body: { shareAzoaId: boolean; consent: boolean }) =>
+  complete: (requestId: string, body: { shareAzoaId: boolean | null; consent: boolean }) =>
     call<{ redirectUri: string }>('POST', `/connect/authorize/${id(requestId)}/complete`, body),
   deny: (requestId: string) => call<{ redirectUri: string }>('POST', `/connect/authorize/${id(requestId)}/deny`),
   completeEndSession: (requestId: string) =>
