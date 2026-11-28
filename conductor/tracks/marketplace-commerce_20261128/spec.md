@@ -54,6 +54,11 @@ unit rail, even though both rails now share one Stripe account (§8.4, §15).
 | **O21** | Escherbridge switches to **manual payouts**: nothing leaves the Stripe balance automatically; Escherbridge withdraws only its own share through an operator action bounded by the treasury check. Switching the live account's schedule is an owner action in the Stripe Dashboard and a launch gate (GC2); the test account is switched too so tests match | §9.11, §15 |
 | **O22** | **Net seller debt across products**: a seller's debt on one sub-product may be recovered from their earnings on another under the same broker, as a broker-level operation; off until every sub-product's seller agreement carries a set-off clause | §7.3, §9.12 |
 
+| **O23** | Aevani and Glitxz are **divisions/brands of Escherbridge, LLC**, not separate legal entities; the broker model stands. Written confirmation by the owner / counsel is a launch-gate line (GC5), not a blocker for test-mode work | §15 |
+| **O24** | **Set-off undo:** when the earning that funded a set-off is later refunded or disputed, the set-off is **reversed** — the creditor product reimburses the funding product and the seller's original debt reopens; no product ever pays another's loss | §9.12 |
+| **O25** | **Escherbridge Dashboard:** only the owner, with two-factor, may create charges or refunds there; everything else goes through AZOA; Dashboard-created objects are quarantined and reconciled; restricting team access is an owner action and a launch gate | §8.4, §15 |
+| **O26** | **Refund while the product's own money is pending:** the refund goes out at once, advanced from Escherbridge's earmarked share, booked as that sub-product's debt until its funds clear, capped per sub-product (`funds.refund_advance_cap_minor`); above the cap the refund waits | §9.3, §9.11 |
+
 Node operator: **Escherbridge** (delegation-track decision).
 
 ## 3. Grounding: what exists today
@@ -71,8 +76,20 @@ delay** (automatic); `debit_negative_balances = true`.
 | Creation fence (`<prefix><rowId>-<creationToken>`) | `Providers/Fiat/AGENTS.md` §creation-fence, `FiatHostedCreation.cs` | Moved to `Providers/Stripe/**`; I1 uses the token form. |
 | Connect transfer create | `Providers/Fiat/StripeConnectGateway.cs:305-378` (hardcodes `transfer_group` `:329`, only `metadata[azoa_intent_id]` `:324-327`) | Shape only; commerce needs new parameters (§3.1). |
 | Transfer reversal, refund list-by-PI | `Providers/Fiat/StripeTransferReversal.cs`, `IStripeRefundGateway.cs` | Moved to neutral namespace. |
-| Unit-rail webhook inbox with an `Ignored` outcome | `Controllers/StripeWebhookController.cs`, `Services/Fiat/StripeWebhookInbox.cs:28,140-175` | Untouched. Whether **every** unit-rail handler ignores an object it did not create is **unverified**; Phase 0a proves it with a flow test (§8.4). |
-| Unit-rail payout float | `Services/Fiat/OffRamp/TenantPayoutFunding.cs`, `TenantPayoutFloat.cs` | Not reused; but unit-rail payouts now draw on the **same Stripe balance** (§9.11). |
+| Unit-rail webhook inbox with an `Ignored` outcome | `Controllers/StripeWebhookController.cs`, `Services/Fiat/StripeWebhookInbox.cs:28,140-175`; correlation reads `client_reference_id` then `metadata[azoa_intent_id]` (`:378-383`) | **The unit rail does not ignore goods refunds and disputes today**: `FiatReversalEventHandler.ApplyRefundAsync` (`Services/Fiat/Reversal/FiatReversalEventHandler.cs:123-141`) and `ApplyDisputeAsync` (`:146-203`) upsert a `fiat_reversal` row even with no lot, as `Unmatched` "recorded for the operator's books" (`:448-462`). Commerce therefore changes this handler (§8.4 coexistence rule, slice P0a-i-s5). |
+| Unit-rail connected-account payout events | `Services/Fiat/OffRamp/BankPayoutEventHandler.cs:3` ("connected-account payout events") | Implies Connect events already reach the unit endpoint; topology re-checked in Phase 0a-i (§8.3). |
+| Unit-rail payout float | `Services/Fiat/OffRamp/TenantPayoutFunding.cs`, `TenantPayoutFloat.cs` | Not reused; but unit-rail payouts now draw on the **same Stripe balance** (§9.11).
+
+Rev 3 review (`.omc/research/sweep-rev3.md`, untracked) — every finding fixed in the text except:
+
+| Finding | Not adopted because |
+|---|---|
+| B1 option (a): keep `Unmatched` rows and hide them from unit queues | Two books would describe one refund; option (b) ignores goods-owned objects through `IStripeObjectOwnership` and keeps the operator-books record for unit charges. |
+| B2 option: move the unit-liability interface into Phase 0a | Implementing a correct unit-rail liability total is unit-rail work with its own review; 0a-2 use a refusing ceiling (`Commerce:UnitLiabilityCeilingMinor`), the interface lands in Phase 3. |
+| H3 option (c): set off only from earnings past the dispute window | Owner chose reversal (O24). |
+| H1 "book an explicit intra-day `operator_adjust` advance" | Superseded by O26's named `refund_advance` kind with a cap. |
+| B4 list: `DeploymentService`, `ActionGraphBundleManager` as direct `IHolonStore` callers | Checked: `DeploymentService` and `Mcp/Tools/ActionAuthorTool.cs` write through `IHolonManager`, and `ActionGraphBundleManager` has no holon-store reference; the store-layer guard covers them either way, and each keeps a flow test. |
+ |
 | Tenant authority resolver, write-conflict retry, value-pattern redaction, fake Stripe fixture | merged in #20 (`2a11a787`): `Helpers/TenantAuthority*`, `SurrealNativePreparationStore.cs`, `tests/.../Core/SecretRedactionFlowTests.cs`, `tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/**` | Prerequisites now on main (§3.3). |
 | `IStepUpGuard`, `tenant_membership` roles | `Services/StepUp` on `feat/oidc-provider` (unmerged); identity-tenancy.md §13/§13.1 | §10. Blocks 0b and live Phase 3. |
 | AML read | `KycAmlStreams.Effective(lineage)` (`Services/Kyc/KycScreeningSources.cs:162`) | Payee eligibility. |
@@ -137,7 +154,17 @@ foreign objects on a shared account), not the fixture.
 **SC&T on the Escherbridge platform account.** Escherbridge is merchant of record for every first-party
 charge. Payees are connected accounts of Escherbridge created with **controller properties**
 (`controller.losses.payments = application` — Escherbridge bears negative connected balances, as SC&T
-requires; Stripe-hosted onboarding and dashboard; `requirement_collection = stripe`).
+requires; Stripe-hosted onboarding; `requirement_collection = stripe`). Connected-account dashboard: the
+**Express** dashboard (or none), not `full`. Checked 2026-11-28 ([risk management](https://docs.stripe.com/connect/risk-management), [integration recommendations](https://docs.stripe.com/connect/integration-recommendations)): platform-borne losses are **not** compatible with the full Dashboard; connected accounts get Express or embedded/none. Shared sellers therefore see only the Express or embedded dashboard. Connect platform onboarding of the Escherbridge account (platform profile, marketplace business model) is a GC1 item.
+
+Other Stripe constraints (checked 2026-11-28): funds segregation on a platform balance is private preview only and is
+**not** relied on — the ledger sub-balances are the mechanism; transfers without `source_transaction` fail when available is
+short and are not retried; SC&T needs platform and connected accounts in the same region (US corridor exceptions); "The
+platform is always responsible for its own negative balances." **Unverified, confirm with Stripe support before live:** that
+this account can be enabled as a Connect platform (API `type` reads `standard`, the normal type; the Connect platform profile
+at dashboard.stripe.com/connect/registration is not yet completed; no connected accounts exist).
+
+**Cards only in v1:** every Checkout Session and PaymentIntent pins `payment_method_types=[card]`, so all goods money is `source_type=card` and the sub-balance and send checks need only that source type.
 
 Per case:
 - **Goods order:** hosted Checkout (`mode=payment`, automatic capture, `automatic_tax`),
@@ -148,8 +175,7 @@ Per case:
 
 **Per-product presentation (Escherbridge is MoR).**
 - Statement descriptor: Escherbridge's account prefix + per-charge `statement_descriptor_suffix` (e.g.
-  `ESCHERBRIDGE* AEVANI`); full descriptor ≤ 22 characters; `commerce_tenant.descriptor_suffix` validated at
-  registration. Exact prefix/suffix composition is checked in test mode in Phase 0a (not re-verified here).
+  `ESCHERBRIDGE* AEVANI`); full descriptor ≤ 22 characters. Checked 2026-11-28 ([statement descriptors](https://docs.stripe.com/get-started/account/statement-descriptors), [Connect descriptors](https://docs.stripe.com/connect/statement-descriptors)): card descriptor = account prefix + `* ` + suffix, total 5-22 characters, prefix 2-10, one prefix per account; suffix via `payment_intent_data.statement_descriptor_suffix` (Checkout) or `statement_descriptor_suffix` (PaymentIntent); an over-long suffix is truncated; disallowed `< > \ ' " *`; Latin only. The account's prefix is `ESCHERBRID` (10), so a suffix is at most **10** characters (`AEVANI`, `GLITXZ` fit). Stripe's merchant-of-record guidance: descriptor, receipt and checkout brand must name the same MoR — consistent with O23. Sub-product registration validates the suffix: ≤ 10 characters for the current prefix, allowed characters only, Latin.
 - Receipts: Stripe's automatic receipts are account-level (Escherbridge branding), so they are **disabled**
   for commerce charges (no `receipt_email`) and AZOA sends a per-product receipt naming **Escherbridge, LLC as
   seller of record "for Aevani"/"for Glitxz"**. Checkout branding is account-level; per-session branding
@@ -200,7 +226,7 @@ onboarding on the broker (O20: outside ventures use their own account).
   (`:71-81`). Writes: owner only (`:186-187`); a holon hangs only under its owner's holons
   (`Managers/AGENTS.md:263-288` §holon-owned-parent); no parent cycles (`:237-257`).
 - Domain-governed types refuse generic mutation: proposals are "immutable outside governance commands"
-  (`HolonManager.cs:766-775`), and the vote of record is a ledger row, not the holon (D39, `:63-69`).
+  (`HolonManager.cs:754-765`; the workflow plan mirror is `Services/Actions/ActionLocalHolonOverlay.cs:96-100`), and the vote of record is a ledger row, not the holon (D39, `:63-69`).
 - Composition: `ComposeAsync` walks a readable root's subtree (`HolonManager.cs:496-560`).
 - Neutral platform vocabulary (`conductor/tracks/terminology-neutralization-cutover_20260905/spec.md`): type
   names below are platform nouns, never product names.
@@ -216,25 +242,37 @@ the table holds the money-critical state (the D39 split).
 | Concept | Side | Holon type / table | Parent | Notes |
 |---|---|---|---|---|
 | Broker | holon | `CommerceBroker` | root | metadata `stripeAccountId` (not secret), `environment`; one per environment (claim row) |
-| Sub-product | holon | `CommerceSubProduct` | broker | metadata `tenantId` (identity tenant for `tenant_membership`), `slug`, `descriptorSuffix`, `capabilities`, `lifecycle` (projection) |
+| Sub-product | holon | `CommerceSubProduct` | broker | metadata are **projections only** (`tenantId`, `slug`, `descriptorSuffix`, `capabilities`, `lifecycle`); the authority for each is a CAS row (G-G) |
 | Payee | holon + tables | `CommercePayee` holon (person/entity, `connectedAccountId`) — **belongs to the broker** (O22) | broker | per-sub-product enrolment, eligibility, holds, suspension and the lock are `commerce_payee`, `commerce_connected_account`, `payee_account_lock` rows; `PeerHolonIds` lists the sub-products it sells on (navigation only) |
 | Policy version | holon + table | `CommercePolicyVersion` (`version`, `hash`) + `commerce_policy` row (body, hash chain) | sub-product | the row is the authority |
 | Catalog item | holon | `CommerceCatalogItem` (`productRef`, `unitMinor`, `taxCode`, `payeeId`) | sub-product | price is frozen into order lines at order time, so last-writer-wins on the holon is safe |
 | Partner host | holon | `CommercePartnerHost` (`origin`) | sub-product | unique per sub-product via claim row |
-| Launch gate evidence | holon | `CommerceLaunchGate` (`gate`, `evidenceRef`, `recordedBy`) | sub-product | one per gate via claim row |
+| Launch gate evidence | holon + table | `CommerceLaunchGate` holon (evidence document, navigation) + `sub_product_gate` row (`gate`, `passed`, `recorded_by`, `version`) | sub-product | passage is the row (G-G); the holon is evidence |
 | Work (Glitxz) | holon | `CommerceWork` | sub-product | lots reference it; the notary record (follow-on) is an append-only table keyed by the work id |
-| Trust tier, lifecycle state | table | `commerce_tenant_trust`, `sub_product_state` | — | operator ceilings; CAS-governed state |
+| Trust tier, lifecycle, tenant mapping, capabilities, switches, gate passage | table | `commerce_tenant_trust`, `sub_product_state` (`state`, `active_policy_version`, `identity_tenant_id`, `capabilities`, `switches`, `version`), `sub_product_gate` | — | CAS-governed authority (G-G) |
 | Orders, lines, payments, claims, allocations, earnings, ledger events, refunds, disputes, debt reservations, batches, parts, instructions, lots, bids, holds, sub-balance events, set-offs, send slots, webhook events, foreign objects | table | §9 | — | append-only or CAS-governed money facts; each carries `sub_product_id` |
 
 **Ownership and mutation.** Every commerce holon is owned by the node operator user
 (`Services/Admin/NodeOperatorIdentity.cs:6`), so the owned-parent rule keeps the broker tree in one ownership
 boundary, and generic holon reads by anyone else answer "not found". `IsPublic` stays false (no commerce type
-joins the allow-list). Nobody writes commerce holons through `/api/holons`: a guard beside the proposal
-freeze refuses generic Create/Update/Interact/Move/Clone/Delete for every `Commerce*` asset type ("Commerce
-holons are changed only through commerce commands"). `SubProductCommands` is the only writer. It authorises
+joins the allow-list). Nobody writes commerce holons except `SubProductCommands`. The guard sits at the **store layer**: a
+decorator on `IHolonStore` (`CommerceHolonStoreGuard`) refuses any write (upsert, update, delete, transfer
+reservation) of a holon whose current or incoming asset type starts with **`Commerce`** unless the call
+carries a `SubProductCommands` write token (an ambient scope created only inside that service). It keys on
+the **prefix**, never on the registry, because an operator can deactivate or delete a type
+(`Controllers/HolonTypeRegistryController.cs:57-68`). The same check is mirrored in the workflow plan
+`Check` (`ActionLocalHolonOverlay.cs:96-100`) so a mutation plan is refused before it runs. Owning the holons
+as `NodeOperatorIdentity.UserId` (`Services/Admin/NodeOperatorIdentity.cs:8`, a real login user) is safe
+only because of this guard: a workflow or bundle running as the operator still has no token. Write surfaces
+with a flow test each: `/api/holons` create, update, interact, move, clone, delete; workflow node handlers
+(`ActionLocalMutationService`, `ActionNftHolonLinkService`); MCP `Mcp/Tools/ActionAuthorTool.cs`; bundle
+deploy (`Services/Deployments/DeploymentService.cs`, via `IHolonManager`); and direct store callers
+(`Managers/AllocationManager.cs:511`, `DappCompositionManager`, `UserNFTService`, `WalletManager`,
+`SearchManager`, `Services/Reserve/*` — each either never touches `Commerce*` types or is refused). It authorises
 the human through the tenant-authority resolver and `tenant_membership` (§10: configuration -> `owner`,
-money -> `finance_approver`; broker-level, payee-at-broker and lifecycle -> Escherbridge operator), then
-writes as the operator identity, recording `acted_by` in an append-only, hash-chained `sub_product_audit`
+money -> `finance_approver`; broker-level, payee-at-broker and lifecycle -> Escherbridge operator). The
+identity tenant whose `tenant_membership` decides is read from `sub_product_state.identity_tenant_id`, never
+from holon metadata. It then writes as the operator identity, recording `acted_by` in an append-only, hash-chained `sub_product_audit`
 table. Read views (configuration tree) use `ComposeAsync` on the sub-product holon as the operator, after the
 resolver has authorised the human.
 
@@ -269,7 +307,8 @@ repairs a stale projection. Money paths read the row, never holon metadata.
 | G-C an activated policy must be immutable | an owner upsert can rewrite holon metadata | body and hash in `commerce_policy` (hash chain, I13); commerce-type guard refuses generic edits; reconciler compares holon `hash` with the row |
 | G-D registry checks only key presence | `RequiredMetadataFields` present and non-empty (`HolonType.cs:41-44`) | `SubProductCommands` validates typed values; holons carry only ids, slugs and small scalars |
 | G-E single owner, no roles on holons | `IsOwnedBy` is `UserId` equality (`HolonManager.cs:34`) | roles from `tenant_membership`, resolved by the commerce command service |
-| G-F owner can delete holons | owner-scoped delete (`SurrealHolonStore.cs:168`) | commerce-type guard refuses delete; offboarding marks inactive; money rows keep the id |
+| G-F owner can delete holons | owner-scoped delete (`SurrealHolonStore.cs:168`) | store-layer guard refuses delete; offboarding marks inactive; money rows keep the id |
+| **G-G** authority in mutable metadata | the resolver authorises by user id (`Helpers/TenantAuthorityResolver.cs:25,31-36`), so a last-writer-wins `tenantId` field would decide who controls money; `capabilities` and gate holons would be second sources | `sub_product -> identity tenant`, capabilities, switches and gate passage live in CAS rows (`sub_product_state`, `sub_product_gate`, `commerce_claim` for the tenant mapping's uniqueness); holons carry projections. Architecture test: nothing under `Services/Commerce/**` reads `IHolon.Metadata` except the projection writer and the read-view composer |
 
 **Architecture test, restated.** No product name and no sub-product, tenant or holon id literal anywhere in
 `Services/Commerce/**`; no switch on a product; asset-type names come only from `CommerceHolonTypes`. Flow
@@ -298,6 +337,15 @@ another product's money, so they are required, not advisory.
   the ledger attributes it to the sub-product that made that transfer.
 - Eligibility at batch build: identity approved; AML `NO_HIT`; `transfers` active and payouts not disabled
   (re-read); past cooling-off; not suspended in this tenant; not on hold. Account Links go only to the payee.
+- **Loss attribution for a shared payee (H2).** A connected account that goes negative is collected from
+  Escherbridge (`losses.payments = application`). The loss is attributed to the sub-product whose transfer
+  or reversal caused the deficit; if ambiguous, split by that payee's outstanding transfers per sub-product
+  inside the payout window, post `connect_reserve` / `connect_collection` to each, and hold the payee in every sub-product until
+  resolved. Stripe's order with platform liability: debit the seller's bank (`debit_negative_balances`), then a
+  `reserve_transaction` on Escherbridge's available balance, then after 180 days a `connect_collection_transfer`.
+- **Per-product views do not leak.** A sub-product sees its own enrolment and "held: identity" or "held:
+  account" only. The cause of an account-level hold, holds caused by another sub-product, and the payee
+  holon's `PeerHolonIds` (which sub-products the seller sells on) are operator-only.
 
 ### 7.4 Freezes
 
@@ -325,6 +373,16 @@ its own key. Two keys on one account keep the rails' blast radii and revocation 
 cannot resolve unit-rail `FiatOptions` keys" true. Never tag either key as an agent key. Idle-key limitation
 (180 days without transfers/payouts) is checked daily by a health probe.
 
+Restored for the **node** key and secrets (dropped with the per-tenant ones in the first rev 3 commit):
+- the key's environment prefix must match its slot (`rk_test_` in `Commerce:Stripe:test`, `rk_live_` in
+  `live`), checked at boot and on every resolve; `sk_` refused;
+- a **revoked-key breaker**: a 401/403 with the commerce key or a signature failure burst on an endpoint
+  opens the node goods circuit (no retry storm) and alerts the operator;
+- a **rotation runbook** (RUNBOOK §commerce-keys, written in Phase 0a-i): create the new restricted key in
+  the Dashboard, set it beside the old as `RestrictedKeyNext`, deploy, verify, promote, revoke the old; for
+  webhook secrets roll in the Dashboard (two signatures for up to 7 days) and keep current + previous in
+  config during the overlap.
+
 Removed for v1 (moved to the BYO track): per-tenant envelope encryption and KEK, rotation per tenant, two
 restricted keys per tenant, key-prefix-per-tenant checks, the global unique `(environment,
 stripe_account_id)` index, the per-tenant revoked-key circuit breaker.
@@ -336,8 +394,9 @@ logging banned. Sentinel test runs the 0a slice with sentinel key values and gre
 
 ### 8.3 Webhook endpoints: one account, two endpoints
 
-The account already has one endpoint (unit rail, all events). Commerce adds a **second endpoint**
-`/api/commerce/webhooks/stripe` subscribed only to the event types commerce handles (checkout, payment
+The account already has one endpoint (unit rail, all events). Commerce adds its own endpoints at
+`/api/commerce/webhooks/stripe/{account|connect}`: an **account** endpoint and a **Connect** endpoint
+(`connect=true`), each with its own secret. Checked 2026-11-28 ([Connect webhooks](https://docs.stripe.com/connect/webhooks)): **two endpoints are required**. Connected-account events (v1 `account.updated`, connected `payout.*`) arrive only on an endpoint created with `connect: true`; SC&T payments, refunds and disputes "exist on your platform account, so their events use the Your account scope"; `transfer.*` is platform scope by inference (not named). Connect events carry `account`. `capability.updated` scope: **unverified**. So commerce has both an account and a Connect endpoint. They subscribe only to the event types commerce handles (checkout, payment
 intent, charge, refund, dispute, transfer, payout, `account.*` and `account.external_account.*` for
 connected accounts, `charge.expired`), with its own signing secret in node config. Stripe delivers an event
 to every endpoint subscribed to it, so **both endpoints receive goods events, and the unit endpoint receives
@@ -345,7 +404,7 @@ everything**. That is accepted: each rail ignores objects it did not create (I16
 controller untouched and the rails uncoupled — no shared front door, no router that knows both rails.
 
 Recommendation recorded for the operator (not a code change): narrow the unit endpoint's subscription to the
-event types the unit rail handles, to cut noise. 16-endpoint cap is not a concern (2 of 16).
+event types the unit rail handles, to cut noise. 16-endpoint cap is not a concern (at most 4 of 16). Phase 0a-i lists the account's existing endpoints and records the topology in RUNBOOK.
 
 ### 8.4 Routing on the commerce endpoint
 
@@ -365,10 +424,26 @@ event types the unit rail handles, to cut noise. 16-endpoint cap is not a concer
    retention -> a cursor older than 25 days triggers a find-first sweep over open claims.
 7. Operator replay route.
 
-**Unit-rail coexistence proof (Phase 0a):** a flow test sends every goods event type to the **unit**
-endpoint and asserts no unit-rail row changes (expected `Ignored`); and an architecture test asserts goods
-objects never carry `azoa_intent_id` and unit objects never carry `azoa_rail=goods`. If the unit rail turns
-out not to ignore a goods object, the fix is in the unit rail's own "not mine" check, not a shared router.
+**Coexistence rule (B1, chosen: the unit handler ignores goods-owned objects).** A neutral interface
+`IStripeObjectOwnership` in `Providers/Stripe/**` answers, for a Stripe object id (charge, PaymentIntent,
+refund, dispute, transfer), whether **commerce has a row that created it** — from commerce's own rows (I16),
+never from metadata. Commerce implements it; the unit rail consumes only the interface. `FiatReversalEventHandler`
+(`ApplyRefundAsync`, `ApplyDisputeAsync`) asks it before upserting: goods-owned -> `Ignored`, no
+`fiat_reversal` row; everything else unchanged, so Dashboard refunds on **unit** charges still land as
+`Unmatched` for the operator's books. This is a deliberate, small change to `Services/Fiat/Reversal/**`, owned
+by its own slice (P0a-i-s5); the unit controller and inbox stay untouched. Rejected alternative: keep the
+`Unmatched` rows and hide them from unit queues (leaves two books describing one refund).
+
+**Spoof-proofing:** goods objects never set `client_reference_id` or `metadata[azoa_intent_id]` (the unit
+inbox's correlation keys, `StripeWebhookInbox.cs:378-383`); unit objects never set `azoa_rail=goods`
+(architecture test). Flow tests: every goods event type delivered to the **unit** endpoint changes no unit-rail
+row; a Dashboard-created Checkout Session carrying a **real unit intent id** in `client_reference_id` is not
+treated as goods and is handled by the unit rail exactly as today.
+
+**Dashboard access (O25).** Only the owner, with two-factor, may create charges or refunds in the
+Escherbridge Dashboard; all other access is read-only or removed. Dashboard-created charges are quarantined;
+Dashboard refunds on AZOA charges resolve to their order and post to its sub-balance. Restricting team access
+is an owner action and gate GC1.
 
 ## 9. Data model
 
@@ -406,9 +481,17 @@ Removed versus revision 2: `commerce_stripe_credential`, `commerce_webhook_endpo
 
 - **9.1 Ledger events** and **9.2 largest-remainder rounding** (residual to the tenant, commission floored,
   `processor_fee` borne by the tenant) — unchanged.
-- **9.3 Refunds** — unchanged, plus: a refund debits the tenant's sub-balance (`refund`); a refund that
-  would take the sub-balance below zero refuses unless the node operator approves it (the money then comes
-  from Escherbridge's own share and becomes tenant debt, §9.11). Stripe `pending` refunds (balance short)
+- **9.3 Refunds** — unchanged, plus: Stripe pays refunds from the account's **available** balance, so the
+  check is against the sub-product's **available** sub-balance minus reserve, not its total. If it is short
+  because its money is still pending (O26), the refund goes out at once. Stripe pays every refund from the shared **available** balance regardless
+  ("Refunds use your available Stripe balance (not including pending amounts)", [refunds](https://docs.stripe.com/refunds)),
+  so the advance is a **ledger attribution**: a `refund_advance` booked against Escherbridge's earmarked share, booked as the sub-product's debt to Escherbridge and repaid automatically
+  when its funds become available, up to `funds.refund_advance_cap_minor` (outstanding advances per
+  sub-product); above the cap the refund waits (`refund.status = awaiting_funds`) and goes when funds clear.
+  A refund that would exceed the sub-product's total (pending + available) refuses unless the operator
+  approves it. If the whole account is short, a card refund sits `pending` and fails with
+  `insufficient_funds` after 45 days (`refund.failed`) ([Connect charges](https://docs.stripe.com/connect/charges));
+  non-card refunds fail outright, another reason for cards only in v1. Stripe `pending` refunds (balance short)
   now mean the **whole account** is short — node circuit opens.
 - **9.4 Disputes** — sellers own the dispute: notified at once, evidence through the tenant by the policy
   deadline, earnings reversed while open; Escherbridge (as account holder) submits the evidence. Fees on the
@@ -422,9 +505,13 @@ Removed versus revision 2: `commerce_stripe_credential`, `commerce_webhook_endpo
 - **9.8 Payout batches** — unchanged approval contract (JCS/SHA3-256, parts ≤ 50 lines / 64 KiB, each part
   held until its own approval, send re-derives the digest). Send changes: (a) claim `node_send_slot`; (b)
   CAS `tenant_funds`; (c) **tenant check**: tenant cleared sub-balance (card source, `available`) −
-  part total ≥ tenant reserve; (d) **node check**: Stripe `available.source_types.card` − `connect_reserved` −
-  part total ≥ node reserve + Σ other tenants' cleared sub-balances (so even a ledger error in A cannot spend
-  B's money at Stripe); (e) per instruction as revision 2; post `transfer_out` in the same transaction as
+  part total ≥ tenant reserve; (d) **node check — the one formula used everywhere** (send, refund advance, `broker.withdraw`):
+  `available.card − connect_reserved − amount ≥ node_reserve + Σ all goods sub-balances (the sender's at its
+  post-send value) + unit-rail published liability + Escherbridge earmarked share`. The unit-rail liability
+  comes from `IUnitRailPublishedLiability` (neutral interface in `Providers/Stripe/**`, implemented by the
+  unit rail in Phase 3). **Until it exists (Phases 0a-2), sends refuse unless
+  `Commerce:UnitLiabilityCeilingMinor` is set** to a conservative operator-chosen ceiling, which stands in
+  for the term; (e) per instruction as revision 2; post `transfer_out` in the same transaction as
   `transferred`.
 - **9.9 Timers** and **9.10 integrity reconciler** — unchanged, plus §9.11.
 
@@ -432,15 +519,32 @@ Removed versus revision 2: `commerce_stripe_credential`, `commerce_webhook_endpo
 
 Stripe holds **one** balance for Escherbridge. AZOA keeps a ledger-enforced sub-balance per `(tenant,
 environment, source_type)` from `tenant_funds_event`:
-- **In:** `charge_pending` at `paid` (net of Stripe fee from the balance transaction), moved to
-  `charge_available` at `available_on` (worker); `dispute_reinstated`; `reversal_in`.
-- **Out:** `refund`, `dispute_withdrawn`, `fee`, `transfer_out`.
-- **Reserve:** `reserve_hold` / `reserve_release` per policy rolling reserve (floor from the tier).
-- **Cleared** = available − reserve. Only cleared funds are spendable by that tenant's sends.
+Full kind list (amounts in minor units, signed; each names its Stripe balance transaction or AZOA row):
+- **In:** `charge_pending` at `paid` (gross), `charge_available` (pending -> available at `available_on`),
+  `dispute_reinstated`, `dispute_fee_returned` (countered fee on a win), `reversal_in`, `refund_failed_return`
+  (a failed refund's money comes back), `setoff_credit`, `setoff_reversal_credit`, `refund_advance_repaid`
+  (to Escherbridge, out of this sub-product: see Out).
+- **Out:** `processor_fee` (from the balance transaction), `refund`, `refund_advance` (in as a liability:
+  the refund leaves; the advance is debt), `dispute_withdrawn`, `dispute_fee`, `transfer_out`, `setoff_debit`,
+  `setoff_reversal_debit`, `connect_reserve` (Stripe's `reserve_transaction` on the platform balance while a payee account is negative),
+  `connect_collection` (`connect_collection_transfer` after 180 days negative; [account balances](https://docs.stripe.com/connect/account-balances)),
+  `tax_liability` (tax collected moves to Escherbridge's tax liability), `refund_advance_repaid`.
+- **Reserve:** `reserve_hold` / `reserve_release`.
+- **Rounding:** `rounding_residue` (the largest-remainder residual that the platform party keeps).
+- **Operator:** `operator_adjust` (named reason, operator step-up).
+- **Cleared** = available − reserve − outstanding `refund_advance`. Only cleared funds are spendable.
 
-**Node reconciliation (daily and before every send part):** for each source type and each of
-`available`/`pending`: `Σ tenant sub-balances + unit-rail liabilities + Escherbridge's own share == Stripe
-balance`. The goods side computes `Σ tenant sub-balances` and requires `Stripe available − Σ goods
+**Node reconciliation (daily, and incrementally before every send part).** `GET /v1/balance` has no
+per-product breakdown, so the equality is proven from **balance transactions**: every balance transaction
+(`GET /v1/balance_transactions` by `available_on`, card source) must map to **exactly one owner** — a goods
+sub-product (via the AZOA row for its source object), the unit rail (via `IStripeObjectOwnership` = not goods
+and a unit row), or Escherbridge's own share (fees, withdrawals, operator adjustments). `reserve_transaction` and
+`connect_collection_transfer` map to the sub-product by the §7.3 attribution rule. An **unmapped**
+transaction is a mismatch. Then per `available`/`pending`: `Σ goods sub-balances + unit-rail liability +
+Escherbridge share == Stripe balance`.
+**Who is frozen:** an unmapped transaction opens the **node goods circuit** (all goods sends stop) until it
+is attributed; once attributed to a sub-product, only that sub-product stays frozen until its books agree; a
+unit-rail attribution is handed to the unit rail's operator queue and unfreezes goods. The goods side computes `Σ tenant sub-balances` and requires `Stripe available − Σ goods
 sub-balances ≥ node reserve`; the residual ("everything else") must equal the unit rail's published float
 liability plus Escherbridge's own share. The comparison lives in a neutral node-treasury check
 (`Services/Treasury/StripeBalanceCheck`) that reads each rail's published total through an interface in
@@ -456,7 +560,10 @@ A's next pay-ins; it never touches B's sub-balance. Write-off of tenant debt is 
 withdraws only its own share by an operator action (`broker.withdraw`, Escherbridge operator step-up) that
 the treasury check bounds: withdrawal ≤ Stripe available − Σ sub-product sub-balances − unit-rail liability −
 node reserve. Switching the **live** account's payout schedule to manual is an owner action in the Stripe
-Dashboard and gate GC2; the **test** account is switched too so tests match. Goods sends still refuse if
+Dashboard and gate GC2 (Balance Settings has `payments.payouts.schedule.interval = manual`, but whether that API
+applies to a platform's **own** account is **unverified**, so the Dashboard is the path;
+[payout schedule](https://docs.stripe.com/connect/manage-payout-schedule); "Automatic payouts can interfere with transfers
+that don't have a defined source_transaction"); the **test** account is switched too so tests match. Goods sends still refuse if
 the balance is ever short (defence if the schedule is changed back).
 
 ### 9.12 Cross-product set-off (O22)
@@ -471,12 +578,24 @@ broker. It is a broker-level operation, run by the batch builder for B:
   move**; product B's money never covers A's loss otherwise, and no other seller is touched.
 - Visible in both products' books and on the seller's statement as one set-off line.
 - Reserved debt (§9.7) is never set off. A disputed or held B earning is not payable, so not set off.
+- **In the signed digest:** each set-off is a line in B's batch part (`{lineId, payee, kind: "setoff",
+  creditorSubProduct: A, net: −x}`) inside the JCS canonical detail, so B's `finance_approver` signs it. A's
+  books only gain; A's `finance_approver` is notified and sees `setoff_in` in A's statement but does not sign.
+- **Race with write-off:** set-off and write-off both CAS the debt row; write-off wins only if no set-off
+  claim holds it. Recovering a debt already written off is its own kind (`debt_recovered_after_writeoff`),
+  credited to the sub-product that absorbed it.
+- **Undo (O24):** if the B earning that funded a set-off is later refunded or disputed, the set-off is
+  **reversed**: `setoff_reversal_debit` on A, `setoff_reversal_credit` on B, A's original seller debt is
+  reopened (nettable again). B's resulting seller loss is never left on B for A's debt. Unique per
+  `(setoff_id, cause)`; idempotent.
 - Broker policy switch `broker.cross_product_setoff`, **off** until every sub-product's seller agreement
   carries the set-off clause. **Owner/legal duty:** Aevani's Vendor Agreement and the Glitxz artist terms
   need the cross-product set-off clause before the switch is turned on; switching it on is an operator
   action recording the clause versions as evidence.
 - Flow tests: debt on A recovered from B's batch, both books and the statement show it; switch off -> no
-  set-off; set-off never exceeds B's payable to that seller; replay after a crash sets off once.
+  set-off; set-off never exceeds B's payable to that seller; replay after a crash sets off once; B's funding
+  earning refunded -> set-off reversed, A reimburses B, A's debt reopens; write-off racing set-off with a
+  provoked write conflict -> exactly one applies.
 
 ## 10. Authority: human roles, step-up, delegation seam
 
@@ -541,19 +660,23 @@ interfaces. Architecture test: commerce references neither `Providers/Fiat/**`, 
 `Services/Treasury` references only the published-total interfaces.
 
 Launch gates (per tenant unless noted; recorded by the node operator):
-- **GC1** (node, once) commerce live restricted key in node config; commerce live endpoint verified with a
+- **GC1** (node, once) Connect platform profile completed (dashboard.stripe.com/connect/registration) and Stripe
+  support has confirmed the account is enabled as a Connect platform; Dashboard team access restricted to the owner with two-factor for charges/refunds (O25); commerce
+  live restricted key in node config with prefix check; commerce live endpoint verified with a
   signed test event; unit-rail coexistence test green against the live subscription list.
 - **GC2** money switches on; tenant reserve and node reserve set; **Escherbridge live payout schedule set to manual in the Dashboard** (O21);
   policy reviewed; trust tier set.
 - **GC3** every phase's `/security-review` PASS; live drill.
 - **GC4** payee KYB/KYC, AML, capability and cooling-off gates failing closed.
-- **GC5** regulatory sign-offs (§17) recorded, including the broker review.
+- **GC5** regulatory sign-offs (§17) recorded, including the broker review and **written confirmation by the
+  owner / counsel that Aevani and Glitxz are divisions of Escherbridge, LLC** (O23; not a blocker for test mode).
 
 The GC0 "third party operating a tenant's account" gate is removed for v1 (AZOA operates its own operator's
 account); it moves to the BYO track.
 
 ## 16. Tax
 
+Checked 2026-11-28 ([tax for marketplaces](https://docs.stripe.com/tax/tax-for-marketplaces), [tax for platforms](https://docs.stripe.com/tax/tax-for-platforms)): a marketplace follows the standard guide on its own account and "withhold[s] the collected tax amount from payouts to connected accounts"; transfers exclude the Session's tax total. Stripe Tax calculates and collects only where the business is registered; registration and filing are Escherbridge's. The Checkout `automatic_tax.liability` value for this case: **unverified**. PaymentIntents need the Tax Calculation API, with tax transactions and refunds accounted by AZOA; dispute handling: **unverified**
 Stripe Tax on the Escherbridge account: `automatic_tax` on Checkout; Tax Calculation API at capture for
 auctions. **Registrations, nexus and marketplace-facilitator obligations are Escherbridge's, across all
 first-party products combined** (nexus thresholds aggregate across products). Stripe does not adjust tax to
@@ -565,7 +688,8 @@ catalog item. Tax never enters a payee or tenant sub-balance; it is posted to an
 - **Broker / payment-facilitator-like role:** Escherbridge accepts payments as MoR for several businesses
   and pays third-party sellers. Counsel to confirm this is a marketplace model Stripe's terms and card-network
   rules allow for Escherbridge's account, and that each product is a business line of Escherbridge rather
-  than a separate merchant (if a product is a separate legal entity, it should be on the BYO path).
+  than a separate merchant. Owner answer (O23): they are divisions/brands of Escherbridge, LLC; written
+  confirmation is a GC5 line.
 - **Commingling:** several products' funds sit in one Stripe balance; sub-balances are a ledger control, not
   legal segregation. Counsel on whether any product's funds must be held separately.
 - **Money transmission:** funds are received by Escherbridge and paid to sellers; marketplace exemptions
