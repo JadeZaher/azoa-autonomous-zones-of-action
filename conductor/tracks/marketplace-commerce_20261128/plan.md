@@ -14,7 +14,7 @@ process edge** (an HTTP fake behind `StripeCredentials.ApiBaseUrl`, honouring id
 filters and crash injection). They assert ledger rows and `ICommerceBalanceReader` output, never mock call
 counts. File partitions are in `metadata.json` -> `partitions` (re-verify against HEAD before any fan-out).
 
-## Phase 0 — Thin vertical slice (Aevani, test mode, single seller) · ~10 days
+## Phase 0 — Thin vertical slice (Aevani, test mode, single seller) · ~16 days (was ~10; +3 self-serve tenant onboarding with KYB precondition and per-tenant gate rows, +2 acting-authority seam and who-acted fields on every command and ledger event, +1 two-tenant and delegate-refusal flow tests)
 
 **Goal.** One single-seller order paid, earning recorded, held, released, paid out, refunded, end to end.
 
@@ -27,9 +27,9 @@ Tasks
 - [ ] Single-payee payout instruction (batch of one, approval via `IStepUpGuard`, float check) with find-first + `azoa-cx-po-<id>`.
 - [ ] Full refund via AZOA: before release -> `reversed`; after payout -> nettable `debt`.
 - [ ] Architecture tests: rail separation (spec §13), one-reader, and no tenant ids/product names as literals.
-- [ ] Self-serve tenant onboarding (KYB-approved precondition), all tenant state as rows (spec §6a); `acted_by` / `acting_for_tenant_id` / `via_grant_id` on every command and ledger event; `ICommerceActingAuthority` seam with own-tenant-only implementation (delegation plugs in later) and the spec §17 never-alone list enforced.
+- [ ] Self-serve tenant onboarding (KYB-approved precondition), all tenant state as rows (spec §6a); `acted_by` / `acting_for_tenant_id` / `via_grant_id` on every command and ledger event; `ICommerceActingAuthority` seam with own-tenant-only implementation (delegation plugs in later) and the spec §16 never-alone list enforced.
 
-Flow tests (added): two tenants onboarded at runtime with no config change each complete the slice independently; a delegate alone is refused on every §17 action.
+Flow tests (added): two tenants onboarded at runtime with no config change each complete the slice independently; a delegate alone is refused on every §16 action.
 
 Flow tests: happy path paid->accrued->released->transferred (balances at each step); crash after Stripe transfer create before DB write -> resume adopts, one transfer; duplicate and out-of-order webhooks; cross-tenant event rejected; refund before and after payout; switch off / reserve unset -> nothing sent; sentinel key never logged.
 Review: `/security-review` + `/code-review high` (money correctness).
@@ -41,8 +41,8 @@ Tasks: per-seller allocation with platform fee on item price only, shipping to r
 Flow tests: two-seller order split matches policy; policy v2 after paid order leaves v1 splits; multi-seller Dashboard partial refund blocks release until allocated; shipping refund claws from receiving seller; tax refund never touches seller.
 Review: security + `/code-review high`. Gate: verdicts PASS. Partition: P1.
 
-## Phase 2 — Disputes and clawback · ~5 days
-Tasks: dispute ingestion, reserved vs nettable debt, transfer reversal attempt for unpaid-out connected balances, dispute fee bearer, won -> named credits; batch netting of `nettableDebt`.
+## Phase 2 — Disputes and clawback · ~6 days
+Tasks: dispute ingestion, debt write-off after N days + payee suspension (spec §8.3a), reserved vs nettable debt, transfer reversal attempt for unpaid-out connected balances, dispute fee bearer, won -> named credits; batch netting of `nettableDebt`.
 Flow tests: dispute lost before/after payout; won after loss restores via credits; closed-before-created; seeded property test (charge, transfers with crash, refunds, disputes, allocations, batches over one/two sellers) checking the reader against fake Stripe after each step.
 Review: security + `/code-review high` + `oh-my-claudecode:critic` on the debt model. Gate: property test green at 200 seeds. Partition: P2.
 
@@ -61,8 +61,8 @@ Tasks: partner-host registry and return-URL enforcement; OIDC tenant resolution;
 Flow tests: unregistered return host refused; token for tenant A cannot touch tenant B order; SDK slice tests against MSW.
 Review: security (open redirect, IDOR) + `/simplify`. Gate: PASS; Aevani storefront wired in test mode. Partition: P5.
 
-## Phase 6 — Glitxz auctions with holds, soft close, group bids · ~10 days
-Tasks: lots, bids, holds (manual capture), leader-only hold, re-auth before `capture_before`, soft close, unsold, capture, group bids with step-up per share, single shipping address, capture-failure policy (Q2).
+## Phase 6 — Glitxz auctions with holds, soft close, group bids · ~12 days
+Tasks: lots, bids, holds (manual capture), leader-only hold, re-auth before `capture_before`, soft close, unsold, capture, group bids with step-up per share, single shipping address, capture failure per O9 (24 h group cover window, second-chance offer chain).
 Flow tests: soft-close extension; outbid releases previous hold; crash between capture and DB write adopts; hold expiring before end forces re-auth or voids bid; group with one unauthorised member cannot bid; unsold releases all holds.
 Review: security + `/code-review high` + critic on the auction state machine. Gate: PASS. Partition: P6.
 
@@ -80,16 +80,15 @@ Review: security + migration review with the owner. Gate: a live-bidding Glitxz 
 Tasks: live credential registration runbook per tenant; GC1-GC5 checklist; live drill: one $1 Aevani order -> refund, one $1 payout to an owner-controlled connected account, one Glitxz test lot with a real hold released; RUNBOOK + `docs/FIAT-RAIL.md` updates.
 Review: security + `/codex:rescue` independent pass on the whole money path. Gate: owner records GC5 regulatory sign-offs and flips live switches personally. Partition: P9.
 
-Total rough size: ~57 engineering days.
+Total rough size: ~66 engineering days (was ~57): Phase 0 +6, Phase 2 +1, Phase 6 +2.
 
 ## Open questions for the owner
 
-1. **Unrecoverable seller debt** (seller leaves with nettable debt and no future earnings). Options: (a) tenant absorbs after N days and suspends the seller; (b) keep debt open indefinitely; (c) recover via Stripe transfer reversal even after the connected account has paid out. **Recommend (a), N = 180.**
-2. **Auction capture failure** (winner's or one group member's capture fails). Options: (a) win fails, second-chance offer to the next bidder with a live hold; (b) other group members may cover the shortfall within 24 h, else (a); (c) lot ends unsold. **Recommend (b) for groups, (a) otherwise.**
-3. **Dispute fee bearer** (Aevani policy is silent). Options: (a) tenant; (b) seller(s) by allocation share; (c) seller only when the dispute is lost for non-delivery. **Recommend (c).**
-4. **POD owner share before securities counsel.** Options: (a) not computed at all, artist + platform only; (b) computed and escrowed as a ledger liability, not paid; (c) paid to the artist. **Recommend (a)** — no liability accrues before counsel.
-5. **Tax source.** Options: (a) Stripe Tax `automatic_tax` on the tenant's Checkout Session; (b) tenant supplies tax amounts per order; (c) both, per tenant. **Recommend (a)** for both tenants.
-6. **Delegate refunds** (a delegate tenant such as OverseasGenAI issuing refunds for a client tenant). Options: (a) delegates may refund within policy alone; (b) alone up to a per-grant amount cap, above it tenant step-up; (c) never alone. **Recommend (b)** with the cap unset = (c).
+Decided 2026-11-28 and moved into the spec as O8-O12: unrecoverable debt, auction capture failure,
+dispute fee bearer, tax source, affiliate identity at first payout. Two remain open:
+
+1. **POD owner share before securities counsel.** Options: (a) not computed at all, artist + platform only; (b) computed and escrowed as a ledger liability, not paid; (c) paid to the artist. **Recommend (a)** — no liability accrues before counsel.
+2. **Delegate refunds** (a delegate tenant such as OverseasGenAI issuing refunds for a client tenant). Options: (a) delegates may refund within policy alone; (b) alone up to a per-grant amount cap, above it tenant step-up; (c) never alone. **Recommend (b)** with the cap unset = (c).
 
 Stated default (formerly an open question): every tenant, Glitxz and new tenants included, starts with
 Aevani's payout approval rule (every batch manual with step-up, threshold 0); a tenant may relax it only

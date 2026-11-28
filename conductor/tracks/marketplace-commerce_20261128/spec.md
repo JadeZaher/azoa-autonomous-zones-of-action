@@ -32,7 +32,12 @@ make fiat a unit rail.
 | O4 | Glitxz: soft-close timed auctions, card holds, group bids, notary ownership record, POD owner share (counsel first), Glitxz-only resale royalties, memberships | §10, §11 |
 | O5 | Sign-in via AZOA OIDC (other session); one KYC/KYB/AML provider per node (Identomat) | §12 |
 | O6 | Return URLs only for registered partner hosts | §9 |
-| O7 (2026-11-28, later) | Commerce tenants are provisioned dynamically (OverseasGenAI clients become business tenants after KYB, self-serve); a tenant may be administered by another tenant under a delegation grant designed elsewhere | §6a, §17 |
+| O8 (2026-11-28, answers) | Unrecoverable seller debt: tenant absorbs after N days (default 180, tenant-configurable) and the seller is suspended | §8.3a |
+| O9 | Auction capture failure: group members have 24 h to cover a shortfall; otherwise, and for single winners, a second-chance offer to the next bidder with a live hold | §10.2, §10.4 |
+| O10 | Dispute fee: tenant carries it, except the seller carries it when the dispute is lost for non-delivery | §8.3 |
+| O11 | Tax v1: Stripe Tax `automatic_tax` on the tenant's own Stripe account for all tenants; tenant-supplied amounts out of v1 | §14 |
+| O12 | Aevani affiliates are identity-verified (KYC) at first payout | §6, §12 |
+| O7 (2026-11-28, later) | Commerce tenants are provisioned dynamically (OverseasGenAI clients become business tenants after KYB, self-serve); a tenant may be administered by another tenant under a delegation grant designed elsewhere | §6a, §16 |
 
 ## 3. Grounding: what exists today
 
@@ -273,10 +278,19 @@ and unrecovered amounts.
 
 `charge.dispute.created` -> order `disputed`, hold the order; earnings not yet released -> `reversed`
 (reason `chargeback`); already paid -> `debt`; dispute fee -> `dispute_fee` debt on the seller(s) per
-allocation share (policy field `dispute_fee_bearer`, default `tenant` until the owner decides).
+allocation share per policy `dispute_fee_bearer = tenant_except_non_delivery_loss` (O10): the tenant carries
+the fee, except a dispute **lost** with reason `product_not_received` puts a `dispute_fee` debt on the
+seller(s) of the disputed lines.
 `charge.dispute.closed` won -> `*_credited` rows naming each clawback row + `commission_restored`;
 lost -> hold lifted, debts stand. Out-of-order (`closed` before `created`) is handled by re-fetching the
 dispute and applying the terminal state once.
+
+### 8.3a Unrecoverable debt (O8)
+
+Nettable debt older than `debt_writeoff_after_days` (policy; default 180) with no payable balance to net
+is written off: a `debt_written_off` event (-x, names the debt rows) moves it to the tenant's loss, and the
+payee is suspended (`commerce_payee.status = suspended`: no new listings, sales or payouts). A later
+earning of a reinstated payee does not resurrect written-off debt.
 
 ### 8.4 Fulfilment and release timers
 
@@ -347,8 +361,11 @@ bids at end -> `unsold`; relist is a new lot by the artist. Reserve not met -> `
 Only the **current leading bid** holds a card. New leading bid -> new hold authorised (3DS via client
 secret) **before** the bid is accepted; then the previous leader's hold is cancelled (claim row
 `release_pending` first; cancel is idempotent). Winner: capture `amount_to_capture` = hammer price (+
-buyer premium per policy) with key `azoa-cx-cap-<holdId>`. Capture failure -> `capture_failed`, owner
-policy (open question Q2).
+buyer premium per policy) with key `azoa-cx-cap-<holdId>`. Capture failure (O9) -> `capture_failed`; a single
+winner's lot goes straight to a **second-chance offer**: the next-highest bid whose hold is still `held` is
+offered the lot at its own bid (offer window per policy, default 48 h; accept = capture). Losing bids' holds
+are therefore released only after capture succeeds or the offer chain ends; with no eligible bid the lot ends
+`unsold`.
 
 ### 10.3 Hold validity vs lot length
 A hold must be capturable at `end_at` + capture grace. If `capture_before < end_at + grace` (soft close can
@@ -359,7 +376,9 @@ valid bid with a live hold wins. Lot duration is capped by policy (`max_lot_days
 `auction_group` members each authorise their share (`share_bps`) with their own hold and a step-up
 (`actionKind: "auction.group.share.approve"`); a group bid is placeable only when every member's hold is
 `held`; one shipping address chosen at group creation. Win captures each member's hold; any member
-failure is Q2.
+failure (O9) opens a 24 h cover window: the other members may authorise holds for the shortfall
+(each with a step-up); if fully covered, capture proceeds and the notary record uses the adjusted shares;
+otherwise the group's win fails and the second-chance offer of §10.2 runs.
 
 ### 10.5 Notary ownership record
 `notary_ownership_record` is append-only, hash-chained per work, signed with the node identity key
@@ -370,7 +389,7 @@ managed fractional custody is deferred.
 ### 10.6 POD owner share and royalties
 POD split per work: artist majority, owners and platform minor (numbers per work, not final). **The
 owner revenue share is a securities flag: no owner-share money is computed or paid until counsel signs off**
-(switch `owner_share.enabled`, off; Q4). Resale royalties apply only to resales on Glitxz (a later lot of
+(switch `owner_share.enabled`, off; open owner question 1 in `plan.md`). Resale royalties apply only to resales on Glitxz (a later lot of
 the same work credits the artist a `royalty` allocation per policy).
 
 ## 11. Migration
@@ -387,7 +406,7 @@ the same work credits the artist a `royalty` allocation per policy).
 ## 12. Identity
 
 Sign-in through AZOA OIDC (other session; this track consumes the bearer). Identomat is the node's only
-KYC/KYB/AML provider: sellers KYB-approved at seller approval; affiliates KYC at first payout; AML only via
+KYC/KYB/AML provider: sellers KYB-approved at seller approval; affiliates KYC at first payout (O12; Aevani and the default for new tenants); AML only via
 `KycAmlStreams.Effective(lineage)`. Buyers are not KYC'd.
 
 ## 13. Two rails, kept apart, and launch gates for goods
@@ -413,8 +432,8 @@ Goods launch gates (all required per tenant before `live` money):
 ## 14. Tax
 
 Out of scope: computing tax, nexus, filing, remittance, marketplace-facilitator registration. AZOA records
-a `tax` line whose amount comes from Stripe Tax on the tenant's Checkout Session (`automatic_tax`) or from
-the tenant (Q6). Tax never enters a payee balance; tax refunds are carried by the tenant. The tenant must
+a `tax` line whose amount comes from Stripe Tax on the tenant's own Stripe account (`automatic_tax` on the
+Checkout Session; O11); tenant-supplied amounts are out of v1. Tax never enters a payee balance; tax refunds are carried by the tenant. The tenant must
 supply: tax registrations, product tax codes, and whether it is a marketplace facilitator in each state.
 
 ## 15. Regulatory flags (flags, not advice)
@@ -429,7 +448,7 @@ supply: tax registrations, product tax codes, and whether it is a marketplace fa
 - **Affiliate/seller tax reporting (1099-K/1099-NEC):** tenant responsibility via Stripe Connect tax
   reporting; flagged for the tenant onboarding checklist.
 
-## 17. Delegated administration
+## 16. Delegated administration
 
 Delegation itself (grant model, issuance, revocation, scoping) is designed elsewhere; this track only
 consumes it. A delegate (e.g. OverseasGenAI administering a client tenant) may create and manage the
@@ -450,6 +469,6 @@ A delegate's draft of any of these is stored as `awaiting_tenant_approval` and e
 until the tenant approves. Tests: delegate alone is refused on each row above; delegate + tenant step-up
 succeeds and records both principals.
 
-## 16. Out of scope (see also `plan.md` §What is deliberately not in this track)
+## 17. Out of scope (see also `plan.md` §What is deliberately not in this track)
 Managed fractional custody; non-USD; secondary-market trading of ownership shares; tax computation;
 invoices for clawback; embedded Checkout in Phase 0; buyer KYC.
