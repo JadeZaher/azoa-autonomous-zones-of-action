@@ -1,0 +1,66 @@
+{
+  "id": "managed-tenant-delegation_20261128",
+  "description": "A manager tenant (first: OverseasGenAI) acts for client business tenants under a revocable, 90-day ManagerGrant. One resolver owns the owner-key path, existing act_as_tenant child credentials and ManagerGrant. Client approval is an enforced ApprovalBinding (JCS + SHA3-256) over the executed snapshot; only Transfer (and later Refund) is delegable, under per-approval, per-grant and per-manager caps reserved atomically. Revision 2 after adversarial sweep (RETHINK).",
+  "type": "feature",
+  "created_at": "2026-11-28T00:00:00Z",
+  "status": "pending",
+  "horizon": "alpha",
+  "phase": "Revision 2 written after sweep. Stage 1 in progress on feat/commerce-groundwork; stages 2-7 not started.",
+  "depends_on": [
+    "feat/commerce-groundwork - stage 1 delivery vehicle",
+    "azoa-authenticator:identity-tenancy §12-§13.2 and feat/oidc-provider (step-up, tenant_membership) - stages 2-7",
+    "marketplace-commerce_20261128 rev 2 a891413f (ICommerceActingAuthority seam; refunds + delegate hooks in Phase 0b) - stages 4-7"
+  ],
+  "blocks": [],
+  "related": [
+    "tenant-consent-delegation",
+    "user-dapp-rbac",
+    "tenant-economic-workflow-ai_20261018"
+  ],
+  "cross_links": {
+    "ogai_track": "overseasgenai (Gitea) conductor/tracks/venture-deployment-engine_20261128, branch docs/venture-deployment-engine"
+  },
+  "partitions": {
+    "computed_at": "2026-11-28T00:00:00Z",
+    "computed_at_commit": "3c36c9ab",
+    "confidence": "hypothesis",
+    "note": "Stage 1 is owned by feat/commerce-groundwork; its partition lives there. Stages 2-7 depend on unwritten seams: confidence none.",
+    "slices": [
+      {
+        "id": "stage-1",
+        "owner": "feat/commerce-groundwork",
+        "confidence": "none"
+      },
+      {
+        "id": "stage-2",
+        "confidence": "none"
+      },
+      {
+        "id": "stage-3",
+        "confidence": "none"
+      },
+      {
+        "id": "stage-4",
+        "confidence": "none"
+      },
+      {
+        "id": "stage-5",
+        "confidence": "none"
+      },
+      {
+        "id": "stage-6",
+        "confidence": "none"
+      },
+      {
+        "id": "stage-7",
+        "confidence": "none"
+      }
+    ]
+  },
+  "owner_decisions_added_2026_11_28": {
+    "D8": "Node operated by an entity separate from OGAI (PrimusNeo or Escherbridge).",
+    "D9": "Caps per approved workflow and per grant, lower wins, plus node-set daily ceiling per manager tenant.",
+    "D10": "Delegable value in v1: Transfer and Refund to client-approved payees only; all else never-delegable.",
+    "D11": "Child credentials re-expressed through the resolver; ManagerGrant is a second Delegate kind."
+  }
+}
