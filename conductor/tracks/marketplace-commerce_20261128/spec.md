@@ -5,6 +5,7 @@ title: "Marketplace commerce: card checkout, order splits, refunds, disputes and
 status: pending
 supersedes_decision: D45
 decision: D56
+revision: 2 (2026-11-28, after critic / security / Stripe fact-check sweep)
 ---
 
 # Track Specification: Marketplace commerce
@@ -12,471 +13,720 @@ decision: D56
 ## 1. Goal
 
 AZOA takes card payments for goods for its tenant products, splits each order between sellers/artists,
-the platform (the tenant) and affiliates/owners, handles refunds and disputes, and pays out. First two
-tenants: **Aevani** (multi-seller goods store) and **Glitxz** (timed art auctions, memberships,
-print-on-demand).
+the platform (the tenant) and affiliates, handles refunds and disputes, and pays out. First two tenants:
+**Aevani** (multi-seller goods store) and **Glitxz** (timed art auctions; print-on-demand).
 
 This reverses **D45** ("the AZOA rail is the fiat<->platform-unit on/off-ramp, not project checkout";
-`docs/FIAT-RAIL.md` "What is NOT yet built", last bullet). The reversal is recorded as **D56** in
-`conductor/RUNBOOK.md` §3. D43 (AZOA owns the Stripe rail, no sidecar) and D44 (token-native; fiat is
-only on/off-ramp *for units*) still bind: this track adds a second, separate **goods rail**; it does not
-make fiat a unit rail.
+`docs/FIAT-RAIL.md` "What is NOT yet built", last bullet). The reversal is **D56** in
+`conductor/RUNBOOK.md` §3, which also records the narrower alternative that was considered and not chosen.
+D43 (AZOA owns the Stripe rail, no sidecar) and D44 (token-native; fiat is only on/off-ramp *for units*)
+still bind: this track adds a second, separate **goods rail**; it does not make fiat a unit rail.
+
+Revision 2 narrows the track. Group bids, the notary ownership record, the POD owner-share switch,
+memberships and delegated administration beyond the acting-authority seam move to named follow-on tracks
+(§18). The owner decisions in §2 are unchanged; only their scheduling moves.
 
 ## 2. Owner decisions encoded (2026-11-28)
 
-| # | Decision | Where it lands in this spec |
+| # | Decision | Where it lands |
 |---|---|---|
 | O1 | AZOA runs commerce for both products, checkout included; supersedes D45 | §1, D56 |
-| O2 | Each tenant keeps its **own** Stripe account as merchant of record (MoR); AZOA acts on it with tenant-scoped restricted keys and tenant-scoped webhook endpoints | §5, §7 |
+| O2 | Each tenant keeps its **own** Stripe account as merchant of record (MoR); AZOA acts on it with tenant-scoped restricted keys and tenant-scoped webhook endpoints | §5, §8, launch gate GC0 (§15) |
 | O3 | Aevani money policy, all as tenant configuration | §6 |
-| O4 | Glitxz: soft-close timed auctions, card holds, group bids, notary ownership record, POD owner share (counsel first), Glitxz-only resale royalties, memberships | §10, §11 |
-| O5 | Sign-in via AZOA OIDC (other session); one KYC/KYB/AML provider per node (Identomat) | §12 |
-| O6 | Return URLs only for registered partner hosts | §9 |
-| O8 (2026-11-28, answers) | Unrecoverable seller debt: tenant absorbs after N days (default 180, tenant-configurable) and the seller is suspended | §8.3a |
-| O9 | Auction capture failure: group members have 24 h to cover a shortfall; otherwise, and for single winners, a second-chance offer to the next bidder with a live hold | §10.2, §10.4 |
-| O10 | Dispute fee: tenant carries it, except the seller carries it when the dispute is lost for non-delivery | §8.3 |
-| O11 | Tax v1: Stripe Tax `automatic_tax` on the tenant's own Stripe account for all tenants; tenant-supplied amounts out of v1 | §14 |
-| O12 | Aevani affiliates are identity-verified (KYC) at first payout | §6, §12 |
-| O13 | POD owner share before counsel: not computed at all; print sales split artist + platform only; no owner liability accrues; owner-share computation is a later counsel-gated switch per tenant | §10.6 |
-| O14 | Delegate refunds: alone only up to a per-grant cap set by the client tenant; above it the client's step-up is required; cap unset = never alone | §16 |
-| O7 (2026-11-28, later) | Commerce tenants are provisioned dynamically (OverseasGenAI clients become business tenants after KYB, self-serve); a tenant may be administered by another tenant under a delegation grant designed elsewhere | §6a, §16 |
+| O4 | Glitxz: soft-close timed auctions, card holds, group bids, notary ownership record, POD owner share (counsel first), Glitxz-only resale royalties, memberships | §12; group bids, notary, owner share, memberships -> follow-on tracks (§18) |
+| O5 | Sign-in via AZOA OIDC (other session); one KYC/KYB/AML provider per node (Identomat) | §14 |
+| O6 | Return URLs only for registered partner hosts | §11 |
+| O7 | Commerce tenants are provisioned dynamically (self-serve after KYB); a tenant may be administered by another tenant under a delegation grant designed elsewhere | §7, §10 (seam); self-serve lands in Phase 0b |
+| O8 | Unrecoverable seller debt: tenant absorbs after N days (default 180, tenant-configurable) and the seller is suspended | §9.5 |
+| O9 | Auction capture failure: group members have 24 h to cover a shortfall; otherwise, and for single winners, a second-chance offer to the next bidder | §12.3 (single winner); group cover -> follow-on |
+| O10 | Dispute fee: tenant carries it, except the seller carries it when the dispute is lost for non-delivery | §9.4 |
+| O11 | Tax v1: Stripe Tax on the tenant's own Stripe account for all tenants; tenant-supplied amounts out of v1 | §16 |
+| O12 | Aevani affiliates are identity-verified (KYC) at first payout | §6, §14 |
+| O13 | POD owner share before counsel: not computed at all; print sales split artist + platform only | §12.5 |
+| O14 | Delegate refunds: alone only up to a per-grant cap set by the client tenant; above it the client's step-up | §10.4 (made cumulative) |
 
-## 3. Grounding: what exists today
+## 3. Grounding: what exists today, and what does not
+
+Verified against the worktree at `70a22952`.
 
 | Exists | Path | Reused how |
 |---|---|---|
-| Node-wide Stripe credentials `StripeCredentials(ApiBaseUrl, SecretKey, Timeout)` resolved from `FiatOptions.ForEnvironment` | `Providers/Fiat/StripeGateway.cs:12`, `Controllers/StripeWebhookController.cs:65-66` | The HTTP adapter is reused; the **credential source** is new (per tenant). Node-wide keys are never used for commerce. |
-| Creation fence: claim row -> version-CAS fence -> claim-bound idempotency key `<prefix><rowId>-<token>` -> attach; 23 h replay window | `Providers/Fiat/AGENTS.md` §creation-fence, `Providers/Fiat/FiatHostedCreation.cs` | Every commerce Stripe create uses the same pattern. |
-| Connect transfers with `transfer_group`, list-by-group for find-first | `Providers/Fiat/StripeConnectGateway.cs:305-378` | Seller/affiliate transfers; find-first before create. |
-| Transfer reversal | `Providers/Fiat/StripeTransferReversal.cs`, `StripeConnectGateway.cs:208` | Clawback of an unpaid-out transfer (debt reservation). |
-| Refund gateway with list-by-PI | `Providers/Fiat/IStripeRefundGateway.cs`, `StripeGateway.cs:214-229` | Refund find-first. |
-| Signed webhook inbox, signature-is-the-only-auth, body never an authority, 5xx when unverifiable | `Controllers/StripeWebhookController.cs`, `Services/Fiat/StripeWebhookInbox.cs`, `FiatEventDispatcher.cs`, `FiatEventRecovery.cs` | Pattern copied into a tenant-scoped commerce inbox; the unit-rail endpoint is untouched. |
-| Connected-account onboarding with claim metadata `azoa_payout_claim` | `Services/Fiat/OffRamp/PayoutAccountService.cs` | Seller/affiliate payout accounts are created **on the tenant's account** with the same fence. |
-| Tenant-funded payout ledger and float | `Services/Fiat/OffRamp/TenantPayoutFunding.cs`, `TenantPayoutLedger.cs`, `Persistence/SurrealDb/Models/TenantPayoutFloat.cs` | Not reused for goods (units-only). Float check for goods reads the tenant's Stripe available balance. |
-| Reversal saga three-rung ladder | `Services/Fiat/Reversal/**`, `FiatCompensationSaga` | Unit-rail only; goods disputes get their own ledger events (§8). |
-| Invoices are bookkeeping; `PayInvoiceAsync` only CAS-flips `Open -> Paid` | `Services/Commercial/CommercialPrimitivesService.cs:511-548` | Unchanged. Commerce orders are not invoices; `receipt_view`/`statement_view` access links can later render commerce receipts. |
-| Secret envelopes bound to tenant+registration+revision | `Services/Webhooks/WebhookSecretProtector.cs` (`WalletKeyService.EncryptSecretEnvelope`) | Same construction for Stripe restricted keys and webhook signing secrets. |
-| Durable workflow timers (`WorkflowAdvance.Timer`, `AwaitingTimer`) | `Services/Actions/Workflow/WorkflowAdvancement.cs:30-50` | **Not used** for commerce timers (§8.6). |
-| AML read only through `KycAmlStreams.Effective(lineage)` | `Services/Kyc/KycScreeningSources.cs:162` | Payout eligibility reads AML only through it. |
-| SDK money surface, request keys | `sdk/azoa-wallet/src/money/{commercial,request-key,flows}.ts` | New `commerce` module beside it (§9). |
+| `StripeCredentials(ApiBaseUrl, SecretKey, Timeout)` record and the Bearer HTTP adapter | `Providers/Fiat/StripeGateway.cs:11`, `:250-255` | Moved to the neutral namespace (§3.2); credential **source** for commerce is per tenant. Node-wide keys are never used for commerce. |
+| Creation fence: claim row -> version-CAS fence -> claim-bound key `<prefix><rowId>-<creationToken>` -> attach with token | `Providers/Fiat/AGENTS.md` §creation-fence (steps 1-5, lines 15-32), `Providers/Fiat/FiatHostedCreation.cs` | Moved to the neutral namespace; commerce **uses the token form** (I1). |
+| Connect transfer create | `Providers/Fiat/StripeConnectGateway.cs:305-378` | Shape only. It hardcodes `transfer_group = "azoa-payout-" + PayoutId` (`:329`) and only `metadata[azoa_intent_id]` (a compact Guid, `:324-327`); `StripeTransferRequest` (`:76-92`) has no `source_transaction`, group or free metadata. Commerce needs new parameters (§3.1). |
+| Transfer reversal | `Providers/Fiat/StripeTransferReversal.cs` | Pattern for the debt reservation protocol (§9.7). |
+| Refund gateway with list-by-PI | `Providers/Fiat/IStripeRefundGateway.cs` | Refund find-first; moves to neutral namespace. |
+| PaymentIntent / dispute **reads** | `Services/Fiat/Reversal/StripeReversalFactSource.cs:145-175` | Read shape only. No code creates, captures or cancels a PaymentIntent, or calls `/v1/balance` or `/v1/events`. |
+| Signed webhook inbox | `Controllers/StripeWebhookController.cs`, `Services/Fiat/StripeWebhookInbox.cs` | Pattern copied with three deliberate differences (§8.5): wrong-mode events are ignored with 2xx, not 4xx (`:130-140` returns 400); one secret per endpoint, no fallback to a second secret (`:90-104`); rate limit partitioned by `endpointId`, not client IP (`Program.cs:847-849`). |
+| Connected-account onboarding with claim metadata | `Services/Fiat/OffRamp/PayoutAccountService.cs` | **Not reused** (it is unit rail; the §15 architecture test forbids `OffRamp*`). Commerce writes its own onboarding service that copies its claim-metadata fence. |
+| Tenant authority | `Helpers/TenantAuthority.cs:11-25` | **Not sufficient**: a tenant is a user id and its authority is any active API key with `tenant:provision`. Commerce money actions need human roles (§10.1). |
+| Secret envelopes | `Services/Webhooks/WebhookSecretProtector.cs` -> `WalletKeyService.EncryptSecretEnvelope`; key = `SHA256(AZOA:WalletEncryptionKey)` (`Services/Signing/WalletKeyService.cs:27-35`) | **Not reused.** Same key protects custodial wallets; commerce gets its own key hierarchy (§8.1). |
+| Exception sink | `Core/Diagnostics/JsonlExceptionLogger.cs:48-83`, `RedactionFilter.cs` (key-name redaction only) | Needs value-pattern redaction (prerequisite, §3.3). |
+| Runtime DB role | Database-scoped `EDITOR` (`docs/NODE-HOST.md:130`) | Table permissions do not bind it: "immutable"/"append-only" are code conventions plus a hash chain (I13). |
+| Write-conflict handling | `Providers/Stores/Surreal/SurrealNativePreparationStore.cs:25` catches only unique violations; `SurrealFungibleCreationStore.cs:361` has a private `IsConflict` | No shared helper. Prerequisite (§3.3), I11. |
+| AML read | `KycAmlStreams.Effective(lineage)` (`Services/Kyc/KycScreeningSources.cs:162`) | Payee eligibility reads AML only through it. |
+| Node identity key | `Services/Conformance/ProtectedFileNodeIdentityKeyService.cs` (P-256, `Rotate()` continuity signatures) | Not used in this track (notary moved to a follow-on, §18). |
+| `IStepUpGuard` | **not on this branch**: it lives in `Services/StepUp` on `feat/oidc-provider` (unmerged); contract in identity-tenancy.md §13/§13.1. OIDC signing keys use their own data-protection purpose; nothing there reads `Jwt:Key` or the wallet key | Phase 0a stubs the seam (§10.2); **Phase 0b's never-alone enforcement and Phase 3 (payout approval at scale) are blocked on its merge** for live use. |
+| SDK money surface | `sdk/azoa-wallet/src/money/{commercial,request-key,flows}.ts` | New `commerce` module; amounts validated `Number.isSafeInteger && > 0` client-side (today `amountMinorUnits: number` is unchecked, `commercial.ts:67`). |
 
-Reference implementation whose invariants are requirements here: Aevani store
+Reference implementation whose invariants are requirements: Aevani store
 `plantcommerce/plantapp/src/lib/server` (`AGENTS.md` §Seller ledger vocabulary, §Refunds on multi-seller
-orders, §Lock order, §Payout flow tests; `services/{order,checkoutPayment,sellerEarningLedger,sellerLedgerBalance,payoutJobs,payoutExecution,refundCore,refundAllocation,refundClawback}.ts`).
-Glitxz today: `frontend-starters/glitxz/apps/web/src/lib/stripe.ts` creates `capture_method: 'manual'`
-PaymentIntents with `transfer_group: auction_<id>`, captures with `amount_to_capture`, cancels, and
-transfers to the artist (separate charges and transfers).
+orders, §Lock order, L2 at line 101). Glitxz today: `frontend-starters/glitxz/apps/web/src/lib/stripe.ts`
+(manual-capture PaymentIntents, `transfer_group: auction_<id>`, SC&T to the artist) — not re-checked in
+this revision.
 
-## 4. Carried-over invariants (requirements, not suggestions)
+### 3.1 Gateway extensions (new adapter work, costed in Phase 0a/6)
 
-- **I1 Claim before send.** A durable `pending` row exists, committed, before any Stripe create. Its id
-  derives the Stripe idempotency key (`azoa-cx-<kind>-<rowId>`), so a retry can never mint a second key.
-- **I2 Find-first reconciliation.** A pending row older than `StaleClaim` (default 10 min) or older than
-  the 23 h replay window is reconciled at Stripe (by `transfer_group` + `metadata[azoa_row]`, PI id, or
-  refund list) **before** any create. A Stripe object found is adopted even past the key window.
-- **I3 One reader.** Every balance (earning, held, releasable, clawed back, reserved debt, nettable debt,
-  affiliate payable) comes from `ICommerceBalanceReader`. An architecture test forbids aggregating
-  `commerce_ledger_event` anywhere else.
-- **I4 Explicit event types.** Credits never reuse a debit type with a flipped sign and always name the
-  row they undo (`credits_event_id`).
-- **I5 Reserved vs nettable debt.** Debt waiting on a Stripe transfer reversal is *reserved*: counted once
-  in `clawedBack`, never nettable while active. Only `nettableDebt` is subtracted from a batch.
-- **I6 Money switches off by default.** Each switch (charge, capture, transfer, refund-API, payout batch,
-  affiliate accrual, owner share) is a separate setting; an absent setting is off; an unset number
-  (rate, window, minimum, reserve) means **no money moves** and the path refuses, never defaults.
-- **I7 Idempotency keys derive from ledger row ids**, never from request bodies or clocks.
-- **I8 No DB transaction spans a Stripe call** (transaction-scope rule 5 in `Providers/Fiat/AGENTS.md`).
-- **I9 Body is never an authority.** Webhook payloads are triggers; every amount is re-read from Stripe.
-- **I10 Lock order** (adapted from Aevani): `commerce_order` -> `commerce_earning` -> `affiliate_commission`
-  -> `payee_account`. Implemented as version CAS on those rows in that order; no path reaches upward.
+All in the neutral namespace (§3.2), commerce-only callers; unit-rail behaviour stays byte-identical.
 
-## 5. Payment model and charge-type decision
+| Endpoint / parameter | Used by |
+|---|---|
+| Transfer create with caller-supplied `transfer_group`, free-form `metadata[...]`, optional `source_transaction` | payout instructions (§9.8) |
+| Transfer list by `transfer_group` with metadata match | find-first (I2) |
+| Checkout Session create with `payment_intent_data[transfer_group]`, `automatic_tax`, `expires_at` | orders (§5) |
+| PaymentIntent create (`capture_method=manual`), confirm data for 3DS, capture (`amount_to_capture`), cancel; Tax Calculation hook on capture | auctions (§12) |
+| `GET /v1/balance` reading `available[].source_types.card` and `connect_reserved` | float reservation (§9.8) |
+| `GET /v1/events` (platform) and per-connected-account listing with `Stripe-Account` | events reconciler (§8.5) |
+| Refund create with `metadata[azoa_refund]`; refund retrieve (`pending`/`failed`) | §9.3 |
+| Account create (controller properties), Account Link create, account retrieve (capabilities, requirements) | payee onboarding (§7.3) |
 
-**Decision: separate charges and transfers (SC&T) on the tenant's own Stripe account for every split
-case.** Payments are charged on the tenant platform account (tenant = MoR); sellers, artists, owners and
-affiliates are Express/Custom connected accounts **of the tenant's platform**; AZOA creates transfers
-later from ledger instructions.
+### 3.2 Neutral Stripe namespace
 
-Why, against Stripe's actual semantics ([Connect charge types](https://docs.stripe.com/connect/charges),
-[SC&T](https://docs.stripe.com/connect/separate-charges-and-transfers),
-[create transfer](https://docs.stripe.com/api/transfers/create)):
+The shared Stripe HTTP adapter, `StripeCredentials`, the refund/transfer/reversal adapters and
+`FiatHostedCreation` (renamed `StripeCreationFence`) move to `Providers/Stripe/**`. Both rails depend on
+it; the §15 architecture test asserts commerce references only `Providers/Stripe/**` and never
+`Providers/Fiat/**` or `Services/Fiat/**`, and the unit rail never references `Services/Commerce/**`. The
+move is a pure rename for the unit rail (its tests are the regression proof).
 
-| Option | Semantics | Fit |
-|---|---|---|
-| Direct charge on the seller's connected account | Seller's account is the MoR; fees/refunds/disputes land on the seller | Contradicts O2 (tenant is MoR) and "store carries tax refunds". Rejected. |
-| Destination charge (`transfer_data.destination`, `application_fee_amount`) | One destination per charge; funds move to it as part of the charge | Cannot split one order across several sellers + an affiliate; cannot hold 14 days after delivery; cannot net debt into a later batch. Rejected. |
-| **SC&T** | Charge on the platform; any number of transfers later, linked by `transfer_group`; `source_transaction` ties a transfer to one charge's funds | Multi-seller, delayed release, batch netting, affiliate payouts and clawback all fit. **Chosen.** |
+### 3.3 Prerequisites from `feat/commerce-groundwork` (not re-planned here)
+
+A separate branch is building, and this track depends on: (a) the **fake Stripe fixture** (HTTP fake behind
+`ApiBaseUrl` honouring idempotency keys, list filters and crash injection); (b) a **single tenant-authority
+resolver**; (c) the **write-conflict retry helper** (I11), applied to `SurrealNativePreparationStore`; (d)
+**value-pattern redaction** (`rk_`, `sk_`, `whsec_`, `pi_..._secret_`) in `RedactionFilter` and the
+exception sink. Phase 0a cannot start its flow tests until (a), (c) and (d) merge. This track adds commerce
+scenarios to the fixture (holds, balance source types, events listing) but not the fixture itself.
+
+## 4. Invariants (requirements, not suggestions)
+
+- **I1 Claim before send, token-bound key.** A durable `pending` claim row exists, committed, before any
+  Stripe create. The idempotency key is `azoa-cx-<kind>-<rowId>-<creationToken>` exactly as the creation
+  fence (`Providers/Fiat/AGENTS.md` step 4). Why the token: a claim that Stripe refused is re-opened as a
+  **new incarnation with a new token**, so it never replays a key Stripe already rejected (AGENTS.md:63);
+  a crash retry of the same incarnation replays the same key. The token is a property of the row, never of
+  the request.
+- **I2 Find-first reconciliation.** A pending row older than `StaleClaim` (default 10 min) or the 23 h
+  replay window is reconciled at Stripe (by `transfer_group` + `metadata[azoa_row]`, PI id, or refund list)
+  **before** any create. A Stripe object found is adopted even past the key window.
+- **I3 One reader.** Every balance comes from `ICommerceBalanceReader`, filtered by `(tenant_id,
+  environment)`. An architecture test forbids aggregating `commerce_ledger_event` anywhere else.
+- **I4 Explicit event types.** Credits never reuse a debit type with a flipped sign and always name the row
+  they undo (`credits_event_id`).
+- **I5 Reserved vs nettable debt.** Debt under a live `debt_reservation` (§9.7) is never nettable. Only
+  `nettableDebt` is subtracted from a batch.
+- **I6 Money switches off by default.** Absent setting = off; unset number = the path refuses.
+- **I7 Idempotency keys derive from ledger row ids and their creation token**, never from bodies or clocks.
+- **I8 No DB transaction spans a Stripe call.** Exclusion across a Stripe call is by claim rows (§9.7), not
+  held locks.
+- **I9 Body is never an authority.** Webhook payloads are triggers; every amount, status and account is
+  re-read from Stripe. Architecture test: no handler reads amount, status or account from
+  `event.data.object`.
+- **I10 Lock order** `commerce_order` -> `commerce_earning` -> `affiliate_commission` -> `payee_account`,
+  as version CAS in that order; no path reaches upward.
+- **I11 Write conflict = re-read and bounded retry.** Every claim/CAS write classifies a SurrealDB
+  transaction write conflict through the shared helper (§3.3c): re-read, re-decide, retry up to N (default
+  5, jittered), then a typed `busy` refusal. A unique violation remains "someone else won; adopt". Every
+  concurrency flow test must provoke a **real write conflict** (two writers on one record in overlapping
+  transactions), not only a unique violation.
+- **I12 Environment partition.** Every money row carries `environment` (`test|live`); every query, the
+  reader, batch build and webhook dispatch filter by it. A test-mode event can never create or move a live row.
+- **I13 Tamper evidence, not role enforcement.** The runtime role is `EDITOR`; append-only and immutable
+  are code conventions. `commerce_ledger_event` (per payee) and `commerce_policy` (per tenant) carry
+  `prev_hash` + `hash`; a reconciler recomputes chains and, on mismatch, freezes batch build for that
+  tenant and alerts.
+- **I14 Tenant scope on every read.** Every repository method takes `tenantId` and puts it in the `WHERE`;
+  record ids for orders, refunds, batches and lots are random; architecture test forbids commerce queries by
+  record id alone. Unknown and disabled ids both 404.
+
+## 5. Payment model and charge type
+
+**Separate charges and transfers (SC&T) on the tenant's own Stripe account for every split case.** Payees
+are connected accounts **of the tenant's platform**, created with **controller properties**, not the legacy
+Express/Custom types: `controller.losses.payments = application` (the tenant bears negative balances, which
+Stripe requires for SC&T), Stripe-hosted onboarding and dashboard (`controller.stripe_dashboard.type =
+express`), `requirement_collection = stripe`. Accounts v1 API (Accounts v2 cannot be used with OAuth, which
+is the fallback in GC0; v2's thin events are therefore not needed).
+
+| Option | Fit |
+|---|---|
+| Direct charge on the seller's account | Seller would be MoR; contradicts O2. Rejected. |
+| Destination charge | One destination per charge; cannot split across sellers + affiliate or hold after delivery. Rejected. |
+| **SC&T** | Multi-seller, delayed release, batch netting, affiliates, clawback. **Chosen.** |
 
 Per case:
-- **Aevani goods order:** hosted Checkout Session (`mode=payment`, automatic capture) on the tenant
-  account, `payment_intent_data.transfer_group = cx-order-<orderId>`. Payouts are **batched per payee**
-  across many orders, so batch transfers do **not** use `source_transaction` (one transfer spans many
-  charges) and draw from the tenant's available balance -> the float check (§8.5) is mandatory, and the
-  tenant platform account's automatic payout schedule must leave the float (Stripe warns automatic
-  payouts can empty the balance transfers rely on; tenant onboarding checklist item).
-- **Glitxz auction:** PaymentIntent with `capture_method=manual` on the tenant account per leading bid
-  ([place a hold](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)); capture the
-  winner's hold; artist/owner transfers later via SC&T. Matches the live Glitxz design, so migration is
-  adoption, not re-platforming.
-- **Glitxz print-on-demand:** same as an Aevani order (artist = seller; owners via the owner-share split).
-- **Glitxz memberships:** Stripe Billing subscription on the tenant account, no split, no connected
-  account. AZOA records the subscription and invoice events for entitlement only (Phase 8).
+- **Goods order (Aevani, Glitxz POD):** hosted Checkout Session (`mode=payment`, automatic capture,
+  `automatic_tax[enabled]=true` with `liability[type]=self`), `payment_intent_data.transfer_group =
+  cx-order-<orderId>`. Batch transfers span many charges, so they do not use `source_transaction` and draw
+  from the card-source available balance -> float reservation (§9.8). The tenant's own automatic payout
+  schedule must leave the float; the onboarding checklist recommends a manual or delayed schedule.
+- **Auction (Glitxz):** manual-capture PaymentIntent per leading bid (§12.2).
+- **Memberships:** follow-on track (§18).
 
-Hold validity: card authorisations are typically valid ~7 days online (Visa customer-initiated 7 days,
-Visa merchant-initiated ~5 days; [capture later](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method));
-the authority is the charge's `capture_before` field. Extended authorisation (up to 30 days) is
-MCC-dependent ([extended authorization](https://docs.stripe.com/payments/extended-authorization)). See §10.3.
+Hold validity (Stripe docs, checked 2026-11-28): card-not-present Visa 7 days customer-initiated, **4 days
+18 hours merchant-initiated**; Mastercard, Amex, Discover 7 days. Stripe and the networks classify CIT/MIT
+from signals, not API parameters, so the design assumes the **4d18h** worst case. The PaymentIntent's
+`capture_before` is the **only** authority. Extended authorisation (30 days) requires IC+ pricing, is
+CIT-only and network-limited; **not used in v1**. Overcapture and incremental authorisation also need IC+
+and are **not used**: holds are sized so capture never exceeds them (§12.2).
 
 ## 6. Tenant policy: configuration and versioning
 
-`commerce_policy` (SurrealDB, SCHEMAFULL) — **immutable rows**; unique index `(tenant_id, version)`.
-A change writes a new version; `commerce_tenant.active_policy_version` points at it (CAS). Every order pins
-`policy_version` + `policy_hash` (SHA-256 of the canonical JSON) at creation, and every computed split is
-frozen into `commerce_allocation` rows at payment time, so **a policy change never rewrites past orders**;
-refunds/disputes of an old order use its pinned version.
-
-Policy fields (Aevani values shown; every unset value disables the dependent money path per I6):
+`commerce_policy` — immutable by convention + hash chain (I13); unique `(tenant_id, version)`. A change
+writes a new version; `commerce_tenant.active_policy_version` points at it (CAS). Every order pins
+`policy_version` + `policy_hash`; splits are frozen into `commerce_allocation` at payment, so a policy change
+never rewrites past orders.
 
 | Field | Aevani | Notes |
 |---|---|---|
-| `platform_fee_bps` + `platform_fee_base` | 800, `item_price` | fee on item price only |
-| `shipping_to` | `seller_full` | shipping passes to the seller who ships |
-| `shipping_refund_recovery` | `from_receiving_seller` | refunded shipping is clawed from that seller |
-| `tax_in_seller_balance` | `false` (fixed) | tax never enters any payee balance; tax refunds carried by the tenant |
-| `hold_after_delivery_days` | 14 | earning releasable at delivered_at + 14 d |
-| `auto_deliver_after_shipment_days` | 14 | shipped -> delivered if no carrier confirmation |
-| `affiliate.rate_bps`, `affiliate.base` | 250, `item_price` | |
-| `affiliate.attribution_days` | 60 | unset = no attribution |
-| `affiliate.exclude_self_purchase`, `exclude_own_products` | true, true | |
-| `affiliate.restore_on_dispute_won` | true | needs `commission_restored` credit event (Aevani lacked it) |
+| `platform_fee_bps` + `platform_fee_base` | 800, `item_price` | |
+| `shipping_to` / `shipping_refund_recovery` | `seller_full` / `from_receiving_seller` | |
+| `tax_in_seller_balance` | `false` (fixed) | |
+| `hold_after_delivery_days` / `auto_deliver_after_shipment_days` | 14 / 14 | |
+| `affiliate.rate_bps`, `base`, `attribution_days` | 250, `item_price`, 60 | |
+| `affiliate.exclude_self_purchase`, `exclude_own_products`, `restore_on_dispute_won` | true, true, true | |
 | `clawback_after_payout` | `net_later_batches` | never invoiced |
-| `payout.affiliate_minimum_minor` | 5000 (USD) | |
-| `payout.approval_threshold_minor` | 0 | every batch needs approval |
-| `payout.step_up_required` | true | `IStepUpGuard` (§8.5) |
-| `payout.float_reserve_minor` | unset until the owner sets it | unset = no batch sends |
+| `dispute_fee_bearer` | `tenant_except_non_delivery_loss` (O10) | countered fee: tenant (§9.4) |
+| `debt_writeoff_after_days` | 180 | values >180 do not delay Stripe's own collection |
+| `payout.affiliate_minimum_minor` | 5000 | |
+| `payout.approval_threshold_minor` / `step_up_required` | 0 / true | every batch needs approval (stated default for all tenants) |
+| `payout.float_reserve_minor` | unset until owner sets it | unset = no batch sends |
+| `payee.cooling_off_hours` | 72 | new payee / changed external account not payable before it |
+| `order.min_amount_minor`, `order.max_amount_minor`, `refund.max_amount_minor` | 500, 500000, = order | min slows card testing |
+| `fulfilment.tracking_required_above_minor_for_new_sellers` | 10000 | "new" = fewer than N delivered orders |
 | `identity.affiliate` / `identity.seller` | `kyc_at_first_payout` / `kyb_at_approval` | |
 
-Policy write route is tenant-admin only, audited, and itself a security-reviewed path.
+Trust-tier ceilings (§7.2) bound several of these; a policy value above the tenant's tier ceiling is
+refused at activation. Policy activation is an `owner` step-up action (§10.3).
 
-## 6a. N tenants, onboarded self-serve
+## 7. Tenants
 
-Aevani and Glitxz are the first two tenants, not a fixed pair. Everything per tenant is **data, not
-deployment**: a commerce tenant is a `commerce_tenant` row created by a self-serve onboarding flow that
-requires the tenant's KYB to be approved (Identomat) first. Credentials (§7), webhook endpoints (§7),
-policy (§6), partner hosts (§9), money switches and launch-gate evidence (§13) are all rows keyed by
-`tenant_id`. **No per-tenant env variable, appsettings key or deploy** exists anywhere in this design; node
-config holds only node-wide limits (e.g. max tenants, the global commerce kill switch). Product-specific
-behaviour (auctions, POD, memberships) is enabled per tenant by `commerce_tenant.capabilities`, not by
-product name, so a new OverseasGenAI client tenant can switch on any subset. Gate state is per tenant
-(`commerce_tenant_gate` rows GC1-GC5 with evidence + who recorded it); one tenant going live never moves
-another. The architecture test also forbids tenant ids or product names as literals in `Services/Commerce`.
+### 7.1 Tenants are data
 
-## 7. Per-tenant Stripe credentials and webhook routing
+A commerce tenant is a `commerce_tenant` row. **Phase 0a:** created by a node-operator route for one tenant
+(Aevani). **Phase 0b:** self-serve after KYB approval (O7). Credentials, endpoints, policy, partner hosts,
+switches and gate evidence are rows keyed by `tenant_id`; no per-tenant env variable or deploy. Behaviour
+is switched by `commerce_tenant.capabilities` (`goods`, `auctions`, ...), never by product name (there is no
+`product` field). Architecture test forbids tenant ids and product names as literals in `Services/Commerce`.
 
-**Storage.** `commerce_stripe_credential` (SCHEMAFULL): `tenant_id`, `environment` (`test|live`),
-`revision`, `restricted_key_ciphertext`, `key_fingerprint` (last 4 + SHA-256 prefix), `stripe_account_id`
-(read back from `GET /v1/account` at registration and pinned), `status` (`active|retiring|revoked`),
-`created_at`, `retire_after`. Unique `(tenant_id, environment, revision)`; at most two non-revoked
-revisions per `(tenant_id, environment)`. Ciphertext via a `StripeCredentialProtector` built exactly like
-`WebhookSecretProtector` (envelope bound to purpose `azoa:commerce:stripe-rk:1`, tenant, revision) so a
-ciphertext copied to another tenant row fails to decrypt.
+### 7.2 Trust tier (node-set, tenant cannot raise)
 
-**Restricted key scope** ([API keys](https://docs.stripe.com/keys)): write on Checkout Sessions,
-PaymentIntents, Refunds, Transfers, Transfer Reversals, Accounts/Account Links (connected), Disputes
-(evidence); read on Balance, Charges, Events, Payouts. No Billing write until Phase 8. Registration
-validates the key by calling read-only endpoints and refuses a `sk_` full secret key.
+`commerce_tenant_trust` (written only by the node operator): tier (`new|established|trusted`) with ceilings
+on daily charge volume, daily payout volume, new payees per day, a per-tenant transfer velocity ceiling,
+`min_days_before_first_payout` (new: 7), "no same-day pay-in-to-payout", and Checkout rate limits per buyer
+and per IP. The ceilings live outside tenant policy so a compromised tenant admin, delegate or AZOA policy
+path cannot raise them. Promotion is an operator action with evidence.
 
-**Rotation.** Register revision N+1 -> verify -> mark N `retiring` with `retire_after` -> resolver prefers
-the newest `active` -> after the window N is `revoked` and its ciphertext wiped. In-flight claims keep
-working because idempotency keys do not depend on the API key (Stripe keys are scoped per account).
+### 7.3 Payees
 
-**Never logged.** The resolver returns a `TenantStripeCredentials` whose `ToString()` is redacted; a test
-drives every commerce path with a sentinel key and asserts the sentinel never reaches logs, problem
-details, audit rows or exceptions.
+A payee is eligible to receive a transfer only when all hold: identity (KYB/KYC) approved; AML
+`Effective == NO_HIT`; the connected account's `transfers` capability `active` and payouts not disabled
+(re-read from Stripe at batch build); past `cooling_off_hours` since creation **and** since the last
+external-account change; not suspended or on hold. `account.external_account.created/updated` and
+`account.updated` events put the payee on hold for the cooling-off period and notify payee and tenant.
+**Account Links** (onboarding and `account_update`) are delivered only to the payee's verified session or
+email, never returned to an admin or delegate.
 
-**Webhooks** ([webhooks](https://docs.stripe.com/webhooks), [Connect webhooks](https://docs.stripe.com/connect/webhooks)).
-Each tenant gets two endpoints on its own Stripe account: account events and Connect (connected-account)
-events, both at `POST /api/commerce/webhooks/stripe/{endpointId}`. `endpointId` is an opaque id mapping to
-one `commerce_webhook_endpoint` row (`tenant_id`, `environment`, `kind`, signing-secret ciphertext,
-previous secret + expiry during Stripe's secret roll). Routing rules:
-1. Unknown `endpointId` -> 404; known but secret unconfigured -> 500 (keep Stripe retrying, as
-   `StripeWebhookController.cs:68-77` does).
-2. Verify the signature with **that endpoint's** secret only — never iterate all tenants' secrets.
-3. `livemode` must equal the endpoint's environment; `event.account` (Connect) must be a payee account
-   registered under the same tenant; otherwise record `rejected_cross_tenant` and 2xx (do not retry).
-4. Inbox row `commerce_webhook_event` unique on `(tenant_id, stripe_event_id)`; duplicate = 2xx no-op.
-5. **Ordering is never assumed.** Handlers re-fetch the object (PI, charge, refund, dispute, transfer,
-   payout) with the tenant key and act on its current state; state transitions are monotone CAS so a late
-   older event is a no-op.
-6. **Replay.** Operator route `POST /api/admin/commerce/webhook-events/{id}/replay` re-dispatches a stored
-   event; a reconciler also lists `GET /v1/events` since the last cursor per tenant to catch missed
-   deliveries (find-first, never create from an event).
+### 7.4 Circuit breaker
 
-The unit-rail endpoint `/api/fiat/webhook/stripe` and its node-wide secret are untouched.
+`commerce_tenant.circuit` (`closed|open|half_open`, reason, since). Opens on: Stripe 401/403 with the money
+key, `account.application.deauthorized`, the tenant platform account restricted (`account.updated`
+requirements past due / charges disabled), or the idle-key limitation (§8.2). While open, workers skip the
+tenant (no retry storm), webhooks are still stored but not dispatched (2xx), and the tenant admin and node
+operator are alerted. A payee-level equivalent: a restricted payee account fails its instruction, the
+amount returns to payable (the `transferred` event is never written), and the payee goes on hold.
 
-## 8. Data model (SurrealDB tables, SCHEMAFULL, all amounts `long` minor units + `currency`, USD only per D13/D15)
+### 7.5 Offboarding
+
+Switches off -> cancel open holds and unsent batches -> drain or fail in-flight instructions via find-first
+-> revoke credentials and wipe ciphertext -> tenant deletes its webhook endpoints in the Dashboard (AZOA
+records confirmation) -> ledger retained read-only with chains intact.
+
+## 8. Credentials and webhooks
+
+### 8.1 Key hierarchy (`CommerceSecretProtector`)
+
+Not `WalletEncryptionKey`. Envelope encryption: each secret row gets a fresh 256-bit data key (AES-GCM);
+the data key is wrapped by a **commerce key-encryption key (KEK)** identified by `kek_id` + version stored on
+the row. Associated data = `tenant_id|environment|revision|purpose` (purposes `stripe-rk-onboarding`,
+`stripe-rk-money`, `whsec`), so a ciphertext moved to another row or purpose fails authentication.
+
+What "KMS" means on Railway, honestly: Railway has no KMS. Options: (1) a cloud KMS (AWS KMS / GCP KMS)
+called over the network to wrap/unwrap data keys — key never leaves the KMS, costs a cloud account, IAM
+credential and a network dependency on every resolve; (2) HashiCorp Vault transit — same property, plus a
+service to run; (3) a **dedicated, versioned KEK in a Railway sealed variable** (`Commerce__Kek__v1`,
+`Commerce__Kek__Active=v1`), distinct from every other secret. **Chosen: (3) for v1**, behind an `IKeyWrapper`
+seam so (1) can replace it under D27/D36 without data migration (re-wrap only). It keeps the key out of the
+database and out of the wallet key's blast radius (DB dump + `WalletEncryptionKey` no longer yields Stripe
+keys). It does **not** protect against a full compromise of the API process or Railway project; that is a
+stated residual risk, and the trigger for option (1) is the first tenant past the `established` tier.
+
+Only the in-process resolver decrypts; no reveal route, no admin route. KEK rotation: add v2, re-wrap data
+keys in a worker, retire v1. Tests: wallet key cannot decrypt a commerce row and vice versa; a row copied to
+another tenant fails; after KEK rotation existing credentials still resolve and pay.
+
+### 8.2 Restricted keys
+
+**Two keys per tenant per environment** (tenant creates them in its Dashboard and pastes them; Stripe shows
+a restricted key only once):
+- **Onboarding key:** Accounts write, Account Links write; read Accounts.
+- **Money key:** Checkout Sessions, PaymentIntents, Refunds, Transfers, Transfer Reversals write; Disputes
+  write (evidence; file-upload permission name unverified — Phase 2 checks it); read Balance, Charges,
+  Events, Payouts, Tax Calculations.
+- Neither key has `webhook_write` (Stripe treats it as administrative); no Billing write.
+- The documented minimum if a tenant refuses two keys: one key, with the onboarding permissions disabled
+  after payees are onboarded, recorded as a GC1 exception.
+- **Never tag the key as an autonomous agent key** (Stripe would put payouts/refunds under approval rules).
+
+Registration: refuse `sk_`; key prefix must match `environment` (`rk_test_`/`rk_live_`) at registration and
+on every resolve; call `GET /v1/account`, pin `stripe_account_id`; **global unique `(environment,
+stripe_account_id)` over non-revoked credentials** (one Stripe account, one tenant); node operator compares
+the account business profile with the approved KYB entity before GC1. Every Stripe response's account is
+checked against the pin, failing closed. The resolver takes `(tenantId, environment)` from the command's
+durable row, never ambient state; no client caching across tenants.
+
+Rotation: register revision N+1 -> verify -> **refuse unless its account equals the pinned account** -> N
+`retiring` -> after the window `revoked`, ciphertext wiped. In-flight claims are unaffected (keys are
+per account, not per API key).
+
+Idle limitation: Stripe may limit a key unused for transfers/payouts for 180 days. A health check
+(`GET /v1/balance` plus a capability probe) runs daily; failure opens the circuit (§7.4) and tells the
+tenant to restore access in the Dashboard.
+
+### 8.3 Redaction and leak sentinel
+
+`TenantStripeCredentials.ToString()` is redacted; HTTP-client request logging is banned on the Stripe named
+client (architecture test); value-pattern redaction (§3.3d) covers `rk_`, `sk_`, `whsec_` and PaymentIntent
+`client_secret`. Sentinel test: run the Phase 0a slice with `rk_test_SENTINEL…`, inject a Surreal failure
+during registration and a Stripe 401, then grep every sink (structured logs, `logs/exceptions/*.jsonl`,
+problem details, spans, inbox `raw_body`, audit rows): zero hits.
+
+### 8.4 Webhook endpoints
+
+The tenant creates endpoints **in its Dashboard** and pastes the signing secret (no `webhook_write`). Two per
+tenant per environment: account events and Connect events, both at `POST
+/api/commerce/webhooks/stripe/{endpointId}` (`endpointId` random; constant-time lookup). Stripe allows at
+most **16 endpoints per account**; the tenant's own and Glitxz's legacy endpoints count. Secret rotation is
+create-new / delete-old (Dashboard "roll" also works and yields two `v1` signatures for up to 7 days); the
+endpoint row holds current + previous secret with an expiry.
+
+### 8.5 Webhook routing
+
+1. Unknown or disabled `endpointId` -> 404. Known, secret unconfigured -> 500.
+2. Verify with **that endpoint's** secret only.
+3. **Wrong mode:** a live endpoint also receives test events. `livemode` != endpoint environment -> store
+   as `ignored_wrong_mode`, 2xx, **no alarm**.
+4. `event.account` (Connect) must be a payee of the same tenant **and** the re-fetched object's owning
+   account must match the pin; else `rejected_cross_tenant`, 2xx, alert.
+5. Inbox unique `(tenant_id, environment, stripe_event_id)`; duplicate = 2xx no-op. Rate limit partitioned
+   by `endpointId`.
+6. Ordering never assumed: re-fetch with the money key; monotone CAS transitions.
+7. Inquiries: `charge.dispute.created` with a `warning_*` status does not reverse earnings (§9.4).
+8. **Reconciler:** lists `GET /v1/events` since the per-tenant cursor **and** per connected account with
+   `Stripe-Account` (platform listing excludes connected-account events). Events are retrievable for 30
+   days: a cursor older than 25 days triggers a full find-first sweep over open claims instead of events.
+   Never creates from an event.
+9. Operator replay route re-dispatches a stored event.
+
+The unit-rail endpoint `/api/fiat/webhook/stripe` is untouched.
+
+## 9. Data model
+
+SurrealDB SCHEMAFULL. Every money row has `tenant_id`, `environment`, `*_minor` as `int` with `ASSERT $value
+>= 0` (or `> 0` where zero is meaningless) and an upper bound, `currency` with `ASSERT $value = 'USD'`.
+Server arithmetic is `checked`.
 
 | Table | Key fields | Uniqueness / guarantee |
 |---|---|---|
-| `commerce_tenant` | tenant_id, product (`aevani|glitxz`), active_policy_version, money switches snapshot | unique tenant_id |
-| `commerce_policy` | tenant_id, version, json, hash | unique (tenant_id, version); immutable (no UPDATE permission) |
-| `commerce_payee` | tenant_id, kind (`seller|artist|owner|affiliate`), subject_user_id, stripe_account_id, identity_status | unique (tenant_id, kind, subject_user_id); unique (tenant_id, stripe_account_id) |
-| `commerce_order` | tenant_id, buyer_user_id, request_key, policy_version, policy_hash, status (`draft|awaiting_payment|paid|partially_refunded|refunded|disputed|closed`), currency, totals | unique (tenant_id, request_key) |
-| `commerce_order_line` | order_id, kind (`item|shipping|tax|discount`), payee_id, product_ref, qty, unit_minor, amount_minor, fulfillment (`pending|shipped|delivered`), shipped_at, delivered_at | unique (order_id, line_no) |
-| `commerce_payment` | order_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_charge_id, amount_minor, status, creation fence fields | unique order_id (one live payment per order); unique (tenant_id, stripe_payment_intent_id) |
-| `commerce_allocation` | order_id, line_id, party (`payee|platform|affiliate|tax`), payee_id, amount_minor | unique (line_id, party, payee_id); written once at `paid`; sum == charge amount (asserted) |
-| `commerce_earning` | tenant_id, payee_id, order_id, line_id (or `shipping`), net_minor, release_at, status | unique (line_id, payee_id) |
-| `commerce_ledger_event` | earning_id or payee_id, event_type, amount_minor, reason, reference, credits_event_id | unique (earning_id, event_type, reference); append-only |
-| `affiliate_commission` | tenant_id, affiliate_payee_id, order_id, attribution_id, rate_bps, base_minor, amount_minor, policy_version | unique (order_id) (one affiliate per order) |
-| `affiliate_attribution` | tenant_id, affiliate_id, link_id, client_hash, expires_at | HMAC-derived ids only, no raw IP/UA (Aevani rule) |
-| `commerce_refund` | order_id, request_key, stripe_refund_id, amount_minor, kind (`full|partial`), allocation_status (`auto|needs_allocation|allocated`) | unique (order_id, request_key); unique (tenant_id, stripe_refund_id) |
-| `commerce_refund_allocation` | refund_id, line_id, amount_minor | unique (refund_id, line_id); sum == refund amount |
-| `commerce_dispute` | order_id, stripe_dispute_id, status, amount_minor, fee_minor, outcome | unique (tenant_id, stripe_dispute_id) |
-| `payout_batch` | tenant_id, kind (`seller|affiliate`), status (`draft|awaiting_approval|approved|sending|sent|partially_failed|cancelled`), total_minor, approved_by, step_up_ref, float_snapshot | unique (tenant_id, kind, period_key) |
-| `payout_instruction` | batch_id, payee_id, gross_minor, netted_debt_minor, net_minor, stripe_transfer_id, status (`pending|sending|sent|failed|reconciled`) | unique (batch_id, payee_id); unique stripe_transfer_id; idempotency key `azoa-cx-po-<instructionId>` |
-| `payee_account_lock` | payee_id, version | the I10 last lock; payout claim and debt settlement CAS here |
-| `notary_ownership_record` | tenant_id, work_id, seq, owners[{subject, bps}], prev_hash, hash, signature (node identity key), recorded_by | unique (work_id, seq); append-only; bps sum 10000; hash chain |
-| `auction_lot` | tenant_id, work_id, artist_payee_id, reserve_minor, start_at, end_at, soft_close_window, extension, status (`scheduled|open|closing|sold|unsold|capture_failed`), version | unique (tenant_id, work_id, status=open) via guard |
-| `auction_bid` | lot_id, bidder (user or group_id), amount_minor, placed_at, seq | unique (lot_id, seq); monotone amount enforced by lot CAS |
-| `auction_hold` | bid_id, member_user_id, share_minor, stripe_payment_intent_id, capture_before, status (`authorizing|held|released|captured|expired|failed`), origin (`azoa|adopted`) | unique (tenant_id, stripe_payment_intent_id); unique (bid_id, member_user_id) |
-| `auction_group` | lot_id, members[{user, share_bps}], shipping_address_ref, status | unique (lot_id, group_key) |
-| `commerce_stripe_credential`, `commerce_webhook_endpoint`, `commerce_webhook_event` | §7 | §7 |
+| `commerce_tenant` | tenant_id, capabilities, active_policy_version, circuit, switches snapshot | unique tenant_id |
+| `commerce_tenant_trust` | tenant_id, tier, ceilings, set_by (operator) | unique tenant_id |
+| `commerce_tenant_role` | tenant_id, user_id, role (`support` only) | unique (tenant_id, user_id, role) — `owner`/`finance_approver` are **not** commerce rows; they live in identity's `tenant_membership` (§10.1) |
+| `commerce_policy` | tenant_id, version, json, hash, prev_hash | unique (tenant_id, version); hash chain |
+| `commerce_catalog_item` | tenant_id, environment, product_ref, payee_id, unit_minor, tax_code | unique (tenant_id, environment, product_ref) — prices are AZOA rows; AZOA never fetches a tenant URL |
+| `commerce_payee` | tenant_id, environment, kind (`seller|artist|affiliate`), subject_user_id, stripe_account_id, identity_status, status, payable_after | unique (tenant_id, environment, kind, subject_user_id); unique (environment, stripe_account_id) |
+| `commerce_order` | tenant_id, environment, buyer_user_id, request_key, request_hash, policy_version, policy_hash, status, totals | unique (tenant_id, environment, request_key); same key + different `request_hash` refused |
+| `commerce_order_line` | order_id, line_no, kind (`item|shipping|tax|discount`), payee_id, product_ref, qty, unit_minor, amount_minor, fulfilment, carrier_ref, shipped_at, delivered_at, delivered_by (`buyer|carrier|auto`) | unique (order_id, line_no) |
+| `commerce_payment_claim` | order_id, attempt, creation fence fields | unique (order_id, attempt); at most one non-terminal attempt per order (claim slot `order_payment_slot(order_id)`) |
+| `commerce_payment` | order_id, claim_id, stripe_checkout_session_id, stripe_payment_intent_id, stripe_charge_id, amount_minor, captured_minor, refunded_minor, status | unique claim_id; unique (tenant_id, environment, stripe_payment_intent_id) |
+| `commerce_allocation` | order_id, line_id, party (`payee|platform|affiliate|tax|processor_fee|royalty`), payee_id, amount_minor | unique (line_id, party, payee_id); written once at `paid`; sum == captured (asserted) |
+| `commerce_earning` | tenant_id, environment, payee_id, order_id, line_id, net_minor, release_at, status | unique (line_id, payee_id) |
+| `commerce_ledger_event` | tenant_id, environment, scope (`earning|payee`), earning_id?, payee_id, event_type, amount_minor, reference, credits_event_id, acted_by, via_grant_id, prev_hash, hash | earning scope: unique (earning_id, event_type, reference); **payee scope: unique (payee_id, event_type, reference)**; hash chain per payee |
+| `affiliate_commission` | tenant_id, environment, affiliate_payee_id, order_id, attribution_id, rate_bps, base_minor, amount_minor | unique (order_id) |
+| `affiliate_attribution` | tenant_id, affiliate_id, link_id, client_hash, expires_at | HMAC-derived ids only |
+| `commerce_refund` | order_id, request_key, stripe_refund_id, amount_minor, kind, status (`claimed|pending|succeeded|failed|canceled`), allocation_status, acted_by, via_grant_id | unique (order_id, request_key); unique (tenant_id, environment, stripe_refund_id) |
+| `commerce_refund_allocation` | refund_id, line_id, amount_minor | unique (refund_id, line_id); sum == refund |
+| `commerce_dispute` | order_id, stripe_dispute_id, status, is_inquiry, amount_minor, fee_minor, countered_fee_minor, outcome, outcome_seq | unique (tenant_id, environment, stripe_dispute_id) |
+| `debt_reservation` | payee_id, debt_event_ids, stripe_transfer_id, status (`claimed|reversing|settled|failed`), version | unique (payee_id, stripe_transfer_id, attempt); §9.7 |
+| `payout_batch` | tenant_id, environment, kind, status, total_minor | unique (tenant_id, environment, kind, period_key) |
+| `payout_batch_part` | batch_id, part_no, part_count, line_ids, digest (SHA3-256, from the guard), approved_by, step_up_ref, status | unique (batch_id, part_no); ≤ 50 lines and 64 KiB canonical detail |
+| `payout_instruction` | batch_id, payee_id, stripe_destination, gross_minor, netted_debt_minor, net_minor, stripe_transfer_id, status (`pending|sending|sent|failed|reconciled`) | unique (batch_id, payee_id); unique stripe_transfer_id |
+| `payee_account_lock` | payee_id, version | last lock in I10 |
+| `tenant_send_slot` | tenant_id, environment, holder_batch_id, reserved_minor, version | one row per tenant+env; §9.8 |
+| `auction_lot` | tenant_id, environment, work_id, artist_payee_id, reserve_minor, buyer_premium_bps_max, start_at, end_at, hard_end_at, status, version | §12 |
+| `open_lot` | tenant_id, environment, work_id, lot_id | unique (tenant_id, environment, work_id); created at open, deleted at close — replaces the "partial unique via guard" |
+| `auction_bid` | lot_id, bidder_user_id, amount_minor, seq | unique (lot_id, seq) |
+| `auction_hold` | bid_id, stripe_payment_intent_id, authorised_minor, capture_before, card_fingerprint_hash, status (`authorizing|held|release_pending|released|captured|expired|failed|reauth_required`) | unique (tenant_id, environment, stripe_payment_intent_id) |
+| `commerce_stripe_credential` | tenant_id, environment, purpose, revision, ciphertext, kek_id, key_fingerprint, stripe_account_id, status | unique (tenant_id, environment, purpose, revision); unique (environment, stripe_account_id) non-revoked |
+| `commerce_webhook_endpoint`, `commerce_webhook_event` | §8.4-8.5 | §8.5 |
+| `commerce_tenant_gate` | tenant_id, gate (GC0-GC5), evidence, recorded_by | unique (tenant_id, gate) |
 
-### 8.1 Earning ledger events (one reader)
+The party enum and batch shape are declared in full now (`royalty` unused until Phase 7), so later phases
+add rows, not columns. Buyer shipping addresses are **not stored**: AZOA stores the Checkout Session id and
+reads `shipping_details` from Stripe when a seller needs them (minimisation; no PII retention to design).
 
-Carried from Aevani with two additions (`commission_restored`, `shipping_recovered`):
+### 9.1 Ledger events (one reader)
 
-| event_type | sign | meaning |
+| event_type | scope | sign | meaning |
+|---|---|---|---|
+| `accrued` | earning | +net | at `paid` |
+| `held`, `released`, `transferred` | earning | 0 | markers; `transferred` names the instruction |
+| `reversed` | earning | -x | before payout (`refund`/`chargeback`/`shipping_refund`) |
+| `debt` | payee | +x | owed after payout (`refund`/`chargeback`/`dispute_fee`) |
+| `debt_settled`, `debt_written_off` | payee | -x | netted from a batch / moved to tenant loss (names debt rows) |
+| `reversal_credited`, `debt_credited`, `fee_credited` | earning/payee | +x/-x | undo a named row |
+| `commission_*` (`accrued|approved|reversed|restored|paid`) | payee | | `commission_restored` names the reversed row |
+| `shipping_recovered` | earning | -x | |
+
+Reader output per payee: `accrued, held, releasable, transferred, clawedBack, reservedDebt, nettableDebt,
+payable = max(0, releasable - nettableDebt)` (remainder carried). Property invariants: `clawedBack <=
+earning net`; reserved debt counted once; payable never negative; per order, sum of allocations == captured
+minus refunds.
+
+### 9.2 Allocation and rounding
+
+Per order, deterministic **largest-remainder** rounding: compute each party's exact share in rational
+minor units, floor all, distribute the remaining cents one each to the largest fractional remainders (ties
+by `line_no`, then party order), **except** affiliate commission which is always floored and never receives a
+remainder; any residual goes to the `platform` party (the tenant). `processor_fee` is a tenant-borne party
+recorded from the balance transaction's fee at `paid`; refunds do not return it. Property test over random
+small orders: allocation sum == charge, residual only to the tenant, commission never above rate x base.
+
+### 9.3 Refunds
+
+- Created through AZOA (`POST .../orders/{id}/refunds` with line allocation and `request_key`): claim ->
+  key `azoa-cx-rf-<refundId>-<token>` -> find-first by PI refunds with `metadata[azoa_refund]`. Refund <=
+  captured − refunded, enforced by CAS on `commerce_payment.refunded_minor`. No refund route, store credit
+  or manual transfer to a buyer exists (Stripe refunds go to the original method).
+- **Refused while the order is disputed** (Stripe forbids refunds outside the dispute process).
+- Stripe status `pending` (tenant balance short) keeps the refund `pending`; ledger effects apply at
+  `succeeded`; `refund.failed` / `failed` (e.g. `insufficient_funds` after 45 days) marks `failed`, no
+  ledger effect, tenant alerted.
+- Dashboard refunds: single-seller -> proportional; multi-seller partial without metadata ->
+  `needs_allocation` hold incl. shipping and tax lines.
+- Effects: before payout -> `reversed`; after payout -> `debt` (nettable, or reserved under §9.7).
+  Affiliate commission reduced by the refunded item share.
+
+### 9.4 Disputes and fees
+
+- `charge.dispute.created` with `warning_*` status (inquiry): order flagged, **no** earnings reversal, no
+  fee. Reversal is keyed on `charge.dispute.funds_withdrawn` (or a non-warning status on re-fetch).
+- At funds withdrawn: order `disputed` and held; unreleased earnings -> `reversed` (`chargeback`); paid
+  earnings -> `debt`. The **$15 dispute fee goes to the tenant's loss account** at this point.
+- Countering (submitting evidence) incurs Stripe's separate countered fee (disputes after 2025-06-17):
+  **borne by the tenant** (it is the tenant's choice to counter); returned by Stripe on a win ->
+  `fee_credited` to the tenant.
+- `closed` **lost** with reason `product_not_received`: a payee-scope `dispute_fee` debt moves the received
+  fee to the seller(s) of the disputed lines per allocation share (O10). Other lost reasons: tenant keeps it.
+- `closed` **won**: `*_credited` rows naming each clawback row + `commission_restored`. The received fee is
+  not returned by Stripe and stays with whoever bears it.
+- **Lost is not terminal:** a later `won` (re-fetch shows status change) applies credits once
+  (`outcome_seq` monotone), including crediting a seller `dispute_fee` debt.
+- Out-of-order events: re-fetch, apply current state once.
+
+### 9.5 Unrecoverable debt (O8)
+
+Nettable debt older than `debt_writeoff_after_days` with nothing to net -> `debt_written_off` to tenant
+loss; payee suspended. Stripe independently collects a negative connected balance from the platform after
+180 days (`connect_collection_transfer`); under SC&T a failed reversal does not create a negative connected
+balance, so the debt stays in AZOA's ledger.
+
+### 9.6 Fulfilment and release
+
+`shipped` (seller; carrier ref **required** above the new-seller threshold, §6) -> `delivered` **only by
+the buyer route or a carrier confirmation**, or auto at `shipped_at + auto_deliver_after_shipment_days`.
+Sellers, tenant admins and delegates cannot call the delivered route. `release_at = delivered_at +
+hold_after_delivery_days`, and not before the trust tier's first-payout delay.
+
+### 9.7 Debt reservation protocol (replaces Aevani L2)
+
+Aevani held the payout-account row lock across the Stripe reversal call (L2) so a payout run could not net
+the same debt. AZOA forbids locks across Stripe calls (I8), so exclusion is a claim:
+1. **Claim:** CAS on `payee_account_lock` (version) + create `debt_reservation{claimed}` naming the debt
+   rows, in one transaction. Reserved debt leaves `nettableDebt` immediately (I5).
+2. **Call Stripe** outside any transaction: find-first reversal on the transfer, else create with key
+   `azoa-cx-rv-<reservationId>-<token>`. Reversal succeeds only if the connected account's available
+   balance covers it (or connect reserves are enabled); a fully reversed transfer cannot be reversed again.
+3. **Settle:** success -> `debt_settled` + reservation `settled` in one transaction (CAS); failure ->
+   reservation `failed`, debt returns to nettable.
+4. **Batch build and send both re-read reservations** under the payee lock CAS: a payee with a `claimed` or
+   `reversing` reservation is skipped-and-carried at build, and refused at send if one appeared after build.
+5. A stale `claimed` reservation is resolved by find-first (I2), never by timeout alone.
+Flow test: interleave a reversal and a batch send on one payee with a provoked write conflict; debt is
+netted or reversed exactly once.
+
+### 9.8 Payout batches
+
+- **Build** (worker, per tenant+env+kind): reader only; ineligible payees (§7.3) and reserved-debt payees
+  skipped and carried; affiliates under minimum carried. Instructions frozen at `awaiting_approval`, each
+  with `stripe_destination` and `net_minor`.
+- **Approval detail (identity-tenancy.md §13.1, verbatim contract):** commerce submits the **full**
+  canonical batch part as the step-up `action.detail`, shape `{tenant, environment, batchId, policyVersion,
+  lines:[{lineId, payee, destination, net, currency}]}`, `lines` **sorted by `lineId`** (array order is
+  significant). Canonical form is **RFC 8785 JCS** (keys sorted by UTF-16 code units, no whitespace, UTF-8);
+  digest **SHA3-256**, computed by AZOA's step-up service, never supplied by commerce. Numbers are safe
+  integers only (floats rejected); money is integer minor units; any amount that could exceed 2^53−1 is a
+  decimal string; undefined fields omitted, `null` kept.
+- **Parts:** at most **50 lines and 64 KiB** of canonical detail per approval. The builder splits
+  deterministically (lines sorted by `lineId`, chunked in order) into parts `batchId#1/3 ...`, each approved
+  separately; an oversize request is refused by the guard with a typed error, never truncated.
+- **Approve:** a human holding `finance_approver` in `tenant_membership` at decision time (§10.1) pages
+  through the lines on the device and signs; the guard returns the digest, stored on the part.
+- **Send:** (a) claim `tenant_send_slot` by CAS (one sending batch per tenant+env; float serialisation); (b)
+  a part is held until **its own** approval exists; send re-derives the JCS/SHA3-256 digest from exactly the
+  instructions it is about to transfer and refuses on mismatch; re-price is **down only**, and a reduction
+  produces a new part needing approval; (c) float: `available.source_types.card − connect_reserved
+  − batch_total >= float_reserve_minor` via `GET /v1/balance`; (d) per instruction: CAS
+  `payee_account_lock.version` (exclusion), then CAS instruction `pending -> sending`, re-check reservations
+  and eligibility, find-first (`transfer_group=cx-po-<batchId>`, `metadata[azoa_instruction]`), create
+  transfer with `azoa-cx-po-<instructionId>-<token>`; write `transferred` + `debt_settled` + instruction `sent`
+  in one transaction; (e) release the slot. Stripe does not retry failed transfers: a failure marks the
+  instruction `failed`, the amount stays payable, the payee is held if the account is restricted.
+
+### 9.9 Timers: workers, not ActionWorkflow
+
+Release, auto-deliver, auction end, hold expiry and re-authorisation deadlines are indexed due-time scans in
+hosted workers; every transition is a CAS with I11 retry. ActionWorkflow timers stay for Action graphs.
+
+### 9.10 Integrity reconciler
+
+Daily per tenant: recompute ledger and policy hash chains (I13); compare `transferred` events with Stripe
+transfers in each `transfer_group`; compare captured/refunded totals with Stripe. Mismatch freezes batch
+build for that tenant (circuit `open`, reason `integrity`) and alerts the node operator.
+
+## 10. Authority: human roles, step-up, delegation seam
+
+### 10.1 Human roles
+
+Fact (identity-tenancy.md §13): tenant human roles are `owner`, `finance_approver`, `member`, held in
+identity's `tenant_membership`. **`owner` does not imply `finance_approver`**; a one-person tenant holds both
+by explicit assignment. `tenant:provision` API keys (`Helpers/TenantAuthority.cs`) keep provisioning powers
+but **an API key can never satisfy a step-up**, so it cannot perform any action in §10.3. Commerce adds only
+a `support` role (refunds within cap). Tests: the tenant API key calling approve, activate or credential
+change is refused; a human with the required role and step-up succeeds and `acted_by` names the human; an
+`owner` without `finance_approver` cannot approve a batch.
+
+### 10.2 Step-up seam
+
+`ICommerceApproval` wraps `IStepUpGuard` (`Services/StepUp`, branch `feat/oidc-provider`, unmerged). A
+step-up takes `subjectTenant` + `requiredRole`; the signer must be a human holding that role **at decision
+time**. Commerce passes the full canonical action detail (batch part §9.8; policy JSON + hash for
+activation; key fingerprint + account id for credential change); the guard computes and returns the
+SHA3-256 JCS digest, and the executing step re-derives it. **Conformance test:** the shared C#/TS canonical
+test vectors published by the identity session. **Phase 0a** ships `ICommerceApproval` with a test-only
+implementation that applies the same JCS/SHA3-256 canonicalisation (passing the shared vectors) and requires a
+second human principal's confirmation; live switches cannot be turned on while it is registered (startup
+check). Phase 0b swaps in `IStepUpGuard` once merged.
+
+### 10.3 Never-alone actions
+
+Need step-up by a human of the tenant itself holding the required role, whoever initiated (tenant staff or
+delegate):
+
+| Action | `actionKind` | `requiredRole` |
 |---|---|---|
-| `accrued` | +net | earning at `paid` (item net of platform fee, plus shipping if policy says) |
-| `held`, `released`, `transferred` | 0 | lifecycle markers (`released` at release_at; `transferred` names the instruction) |
-| `reversed` | -x | reduction before payout (reason `refund`/`chargeback`/`shipping_refund`) |
-| `debt` | +x/-x | owed by payee after payout: `refund`/`chargeback` (reserved while a transfer reversal is pending), `dispute_fee`, `debt_released`, `debt_restored`, `debt_settled` (-x, netted from a batch) |
-| `reversal_credited` / `debt_credited` / `fee_credited` | +x / -x / -x | undo a named row (dispute won) |
-| affiliate: `commission_accrued`, `commission_approved`, `commission_reversed`, `commission_restored`, `commission_paid` | | `commission_restored` names the `commission_reversed` row it undoes (owner rule: restored if dispute won) |
+| Approve a payout batch part (signs the full canonical detail) | `payout.batch.approve` | `finance_approver` |
+| Change a payee's payout account or mint an Account Link for an existing payee | `commerce.payee_account.change` | `owner` |
+| Register, rotate or revoke Stripe credentials or webhook endpoints | `commerce.stripe_credential.change` | `owner` |
+| Add a payee; change a payee's identity status or an affiliate's attribution link | `commerce.payee.change` | `owner` |
+| Activate a policy version; flip a money switch or launch gate | `commerce.policy.activate` | `owner` |
+| Enable a capability | `commerce.capability.enable` | `owner` |
+| Register or change partner hosts / return URLs | `commerce.partner_host.change` | `owner` |
+| Change a delegation grant or a delegate's refund cap | `commerce.refund_cap.change` | `owner` |
+| Refund above the cap, or any refund when the cap is unset | `commerce.refund.over_cap` | `owner` |
 
-`ICommerceBalanceReader` returns per payee: `accrued, held, releasable, transferred, clawedBack,
-reservedDebt, nettableDebt, payable = releasable - nettableDebt` (floored at 0, remainder carried).
-Property invariants (tested): `clawedBack <= earning net`; reserved debt counted once; never negative
-payable; sum over all parties of allocations == captured charge minus refunds, with tenant absorbing tax
-and unrecovered amounts.
+`delegation.grant.change` (issuing, widening or re-capping a grant) is **never delegatable**: only the
+tenant's own principal can do it.
 
-### 8.2 Refunds (incl. multi-seller partial)
+### 10.4 Delegate limits (seam in 0a, enforced in 0b)
 
-- Refunds are created **through AZOA** (`POST /api/commerce/orders/{id}/refunds` with line allocation
-  and `request_key`), so AZOA knows lines at creation; claim row -> key `azoa-cx-rf-<refundId>` ->
-  find-first by listing PI refunds with `metadata[azoa_refund]`.
-- Refunds made in the Stripe Dashboard arrive as `charge.refunded`/`refund.created`; single-seller orders
-  allocate proportionally (items, then shipping, tax per policy); **multi-seller partial refunds without
-  AZOA metadata become `needs_allocation`** and put an order hold that blocks release, transfers and
-  commission approval until a tenant admin allocates (Aevani PR #57 rule), now **including shipping and
-  tax lines** (closes Aevani's open gap: shipping allocates to the seller who received it; tax allocates to
-  the tenant).
-- Effects: before payout -> `reversed`; after payout -> `debt` (reserved if AZOA tries a transfer
-  reversal first, else nettable per `clawback_after_payout = net_later_batches`). Affiliate commission is
-  reduced by the item-share refunded (`commission_reversed`).
+- Grant tenant must equal route tenant and the loaded resource's `tenant_id`; re-checked in the service
+  layer.
+- Every draft or job records `via_grant_id`; execution re-checks the grant; revocation cancels pending
+  drafts; system workers never inherit delegate authority.
+- O14 refund cap is **cumulative per grant per rolling window (policy, default 7 days) and per order**; a
+  delegate may not refund alone an order whose earnings are already `transferred`; refunds where buyer,
+  seller or affiliate are linked to the delegate's principals are flagged.
+- **AI-agent principals** get their own grant class: read + draft only; no refund-alone, no fulfilment marks.
+  Approval screens show the structured diff, never agent-written text.
+- Delegates see identity **status** only, never KYB documents or owner PII.
 
-### 8.3 Disputes
+## 11. Public API and SDK
 
-`charge.dispute.created` -> order `disputed`, hold the order; earnings not yet released -> `reversed`
-(reason `chargeback`); already paid -> `debt`; dispute fee -> `dispute_fee` debt on the seller(s) per
-allocation share per policy `dispute_fee_bearer = tenant_except_non_delivery_loss` (O10): the tenant carries
-the fee, except a dispute **lost** with reason `product_not_received` puts a `dispute_fee` debt on the
-seller(s) of the disputed lines.
-`charge.dispute.closed` won -> `*_credited` rows naming each clawback row + `commission_restored`;
-lost -> hold lifted, debts stand. Out-of-order (`closed` before `created`) is handled by re-fetching the
-dispute and applying the terminal state once.
+Hosted Stripe Checkout (SAQ A). Holds return a PaymentIntent `client_secret` for 3DS, which needs Stripe.js
+on the partner host (SAQ A-EP-adjacent for that host; stated as a partner-host constraint); the
+`client_secret` is never logged. AZOA never receives card numbers.
 
-### 8.3a Unrecoverable debt (O8)
+Acting principal and tenant are separate inputs, authorised as a pair through `ICommerceActingAuthority`;
+every ledger-affecting command writes `acted_by`, `acting_for_tenant_id`, `via_grant_id`, `request_key`.
 
-Nettable debt older than `debt_writeoff_after_days` (policy; default 180) with no payable balance to net
-is written off: a `debt_written_off` event (-x, names the debt rows) moves it to the tenant's loss, and the
-payee is suspended (`commerce_payee.status = suspended`: no new listings, sales or payouts). A later
-earning of a reinstated payee does not resurrect written-off debt.
+Routes (OIDC bearer; tenant never a body field; no cookie-authenticated commerce routes):
+- `POST /api/commerce/orders` (product refs + qty; prices from `commerce_catalog_item`) -> order +
+  `request_key` (bound to a body hash).
+- `POST .../orders/{id}/checkout` -> `{ url, expiresAt }`; `success_url`/`cancel_url` must be an **exact
+  origin** in `commerce_partner_host` (https only, no wildcard, no userinfo, no fragment). This is **not**
+  the signed-link `returnUrl` rule (`AccessLinkMintingService.cs:290-310` accepts any http(s) URL).
+- On `checkout.session.completed`: look the session up by the id stored on the payment row, assert
+  `amount_total`, `currency`, `livemode` and account equal the frozen order; mismatch -> not `paid`, alert row.
+- Orders read; seller `POST .../lines/{id}/ship`; buyer-only `POST .../lines/{id}/delivered`.
+- Tenant admin: catalog, policy versions, partner hosts, roles, refunds, refund allocation, payout batches,
+  payee onboarding (link delivered to payee), dispute evidence.
+- Glitxz: lots, bids (returns hold `client_secret`), second-chance accept.
+- SDK `sdk/azoa-wallet/src/commerce/`; amounts `Number.isSafeInteger && > 0`.
 
-### 8.4 Fulfilment and release timers
+## 12. Glitxz auctions (single bidders)
 
-`shipped` (seller marks, carrier ref optional) -> `delivered` (carrier/buyer confirm, or auto at
-shipped_at + `auto_deliver_after_shipment_days`) -> `release_at = delivered_at + hold_after_delivery_days`.
+### 12.1 Lots
+Open creates `open_lot` (claim row; one open lot per work) and `auction_lot{open}`. Soft close: a bid inside
+`soft_close_window` of `end_at` extends `end_at` by `extension`, never past `hard_end_at` (`start_at +
+max_lot_hours + max_total_extension`). No bids / reserve not met -> `unsold`. Close deletes `open_lot`.
+Clock: soft close uses node time (UTC, NTP-synced; skew alarm > 2 s); hold validity uses Stripe's
+`capture_before` only, with a fixed safety margin of 6 h.
 
-### 8.5 Payout batches
+### 12.2 Holds
+- Each new leading bid authorises a hold for **bid × (1 + max buyer premium bps)** (3DS via client secret)
+  **before** the bid is accepted; capture never exceeds `authorised_minor` (no overcapture, no incremental
+  authorisation).
+- **Losing holds are released at outbid and at hammer** (claim `release_pending`, idempotent cancel). Only
+  the leader ever holds funds. Cap: one live hold per bidder per lot; at most `max_live_holds_per_bidder`
+  per tenant (default 3).
+- Winner: capture `amount_to_capture` = hammer + premium with key `azoa-cx-cap-<holdId>-<token>`; Stripe
+  Tax calculation attached at capture (§16).
+- `charge.expired` / PI `canceled` on re-fetch -> hold `expired`; if it was the leader before hammer, see §12.4.
 
-Batch build (worker, per tenant, per kind) reads `ICommerceBalanceReader` only; affiliates under minimum
-carry forward. Status `awaiting_approval`. Approval: tenant admin calls approve -> `IStepUpGuard`
-(provided by the other session) with `{subject, actionKind: "payout.batch.approve", amount: total,
-resourceType: "payout_batch", resourceId: batchId}`; refused/expired step-up = no state change.
-**Send** (separate step): re-read balances (re-price down only, never up), float check `stripe
-available_balance(currency) - batch_total >= float_reserve_minor` via `GET /v1/balance` with the tenant
-key; then per instruction: CAS `pending -> sending` on `payee_account_lock`, find-first
-(`transfer_group=cx-po-<batchId>` + `metadata[azoa_instruction]`), create transfer with key
-`azoa-cx-po-<instructionId>`, write `transferred` + `debt_settled` in one DB transaction. A crash between
-create and write is recovered by the find-first on the next pass. Payee eligibility at send: identity
-status (KYB approved / KYC approved) and AML `KycAmlStreams.Effective(lineage) == NO_HIT`; ineligible
-payees are skipped and carried, never sent.
+### 12.3 Second-chance offer (O9, single winner)
+Capture failure -> lot `capture_failed` -> offer to the runner-up (next-highest distinct bidder): the
+runner-up is asked for a **fresh authorisation** at their own bid (+ premium) within `offer_window_hours`
+(default 24); accept = authorise then capture immediately, so no hold has to survive the window. Decline,
+timeout or failure -> next bidder, up to `max_offers` (default 2); then `unsold`. Shill-related bidders
+(§12.6) are skipped.
 
-### 8.6 Timers: workers, not ActionWorkflow
+### 12.4 Hold validity and re-authorisation (state machine)
+Default lot length: **`max_lot_hours = 96`** and `max_total_extension = 6 h`, so a hold placed at open is
+still inside 4d18h minus the 6 h margin at the hard end. For tenants that set longer lots (allowed up to
+the 7-day CIT window only with an explicit policy flag), the state machine has a `reauth_required` step:
+when `capture_before − margin < hard_end_at`, the leader is asked to re-authorise (a **new PaymentIntent**;
+Stripe does not extend validity); the old hold is cancelled after the new one is `held`. Not done by
+`capture_before − margin` -> the bid is void, the hold released, and leadership passes to the next bidder,
+who must authorise fresh (as §12.3). A lot may never be configured such that `hard_end_at` exceeds the
+leader's `capture_before` without passing through `reauth_required`.
 
-Release, auto-deliver, auction end and hold expiry are system invariants, not tenant-authored Action
-graphs, so they run as indexed due-time scans (`release_at`, `auto_deliver_at`, `end_at`,
-`capture_before`) in hosted workers like `Services/Fiat/OffRamp/BankPayoutReconciliationWorker.cs`. Every
-transition is a CAS, so two workers or a restart cannot double-apply. ActionWorkflow timers
-(`WorkflowAdvance.Timer`) stay for Action graphs; a tenant Action may *read* commerce state later.
+### 12.5 POD and royalties
+POD orders take the goods path with an artist + platform split (O13: no owner share computed). The
+`royalty` party exists in the enum; Glitxz-only resale royalty allocation lands in Phase 7.
 
-## 9. Public API and SDK surface
+### 12.6 Shill bids
+Refused: bids from the artist payee's subject, the tenant's role holders and delegates, and their linked
+principals. Flagged: the same hashed `card.fingerprint` across bidders on one lot. Buyers are not KYC'd, so
+this is **detection, not prevention**; collusion through unrelated accounts and cards is not detectable here.
 
-Storefront flow uses **hosted Stripe Checkout first** (no card data or Stripe.js in the storefront, PCI
-SAQ A, reuses the creation fence and `expires_at` pin). Embedded Checkout (`ui_mode=embedded`) is a later
-option behind the same API (Phase 5) once partner-host CSP is designed.
+## 13. Migration
 
-**Acting principal and tenant are separate inputs.** Every command resolves `actor` (the authenticated
-principal: user, tenant service client, or a delegate tenant's principal) and `tenant` (the tenant acted
-for, from the route `/api/commerce/tenants/{tenantId}/...` for admin routes, or from the storefront
-client's registration for buyer routes) independently, then authorises the pair: own-tenant role, or a
-delegation grant (designed elsewhere; consumed through one `ICommerceActingAuthority` seam). Every
-ledger-affecting command writes `acted_by` (principal id + kind), `acting_for_tenant_id`, `via_grant_id`
-(null when not delegated) and `request_key` onto the command's durable row and every
-`commerce_ledger_event` it produces, so "who acted, for which tenant" is answerable from the ledger alone.
+- **Aevani:** no live orders; Aevani's checkout/ledger is switched off once Phases 1-5 are done; sellers and
+  affiliates re-onboarded as controller-property accounts of Aevani's Stripe account.
+- **Glitxz (live holds):** per-lot cutover; legacy lots finish on the legacy path; AZOA ignores PIs with no
+  `auction_hold` row; optional adopt by find-first per owner choice. Glitxz's legacy endpoint stays (counts
+  toward the 16-endpoint cap). Memberships stay on Glitxz until their follow-on track.
 
-Routes (OIDC bearer from AZOA's provider; tenant never a body field):
-- `POST /api/commerce/orders` (cart: product refs + qty; prices come from the tenant catalog adapter,
-  never from the client) -> order + `request_key`.
-- `POST /api/commerce/orders/{id}/checkout` -> `{ url, expiresAt }`; `success_url`/`cancel_url` must
-  match a registered partner host (`commerce_partner_host` per tenant; same rule as
-  `Fiat:Checkout:AllowedReturnOrigins` and the signed-link `returnUrl` binding).
-- `GET /api/commerce/orders/{id}`, `GET /api/commerce/orders` (buyer), seller: `POST .../lines/{id}/ship`,
-  buyer: `POST .../lines/{id}/delivered`.
-- Tenant admin: policy versions, partner hosts, refunds, refund allocation, payout batches
-  (list/approve/send), payee onboarding links, dispute evidence upload.
-- Glitxz: `POST /api/commerce/lots`, `POST /api/commerce/lots/{id}/bids` (returns hold `client_secret`
-  for 3DS), group bid routes, `GET /api/commerce/works/{id}/ownership`.
-- SDK: `sdk/azoa-wallet/src/commerce/` (`createOrder`, `startCheckout`, `getOrder`, `placeBid`,
-  `approveGroupShare`, seller and admin clients), request keys via the existing `money/request-key.ts`,
-  refusals via `money/refusal.ts` codes.
+## 14. Identity
 
-## 10. Glitxz specifics
+AZOA OIDC (other session). Identomat: sellers KYB at approval; affiliates KYC at first payout (O12); AML only
+via `KycAmlStreams.Effective`. Stripe's own verification does not satisfy independent KYC obligations, so
+Identomat stays. Buyers are not KYC'd.
 
-### 10.1 Auctions
-Soft close: a bid within `soft_close_window` of `end_at` extends `end_at` by `extension` (lot CAS). No
-bids at end -> `unsold`; relist is a new lot by the artist. Reserve not met -> `unsold`, holds released.
+## 15. Two rails and launch gates
 
-### 10.2 Holds
-Only the **current leading bid** holds a card. New leading bid -> new hold authorised (3DS via client
-secret) **before** the bid is accepted; then the previous leader's hold is cancelled (claim row
-`release_pending` first; cancel is idempotent). Winner: capture `amount_to_capture` = hammer price (+
-buyer premium per policy) with key `azoa-cx-cap-<holdId>`. Capture failure (O9) -> `capture_failed`; a single
-winner's lot goes straight to a **second-chance offer**: the next-highest bid whose hold is still `held` is
-offered the lot at its own bid (offer window per policy, default 48 h; accept = capture). Losing bids' holds
-are therefore released only after capture succeeds or the offer chain ends; with no eligible bid the lot ends
-`unsold`.
+Unit rail (`Providers/Fiat/**`, `Services/Fiat/**`, `/api/fiat/*`) and goods rail (`Services/Commerce/**`,
+`/api/commerce/*`) share only `Providers/Stripe/**` (§3.2). Architecture test: commerce references neither
+`Providers/Fiat/**`, `Services/Fiat/**`, `IValueRailProvider`, custody nor reserve types; the unit rail
+never references `Services/Commerce`; node-wide `FiatOptions` keys are not resolvable from commerce.
 
-### 10.3 Hold validity vs lot length
-A hold must be capturable at `end_at` + capture grace. If `capture_before < end_at + grace` (soft close can
-push past it), the leader is asked to re-authorise; if not done before end, the bid is void and the next
-valid bid with a live hold wins. Lot duration is capped by policy (`max_lot_days`, default 6).
+Goods launch gates (per tenant, before `live` money; GC0, GC3 and GC5 recorded by the node operator):
+- **GC0 Third-party operation (unverified legal question).** "Confirm with Stripe support and counsel
+  before GC-live" that a third party (AZOA) may operate a tenant's Stripe account, including Connect
+  transfers to the tenant's connected accounts, with tenant-created restricted keys. Stripe's Services
+  Agreement allows use by the user's "authorized representatives" and documents restricted keys for third
+  parties, but nothing found permits or forbids this for Connect money movement. **Fallback if the answer is
+  no:** AZOA becomes a **Stripe App** installed by each tenant (OAuth 2.0, Accounts v1), with the same key
+  split expressed as App permissions; if Apps may not create Connect transfers, the tenant's own finance user
+  sends each approved batch from AZOA's digest through an App-hosted confirm action, and AZOA reconciles by
+  find-first. Credentials, ledger and webhooks are unchanged in either fallback. Counsel also confirms the
+  14-days-after-delivery hold is a precondition-based hold Stripe accepts.
+- **GC1** live onboarding + money keys registered, account pinned and KYB-matched, both endpoints verified
+  with a signed test event.
+- **GC2** money switches explicitly on; float reserve set; policy reviewed; trust tier set.
+- **GC3** every phase's `/security-review` PASS; live drill done.
+- **GC4** payee KYB/KYC, AML, `transfers` capability and cooling-off gates failing closed in tests.
+- **GC5** regulatory sign-offs (§17) recorded.
 
-### 10.4 Group bids
-`auction_group` members each authorise their share (`share_bps`) with their own hold and a step-up
-(`actionKind: "auction.group.share.approve"`); a group bid is placeable only when every member's hold is
-`held`; one shipping address chosen at group creation. Win captures each member's hold; any member
-failure (O9) opens a 24 h cover window: the other members may authorise holds for the shortfall
-(each with a step-up); if fully covered, capture proceeds and the notary record uses the adjusted shares;
-otherwise the group's win fails and the second-chance offer of §10.2 runs.
+## 16. Tax
 
-### 10.5 Notary ownership record
-`notary_ownership_record` is append-only, hash-chained per work, signed with the node identity key
-(`Services/Conformance/ProtectedFileNodeIdentityKeyService.cs`), percentages in bps summing to 10000.
-An auction win by a group writes the new owners with their shares. It is a **record**, not custody:
-managed fractional custody is deferred.
+AZOA records a `tax` line from Stripe Tax on the tenant's account: `automatic_tax` on Checkout (with
+`liability[type]=self`); for manual-capture auction PaymentIntents the **Tax Calculation API**, attached via
+`hooks[inputs][tax][calculation]` at capture. Stripe does **not** adjust the tax transaction to the captured
+amount and does **not** create tax reversals for disputes; Stripe Tax ignores connected-account data. These
+are **tenant duties** (on the onboarding checklist, owner-acknowledged at GC5): reconcile auction tax to the
+hammer amount, record dispute tax reversals, maintain registrations, product tax codes and
+marketplace-facilitator status. Tax never enters a payee balance; tax refunds are carried by the tenant.
+Unverified: Stripe Tax behaviour on Checkout partial refunds (Phase 1 test-mode check).
 
-### 10.6 POD owner share and royalties
-POD split per work: artist majority, owners and platform minor (numbers per work, not final). **The
-owner revenue share is a securities flag: no owner-share money is computed or paid until counsel signs off**
-(O13: until then the owner share is **not computed at all** — print sales split artist + platform only and
-no liability to owners accrues; `owner_share.enabled` is a later per-tenant switch, off, flipped only with
-counsel sign-off recorded). Resale royalties apply only to resales on Glitxz (a later lot of
-the same work credits the artist a `royalty` allocation per policy).
+## 17. Regulatory flags (flags, not advice)
 
-## 11. Migration
+- Money transmission: funds stay in the tenant's Stripe account; AZOA directs payouts — counsel confirms
+  AZOA's role (with GC0).
+- Marketplace facilitator tax: tenant obligation.
+- Securities: POD owner share and group ownership records are follow-on tracks gated on counsel.
+- 1099-K/1099-NEC via Stripe Connect tax reporting: tenant checklist.
 
-- **Aevani:** no live orders. Aevani's checkout/ledger code is switched off and replaced by AZOA calls;
-  sellers and affiliates are (re)onboarded as connected accounts of Aevani's Stripe account. No data
-  migration beyond catalog references.
-- **Glitxz (live holds exist today, must not break):** per-lot cutover. Lots that opened before cutover
-  finish on the legacy Glitxz path; AZOA never touches their PIs (webhook handler ignores PIs with no
-  `auction_hold` row). New lots are created in AZOA. Optionally an import adopts an open legacy lot by
-  find-first on its PIs (`origin=adopted`) only when the owner chooses it per lot. Glitxz's existing
-  webhook endpoint stays; AZOA's endpoints are added beside it. Memberships move last (Phase 8).
+## 18. Out of scope and follow-on tracks
 
-## 12. Identity
+Out of scope: managed fractional custody; non-USD; ownership trading; tax computation; invoices for
+clawback; embedded Checkout; buyer KYC; extended/incremental authorisation and overcapture.
 
-Sign-in through AZOA OIDC (other session; this track consumes the bearer). Identomat is the node's only
-KYC/KYB/AML provider: sellers KYB-approved at seller approval; affiliates KYC at first payout (O12; Aevani and the default for new tenants); AML only via
-`KycAmlStreams.Effective(lineage)`. Buyers are not KYC'd.
+Follow-on tracks (each its own track; trigger to open it):
 
-## 13. Two rails, kept apart, and launch gates for goods
+| Track | Contents | Trigger |
+|---|---|---|
+| `commerce-group-bids` | group bids, per-member holds and step-up, 24 h cover window (O9 group part) | single-bidder auctions live on Glitxz for 30 days |
+| `commerce-notary-record` | signed ownership record: canonical bytes with domain `azoa:notary:v1`, key id, `prev_hash` chain, periodic head anchoring, explicit supersession records with reason, written only after capture, public verify endpoint | securities counsel opinion received |
+| `commerce-pod-owner-share` | O13 owner-share switch | counsel sign-off + notary track done |
+| `commerce-memberships` | Billing subscriptions on the tenant account, entitlement events | Glitxz asks to move memberships |
+| `commerce-delegated-admin` | delegation beyond the §10 seam: grant issuance UX, agency console requirements (short-lived, single-tenant, sender-constrained tokens), egress allowlist if any tenant URL is ever fetched | delegation track (`azoa-delegation-plan`) lands its grant model |
 
-The **unit rail** (`Providers/Fiat/**`, `Services/Fiat/{OnRamp,OffRamp,Reversal}`, `/api/fiat/*`) mints and
-redeems platform units and is gated by Blockchain mode, platform-token genesis, custody D27/D36 and price
-schedules. The **goods rail** (`Services/Commerce/**`, `/api/commerce/*`) never mints, holds, transfers or
-redeems units, never touches custody or reserve partitions, and uses tenant credentials only.
+## 19. Review findings not adopted
 
-Enforced by an architecture test: no type in `Services/Commerce` references `IValueRailProvider`,
-`OnRamp*`, `OffRamp*`, `TenantPayoutFloat`, custody or reserve types; no unit-rail type references
-`Services/Commerce`; node-wide `FiatOptions` keys are not resolvable from commerce. So unit gates neither
-block goods nor can be bypassed through goods (a goods payment can never produce a unit).
+Sources: `.omc/research/sweep-{critic,security,stripe}.md` (untracked). Every other finding is fixed in the
+text above.
 
-Goods launch gates (all required per tenant before `live` money):
-- **GC1** tenant live restricted key registered, account id pinned, both webhook endpoints verified with a
-  signed test event.
-- **GC2** each money switch explicitly on for `live`; float reserve set; policy version reviewed by owner.
-- **GC3** every phase's `/security-review` PASS recorded; Stripe live drill (§Phase 9) done by the owner.
-- **GC4** payees: KYB/KYC + AML gates wired and failing closed in tests.
-- **GC5** regulatory sign-offs below recorded as owner decisions (not legal advice from this track).
-
-## 14. Tax
-
-Out of scope: computing tax, nexus, filing, remittance, marketplace-facilitator registration. AZOA records
-a `tax` line whose amount comes from Stripe Tax on the tenant's own Stripe account (`automatic_tax` on the
-Checkout Session; O11); tenant-supplied amounts are out of v1. Tax never enters a payee balance; tax refunds are carried by the tenant. The tenant must
-supply: tax registrations, product tax codes, and whether it is a marketplace facilitator in each state.
-
-## 15. Regulatory flags (flags, not advice)
-
-- **Money transmission:** funds stay in the tenant's Stripe account and move to payees via Stripe; AZOA
-  never holds funds. AZOA still *directs* payouts for tenants — counsel to confirm AZOA's role as a
-  technology provider in each relevant state.
-- **Marketplace facilitator tax:** Aevani and Glitxz likely are marketplace facilitators; obligations sit
-  with the tenant.
-- **Securities:** recorded-owner share of POD proceeds may be an investment contract; no owner-share money
-  moves before securities counsel (§10.6). Group ownership records likewise.
-- **Affiliate/seller tax reporting (1099-K/1099-NEC):** tenant responsibility via Stripe Connect tax
-  reporting; flagged for the tenant onboarding checklist.
-
-## 16. Delegated administration
-
-Delegation itself (grant model, issuance, revocation, scoping) is designed elsewhere; this track only
-consumes it. A delegate (e.g. OverseasGenAI administering a client tenant) may create and manage the
-tenant's commerce workflows — catalog references, orders, fulfilment marks, refund allocation, building payout batches, drafting policy versions — always recorded with
-`via_grant_id`. A delegate may **never do these alone**; each needs a step-up approval by a principal of
-the tenant itself (`IStepUpGuard` with the tenant's own subject), whatever the grant says:
-
-| Action | `actionKind` |
+| Finding | Not adopted because |
 |---|---|
-| Change a payee's payout account (connected account / bank) | `commerce.payee_account.change` |
-| Register, rotate or revoke the tenant's Stripe credentials or webhook endpoints | `commerce.stripe_credential.change` |
-| Approve a payout batch | `payout.batch.approve` |
-| Add a payee (seller, artist, owner, affiliate) | `commerce.payee.add` |
-| Activate a policy version or flip a money switch / launch gate | `commerce.policy.activate` |
-| Refund above the grant's refund cap, or any refund when the cap is unset (O14) | `commerce.refund.over_cap` |
-
-Refunds (O14): a delegate may refund alone only while the refund amount is within `refund_cap_minor` on its
-grant, set by the client tenant; the cap is read from the grant at command time and recorded on the refund
-row. Unset cap = no refund alone.
-
-A delegate's draft of any of these is stored as `awaiting_tenant_approval` and expires; nothing moves money
-until the tenant approves. Tests: delegate alone is refused on each row above; delegate + tenant step-up
-succeeds and records both principals.
-
-## 17. Out of scope (see also `plan.md` §What is deliberately not in this track)
-Managed fractional custody; non-USD; secondary-market trading of ownership shares; tax computation;
-invoices for clawback; embedded Checkout in Phase 0; buyer KYC.
+| Critic C1 option (a): keep leader + runner-up holds | Owner direction chose fresh re-authorisation (§12.3); two holds double 3DS friction and lock honest bidders' funds (security E3). |
+| Critic M2: cut self-serve onboarding from the track | O7 is an owner decision; it moves to Phase 0b instead of out. |
+| Critic: narrower alternative (AZOA as services, products keep ledgers) | O1 stands; recorded beside D56 as considered and not chosen. |
+| Security G4: webhook rate limit "likely one shared bucket" behind Railway | Partly wrong: `Program.cs:2019` calls `UseForwardedHeaders`; whether Railway's proxy is trusted is config, not verified. Moot: commerce partitions by `endpointId` (§8.5). |
+| Security A1: automated match of `GET /v1/account` profile to KYB entity | Fuzzy match would be unreliable; adopted as an operator check at GC1 instead. |
+| Security H2: field-level encryption of buyer addresses | Superseded by not storing addresses at all (§9). |
+| Security D6: DPoP/mTLS sender-constrained delegate tokens | Belongs to the OIDC/delegation sessions; listed in `commerce-delegated-admin`. |
+| Security requirement 9 alternative: dedicated restricted DB user for commerce | Hash chain + reconciler chosen (I13); a second runtime user is a deployment change across the node, out of this track. |
+| Security B1: "held in a KMS" | Railway has no KMS; sealed-variable KEK behind `IKeyWrapper` chosen for v1 with stated residual risk and a trigger for cloud KMS (§8.1). |
+| Stripe: Accounts v2 + thin events | v1 accounts with controller properties keep the OAuth/App fallback (GC0) open. |
+| Stripe: `balance_settings...minimum_balance_by_currency` to hold the float | Unverified for a platform's own account; float protected by `tenant_send_slot` + reserve + manual payout schedule recommendation. |
+| Critic H5 "clock drift: node vs Stripe time" as a skew budget | Adopted differently: soft close is node-time only, hold validity Stripe-time only with a fixed margin (§12.1); no cross-clock comparison remains. |

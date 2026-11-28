@@ -7,62 +7,229 @@
   "updated_at": "2026-11-28",
   "branch": "docs/marketplace-commerce-track",
   "base_commit": "1e16598f",
-  "decisions": ["D56 supersedes D45"],
-  "depends_on_external": ["AZOA OIDC provider (other session)", "IStepUpGuard (other session)", "Identomat KYB/KYC live configs"],
+  "decisions": [
+    "D56 supersedes D45"
+  ],
+  "depends_on_external": [
+    "feat/commerce-groundwork (fake Stripe fixture, tenant-authority resolver, write-conflict retry helper, value-pattern redaction)",
+    "feat/oidc-provider (AZOA OIDC, IStepUpGuard in Services/StepUp, tenant_membership roles, JCS/SHA3-256 canonical test vectors)",
+    "Identomat KYB/KYC live configs",
+    "GC0: Stripe support + counsel answer on third-party operation"
+  ],
   "partitions": {
     "computed_at": "2026-11-28T00:00:00Z",
-    "computed_at_commit": "1e16598fa51e5025f17d51ea57dfa11def646fc5",
+    "computed_at_commit": "70a22952",
     "confidence": "planned",
     "slices": [
       {
-        "id": "P0-s1", "phase": 0, "task": "Commerce persistence models + credential protector",
+        "id": "P0a-s0",
+        "phase": "0a",
+        "task": "Move shared Stripe adapters + creation fence to Providers/Stripe (pure rename for unit rail)",
         "owns": [
-          {"path": "Persistence/SurrealDb/Models/Commerce/", "status": "future"},
-          {"path": "Services/Commerce/Credentials/", "status": "future"}
+          {
+            "path": "Providers/Stripe/",
+            "status": "future"
+          },
+          {
+            "path": "Providers/Fiat/StripeGateway.cs",
+            "status": "exists"
+          },
+          {
+            "path": "Providers/Fiat/StripeConnectGateway.cs",
+            "status": "exists"
+          },
+          {
+            "path": "Providers/Fiat/StripeTransferReversal.cs",
+            "status": "exists"
+          },
+          {
+            "path": "Providers/Fiat/IStripeRefundGateway.cs",
+            "status": "exists"
+          },
+          {
+            "path": "Providers/Fiat/FiatHostedCreation.cs",
+            "status": "exists"
+          }
         ],
-        "model": "sonnet", "depends_on": []
+        "model": "sonnet",
+        "depends_on": []
       },
       {
-        "id": "P0-s2", "phase": 0, "task": "Tenant webhook endpoint, inbox, dispatcher",
+        "id": "P0-s1",
+        "phase": "0a",
+        "task": "Commerce persistence models + credential protector",
         "owns": [
-          {"path": "Controllers/CommerceWebhookController.cs", "status": "future"},
-          {"path": "Services/Commerce/Webhooks/", "status": "future"}
+          {
+            "path": "Persistence/SurrealDb/Models/Commerce/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Credentials/",
+            "status": "future"
+          }
         ],
-        "model": "sonnet", "depends_on": ["P0-s1"]
+        "model": "sonnet",
+        "depends_on": [
+          "P0a-s0"
+        ]
       },
       {
-        "id": "P0-s3", "phase": 0, "task": "Orders, checkout, ledger, reader, release, payout, refund",
+        "id": "P0-s2",
+        "phase": "0a",
+        "task": "Tenant webhook endpoint, inbox, dispatcher",
         "owns": [
-          {"path": "Controllers/CommerceController.cs", "status": "future"},
-          {"path": "Services/Commerce/Orders/", "status": "future"},
-          {"path": "Services/Commerce/Ledger/", "status": "future"},
-          {"path": "Services/Commerce/Payouts/", "status": "future"},
-          {"path": "Services/Commerce/Refunds/", "status": "future"},
-          {"path": "tests/AZOA.WebAPI.Tests/Commerce/", "status": "future"}
+          {
+            "path": "Controllers/CommerceWebhookController.cs",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Webhooks/",
+            "status": "future"
+          }
         ],
-        "model": "sonnet", "depends_on": ["P0-s1"]
+        "model": "sonnet",
+        "depends_on": [
+          "P0-s1",
+          "P0a-s0"
+        ]
+      },
+      {
+        "id": "P0-s3",
+        "phase": "0a",
+        "task": "Orders, checkout, ledger, reader, release, payout, refund",
+        "owns": [
+          {
+            "path": "Controllers/CommerceController.cs",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Orders/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Ledger/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Payouts/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Refunds/",
+            "status": "future"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/",
+            "status": "future"
+          }
+        ],
+        "model": "sonnet",
+        "depends_on": [
+          "P0-s1",
+          "P0a-s0"
+        ]
       }
     ],
     "shared_writes": [
-      {"path": "Program.cs", "owner": "P0-s3", "reason": "service registration; one owner serializes"},
-      {"path": "Providers/Fiat/StripeGateway.cs", "owner": "P0-s3", "reason": "may need PI/charge read methods; additive only"},
-      {"path": "Providers/Fiat/StripeConnectGateway.cs", "owner": "P0-s3", "reason": "additive gateway methods only"},
-      {"path": "tests/AZOA.WebAPI.Tests/Architecture/", "owner": "P0-s3", "reason": "rail-separation + one-reader tests"}
+      {
+        "path": "Program.cs",
+        "owner": "P0-s3",
+        "reason": "service registration; one owner serializes"
+      },
+      {
+        "path": "tests/AZOA.WebAPI.Tests/Architecture/",
+        "owner": "P0-s3",
+        "reason": "rail-separation + one-reader tests"
+      }
     ],
     "phases": {
-      "1": {"owns": ["Services/Commerce/Orders/", "Services/Commerce/Refunds/", "Services/Commerce/Policy/"], "confidence": "planned"},
-      "2": {"owns": ["Services/Commerce/Disputes/", "Services/Commerce/Ledger/"], "confidence": "planned"},
-      "3": {"owns": ["Services/Commerce/Payouts/"], "confidence": "planned"},
-      "4": {"owns": ["Services/Commerce/Affiliates/"], "confidence": "planned"},
-      "5": {"owns": ["sdk/azoa-wallet/src/commerce/", "Services/Commerce/PartnerHosts/"], "confidence": "planned"},
-      "6": {"confidence": "none"},
-      "7": {"confidence": "none"},
-      "8": {"confidence": "none"},
-      "9": {"owns": ["conductor/RUNBOOK.md", "docs/FIAT-RAIL.md"], "confidence": "planned"}
+      "0b": {
+        "owns": [
+          "Services/Commerce/Onboarding/",
+          "Services/Commerce/Authority/",
+          "Services/Commerce/Payees/"
+        ],
+        "confidence": "planned"
+      },
+      "1": {
+        "owns": [
+          "Services/Commerce/Orders/",
+          "Services/Commerce/Refunds/",
+          "Services/Commerce/Policy/",
+          "Services/Commerce/Allocation/"
+        ],
+        "confidence": "planned"
+      },
+      "2": {
+        "owns": [
+          "Services/Commerce/Disputes/",
+          "Services/Commerce/Ledger/",
+          "Services/Commerce/Integrity/"
+        ],
+        "confidence": "planned"
+      },
+      "3": {
+        "owns": [
+          "Services/Commerce/Payouts/"
+        ],
+        "confidence": "planned"
+      },
+      "4": {
+        "owns": [
+          "Services/Commerce/Affiliates/"
+        ],
+        "confidence": "planned"
+      },
+      "5": {
+        "owns": [
+          "sdk/azoa-wallet/src/commerce/",
+          "Services/Commerce/PartnerHosts/",
+          "Services/Commerce/Catalog/"
+        ],
+        "confidence": "planned"
+      },
+      "6": {
+        "owns": [
+          "Services/Commerce/Auctions/",
+          "Controllers/CommerceAuctionController.cs",
+          "Providers/Stripe/PaymentIntents/",
+          "tests/AZOA.WebAPI.Tests/Commerce/Auctions/"
+        ],
+        "confidence": "planned"
+      },
+      "7": {
+        "owns": [
+          "Services/Commerce/Allocation/Royalty/",
+          "tests/AZOA.WebAPI.Tests/Commerce/Pod/"
+        ],
+        "confidence": "planned"
+      },
+      "8": {
+        "owns": [
+          "Services/Commerce/Migration/Glitxz/"
+        ],
+        "confidence": "low",
+        "note": "Glitxz app side is another repo (frontend-starters/glitxz); not partitioned here"
+      },
+      "9": {
+        "owns": [
+          "conductor/RUNBOOK.md",
+          "docs/FIAT-RAIL.md"
+        ],
+        "confidence": "planned"
+      }
     },
     "tripwires": [
-      "Services/Commerce must never reference unit-rail types (IValueRailProvider, OnRamp*, OffRamp*, TenantPayoutFloat, custody, reserve)",
-      "All future paths are hypotheses at 1e16598f; re-verify with git before any fan-out"
+      "Services/Commerce references Providers/Stripe/** only, never Providers/Fiat/** or Services/Fiat/**",
+      "All future paths are hypotheses at 70a22952; re-verify with git before any fan-out"
     ]
-  }
+  },
+  "spec_revision": 2,
+  "follow_on_tracks": [
+    "commerce-group-bids",
+    "commerce-notary-record",
+    "commerce-pod-owner-share",
+    "commerce-memberships",
+    "commerce-delegated-admin"
+  ]
 }

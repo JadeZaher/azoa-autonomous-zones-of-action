@@ -273,6 +273,10 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
   launch gates GC1-GC5. Tenants are provisioned dynamically (self-serve after KYB), with no per-tenant
   deploy or env variable. D43 and D44 still bind. Track:
   [marketplace-commerce_20261128](tracks/marketplace-commerce_20261128/spec.md).
+  *Considered and not chosen:* a narrower option where AZOA provides per-tenant Stripe credentials, the
+  webhook inbox, identity/KYB/AML and step-up as services while Aevani and Glitxz keep their own ledgers
+  (about 30 days, less migration risk). It was set aside because it leaves two ledgers to maintain and gives
+  new OverseasGenAI tenants nothing until a full commerce rail exists; O1 chose the single AZOA ledger.
 - **D46** — KYC is uniform: full document KYC plus a provisioned custodial wallet.
 - **D13/D15** — amounts carry currency (no `ulong`); USD only for now.
 - **D22** — the bridge is generic over capability and protocol.
