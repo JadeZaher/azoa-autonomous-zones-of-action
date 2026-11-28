@@ -817,4 +817,25 @@ public sealed class CommercialPrimitivesTests
         Assert.Equal(pr.Id, verified.TargetResourceId);
         Assert.Equal("https://app.azoa.example/done", verified.ReturnUrl);
     }
+
+    [Fact]
+    public void AccessLink_StatelessVerify_RejectsSwappedResourceAndReturnUrl()
+    {
+        var minted = CreateService(out _, out _, out _).MintAccessLink(
+            Guid.NewGuid(),
+            new MintAccessLinkRequest("sub-pay", AccessLinkScopes.InvoicePay, TargetResourceId: "inv_mine", ReturnUrl: "https://app.azoa.example/done"))
+            .Result!;
+        var query = HttpUtility.ParseQueryString(new Uri(minted.SignedUrl).Query);
+        var exp = long.Parse(query["exp"]!);
+        var sig = query["sig"]!;
+
+        // A fresh instance has no server-held metadata, so res/returnUrl come from the caller and must be signed.
+        var restarted = CreateService(out _, out _, out _);
+        Assert.False(restarted.VerifyAccessLink(minted.LinkId, AccessLinkScopes.InvoicePay, "sub-pay", exp, sig, "inv_mine", "https://app.azoa.example/done").IsError);
+
+        var swappedResource = restarted.VerifyAccessLink(minted.LinkId, AccessLinkScopes.InvoicePay, "sub-pay", exp, sig, "inv_victim", "https://app.azoa.example/done");
+        Assert.Equal("INVALID_SIGNATURE", swappedResource.Code);
+        var swappedReturn = restarted.VerifyAccessLink(minted.LinkId, AccessLinkScopes.InvoicePay, "sub-pay", exp, sig, "inv_mine", "https://evil.example/phish");
+        Assert.Equal("INVALID_SIGNATURE", swappedReturn.Code);
+    }
 }

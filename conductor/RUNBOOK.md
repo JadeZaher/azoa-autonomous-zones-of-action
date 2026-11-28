@@ -18,6 +18,30 @@ type: runbook
 
 ---
 
+## 2.0 Current state (2026-11-27, AZOA lane integration pass) - read this first
+
+> Supersedes the 2026-10-18 header and §2 below, which are historical (platform-stub-closeout round 4).
+
+- **Branches.** All 22 remote branches except `codex/c7-storage-maintenance-image-20261102` are
+  already in `main` (ancestors) or squash-merged (PRs #1-#15 all MERGED). That one branch is a
+  one-shot, branch-pinned image-publication workflow that would replace `conformance-release.yml`;
+  it is deliberately NOT merged. No branch is deleted; delete-candidates are listed in the integration report.
+- **main** = origin/main `4627503e` plus the local fixes below (unpushed; the reviewer and orchestrator push).
+- **Fixed in this pass.** (1) Ride-along access-link signature now binds `res` and `returnUrl`
+  (`Services/Auth/AccessLinkMintingService.cs` `ComputeSignature`), closing a stateless-verify swap of the
+  target resource or return URL; links minted before this commit no longer verify (<= 7-day TTL, pre-launch).
+  (2) The three conditional-UPDATE CAS sites in `Services/Commercial/CommercialPrimitivesService.cs`
+  (invoice pay, invoice void, payment-request pay) now retry on SurrealDB write conflicts so the loser gets
+  409 Conflict instead of a 500. (3) `.agentgraph/` is git-ignored.
+- **Open, owner-only.** See `OPERATOR-TASKS.md` (Cloudflare DNS for `api.azoa`, Identomat dashboard
+  workflows and callback drill, SurrealDB 8020 governance gate, Stripe live drill, custody/chain cutover,
+  Railway Wait-for-CI). Also: contract drift with ArdaNova (see report), allocation contract section 6 is
+  stale versus D47, and the publish-approval policy toggle is in-memory (resets to config on restart).
+- **Verification honesty.** The SurrealDB-backed CAS paths were reviewed, not executed: no SurrealDB was
+  available locally (port 8020 gate in `OPERATOR-TASKS.md` section 3).
+
+---
+
 ## 1. Goal
 
 **Active program: `platform-stub-closeout`** ([track](tracks/platform-stub-closeout_20261015/plan.md)).

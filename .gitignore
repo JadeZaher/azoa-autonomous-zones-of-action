@@ -248,3 +248,4 @@ scripts/__pycache__/
 # UX QA captures and local test-run output (code commits stay clean)
 uxqa/
 TestResults/
+.agentgraph/

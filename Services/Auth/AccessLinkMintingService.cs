@@ -19,7 +19,7 @@ public sealed class AccessLinkMintingService
 {
     private const int DefaultTtlMinutes = 60;
     private const int MaxTtlMinutes = 7 * 24 * 60;
-    private static readonly byte[] HkdfInfo = "azoa:commercial:access-link:hmac-sha256:v1"u8.ToArray();
+    private static readonly byte[] HkdfInfo = "azoa:commercial:access-link:hmac-sha256:v2"u8.ToArray();
     private static readonly byte[] EphemeralUnitFallbackSeed = "azoa:ephemeral-unit-access-link-seed:v1"u8.ToArray();
 
     private readonly IProviderDeferralLedger _deferrals;
@@ -84,7 +84,7 @@ public sealed class AccessLinkMintingService
         var expUnix = expiresAt.ToUnixTimeSeconds();
         var linkId = Guid.NewGuid().ToString("N");
 
-        var signatureBytes = ComputeSignature(linkId, scope, externalSubject, expUnix);
+        var signatureBytes = ComputeSignature(linkId, scope, externalSubject, expUnix, targetResourceId, validatedReturnUrl);
         var signature = EncodeBase64Url(signatureBytes);
         var rideAlongToken = $"{linkId}.{expUnix}.{signature}";
 
@@ -209,7 +209,25 @@ public sealed class AccessLinkMintingService
         var trimmedLinkId = linkId.Trim();
         var trimmedScope = scope.Trim();
         var trimmedSubject = externalSubject.Trim();
-        var expected = ComputeSignature(trimmedLinkId, trimmedScope, trimmedSubject, exp);
+
+        // Server-held metadata is authoritative; with none (restart, other replica) the client-supplied
+        // res/returnUrl are used but are bound into the signature, so they cannot be swapped.
+        _metadata.TryGetValue(trimmedLinkId, out var meta);
+        string? resolvedTargetResourceId;
+        string? resolvedReturnUrl;
+        if (meta is not null)
+        {
+            resolvedTargetResourceId = meta.TargetResourceId;
+            resolvedReturnUrl = meta.ReturnUrl;
+        }
+        else
+        {
+            resolvedTargetResourceId = NormalizeTargetResourceId(targetResourceId);
+            resolvedReturnUrl = TryValidateOptionalReturnUrl(returnUrl, out var parsedReturnUrl) ? parsedReturnUrl : null;
+        }
+
+        var expected = ComputeSignature(
+            trimmedLinkId, trimmedScope, trimmedSubject, exp, resolvedTargetResourceId, resolvedReturnUrl);
 
         if (!TryDecodeBase64Url(sig.Trim(), out var provided)
             || provided.Length != expected.Length
@@ -246,12 +264,6 @@ public sealed class AccessLinkMintingService
                     deferredReason,
                     FailureReason: "LINK_EXPIRED"));
         }
-
-        _metadata.TryGetValue(trimmedLinkId, out var meta);
-        var resolvedTargetResourceId = meta?.TargetResourceId ?? NormalizeTargetResourceId(targetResourceId);
-        var resolvedReturnUrl = meta?.ReturnUrl;
-        if (resolvedReturnUrl is null && TryValidateOptionalReturnUrl(returnUrl, out var parsedReturnUrl))
-            resolvedReturnUrl = parsedReturnUrl;
 
         return AZOAResult<AccessLinkVerificationResult>.Success(new AccessLinkVerificationResult(
             true,
@@ -298,9 +310,11 @@ public sealed class AccessLinkMintingService
         return true;
     }
 
-    private byte[] ComputeSignature(string linkId, string scope, string externalSubject, long expUnixSeconds)
+    private byte[] ComputeSignature(
+        string linkId, string scope, string externalSubject, long expUnixSeconds, string? targetResourceId, string? returnUrl)
     {
-        var canonical = $"{linkId}\n{scope}\n{externalSubject}\n{expUnixSeconds.ToString(CultureInfo.InvariantCulture)}";
+        var canonical = string.Join('\n', linkId, scope, externalSubject,
+            expUnixSeconds.ToString(CultureInfo.InvariantCulture), targetResourceId ?? string.Empty, returnUrl ?? string.Empty);
         return HMACSHA256.HashData(_hmacKey, Encoding.UTF8.GetBytes(canonical));
     }
 

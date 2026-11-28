@@ -23,6 +23,12 @@ type: tracks-catalog
 > `in-flight`; that track's directory is owned by the live cutover and was left
 > untouched deliberately - normalize it at that track's closeout.
 
+> **Integration pass 2026-11-27.** Every remote branch is merged or squash-merged except
+> `codex/c7-storage-maintenance-image-20261102` (a branch-pinned, one-shot image-publication workflow;
+> intentionally unmerged). The `commercial-primitives-identomat-access-links_20261115` track is `completed`;
+> its ride-along link signature now binds `res`/`returnUrl` and its CAS writes retry on conflict. Live
+> runbook state: [RUNBOOK.md](RUNBOOK.md) section 2.0.
+
 ## In flight
 
 *Underway - `status: in_progress`, with real progress recorded in `plan.md`.*

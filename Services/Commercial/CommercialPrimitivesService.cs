@@ -543,14 +543,18 @@ public sealed class CommercialPrimitivesService
                     AzoaErrorCodes.Conflict);
             }
 
-            var response = await _surrealExecutor.ExecuteAsync(
-                SurrealWriter.UpdateOnly<CommercialInvoiceRecord>(normalizedId)
+            var casQuery = SurrealWriter.UpdateOnly<CommercialInvoiceRecord>(normalizedId)
                     .Where(row => row.OwnerActorId == ownerActorId && row.Status == CommercialInvoiceStatuses.Open)
                     .Set(row => row.Status, CommercialInvoiceStatuses.Paid)
                     .Set(row => row.PaidAt, paidAt)
-                    .Build(),
-                ct);
-            response.EnsureAllOk();
+                    .Build();
+            // Optimistic CAS: a write conflict is retried so the loser re-reads the row and reports Conflict, not a 500.
+            var response = await SurrealForge.Client.Idempotency.SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                var result = await _surrealExecutor!.ExecuteAsync(casQuery, ct);
+                result.EnsureAllOk();
+                return result;
+            }, ct);
             var persisted = response.GetValues<CommercialInvoiceRecord>(0).FirstOrDefault();
             if (persisted is null)
             {
@@ -621,15 +625,19 @@ public sealed class CommercialPrimitivesService
                     AzoaErrorCodes.Conflict);
             }
 
-            var response = await _surrealExecutor.ExecuteAsync(
-                SurrealWriter.UpdateOnly<CommercialInvoiceRecord>(normalizedId)
+            var casQuery = SurrealWriter.UpdateOnly<CommercialInvoiceRecord>(normalizedId)
                     .Where(row => row.OwnerActorId == ownerActorId
                         && (row.Status == CommercialInvoiceStatuses.Open || row.Status == CommercialInvoiceStatuses.Draft))
                     .Set(row => row.Status, CommercialInvoiceStatuses.Void)
                     .Set(row => row.VoidedAt, voidedAt)
-                    .Build(),
-                ct);
-            response.EnsureAllOk();
+                    .Build();
+            // Optimistic CAS: a write conflict is retried so the loser re-reads the row and reports Conflict, not a 500.
+            var response = await SurrealForge.Client.Idempotency.SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                var result = await _surrealExecutor!.ExecuteAsync(casQuery, ct);
+                result.EnsureAllOk();
+                return result;
+            }, ct);
             var persisted = response.GetValues<CommercialInvoiceRecord>(0).FirstOrDefault();
             if (persisted is null)
             {
@@ -806,14 +814,18 @@ public sealed class CommercialPrimitivesService
                     AzoaErrorCodes.Conflict);
             }
 
-            var response = await _surrealExecutor.ExecuteAsync(
-                SurrealWriter.UpdateOnly<PaymentRequestRecordModel>(normalizedId)
+            var casQuery = SurrealWriter.UpdateOnly<PaymentRequestRecordModel>(normalizedId)
                     .Where(row => row.OwnerActorId == ownerActorId && row.Status == CommercialInvoiceStatuses.Open)
                     .Set(row => row.Status, CommercialInvoiceStatuses.Paid)
                     .Set(row => row.PaidAt, paidAt)
-                    .Build(),
-                ct);
-            response.EnsureAllOk();
+                    .Build();
+            // Optimistic CAS: a write conflict is retried so the loser re-reads the row and reports Conflict, not a 500.
+            var response = await SurrealForge.Client.Idempotency.SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                var result = await _surrealExecutor!.ExecuteAsync(casQuery, ct);
+                result.EnsureAllOk();
+                return result;
+            }, ct);
             var persisted = response.GetValues<PaymentRequestRecordModel>(0).FirstOrDefault();
             if (persisted is null)
             {
