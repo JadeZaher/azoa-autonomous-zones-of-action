@@ -277,11 +277,11 @@ public sealed class TenantPriceScheduleController : ControllerBase
 
         if (isApiKey)
         {
-            if (!User.HasScope(AzoaScopes.TenantProvision))
+            if (TenantAuthorityResolver.ResolveTenant(User, callerUserId) is TenantAuthorityDecision.Denied denied)
             {
                 refusal = StatusCode(StatusCodes.Status403Forbidden,
                     AZOAResult<PriceScheduleResponse>.FailureWithCode(
-                        $"Caller lacks the '{AzoaScopes.TenantProvision}' scope required to register a price.",
+                        $"Caller lacks the '{denied.RequiredScope}' scope required to register a price.",
                         AzoaErrorCodes.Forbidden));
                 return false;
             }

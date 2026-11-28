@@ -600,13 +600,13 @@ builder.Services.AddAuthorization(o =>
     });
     o.AddPolicy("TenantScope", p =>
         p.RequireAssertion(ctx =>
-            ctx.User.HasScope(AZOA.WebAPI.Core.AzoaScopes.TenantProvision)));
+            AZOA.WebAPI.Helpers.TenantAuthorityResolver.IsTenant(ctx.User)));
     o.AddPolicy("TenantBusinessVerification", p =>
     {
         p.RequireAuthenticatedUser();
         p.RequireAssertion(ctx => ctx.User.GetActingTenantId() is null &&
             (ctx.User.FindFirst("AuthMethod")?.Value == "ApiKey"
-                ? ctx.User.HasScope(AZOA.WebAPI.Core.AzoaScopes.TenantProvision)
+                ? AZOA.WebAPI.Helpers.TenantAuthorityResolver.IsTenant(ctx.User)
                 : ctx.User.FindFirst(AZOA.WebAPI.Core.AzoaClaims.TokenUse)?.Value == AZOA.WebAPI.Core.AzoaClaims.TokenUseLogin));
     });
     // DappDevelop gates authoring writes; DappManage gates lifecycle writes. Both require the
@@ -1249,6 +1249,7 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.Kyb.KybHostedSessionOutcomeHandl
 builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.IHostedSessionOutcomeHandler,
     AZOA.WebAPI.Services.HostedSessions.HostedSessionOutcomeRouter>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AZOA.WebAPI.Helpers.ITenantAuthorityResolver, AZOA.WebAPI.Helpers.TenantAuthorityResolver>();
 builder.Services.Configure<AZOA.WebAPI.Settings.KybSettings>(builder.Configuration.GetSection(AZOA.WebAPI.Settings.KybSettings.SectionName));
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyb.IdentomatKybProvider>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IKybVerificationStore,

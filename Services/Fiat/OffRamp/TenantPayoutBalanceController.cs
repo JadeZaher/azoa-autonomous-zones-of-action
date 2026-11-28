@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Fiat;
@@ -93,7 +92,7 @@ public sealed class TenantPayoutBalanceController(
         if (!Guid.TryParse(sub, out var caller) || caller == Guid.Empty)
             return null;
         var isApiKey = string.Equals(User.FindFirst("AuthMethod")?.Value, "ApiKey", StringComparison.OrdinalIgnoreCase);
-        if (isApiKey && !User.HasScope(AzoaScopes.TenantProvision))
+        if (isApiKey && !TenantAuthorityResolver.ResolveTenant(User, caller).IsGranted)
             return null;
         // A delegated principal acting for another tenant is never that tenant's treasurer.
         return User.GetActingTenantId() is { } acting && acting != caller ? null : caller;

@@ -16,7 +16,7 @@ public sealed partial class ConsumerGovernanceService
         if (proposal is null || proposal.TenantId != command.ActorId
             || (context.ActingTenantId.HasValue && context.ActingTenantId.Value.ToString("N") != proposal.TenantId))
             return ActionNodeResults.Fail("Only the tenant principal may finalize this election.");
-        var authorized = await TenantAuthority.CheckAsync(context.ActingUserId, users, apiKeys, DateTimeOffset.UtcNow, ct);
+        var authorized = await TenantAuthorityResolver.CheckStoredOwnerAsync(context.ActingUserId, users, apiKeys, DateTimeOffset.UtcNow, ct);
         if (authorized.IsError || !authorized.Result) return ActionNodeResults.Fail("Current tenant provisioning authority is required.");
         if (proposal.FinalResultJson is not null) return ActionNodeResults.Ok(proposal.FinalResultJson);
         if (DateTimeOffset.UtcNow < proposal.ClosesAt) return ActionNodeResults.Fail("Voting must close before finalization.");

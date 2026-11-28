@@ -3,7 +3,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Services.Reserve;
 
@@ -157,11 +156,11 @@ public sealed class ProjectTreasuryTenantController : ControllerBase
         // Restated in code rather than left to the TenantScope policy alone: the method that
         // builds the reference cannot see an attribute, and this action must stay refused if it
         // is ever re-hosted under a different policy.
-        if (!User.HasScope(AzoaScopes.TenantProvision))
+        if (TenantAuthorityResolver.ResolveTenant(User, caller.Value) is TenantAuthorityDecision.Denied denied)
         {
             refusal = StatusCode(StatusCodes.Status403Forbidden,
                 AZOAResult<TenantProjectTreasuryResponse>.FailureWithCode(
-                    $"Caller lacks the '{AzoaScopes.TenantProvision}' scope required to set up a project.",
+                    $"Caller lacks the '{denied.RequiredScope}' scope required to set up a project.",
                     AzoaErrorCodes.Forbidden));
             return false;
         }

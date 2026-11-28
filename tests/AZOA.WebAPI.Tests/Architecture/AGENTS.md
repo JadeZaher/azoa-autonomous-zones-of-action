@@ -148,6 +148,10 @@ listed with a reason); egress writes (`AuthorizedAt`/`ExternalExposedAt`) happen
 family's operation-row committer (swap `CommitStageAsync`, WTT `CommitAsync`); and ratcheted files carry a
 `// lock: <row>` comment before every in-batch read in the same member.
 
+## tenant-authority-boundary
+
+`TenantAuthorityBoundaryTests` fails when a production file outside an explicit, justified allow-list (lanes: consent binding, storage predicate, scope catalog, resolver) names `TenantProvision` in code under any qualifier, alias or `using static`, or spells the `"tenant:provision"` literal: caller authority goes through `TenantAuthorityResolver` (`Helpers/AGENTS.md` §tenant-authority-resolver). A stale allow-list row also fails. A second test fails on any `HasScope(...)` whose argument is the constant, the literal, or a name assigned from either in the same file (pinned by a snippet theory). Comments are ignored; it is a file-local textual scan, so a scope passed in from another file is not followed.
+
 ## Response credential gate
 
 `ResponseCredentialGateTests` walks the declared return type of every controller action (through
