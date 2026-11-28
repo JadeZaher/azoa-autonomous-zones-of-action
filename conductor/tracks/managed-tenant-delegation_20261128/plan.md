@@ -2,85 +2,120 @@
 type: plan
 track: managed-tenant-delegation_20261128
 created: 2026-11-28
+revised: 2026-11-28
 status: pending
+revision: 2 (after adversarial sweep)
 ---
 
 # Plan: managed-tenant-delegation
 
-Five independently shippable stages, smallest first. **Stage 1 has no dependencies.** Every stage: flow tests through
-the real controllers and SurrealDB test instance (fakes only at the process edge: Identomat, Stripe, chain RPC,
-authenticator step-up endpoint, clock), a **`/security-review`** in a separate context prompted to refute, a
-`/code-review` (`high` from stage 3), and a one-line verdict in the review ledger. One test sweep at the end of each stage.
+Seven stages. Estimates were re-sized after the sweep (revision 1 was 2-3x low) and assume one implementer. Every
+stage: flow tests through the real controllers and SurrealDB test instance (fakes only at the process edge:
+Identomat, Stripe, chain RPC, authenticator step-up endpoint, clock), a `/security-review` in a separate context
+prompted to refute, `/code-review` (`high` from stage 4), a one-line verdict in the ledger, one test sweep at the end.
 
-## Stage 1 — Close the authority gaps (no dependencies) · ~3 days
+## Dependency table
 
-Goal: one resolver, Owner-only for now; every caller-authority check routed through it; KYB enforced on value handlers.
+| Stage | Size | Startable now? | Waits on |
+|---|---|---|---|
+| 1 Authority unification, inventory, handler classification | 7-10 d | **Yes — in progress on `feat/commerce-groundwork`** | — |
+| 2 Tenant humans: TenantRole policy, self-serve tenant, client KYB | 10-12 d | No | `feat/oidc-provider` merged (step-up, `tenant_membership`, authorize-flow tenant creation; identity §11.2 notes no `prompt=create` path yet); commerce Phase 0b (self-serve tenants as rows) — coordinate |
+| 3 Operator bounds and activity feed | 6-8 d | Feed + durable publish policy: **yes**. Key-mint refusal: needs stage 2 step-up | stage 1 |
+| 4 Grants, read/draft delegation, epoch, kill switches | 9-11 d | No | stages 1-3 |
+| 5 ApprovalBinding, client approval, dry-run | 12-15 d | No | stage 4; shared JCS test vectors from identity §13.1 |
+| 6 Capped Transfer execution | 15-18 d | No | stage 5; legal review (OGAI spec §12) |
+| 7 Delegate refunds | 5-7 d | No | stage 6; **commerce provides refunds and delegate hooks (commerce Phase 0b, §10.4)** |
 
-- [ ] `ResolveAuthority(principal, subjectTenant, requiredScope)` returning `Owner | Denied` (Delegate added in stage 3);
-      `TenantAuthority.CheckAsync` becomes its implementation.
-- [ ] Replace inline checks at `FiatCheckoutController.cs:260`, `FiatPayoutController.cs:226`,
-      `ProjectTreasuryTenantController.cs:160`, `TenantPriceScheduleController.cs:280`,
-      `TenantPayoutBalanceController.cs:96`; subject tenant passed explicitly at each.
-- [ ] `RequireVerifiedTenantAsync` in `TransferNodeHandler`, `SwapNodeHandler`, `HoldNodeHandler` for the run's tenant.
-- [ ] Architecture test + inventory classifying the consent-binding uses (spec §4).
-- Flow tests: **unrelated tenant** — tenant A's key calling checkout/payout/price-schedule for tenant B → 403, no row
-  written; a Transfer run for a tenant with no approved KYB → refused before any chain call; architecture test goes red
-  when a new inline `HasScope(TenantProvision)` is added (mutation check).
-- Gate: security review verdict; zero behaviour change for legitimate owners (existing integration tests green).
+Total ~64-81 days. Earliest demonstrable value: stage 1 (groundwork) and stage 3's feed.
 
-## Stage 2 — Self-serve tenants and client-started KYB · ~5 days
+## Stage 1 — Authority unification (delivery vehicle: `feat/commerce-groundwork`) · 7-10 days
 
-Depends on: azoa-authenticator registered-client authorize flow creating the business tenant; commerce Phase 0
-(self-serve tenants as rows) — coordinate, do not duplicate.
+Not re-planned here. The groundwork run delivers: a single resolver routing the owner-key path and the existing
+child-credential path with **no behaviour change**; the three-lane authority inventory with an architecture test
+(spec §4); a workflow-handler classification test (spec §8). This track accepts stage 1 when, in addition:
+- [ ] The inventory includes every row in spec §4 (policy attributes, `GetActingTenantId` readers, storage predicates,
+      `FiatRailProvider.cs:524`, `TenantManager.cs:279`) and catches `HasScope(variable)`.
+- [ ] `GetActingTenantOrPrincipalTenantId` is refused as a resolver input by the test.
+- [ ] The handler test classifies all handlers with default never-delegable and only `Transfer`/`Refund` as
+      value-capped.
+- [ ] `RequireVerifiedTenantAsync` added to `TransferNodeHandler` for the run's tenant.
+- Flow tests: tenant A's key on checkout/payout/price-schedule for tenant B → 403, no row written; a Transfer run for a
+  tenant without approved KYB → refused before any chain call; a new inline `HasScope(TenantProvision)` or a new
+  unclassified handler turns the test red (mutation check); existing child-credential flows unchanged.
 
-- [ ] Tenant created as data from the authenticator's authorize flow (no operator key issuance for this path).
-- [ ] The tenant starts its own Identomat KYB session; status readable by the tenant.
-- Flow tests: a new venture tenant comes into existence only via the registered client flow; public registration
-  stays closed; KYB approve/reject via the Identomat fake flips the gate.
-- Gate: security review; operator path (`POST /api/apikey/tenant`) unchanged.
+## Stage 2 — Tenant humans and self-serve tenants · 10-12 days
 
-## Stage 3 — Grants, on-behalf audit, read/draft delegation · ~6 days
+- [ ] TenantRole policy (identity §13.1) through the resolver: first-party login subject + active `tenant_membership`
+      role for the named subject tenant.
+- [ ] Tenant created as data from the authenticator's authorize flow; owner role to the human who completed KYB.
+- [ ] Client-started Identomat KYB; status readable by the tenant.
+- [ ] Step-up subject = `subjectTenant` + `requiredRole`; API keys and child credentials refused as step-up subjects.
+- Flow tests: tenant API key attempting a step-up action → refused; `owner` without `finance_approver` cannot approve a
+  refund above cap; owner recovery via a managing tenant → refused; operator path `POST /api/apikey/tenant` unchanged
+  for operator-registered tenants.
 
-Depends on: stage 1; authenticator device step-up callable for a tenant subject (grant issuance).
+## Stage 3 — Operator bounds and the activity feed · 6-8 days
 
-- [ ] `ManagerGrant` table, issue (client step-up), renew (client step-up, 90 days, D6), revoke, relinquish.
-- [ ] Resolver returns `Delegate(grant)`; scopes `workflow:read`, `workflow:draft`, `kyb:assist`; agent principals (A1).
-- [ ] `acted_by` / `acting_for_tenant_id` / `via_grant_id` on every on-behalf command; client-visible activity feed (D5).
+- [ ] Hash-chained, append-only per-tenant activity feed from the unified audit record; export with chain verification;
+      retention policy.
+- [ ] Operator actions on a tenant's resources projected into its feed.
+- [ ] `ActionPublishApprovalPolicy` persisted and audited (per node, not per replica).
+- [ ] Minting `tenant:provision` for an existing self-serve tenant refused without that owner's step-up (after stage 2).
+- Flow tests: operator mints a key for a self-serve tenant without step-up → refused; with step-up → succeeds and shows
+  in the feed; tampering with a feed row → export verification fails; policy toggle survives restart and is audited.
+
+## Stage 4 — Grants and read/draft delegation · 9-11 days
+
+- [ ] `ManagerGrant`, `ManagerCeiling`, `RelatedPartyDeclaration` per spec §5; issue/renew (owner step-up, ≤90 d),
+      revoke, relinquish (with in-flight notice rule), epoch.
+- [ ] Resolver returns `Delegate(ManagerGrant)`; scopes `workflow:read`, `workflow:draft`, `kyb:assist`; agent principals.
+- [ ] Manager principals never issued `act_as_tenant` (issuance + admission refusal).
+- [ ] Client kill switch and node kill switch per manager tenant.
 - [ ] Real `ICommerceActingAuthority` backed by the resolver.
-- Flow tests: **unrelated tenant** — manager with a grant from client A reads client B → refused; **revoked grant** →
-  next request refused (no token cache); **expired grant** (day 91, clock fake) → refused; agent principal attempting
-  anything beyond read/draft → refused; every allowed action appears in the client's feed with both principals.
-- Gate: security review + code review high.
+- Flow tests: manager with a grant from client A reads client B → refused; revoked grant → next request refused; day-91
+  grant (clock fake) → refused; agent beyond read/draft → refused; manager member requesting a child credential →
+  refused; node kill switch → every client of that manager refused next request, shown in each feed.
 
-## Stage 4 — Client approval, dry-run, payee allow-list · ~6 days
+## Stage 5 — ApprovalBinding, approval, dry-run · 12-15 days
 
-Depends on: stage 3.
+- [ ] Binding detail and digest per spec §6 (JCS + SHA3-256, shared vectors, 50 lines / 64 KiB limit).
+- [ ] `workflow:publish-request` → pending approval → client owner approves on device → `WorkflowApproval`.
+- [ ] Delegate refused on `ExecuteNodeAsync`, fork, re-run-from-node; `ExpectedPublishedHash` mandatory for delegates.
+- [ ] Un-approvable node types refused at approval.
+- [ ] Mandatory dry-run shown before approval; no side effects.
+- Flow tests: **delegate single-node-executes an approved workflow's Transfer node → refused**; workflow edited after
+  approval → parked; payee's account changed after approval → fingerprint mismatch → parked; bound parameter outside
+  allow-list → parked; workflow with a value step reading a manager-written holon → approval refused; manager-as-payee
+  or declared related party → refused; approval relayed without client device proof → refused.
 
-- [ ] `workflow:publish-request` creates a pending approval; client approves on device (step-up) → `WorkflowApproval`
-      bound to `versionHash`, caps and payee list (≤ grant limits); likely via `ActionPublishApprovalPolicy`.
-- [ ] Dry-run of an approved workflow returns the value steps it would take with cap headroom; no side effects.
-- [ ] Never-alone list enforced (spec §3).
-- Flow tests: **manager-as-payee** — approval naming the manager tenant (or any of its principals) as payee → refused;
-  edited workflow after approval → hash mismatch, needs re-approval; delegate alone on each never-alone action → refused,
-  with client step-up → succeeds and records both principals; an approval relayed by the manager without the client's
-  device proof → refused.
-- Gate: security review + code review high.
+## Stage 6 — Capped Transfer execution · 15-18 days
 
-## Stage 5 — Capped value execution and kill switches · ~7 days
+- [ ] Reservation rows in the admission transaction keyed (grant, window), (approval, window), (manager, window); UTC
+      day + rolling 24h; bounded retry; release on failure/compensation; parked steps count.
+- [ ] Transfer handler checks per spec §7; breach parks with expiry min(step, grant).
+- [ ] Timers/resumed runs re-resolve at fire time; revoked → `Cancelled` + compensation runs; renewal does not revive.
+- Flow tests: run within caps executes without prompting; crossing UTC-day cap → parked; split across midnight caught by
+  rolling 24h; two replicas, N concurrent runs → total never exceeds cap; manager ceiling across two clients → second
+  parks; timer firing after revocation → no chain call, compensation runs.
+- Gate: security review + code review high + legal review + owner sign-off; flag off by default.
 
-Depends on: stage 4; legal review (OGAI spec §12); commerce payout/refund paths for D7.
+## Stage 7 — Delegate refunds · 5-7 days
 
-- [ ] Value handlers check approval, KYB, payee allow-list, per-tx and per-day caps (atomic counter), refund cap (D7)
-      at execution; breach parks the step `awaiting_client_stepup`.
-- [ ] Timers and resumed runs call the resolver and re-check the approval at fire time.
-- [ ] Kill switches: client "stop all delegate activity" (revokes grant and approvals at once); node-level switch.
-- Flow tests: run within caps executes without prompting; second payment crossing the per-day cap → parked; two
-  concurrent runs racing the cap → at most one succeeds; new payee → parked; **timer firing after revocation** → refused
-  at fire time, no chain call; refund under refund cap alone → ok, above → parked, refund cap unset → parked.
-- Gate: security review + code review high + owner sign-off before enabling in production (flag off by default).
+Starts only when commerce ships refunds and its delegate hooks (commerce Phase 0b, spec §10.4).
+- [ ] `Refund` value-capped via `limits.refundCap` (cumulative, rolling window, per order); above cap → client step-up.
+- Flow tests: refund under cap alone → ok; 10 × (cap−1) → cumulative cap parks; unset cap → every delegate refund parks.
+
+## Cross-track sync
+
+- identity-tenancy §12 must mirror spec §5 fields (epoch, principalKind, typed caps, refundCap, account fingerprints,
+  binding).
+- Commerce §10.3 lists `commerce.refund.over_cap` as `owner`; identity §13 says `finance_approver` approves refunds
+  above the cap. This track follows identity; commerce to reconcile.
+- Commerce follow-on `commerce-delegated-admin` consumes spec §5 and the agency-console token rules in the OGAI spec.
 
 ## Review ledger
 
 | Stage | Security review | Code review | Verdict |
 |---|---|---|---|
-| draft | adversarial design sweep pending | — | — |
+| draft rev 1 | adversarial sweep 2026-11-28 | — | RETHINK |
+| draft rev 2 | — | — | revised per sweep; awaiting re-review |
