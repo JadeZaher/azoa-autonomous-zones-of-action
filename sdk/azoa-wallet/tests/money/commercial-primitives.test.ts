@@ -53,7 +53,7 @@ const SAMPLE_LINK: SignedAccessLinkView = {
   signature: "sig_abc123",
   expiresAt: "2099-01-01T00:00:00.000Z",
   createdAt: "2026-11-15T10:00:00.000Z",
-  provider: "azoa-hmac-v1",
+  provider: "azoa-hmac-v2",
   deferralStatus: "active",
   deferredReason: null,
 };
@@ -92,10 +92,10 @@ describe("commercial URL, expiry, and currency helpers", () => {
       linkId: "lnk_001",
       scope: "invoice_pay",
       sub: "member-42",
-      exp: "2099-01-01T00:00:00.000Z",
+      exp: "4070908800",
       sig: "sig_abc123",
-      res: null,
-      returnUrl: null,
+      res: "inv_009",
+      returnUrl: "https://partner.example/callback",
     });
 
     const alreadyRide = buildSignedRideAlongUrl("https://node.example/ride", SAMPLE_LINK);
@@ -103,6 +103,16 @@ describe("commercial URL, expiry, and currency helpers", () => {
 
     const relative = buildSignedRideAlongUrl("", SAMPLE_LINK);
     expect(relative.startsWith("/ride?")).toBe(true);
+  });
+
+  it("emits the same signed params (exp seconds, res, returnUrl) as the server signedUrl", () => {
+    const serverUrl =
+      "https://node.example/ride/lnk_001?scope=invoice_pay&sub=member-42&exp=4070908800&sig=sig_abc123&res=inv_009&returnUrl=https%3A%2F%2Fpartner.example%2Fcallback";
+    const server = new URL(serverUrl).searchParams;
+    const built = parseSignedRideAlongParams(buildSignedRideAlongUrl("https://node.example", SAMPLE_LINK));
+    for (const key of ["scope", "sub", "exp", "sig", "res", "returnUrl"] as const) {
+      expect(built[key]).toBe(server.get(key));
+    }
   });
 
   it("parses URLSearchParams, raw query strings, full URLs, and blanks safely", () => {

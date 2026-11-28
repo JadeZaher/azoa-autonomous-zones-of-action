@@ -306,7 +306,7 @@ public sealed class AccessLinkMintingService
             return false;
         }
 
-        validatedReturnUrl = uri.ToString();
+        validatedReturnUrl = uri.AbsoluteUri;
         return true;
     }
 

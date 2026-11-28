@@ -166,7 +166,8 @@ export default function DocumentsPage() {
   }
 
   const resolveShareUrl = (entry: SignedAccessLinkView): string => {
-    const built = buildSignedRideAlongUrl(origin || '', entry)
+    // The server's signedUrl is the single source: it is what the MAC was issued for.
+    const built = entry.signedUrl || buildSignedRideAlongUrl(origin || '', entry)
     if (origin && built.startsWith('/')) return `${origin}${built}`
     return built
   }
@@ -485,7 +486,7 @@ export default function DocumentsPage() {
               <ul className="space-y-2 text-xs">
                 {accessLinks.slice(0, 5).map(entry => {
                   const expired = isAccessLinkExpired(entry.expiresAt)
-                  const rideHref = buildSignedRideAlongUrl(origin || '', entry)
+                  const rideHref = entry.signedUrl || buildSignedRideAlongUrl(origin || '', entry)
                   const shareUrl = resolveShareUrl(entry)
                   return (
                     <li key={entry.linkId} className="flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2">
@@ -503,7 +504,7 @@ export default function DocumentsPage() {
                         >
                           {copiedKey === entry.linkId ? 'Copied' : 'Copy link'}
                         </Button>
-                        <Link className="underline underline-offset-4" href={rideHref.startsWith('http') ? `/ride${new URL(rideHref).search}` : rideHref}>
+                        <Link className="underline underline-offset-4" href={rideHref.startsWith('http') ? `${new URL(rideHref).pathname}${new URL(rideHref).search}` : rideHref}>
                           Open ride page
                         </Link>
                       </div>

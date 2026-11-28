@@ -275,13 +275,17 @@ export interface SignedRideAlongParams {
 /** Builds a signed `/ride` URL carrying link verification parameters. */
 export function buildSignedRideAlongUrl(baseUrl: string, link: SignedAccessLinkView): string {
   const trimmed = baseUrl.trim();
+  // The server verifies `exp` as Unix seconds and signs res/returnUrl, so all must travel (mirrors AccessLinkMintingService.Mint).
+  const expiresMs = Date.parse(link.expiresAt);
   const params = new URLSearchParams({
     linkId: link.linkId,
     scope: link.scope,
     sub: link.externalSubject,
-    exp: link.expiresAt,
+    exp: Number.isFinite(expiresMs) ? String(Math.floor(expiresMs / 1000)) : link.expiresAt,
     sig: link.signature,
   });
+  if (link.targetResourceId) params.set("res", link.targetResourceId);
+  if (link.returnUrl) params.set("returnUrl", link.returnUrl);
 
   if (!trimmed) {
     return `/ride?${params.toString()}`;
@@ -396,7 +400,7 @@ function normalizeVerificationResponse(payload: unknown): AccessLinkVerification
         signedUrl: typeof payload.signedUrl === "string" ? payload.signedUrl : "",
         signature: typeof payload.signature === "string" ? payload.signature : "",
         expiresAt: payload.expiresAt,
-        provider: typeof payload.provider === "string" ? payload.provider : "azoa-hmac-v1",
+        provider: typeof payload.provider === "string" ? payload.provider : "azoa-hmac-v2",
         deferralStatus: (typeof payload.deferralStatus === "string"
           ? payload.deferralStatus
           : "active") as AccessLinkDeferralStatus,

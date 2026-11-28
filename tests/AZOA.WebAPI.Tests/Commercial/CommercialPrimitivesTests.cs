@@ -838,4 +838,22 @@ public sealed class CommercialPrimitivesTests
         var swappedReturn = restarted.VerifyAccessLink(minted.LinkId, AccessLinkScopes.InvoicePay, "sub-pay", exp, sig, "inv_mine", "https://evil.example/phish");
         Assert.Equal("INVALID_SIGNATURE", swappedReturn.Code);
     }
+
+    [Fact]
+    public void AccessLink_ServerSignedUrl_VerifiesOnFreshInstance_WithEncodedReturnUrl()
+    {
+        const string returnUrl = "https://app.azoa.example/done?next=%2Fdocs%23top&q=a%3Fb";
+        var link = CreateService(out _, out _, out _).MintAccessLink(
+            Guid.NewGuid(),
+            new MintAccessLinkRequest("sub-share", AccessLinkScopes.InvoicePay, TargetResourceId: "inv_42", ReturnUrl: returnUrl))
+            .Result!;
+        var query = HttpUtility.ParseQueryString(new Uri(link.SignedUrl).Query);
+
+        var fresh = CreateService(out _, out _, out _).VerifyAccessLink(
+            link.LinkId, query["scope"]!, query["sub"]!, long.Parse(query["exp"]!), query["sig"]!, query["res"], query["returnUrl"]);
+
+        Assert.False(fresh.IsError);
+        Assert.Equal("inv_42", fresh.Result!.TargetResourceId);
+        Assert.Equal(link.ReturnUrl, fresh.Result.ReturnUrl);
+    }
 }
