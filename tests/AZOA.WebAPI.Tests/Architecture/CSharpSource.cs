@@ -130,6 +130,8 @@ internal sealed class CSharpSource
             {
                 var end = index + 1;
                 while (end < text.Length && text[end] != '\'') end += text[end] == '\\' ? 2 : 1;
+                end = Math.Min(end, text.Length);
+                Blank(code, index + 1, end);
                 index = Math.Min(end + 1, text.Length);
                 continue;
             }

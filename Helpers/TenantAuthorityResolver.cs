@@ -13,7 +13,7 @@ public sealed class TenantAuthorityResolver : ITenantAuthorityResolver
         CancellationToken ct = default)
         => Task.FromResult(Resolve(principal, subjectTenantId, requiredScope));
 
-    /// <summary>Full decision: no scope is Denied; an acting tenant must equal the subject (ChildCredential); without one the principal's own tenant must equal the subject (Owner).</summary>
+    /// <summary>Full decision: no scope is Denied; an acting tenant must equal the subject (ChildCredential); without one a non-child principal's own tenant must equal the subject (Owner); a child credential never resolves to Owner.</summary>
     public static TenantAuthorityDecision Resolve(ClaimsPrincipal principal, Guid subjectTenantId, string requiredScope)
     {
         if (subjectTenantId == Guid.Empty || !principal.HasScope(requiredScope))
@@ -22,7 +22,7 @@ public sealed class TenantAuthorityResolver : ITenantAuthorityResolver
         {
             { } acting when acting == subjectTenantId => new TenantAuthorityDecision.ChildCredential(acting),
             { } => new TenantAuthorityDecision.Denied(requiredScope),
-            null when PrincipalOwnTenantId(principal) == subjectTenantId => new TenantAuthorityDecision.Owner(subjectTenantId),
+            null when !AzoaClaims.IsChildCredential(principal) && PrincipalOwnTenantId(principal) == subjectTenantId => new TenantAuthorityDecision.Owner(subjectTenantId),
             null => new TenantAuthorityDecision.Denied(requiredScope),
         };
     }

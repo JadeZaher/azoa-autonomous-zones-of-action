@@ -65,6 +65,7 @@ public static class HandlerDelegabilityMap
         foreach (var type in new[]
         {
             typeof(ComposeOutputsNodeHandler),
+            typeof(HolonComposeNodeHandler), // read-only: HolonManager.ComposeAsync only calls GetById/Query behind the own-or-public gate
             typeof(ConditionNodeHandler),
             typeof(GateCheckNodeHandler),
             typeof(SearchNodeHandler),
@@ -129,7 +130,6 @@ public static class HandlerDelegabilityMap
             typeof(ActionLocalMutationHandler),
             // holon mutation
             typeof(HolonCloneNodeHandler),
-            typeof(HolonComposeNodeHandler),
             typeof(HolonCreateNodeHandler),
             typeof(HolonDeleteNodeHandler),
             typeof(HolonInteractNodeHandler),

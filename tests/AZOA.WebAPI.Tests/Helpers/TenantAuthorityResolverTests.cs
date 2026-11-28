@@ -84,6 +84,20 @@ public sealed class TenantAuthorityResolverTests
             .Should().Be(new TenantAuthorityDecision.Denied(AzoaScopes.TenantProvision));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-guid")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task Child_token_with_a_missing_or_unparseable_acting_tenant_never_resolves_to_Owner(string? actingClaim)
+    {
+        var extra = new List<Claim> { new(AzoaClaims.TokenUse, AzoaClaims.TokenUseChild) };
+        if (actingClaim is not null) extra.Add(new Claim("act_as_tenant", actingClaim));
+        var principal = PrincipalWith(Tenant, AzoaScopes.TenantProvision, extra.ToArray());
+
+        (await new TenantAuthorityResolver().ResolveAsync(principal, Tenant, AzoaScopes.TenantProvision))
+            .Should().Be(new TenantAuthorityDecision.Denied(AzoaScopes.TenantProvision));
+    }
+
     [Fact]
     public async Task Child_credential_without_the_required_scope_is_denied()
     {

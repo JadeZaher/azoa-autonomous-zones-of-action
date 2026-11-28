@@ -94,6 +94,20 @@ public sealed partial class TenantAuthorityBoundaryTests
         Offenders(parsed, []).Should().HaveCount(4, "an unlisted file reports every naming member");
     }
 
+    [Fact]
+    public void Char_literals_holding_braces_do_not_shift_member_attribution()
+    {
+        const string Source = """
+            public sealed class Binder
+            {
+                public int Chars() { var open = '{'; var close = '}'; var paren = '('; var end = ';'; var quote = '\''; return 1; }
+                public bool Second(ClaimsPrincipal user) => user.HasScope(AzoaScopes.TenantProvision);
+            }
+            """;
+
+        NamingMembers(CSharpSource.Parse("Services/Binder.cs", Source)).Keys.Should().BeEquivalentTo("Binder.Second");
+    }
+
     private static string[] Offenders(IEnumerable<CSharpSource> sources, Dictionary<string, Entry> allowed)
         => sources
             .SelectMany(source => NamingMembers(source).Select(member => (source, member)))

@@ -43,6 +43,17 @@ public sealed class HandlerDelegabilityTests
     }
 
     [Fact]
+    public void ReadDecorator_OnlyWrapsHandlersClassifiedNoValue()
+    {
+        var wrapped = (IReadOnlyDictionary<AZOA.WebAPI.Models.Actions.ActionNodeType, Type>)typeof(AZOA.WebAPI.Services.Actions.ActionReadRecovery)
+            .GetField("Handlers", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+
+        wrapped.Values.Should().NotBeEmpty();
+        wrapped.Values.Where(type => HandlerDelegabilityMap.Classification[type] != HandlerDelegability.NoValue)
+            .Select(type => type.Name).Should().BeEmpty("ActionReadHandler is NoValue, so it may only wrap NoValue handlers");
+    }
+
+    [Fact]
     public void HandlersDeclaringChainCapability_AreNeverDelegable()
     {
         var offenders = ProductionHandlers()
