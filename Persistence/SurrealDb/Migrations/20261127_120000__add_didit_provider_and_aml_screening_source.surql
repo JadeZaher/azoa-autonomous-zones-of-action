@@ -5,6 +5,8 @@
 -- current POCOs. All changes are additive. See ../AGENTS.md §compatibility-baselines.
 DEFINE PARAM OVERWRITE $kyc_submission_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT"];
 DEFINE PARAM OVERWRITE $kyc_identity_provider VALUE ["MANUAL", "VERIFF", "GENERIC_HOSTED", "IDENTOMAT", "DIDIT"];
+DEFINE FIELD OVERWRITE suspended_at ON TABLE kyc_submission TYPE option<datetime>;
+DEFINE FIELD OVERWRITE suspension_reason ON TABLE kyc_submission TYPE option<string>;
 DEFINE FIELD OVERWRITE screening_source ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD OVERWRITE provider_reference ON TABLE kyc_screening_result TYPE option<string>;
 DEFINE FIELD OVERWRITE provider_decision ON TABLE kyc_screening_result TYPE option<string>;

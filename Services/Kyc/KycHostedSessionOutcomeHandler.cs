@@ -279,27 +279,39 @@ public sealed class KycHostedSessionOutcomeHandler : IHostedSessionOutcomeHandle
     }
 
     /// <inheritdoc/>
-    public async Task<AZOAResult<bool>> RevokeApprovalAsync(HostedSession session, KycStatus status, string reason, CancellationToken ct = default)
+    public async Task<AZOAResult<bool>> ApplyPostCompletionAsync(HostedSession session, KycPostCompletionAction action, string reason,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (status is not (KycStatus.REJECTED or KycStatus.EXPIRED) || string.IsNullOrWhiteSpace(reason)
-            || !Guid.TryParseExact(session.Id ?? string.Empty, "N", out var attemptId))
-            return AZOAResult<bool>.Failure("A provider withdrawal must name the attempt and a terminal status.");
+        if (action == KycPostCompletionAction.None) return AZOAResult<bool>.Success(false);
+        if (string.IsNullOrWhiteSpace(reason) || !Guid.TryParseExact(session.Id ?? string.Empty, "N", out var attemptId))
+            return AZOAResult<bool>.Failure("A provider transition must name the attempt and a reason.");
         var attempt = await _kycStore.GetSubmissionByIdAsync(attemptId, ct);
         if (attempt.IsError) return AZOAResult<bool>.FailureWithCode(PersistenceMessage, AzoaErrorCodes.DependencyUnavailable);
         if (attempt.Result is not { } submission || !MatchesSession(submission, session))
-            return AZOAResult<bool>.Failure("The withdrawn approval does not belong to this hosted session.");
-        if (submission.Status != KycStatus.APPROVED) return AZOAResult<bool>.Success(false);
-        if (_kycStore is not IKycHostedRevocationStore revocations)
-            return AZOAResult<bool>.FailureWithCode("This KYC store cannot withdraw approvals.", AzoaErrorCodes.DependencyUnavailable);
+            return AZOAResult<bool>.Failure("The approval does not belong to this hosted session.");
+        if (_kycStore is not IKycHostedRevocationStore transitions)
+            return AZOAResult<bool>.FailureWithCode("This KYC store cannot apply provider transitions.", AzoaErrorCodes.DependencyUnavailable);
+        var suspended = submission is { Status: KycStatus.IN_REVIEW, SuspendedAt: not null };
         var now = _clock.GetUtcNow();
-        var revoked = await revocations.TryRevokeHostedApprovalAsync(submission, status, now, reason, ct);
-        if (revoked.IsError) return AZOAResult<bool>.FailureWithCode(PersistenceMessage, AzoaErrorCodes.DependencyUnavailable);
-        if (revoked.Result is null) return AZOAResult<bool>.FailureWithCode("The KYC approval changed during withdrawal; retry.", AzoaErrorCodes.Conflict);
-        // Audit record: the approval was withdrawn by the provider, not by AZOA policy or an operator.
+        var changed = action switch
+        {
+            KycPostCompletionAction.Revoke or KycPostCompletionAction.Expire when submission.Status == KycStatus.APPROVED || suspended
+                => await transitions.TryRevokeHostedApprovalAsync(submission,
+                    action == KycPostCompletionAction.Expire ? KycStatus.EXPIRED : KycStatus.REJECTED, now, reason, ct),
+            KycPostCompletionAction.Suspend when submission.Status == KycStatus.APPROVED
+                => await transitions.TrySuspendHostedApprovalAsync(submission, now, reason, ct),
+            // Only a vendor suspension is lifted by the vendor; an operator AML Clear can never lift it.
+            KycPostCompletionAction.Restore when suspended => await transitions.TryRestoreHostedApprovalAsync(submission, now, ct),
+            _ => null,
+        };
+        if (changed is null) return AZOAResult<bool>.Success(false);
+        if (changed.IsError) return AZOAResult<bool>.FailureWithCode(PersistenceMessage, AzoaErrorCodes.DependencyUnavailable);
+        if (changed.Result is null) return AZOAResult<bool>.FailureWithCode("The KYC approval changed during a provider transition; retry.", AzoaErrorCodes.Conflict);
+        // Audit record: a provider, not AZOA policy or an operator, moved this approval.
         _logger.LogWarning(
-            "KYC approval {SubmissionId} for user {UserId} withdrawn to {Status} by provider {ProviderKey} (session {SessionId}) at {WithdrawnAt}: {Reason}.",
-            submission.Id, submission.UserId, status, session.ProviderKey, session.Id, now, reason);
+            "KYC submission {SubmissionId} for user {UserId}: provider {ProviderKey} {Action} (session {SessionId}) at {At}: {Reason}; status now {Status}.",
+            submission.Id, submission.UserId, session.ProviderKey, action, session.Id, now, reason, changed.Result.Status);
         return AZOAResult<bool>.Success(true);
     }
 

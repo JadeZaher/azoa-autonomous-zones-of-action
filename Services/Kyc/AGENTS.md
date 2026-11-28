@@ -488,30 +488,71 @@ complete.
 
 ## §aml-streams
 
-One lineage carries two verdict streams: vendor rows (`screening_source` = the source, `provider_decision`
-= the vendor's own verdict) and operator rows (`policy_version = azoa-manual-review-v1`, written by
-`KycControlPlaneManager.DecideAmlReviewAsync`). The gate reads the latest row of either. A vendor callback
-compares its verdict with the latest VENDOR row of that source only, and writes nothing when it is
-unchanged, so an unrelated `data.updated` never disturbs an operator decision. A changed vendor verdict
-writes `KycAmlStreams.EffectiveDecision`: adverse verdicts (HIT, MANUAL_REVIEW) always apply; a vendor
-clear over an operator Clear stays clear, and over an operator Deny becomes MANUAL_REVIEW for the operator
-to re-decide. No automatic path moves an operator HIT to clear.
+One lineage carries two verdict streams: vendor rows (`screening_source`, `provider_decision` = the vendor's
+own verdict, stored as-is) and operator rows (`policy_version = azoa-manual-review-v1`, written by
+`KycControlPlaneManager.DecideAmlReviewAsync`). Nobody reads "the newest row": the gate (`KycGateService`),
+the review desk (queue + "is a review open"), the tenant projection and every writer go through ONE function,
+`KycAmlStreams.Effective(lineage)`, over the whole lineage (`IKycScreeningStore.GetLineageResultsAsync`).
+A truncated NO_HIT counts as MANUAL_REVIEW. With O = the newest operator verdict and V = vendor rows after it:
+
+| O | V | effective |
+| :-- | :-- | :-- |
+| none | any | newest row as-is (vendor HIT then vendor clear = clear) |
+| Deny | none | HIT |
+| Deny | newest is clear | MANUAL_REVIEW (a human must re-decide) |
+| Deny | newest is HIT / MANUAL_REVIEW / unreadable | HIT (never weaker than the Deny) |
+| Clear | none | NO_HIT |
+| Clear | newest is HIT / MANUAL_REVIEW / unreadable | that verdict |
+| Clear | newest is clear, nothing adverse in V | NO_HIT |
+| Clear | newest is clear, something adverse or unreadable in V | MANUAL_REVIEW (news the operator never saw) |
+
+Only a newer operator verdict moves past a Deny. Writers dedupe: a vendor row is appended only when the vendor's
+verdict differs from the newest vendor row of that source. Identomat's monitoring follow-ups land in the same
+stream; before this rule a follow-up NO_HIT after an operator Deny reopened the gate (pre-existing bug, fixed by
+the gate reading through `Effective`).
+
+## §post-completion
+
+After a Didit approval, a callback triggers ONE `GET /v3/session/{id}/decision/` (`IHostedPostCompletionStatus`)
+that feeds both the identity action (`IKycHostedRevocation`) and the AML refresh (`IKycScreeningMonitorRefresh.ApplyAsync`).
+"Identity checks" = every `id_verifications` report Approved plus liveness / face match when required.
+
+| Didit status | condition | action on the submission |
+| :-- | :-- | :-- |
+| Approved | identity checks pass | restore, only if vendor-suspended |
+| Approved | identity checks fail | suspend |
+| Declined | identity checks pass AND an AML report is Declined/In Review | none: AML cause, the AML HIT shuts the gate and is operator-reviewable |
+| Declined | otherwise (identity cause, or cause not shown) | revoke -> REJECTED |
+| Kyc Expired | - | expire -> EXPIRED |
+| anything else (In Review, Resubmitted, Awaiting User, Not Started, In Progress, Abandoned, Expired, unknown) | - | suspend |
+
+An unreadable read counts one monitoring miss and returns a retry to Didit; the second consecutive miss writes
+MANUAL_REVIEW (`provider_decision = UNREADABLE`).
 
 ## §approval-revocation
 
-Before Didit no provider could withdraw a completed approval (Identomat's verdict is terminal; "an accepted
-outcome is not silently reversed"). Didit can (`Declined` or `Kyc Expired` after `Approved`), so a minimal
-path was added: `KycHostedSessionOutcomeHandler.RevokeApprovalAsync` (`IKycHostedRevocation`) checks the
-attempt belongs to the session and is APPROVED, then `IKycHostedRevocationStore.TryRevokeHostedApprovalAsync`
-CASes it to REJECTED or EXPIRED with `expires_at = now` and a reason (`provider-declined-after-approval` /
-`provider-kyc-expired`), logged as a warning audit line. The gate closes because the approval is gone; an
-operator AML Clear requires a current approval, so it cannot reopen it.
+Before Didit no provider could move a completed approval (Identomat's verdict is terminal). The minimal path:
+`KycHostedSessionOutcomeHandler.ApplyPostCompletionAsync` checks the attempt belongs to the session, then CASes via
+`IKycHostedRevocationStore` and logs a warning audit line:
+
+- revoke/expire: APPROVED or vendor-suspended -> REJECTED / EXPIRED, `expires_at = now`, reason in
+  `rejection_reason`;
+- suspend: APPROVED -> IN_REVIEW with `suspended_at` + `suspension_reason` (the existing IN_REVIEW status means
+  "not decided", so every gate, projection and operator check already treats it as not approved; the two new
+  fields are what makes it reversible and distinguishable from a pending attempt);
+- restore: only IN_REVIEW with `suspended_at` -> APPROVED, fields cleared.
+
+An operator AML Clear needs a current APPROVED submission, so it can neither reopen a revoked approval nor lift a
+suspension. While suspended, a new begin resumes that attempt (it is "active") instead of starting another.
 
 ## §person-key-country
 
-The person key is (document number, issuing state). `KycPersonKeyDeriver.CanonicalizeIssuingState` maps a
-1- or 3-letter ISO/ICAO code to alpha-2 for every provider and leaves every other value exactly as before.
-Veriff and generic require alpha-2 at the adapter; Identomat's wire model and every fixture carry alpha-2
-(`GB`, `GE`), so their existing keys are unchanged. If a deployed Identomat identity was ever bound from an
-alpha-3 value its key changes under this rule; the remedy is a re-derivation migration (or a dual lookup on
-the legacy key) before enabling a second vendor on that node.
+The person key is (document number, issuing state). Recipe 2 (`KycPersonKeyDeriver.CurrentRecipeVersion`) maps a
+1- or 3-letter ISO/ICAO state to alpha-2 for every provider; any other value canonicalises exactly as recipe 1.
+Binding derives BOTH keys: when they differ and a recipe-1 identity exists under the legacy key, the binding reuses
+that record and its keys (same person, same Sybil refusal); otherwise it stores the recipe-2 key with
+`person_key_version = 2`. The raw issuing state is never persisted, so "bindings with a non-alpha-2 state" cannot
+be counted directly; the pre-deploy check counts recipe-1 bindings per provider
+(`SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`). The
+legacy lookup can be removed once that count is zero or the operator has confirmed every counted provider sends
+alpha-2 (Identomat's wire model and fixtures do).

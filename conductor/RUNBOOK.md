@@ -26,6 +26,10 @@ type: runbook
   AML screening is provider-neutral (`Kyc:Screening:Sources`, fail-closed `AML_SCREENING_SOURCE_UNCONFIGURED`)
   and Didit is a second complete KYC+AML provider (`/api/kyc/callback/didit`). No Didit sandbox run yet:
   `Providers/Kyc/AGENTS.md` §didit, `Services/Kyc/AGENTS.md` §screening-sources / §didit-aml.
+- **Pre-deploy check (person keys).** Before enabling a second KYC vendor on a node with existing identities, run
+  `SELECT provider, count() AS bindings FROM kyc_identity WHERE person_key_version = 1 GROUP BY provider;`
+  (read-only). Recipe-1 bindings are matched through the legacy-key lookup; remove that lookup once the count is
+  zero or each counted provider is confirmed to send alpha-2 (`Services/Kyc/AGENTS.md` §person-key-country).
 - **Open item: KYC erasure does not reach vendors.** `KycIdentityErasureService` tombstones local PII only;
   it has no provider hook. Data still held at vendors after an AZOA erasure: Identomat (session result,
   registered AML monitor query = name + DOB), Didit (KYC session with document images and biometrics; saved

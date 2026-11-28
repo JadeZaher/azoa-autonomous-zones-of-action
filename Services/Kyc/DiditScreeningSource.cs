@@ -111,7 +111,17 @@ public sealed class DiditScreeningSource(
     }
 
     /// <inheritdoc/>
-    public async Task<AZOAResult<bool>> RefreshAsync(string providerReference, CancellationToken ct = default)
+    public Task<AZOAResult<bool>> RefreshAsync(string providerReference, CancellationToken ct = default)
+        => RefreshCoreAsync(providerReference, null, fetch: true, ct);
+
+    /// <inheritdoc/>
+    public Task<AZOAResult<bool>> ApplyAsync(string providerReference, AZOA.WebAPI.Models.HostedSessions.HostedSessionAmlEvidence? evidence,
+        CancellationToken ct = default)
+        => RefreshCoreAsync(providerReference, evidence, fetch: false, ct);
+
+    // fetch=false: the caller already read the decision once (evidence null = that read failed, a miss).
+    private async Task<AZOAResult<bool>> RefreshCoreAsync(string providerReference,
+        AZOA.WebAPI.Models.HostedSessions.HostedSessionAmlEvidence? evidence, bool fetch, CancellationToken ct)
     {
         if (!Guid.TryParse(providerReference, out var sessionId)) return AZOAResult<bool>.Success(false);
         var canonical = sessionId.ToString("D");
@@ -122,22 +132,27 @@ public sealed class DiditScreeningSource(
         if (monitors.Count == 0) return AZOAResult<bool>.Success(false);
 
         var now = _clock.GetUtcNow();
+        var missed = false;
         foreach (var monitor in monitors)
         {
-            var read = await ReadMonitoredReportAsync(canonical, sessionId, monitor, ct);
+            var read = fetch ? await ReadMonitoredReportAsync(canonical, sessionId, monitor, ct)
+                : evidence is null ? null : Interpret(evidence.ScreeningsJson);
             if (read is null)
             {
-                // Two consecutive unreadable refreshes stop the retry loop by closing the gate instead.
+                // Persisted miss marker: last_polled_at newer than last_follow_up_at. The second consecutive miss
+                // closes the gate (MANUAL_REVIEW, provider_decision UNREADABLE) instead of retrying forever.
                 if (monitor.LastPolledAt is { } failedAt && (monitor.LastFollowUpAt is null || monitor.LastFollowUpAt < failedAt))
                 {
                     var unreadable = await ApplyVendorVerdictAsync(monitor, canonical, KycScreeningDecision.MANUAL_REVIEW, UnreadableVerdict,
                         Assessment.Empty, now, ct);
                     if (unreadable.IsError) return unreadable;
                     await store.RecordMonitorFollowUpAsync(monitor.Id, null, now, ct);
+                    if (!fetch) missed = true;
                     continue;
                 }
                 await store.TouchMonitorPolledAsync(monitor.Id, now, ct);
-                return AZOAResult<bool>.Failure("The Didit AML report could not be re-read.");
+                missed = true;
+                continue;
             }
 
             var (assessment, lastScreenedAt) = read.Value;
@@ -145,7 +160,7 @@ public sealed class DiditScreeningSource(
             if (applied.IsError) return applied;
             await store.RecordMonitorFollowUpAsync(monitor.Id, lastScreenedAt, now, ct);
         }
-        return AZOAResult<bool>.Success(true);
+        return missed ? AZOAResult<bool>.Failure("The Didit AML report could not be re-read.") : AZOAResult<bool>.Success(true);
     }
 
     /// <summary>Re-reads one monitored report through the decision endpoint; null when it cannot be read or verified.</summary>
@@ -164,31 +179,35 @@ public sealed class DiditScreeningSource(
             // A standalone screening was created with vendor_data = its lineage key; anything else is not this lineage's report.
             if (monitor.ReferenceKind == StandaloneReference && HostedIdentityProtocol.Text(root, "vendor_data") != monitor.LineageKey)
                 return null;
-            var screenings = root.TryGetProperty("aml_screenings", out var array) && array.ValueKind == JsonValueKind.Array ? array.GetRawText() : null;
-            var assessment = AssessJson(screenings, requireMonitoring: false);
-            // Present but unreadable/unfinished AML after approval never reads clear.
-            if (assessment.Error is not null) assessment = Assessment.Empty with { Decision = KycScreeningDecision.MANUAL_REVIEW };
-            return (assessment, LastScreenedAt(screenings));
+            return Interpret(root.TryGetProperty("aml_screenings", out var array) && array.ValueKind == JsonValueKind.Array ? array.GetRawText() : null);
         }
         catch (JsonException) { return null; }
     }
 
-    /// <summary>Writes a vendor-stream row only when the vendor's own verdict changed; the written decision honours operator precedence.</summary>
+    // Present-but-unfinished (or absent) AML after approval never reads clear.
+    private static (Assessment, string?)? Interpret(string? screenings)
+    {
+        var assessment = AssessJson(screenings, requireMonitoring: false);
+        if (assessment.Error is not null) assessment = Assessment.Empty with { Decision = KycScreeningDecision.MANUAL_REVIEW };
+        return (assessment, LastScreenedAt(screenings));
+    }
+
+    /// <summary>Appends a vendor-stream row only when the vendor's own verdict changed; precedence is applied by readers.</summary>
     private async Task<AZOAResult<bool>> ApplyVendorVerdictAsync(KycScreeningMonitor monitor, string reference, KycScreeningDecision vendor,
         string vendorVerdict, Assessment assessment, DateTimeOffset now, CancellationToken ct)
     {
         if (!Guid.TryParseExact(monitor.SubjectUserId ?? string.Empty, "N", out var userId)) return AZOAResult<bool>.Success(true);
         Guid? tenantId = Guid.TryParseExact(monitor.TenantId ?? string.Empty, "N", out var tenant) ? tenant : null;
-        var history = await store.GetResultsForUserAsync(userId, tenantId, 500, ct);
+        var history = await store.GetLineageResultsAsync(userId, tenantId, monitor.LineageKey!, ct);
         if (history.IsError) return AZOAResult<bool>.FailureWithCode(history.Message, AzoaErrorCodes.DependencyUnavailable);
         var lineage = (history.Result ?? []).Where(row => row.LineageKey == monitor.LineageKey).OrderByDescending(row => row.ScreenedAt).ToList();
         var lastVendor = lineage.FirstOrDefault(row => row.ScreeningSource == SourceKey && !KycAmlStreams.IsOperatorVerdict(row));
-        // Repeated and unrelated callbacks carry the same vendor verdict: nothing to write, an operator decision stands.
+        // Repeated and unrelated callbacks carry the same vendor verdict: nothing to write.
         if (lastVendor is not null && string.Equals(lastVendor.ProviderDecision ?? lastVendor.Decision.ToString(), vendorVerdict, StringComparison.Ordinal)
             && lastVendor.HitCount == assessment.HitCount && lastVendor.TopScore == assessment.TopScore)
             return AZOAResult<bool>.Success(true);
-        var effective = KycAmlStreams.EffectiveDecision(vendor, lineage.FirstOrDefault());
-        var row = NewResult(effective, assessment, reference, monitor.LineageKey!, monitor.SubjectUserId, monitor.TenantId, monitor.QueryFullName,
+        // The vendor stream stores the vendor's verdict as-is; KycAmlStreams.Effective decides what it means after an operator verdict.
+        var row = NewResult(vendor, assessment, reference, monitor.LineageKey!, monitor.SubjectUserId, monitor.TenantId, monitor.QueryFullName,
             string.IsNullOrEmpty(monitor.QueryBirthdayTimeFrom) ? null : monitor.QueryBirthdayTimeFrom, monitor.Id, now);
         row.ProviderDecision = vendorVerdict;
         if (lineage.FirstOrDefault() is { } latest && row.ScreenedAt <= latest.ScreenedAt) row.ScreenedAt = latest.ScreenedAt.AddTicks(1);

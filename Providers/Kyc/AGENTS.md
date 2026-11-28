@@ -215,10 +215,8 @@ Source of every wire fact below: `.omc/research/didit-*-2026-11-27.md` (docs.did
   country (`XXA`/`XXB`/`XXC`, `UNO`/`UNA`/`UNK`, `EUE`, unassigned) is a TERMINAL refusal
   (`KYC_DOCUMENT_COUNTRY_UNSUPPORTED` on the rejected submission), never a retry loop.
   `expiration_date` becomes `EvidenceValidUntil`. A decision for another `workflow_id` is refused.
-- **After approval.** A callback for a completed attempt re-reads the decision twice over: the identity status
-  first (`IHostedPostCompletionStatus`): `Declined` revokes the submission (REJECTED), `Kyc Expired` expires
-  it, through `IKycHostedRevocation` (`Services/Kyc/AGENTS.md` §approval-revocation); then the AML report
-  (§didit-aml). An identity withdrawal is never written as AML evidence.
+- **After approval.** One decision read per callback drives both the identity action and the AML refresh,
+  cause-aware and deny-by-default: `Services/Kyc/AGENTS.md` §post-completion.
 - **Pinning.** The terminal pin covers the identity verdict only (status, subject, validity). AML is
   screening evidence and is read fresh on each resume (`HostedSessionOutcome.AmlEvidence`), so an
   ongoing-monitoring change cannot wedge a pending approval on a pin conflict.

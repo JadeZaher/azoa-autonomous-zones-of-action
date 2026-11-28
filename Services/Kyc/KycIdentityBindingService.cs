@@ -130,6 +130,25 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
                 "The verified identity did not carry a usable document identity.");
         }
 
+        // Dual lookup: an identity bound under recipe 1 (a raw 1-/3-letter state) is the same person; reuse its
+        // record and keys instead of splitting it. New bindings store the recipe-2 key. See AGENTS.md §person-key-country.
+        var recipe = _deriver.RecipeVersion;
+        foreach (var legacyState in KycPersonKeyDeriver.LegacyIssuingStates(attributes.IssuingState))
+        {
+            var legacyKey = _deriver.DeriveLegacyPersonKey(scope, attributes.DocumentNumber, legacyState);
+            if (legacyKey is null || string.Equals(legacyKey, personKey, StringComparison.Ordinal)) continue;
+            var legacy = await _store.GetByPersonKeyAsync(scope, legacyKey, ct);
+            if (legacy.IsError)
+                return AZOAResult<KycIdentity>.FailureWithCode(UnavailableMessage, AzoaErrorCodes.DependencyUnavailable);
+            if (legacy.Result is not { } legacyIdentity) continue;
+            personKey = legacyKey;
+            globalPersonKey = string.IsNullOrWhiteSpace(legacyIdentity.GlobalPersonKey)
+                ? _deriver.DeriveLegacyPersonKey(_deriver.GlobalScope, attributes.DocumentNumber, legacyState)!
+                : legacyIdentity.GlobalPersonKey;
+            recipe = legacyIdentity.PersonKeyVersion;
+            break;
+        }
+
         var now = _clock.GetUtcNow();
         var candidate = new KycIdentity
         {
@@ -138,7 +157,7 @@ public sealed class KycIdentityBindingService : IKycIdentityBindingService
             TenantId = tenantId is null || tenantId == Guid.Empty ? null : tenantId.Value.ToString("N"),
             PersonKey = personKey,
             GlobalPersonKey = globalPersonKey,
-            PersonKeyVersion = _deriver.RecipeVersion,
+            PersonKeyVersion = recipe,
             UserIds = [userId.ToString("N")],
             FirstName = Trim(attributes.FirstName),
             LastName = Trim(attributes.LastName),

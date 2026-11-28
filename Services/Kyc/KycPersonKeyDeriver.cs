@@ -34,6 +34,10 @@ public interface IKycPersonKeyDeriver
     /// an unsalted or partially-keyed value.
     /// </summary>
     string? DerivePersonKey(string scope, string? documentNumber, string? issuingState);
+
+    /// <summary>The recipe-1 key (issuing state canonicalised without the alpha-3 mapping); see Services/Kyc/AGENTS.md §person-key-country.</summary>
+    string? DeriveLegacyPersonKey(string scope, string? documentNumber, string? issuingState)
+        => DerivePersonKey(scope, documentNumber, issuingState);
 }
 
 /// <inheritdoc />
@@ -43,7 +47,9 @@ public sealed class KycPersonKeyDeriver : IKycPersonKeyDeriver
     public const string GlobalScopeSentinel = "__node_global__";
 
     /// <summary>Bumping this invalidates every previously derived key; record it on the row.</summary>
-    public const int CurrentRecipeVersion = 1;
+    /// <summary>Recipe 2 maps 1-/3-letter issuing states to alpha-2; recipe 1 used the raw canonical state.</summary>
+    public const int CurrentRecipeVersion = 2;
+    public const int LegacyRecipeVersion = 1;
 
     /// <summary>Minimum root-secret length; shorter secrets fail closed rather than weaken the key.</summary>
     public const int MinimumSecretLength = 32;
@@ -82,12 +88,18 @@ public sealed class KycPersonKeyDeriver : IKycPersonKeyDeriver
             : tenantId.Value.ToString("N");
 
     public string? DerivePersonKey(string scope, string? documentNumber, string? issuingState)
+        => Derive(scope, documentNumber, CanonicalizeIssuingState(issuingState));
+
+    /// <inheritdoc/>
+    public string? DeriveLegacyPersonKey(string scope, string? documentNumber, string? issuingState)
+        => Derive(scope, documentNumber, Canonicalize(issuingState));
+
+    private string? Derive(string scope, string? documentNumber, string canonicalState)
     {
         if (!IsConfigured || string.IsNullOrWhiteSpace(scope))
             return null;
 
         var canonicalDocument = Canonicalize(documentNumber);
-        var canonicalState = CanonicalizeIssuingState(issuingState);
         if (canonicalDocument.Length == 0 || canonicalState.Length == 0)
             return null;
 
@@ -166,6 +178,20 @@ public sealed class KycPersonKeyDeriver : IKycPersonKeyDeriver
     {
         var canonical = Canonicalize(value);
         return canonical.Length is 1 or 3 && AZOA.WebAPI.Providers.Kyc.IsoCountryCodes.ToAlpha2(canonical) is { } alpha2 ? alpha2 : canonical;
+    }
+
+    /// <summary>
+    /// Issuing-state spellings a recipe-1 binding of the same document could have used: the value as given, and every
+    /// 1-/3-letter alias of its alpha-2 form. Recipe 1 keyed on the raw spelling, so each is a separate legacy key.
+    /// </summary>
+    public static IReadOnlyList<string> LegacyIssuingStates(string? issuingState)
+    {
+        var canonical = Canonicalize(issuingState);
+        if (canonical.Length == 0) return [];
+        var alpha2 = CanonicalizeIssuingState(canonical);
+        var states = new List<string> { canonical };
+        if (alpha2.Length == 2) states.AddRange(AZOA.WebAPI.Providers.Kyc.IsoCountryCodes.AliasesOf(alpha2));
+        return states.Distinct(StringComparer.Ordinal).ToList();
     }
 
     private static string Base64UrlNoPadding(byte[] value)

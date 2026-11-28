@@ -8,27 +8,57 @@ using AZOA.WebAPI.Services.Kyc;
 
 namespace AZOA.WebAPI.Providers.Stores.Surreal;
 
-/// <summary>Provider-withdrawn hosted approvals; see Services/Kyc/AGENTS.md §approval-revocation.</summary>
+/// <summary>Post-completion transitions of hosted approvals; see Services/Kyc/AGENTS.md §approval-revocation.</summary>
 public sealed partial class SurrealKycStore : IKycHostedRevocationStore
 {
     /// <inheritdoc/>
-    public async Task<AZOAResult<KycSubmission>> TryRevokeHostedApprovalAsync(
+    public Task<AZOAResult<KycSubmission>> TryRevokeHostedApprovalAsync(
         KycSubmission expected, KycStatus status, DateTimeOffset now, string reason, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        if (expected.Status != KycStatus.APPROVED || status is not (KycStatus.REJECTED or KycStatus.EXPIRED)
-            || string.IsNullOrWhiteSpace(expected.ProviderSessionId))
-            return AZOAResult<KycSubmission>.Success(null!);
+        var suspended = expected is { Status: KycStatus.IN_REVIEW, SuspendedAt: not null };
+        if (!(expected.Status == KycStatus.APPROVED || suspended) || status is not (KycStatus.REJECTED or KycStatus.EXPIRED))
+            return Task.FromResult(AZOAResult<KycSubmission>.Success(null!));
+        var mutation = Bound(expected).Set(row => row.Status, status).Set(row => row.RejectionReason, reason)
+            .Set(row => row.ExpiresAt, (DateTimeOffset?)now).Set(row => row.ModifiedDate, (DateTimeOffset?)now);
+        return ExecuteTransitionAsync(expected, mutation, ct);
+    }
 
-        var mutation = SurrealWriter.UpdateOnly<KycSubmission>(expected.Id)
-            .Where(row => row.ProviderSessionId == expected.ProviderSessionId && row.Status == KycStatus.APPROVED)
-            .Set(row => row.Status, status)
-            .Set(row => row.RejectionReason, reason)
-            .Set(row => row.ExpiresAt, (DateTimeOffset?)now)
+    /// <inheritdoc/>
+    public Task<AZOAResult<KycSubmission>> TrySuspendHostedApprovalAsync(
+        KycSubmission expected, DateTimeOffset now, string reason, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (expected.Status != KycStatus.APPROVED) return Task.FromResult(AZOAResult<KycSubmission>.Success(null!));
+        var mutation = Bound(expected).Set(row => row.Status, KycStatus.IN_REVIEW).Set(row => row.SuspendedAt, (DateTimeOffset?)now)
+            .Set(row => row.SuspensionReason, reason).Set(row => row.ModifiedDate, (DateTimeOffset?)now);
+        return ExecuteTransitionAsync(expected, mutation, ct);
+    }
+
+    /// <inheritdoc/>
+    public Task<AZOAResult<KycSubmission>> TryRestoreHostedApprovalAsync(KycSubmission expected, DateTimeOffset now, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (expected is not { Status: KycStatus.IN_REVIEW, SuspendedAt: not null }) return Task.FromResult(AZOAResult<KycSubmission>.Success(null!));
+        var mutation = Bound(expected).Where(row => row.SuspendedAt != null).Set(row => row.Status, KycStatus.APPROVED)
+            .Set(row => row.SuspendedAt, (DateTimeOffset?)null).Set(row => row.SuspensionReason, (string?)null)
             .Set(row => row.ModifiedDate, (DateTimeOffset?)now);
-        mutation = expected.ModifiedDate is null
+        return ExecuteTransitionAsync(expected, mutation, ct);
+    }
+
+    // CAS on the observed row: same hosted session, same status, same modified date.
+    private static TypedUpdateOnlyBuilder<KycSubmission> Bound(KycSubmission expected)
+    {
+        var mutation = SurrealWriter.UpdateOnly<KycSubmission>(expected.Id)
+            .Where(row => row.ProviderSessionId == expected.ProviderSessionId && row.Status == expected.Status);
+        return expected.ModifiedDate is null
             ? mutation.Where(row => row.ModifiedDate == null)
             : mutation.Where(row => row.ModifiedDate == expected.ModifiedDate);
+    }
+
+    private async Task<AZOAResult<KycSubmission>> ExecuteTransitionAsync(KycSubmission expected, TypedUpdateOnlyBuilder<KycSubmission> mutation, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(expected.ProviderSessionId)) return AZOAResult<KycSubmission>.Success(null!);
         var response = await KycEvidenceFence.ExecuteAsync(_executor,
             KycEvidenceFence.Mutation(expected.UserId, expected.TenantId, mutation.Build()), ct);
         var row = response.GetValues<KycSubmission>(2).SingleOrDefault();

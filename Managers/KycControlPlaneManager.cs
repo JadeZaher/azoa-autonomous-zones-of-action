@@ -475,18 +475,19 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             if (!seen.Add((subjectUserId, tenantId)))
                 continue;
 
-            var latest = string.IsNullOrWhiteSpace(submission.AmlLineageKey)
-                ? new AZOAResult<KycScreeningResult>()
-                : await _screening.GetLatestResultAsync(subjectUserId, tenantId, ct, submission.AmlLineageKey);
-            if (latest.IsError)
+            KycScreeningResult? latestRow = null;
+            if (!string.IsNullOrWhiteSpace(submission.AmlLineageKey))
             {
+                var stream = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, submission.AmlLineageKey, ct);
                 // One unreadable verdict must not silently shrink the queue: a person
                 // dropped from this list is a person nobody knows to decide about.
-                return CopyFailure<KycScreeningResult, CursorPage<AmlManualReviewItem>>(latest);
+                if (stream.IsError)
+                    return AZOAResult<CursorPage<AmlManualReviewItem>>.FailureWithCode(stream.Message, stream.Code ?? AzoaErrorCodes.DependencyUnavailable);
+                if (stream.Result.Effective == KycScreeningDecision.NO_HIT)
+                    continue;
+                latestRow = stream.Result.Latest;
             }
-            if (KycAmlClearance.IsClear(latest.Result))
-                continue;
-            items.Add(ToAmlReviewItem(subjectUserId, tenantId, latest.Result, sla, now, contact, notice));
+            items.Add(ToAmlReviewItem(subjectUserId, tenantId, latestRow, sla, now, contact, notice));
         }
 
         return AZOAResult<CursorPage<AmlManualReviewItem>>.Success(new CursorPage<AmlManualReviewItem>
@@ -548,17 +549,17 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             || string.IsNullOrWhiteSpace(approval.Result.AmlLineageKey))
             return OperationNotAllowed<AmlManualReviewItem>("A current identity approval with linked AML evidence is required.");
         var lineageKey = approval.Result.AmlLineageKey;
-        var latest = await _screening.GetLatestResultAsync(subjectUserId, tenantId, ct, lineageKey);
-        if (latest.IsError)
-            return CopyFailure<KycScreeningResult, AmlManualReviewItem>(latest);
-        var current = latest.Result;
+        var stream = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, lineageKey, ct);
+        if (stream.IsError)
+            return AZOAResult<AmlManualReviewItem>.FailureWithCode(stream.Message, stream.Code ?? AzoaErrorCodes.DependencyUnavailable);
+        var current = stream.Result.Latest;
         if (current is null)
         {
             return OperationNotAllowed<AmlManualReviewItem>(
                 "This person has never been screened, so there is no verdict to supersede. "
                 + "Screen them before recording a decision.");
         }
-        if (KycAmlClearance.IsClear(current))
+        if (stream.Result.Effective == KycScreeningDecision.NO_HIT)
             return OperationNotAllowed<AmlManualReviewItem>("No compliance review is open for this person.");
         if (!string.Equals(BareScreeningId(current), expectedScreeningId, StringComparison.Ordinal))
         {

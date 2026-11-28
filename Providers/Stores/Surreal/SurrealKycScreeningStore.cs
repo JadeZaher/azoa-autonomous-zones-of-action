@@ -70,6 +70,26 @@ public sealed class SurrealKycScreeningStore : IKycScreeningStore
     }
 
     /// <inheritdoc />
+    public async Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetLineageResultsAsync(
+        Guid userId,
+        Guid? tenantId,
+        string lineageKey,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(lineageKey))
+            return AZOAResult<IReadOnlyList<KycScreeningResult>>.Failure("A lineage key is required.");
+        var user = SurrealLink.ToLink("user", userId.ToString("N"));
+        var tenant = tenantId.HasValue && tenantId.Value != Guid.Empty
+            ? SurrealLink.ToLink("user", tenantId.Value.ToString("N")) : null;
+        var query = SurrealQuery<KycScreeningResult>.From()
+            .Where(row => row.SubjectUserId == user)
+            .Where(row => row.LineageKey == lineageKey);
+        query = tenant is null ? query.Where(row => row.TenantId == null) : query.Where(row => row.TenantId == tenant);
+        var rows = await _executor.QueryAsync<KycScreeningResult>(query.OrderBy(row => row.ScreenedAt).Limit(10000), ct);
+        return AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(rows.Select(FromStorage).ToList());
+    }
+
+    /// <inheritdoc />
     public async Task<AZOAResult<KycScreeningResult>> GetLatestResultAsync(
         Guid userId,
         Guid? tenantId,

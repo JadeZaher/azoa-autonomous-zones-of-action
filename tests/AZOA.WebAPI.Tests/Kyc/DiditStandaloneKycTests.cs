@@ -69,7 +69,6 @@ public sealed class DiditStandaloneKycTests
 
         // Ongoing monitoring: Didit later declines the AML report; the signed callback re-reads it and the gate shuts.
         node.Http.Enqueue(_ => node.Decision("Approved", amlStatus: "Declined"));
-        node.Http.Enqueue(_ => node.Decision("Approved", amlStatus: "Declined"));
         (await node.Deliver(node.Webhook("evt-monitoring", "Approved", webhookType: "data.updated"))).Should().BeOfType<AcceptedResult>();
         node.Submission.Status.Should().Be(KycStatus.APPROVED, "an AML change is AML evidence, not an identity decision");
         node.Screening.SavedResults.Should().HaveCount(2);
@@ -289,8 +288,7 @@ public sealed class DiditStandaloneKycTests
     {
         using var node = new Node();
         await node.Approve(amlStatus: "In Review");
-        node.Http.Enqueue(_ => node.Decision(didit, amlStatus: "In Review"));
-        node.Http.Enqueue(_ => node.Decision(didit, amlStatus: "In Review"));
+        node.Http.Enqueue(_ => node.Decision(didit, amlStatus: "In Review", identityStatus: "Declined"));
 
         (await node.Deliver(node.Webhook("evt-withdrawn", didit))).Should().BeOfType<AcceptedResult>();
 
@@ -309,11 +307,11 @@ public sealed class DiditStandaloneKycTests
         await node.Approve(amlStatus: "In Review");
         (await node.Decide(AmlManualReviewDecisionRequest.Deny)).IsError.Should().BeFalse();
         node.Http.Enqueue(_ => node.Decision("Approved", amlStatus: "Approved"));
-        node.Http.Enqueue(_ => node.Decision("Approved", amlStatus: "Approved"));
 
         (await node.Deliver(node.Webhook("evt-vendor-clear", "Approved", webhookType: "data.updated"))).Should().BeOfType<AcceptedResult>();
 
-        node.Latest.Decision.Should().Be(KycScreeningDecision.MANUAL_REVIEW, "a vendor clear never undoes an operator deny on its own");
+        KycAmlStreams.Effective(node.Screening.SavedResults).Should().Be(KycScreeningDecision.MANUAL_REVIEW,
+            "a vendor clear never undoes an operator deny on its own");
         node.Latest.ProviderDecision.Should().Be(nameof(KycScreeningDecision.NO_HIT));
         (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
     }
@@ -325,7 +323,6 @@ public sealed class DiditStandaloneKycTests
         await node.Approve(amlStatus: "In Review");
         (await node.Decide(AmlManualReviewDecisionRequest.Clear)).IsError.Should().BeFalse();
         var rows = node.Screening.SavedResults.Count;
-        node.Http.Enqueue(_ => node.Decision("Approved", amlStatus: "In Review"));
         node.Http.Enqueue(_ => node.Decision("Approved", amlStatus: "In Review"));
 
         (await node.Deliver(node.Webhook("evt-unrelated", "Approved", webhookType: "data.updated"))).Should().BeOfType<AcceptedResult>();
@@ -429,6 +426,8 @@ public sealed class DiditStandaloneKycTests
         var options = Options.Create(new KycSettings { Identity = new KycIdentitySettings { PersonKeySecret = new string('s', 48) } });
         var keys = new List<string>();
         var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IKycIdentityStore>();
+        store.Setup(item => item.GetByPersonKeyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<KycIdentity>.Success(null!));
         store.Setup(item => item.BindUserAsync(It.IsAny<KycIdentity>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((KycIdentity candidate, CancellationToken _) => { keys.Add(candidate.PersonKey); return AZOAResult<KycIdentity>.Success(candidate); });
         var binding = new KycIdentityBindingService(store.Object, new KycPersonKeyDeriver(options), options,
@@ -439,6 +438,182 @@ public sealed class DiditStandaloneKycTests
                 { FirstName = "Carmen", LastName = "Example", Birthday = "1980-01-01", DocumentNumber = "CAA000000", IssuingState = state })).IsError.Should().BeFalse();
 
         keys.Should().HaveCount(3).And.OnlyContain(key => key == keys[0]);
+    }
+
+    [Fact]
+    public async Task AmlCausedDecline_KeepsTheApproval_ShutsTheGate_AndAnOperatorClearReopensIt()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision("Declined", amlStatus: "Declined"));
+
+        (await node.Deliver(node.Webhook("evt-aml-decline", "Declined"))).Should().BeOfType<AcceptedResult>();
+
+        node.Submission.Status.Should().Be(KycStatus.APPROVED, "the identity checks still stand; the decline came from AML monitoring");
+        node.Latest.Decision.Should().Be(KycScreeningDecision.HIT);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+        (await node.Decide(AmlManualReviewDecisionRequest.Clear)).IsError.Should().BeFalse("a false positive is the operator's to clear");
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("In Review")]
+    [InlineData("Resubmitted")]
+    [InlineData("Abandoned")]
+    [InlineData("Something New")]
+    public async Task NonApprovedStatusAfterApproval_SuspendsReversibly_AndOnlyTheVendorLiftsIt(string didit)
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision(didit));
+
+        (await node.Deliver(node.Webhook("evt-suspend", didit))).Should().BeOfType<AcceptedResult>();
+
+        node.Submission.Status.Should().Be(KycStatus.IN_REVIEW);
+        node.Submission.SuspensionReason.Should().Be("provider-status:" + didit);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+        (await node.Decide(AmlManualReviewDecisionRequest.Clear)).IsError.Should().BeTrue("an AML clear cannot lift a vendor suspension");
+
+        node.Http.Enqueue(_ => node.Decision("Approved"));
+        (await node.Deliver(node.Webhook("evt-restore", "Approved"))).Should().BeOfType<AcceptedResult>();
+
+        node.Submission.Status.Should().Be(KycStatus.APPROVED);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ReApprovalWithoutTheOriginalBiometrics_DoesNotLiftTheSuspension()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => node.Decision("In Review"));
+        await node.Deliver(node.Webhook("evt-suspend", "In Review"));
+        node.Http.Enqueue(_ => node.Decision("Approved", biometrics: false));
+
+        await node.Deliver(node.Webhook("evt-weak-restore", "Approved"));
+
+        node.Submission.Status.Should().Be(KycStatus.IN_REVIEW);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TwoUnreadablePostCompletionReads_CloseTheGate_AndStillAskTheVendorToRetry()
+    {
+        using var node = new Node();
+        await node.Approve();
+        node.Http.Enqueue(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        (await node.Deliver(node.Webhook("evt-miss-1", "Approved"))).Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(503);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeFalse("one miss is retried, not punished");
+
+        node.Http.Enqueue(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        (await node.Deliver(node.Webhook("evt-miss-2", "Approved"))).Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(503);
+
+        node.Latest.ProviderDecision.Should().Be(DiditScreeningSource.UnreadableVerdict);
+        (await node.Gate().RequireVerifiedAsync(node.User)).IsError.Should().BeTrue();
+        node.Http.Requests.Count(request => request.Method == "GET").Should().Be(3, "one approval read plus ONE read per post-completion callback");
+    }
+
+    public enum AmlEvent { OperatorDeny, OperatorClear, VendorHit, VendorReview, VendorUnreadable, VendorClear }
+
+    public static TheoryData<string> AmlSequences()
+    {
+        var data = new TheoryData<string>();
+        var events = Enum.GetValues<AmlEvent>();
+        IEnumerable<IReadOnlyList<AmlEvent>> Grow(IReadOnlyList<AmlEvent> prefix, int depth)
+        {
+            if (prefix.Count > 0) yield return prefix;
+            if (depth == 0) yield break;
+            foreach (var next in events)
+                foreach (var sequence in Grow([.. prefix, next], depth - 1))
+                    yield return sequence;
+        }
+        foreach (var sequence in Grow([], 4)) data.Add(string.Join(",", sequence));
+        return data;
+    }
+
+    [Fact]
+    public void AmlSequenceTable_CoversEverySequenceUpToFour() => AmlSequences().Cast<object[]>().Count().Should().Be(6 + 36 + 216 + 1296);
+
+    [Theory]
+    [MemberData(nameof(AmlSequences))]
+    [InlineData("OperatorDeny,VendorHit,VendorClear")]
+    [InlineData("OperatorDeny,VendorUnreadable,VendorClear")]
+    [InlineData("OperatorDeny,VendorClear,VendorHit,VendorClear")]
+    public async Task AmlStreamPrecedence_ThroughTheRealGate(string sequence)
+    {
+        using var node = new Node();
+        await node.Approve();
+        var approvalRow = node.Screening.SavedResults.Single();
+        var store = new InMemoryKycScreeningStore();
+        await store.SaveResultAsync(approvalRow);
+        var events = sequence.Split(',').Select(Enum.Parse<AmlEvent>).ToList();
+        var at = approvalRow.ScreenedAt;
+        foreach (var amlEvent in events)
+        {
+            at = at.AddMinutes(1);
+            var row = new KycScreeningResult
+            {
+                Id = Guid.NewGuid().ToString("N"), SubjectUserId = approvalRow.SubjectUserId, TenantId = approvalRow.TenantId,
+                LineageKey = approvalRow.LineageKey, ScreenedAt = at, CreatedDate = at,
+            };
+            switch (amlEvent)
+            {
+                case AmlEvent.OperatorDeny: row.PolicyVersion = KycAmlStreams.OperatorPolicyVersion; row.Decision = KycScreeningDecision.HIT; break;
+                case AmlEvent.OperatorClear: row.PolicyVersion = KycAmlStreams.OperatorPolicyVersion; row.Decision = KycScreeningDecision.NO_HIT; break;
+                default:
+                    row.PolicyVersion = DiditScreeningSource.PolicyVersion;
+                    row.ScreeningSource = "didit";
+                    row.Decision = amlEvent switch
+                    {
+                        AmlEvent.VendorHit => KycScreeningDecision.HIT,
+                        AmlEvent.VendorClear => KycScreeningDecision.NO_HIT,
+                        _ => KycScreeningDecision.MANUAL_REVIEW,
+                    };
+                    row.ProviderDecision = amlEvent == AmlEvent.VendorUnreadable ? DiditScreeningSource.UnreadableVerdict : row.Decision.ToString();
+                    break;
+            }
+            await store.SaveResultAsync(row);
+        }
+
+        var open = !(await node.Gate(store).RequireVerifiedAsync(node.User)).IsError;
+
+        // Specification oracle: written from the rule, not from the implementation.
+        var lastOperator = events.FindLastIndex(item => item is AmlEvent.OperatorDeny or AmlEvent.OperatorClear);
+        var expected = lastOperator < 0
+            ? events[^1] == AmlEvent.VendorClear
+            : events[lastOperator] == AmlEvent.OperatorClear
+                && events.Skip(lastOperator + 1).All(item => item == AmlEvent.VendorClear);
+        open.Should().Be(expected, sequence);
+        if (lastOperator >= 0 && events[lastOperator] == AmlEvent.OperatorDeny) open.Should().BeFalse("the last operator verdict is Deny");
+    }
+
+    [Fact]
+    public async Task IdentityBoundUnderTheLegacyRecipe_IsRecognisedWhenReVerifiedThroughDidit()
+    {
+        var options = Options.Create(new KycSettings { Identity = new KycIdentitySettings { PersonKeySecret = new string('s', 48) } });
+        var deriver = new KycPersonKeyDeriver(options);
+        var scope = deriver.ScopeFor(null);
+        var legacyKey = deriver.DeriveLegacyPersonKey(scope, "CAA000000", "ESP")!;
+        legacyKey.Should().NotBe(deriver.DerivePersonKey(scope, "CAA000000", "ESP"), "recipe 2 maps ESP to ES");
+        var user = Guid.NewGuid();
+        var legacy = new KycIdentity { Id = KycPersonKeyDeriver.RecordId(scope, legacyKey), TenantScope = scope, PersonKey = legacyKey,
+            GlobalPersonKey = deriver.DeriveLegacyPersonKey(deriver.GlobalScope, "CAA000000", "ESP")!, PersonKeyVersion = 1, UserIds = [user.ToString("N")] };
+        var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IKycIdentityStore>();
+        store.Setup(item => item.GetByPersonKeyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<KycIdentity>.Success(null!));
+        store.Setup(item => item.GetByPersonKeyAsync(scope, legacyKey, It.IsAny<CancellationToken>())).ReturnsAsync(AZOAResult<KycIdentity>.Success(legacy));
+        KycIdentity? written = null;
+        store.Setup(item => item.BindUserAsync(It.IsAny<KycIdentity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((KycIdentity candidate, CancellationToken _) => { written = candidate; return AZOAResult<KycIdentity>.Success(legacy); });
+        var binding = new KycIdentityBindingService(store.Object, deriver, options, NullLogger<KycIdentityBindingService>.Instance);
+
+        var bound = await binding.BindAsync(user, null, KycProvider.DIDIT, "didit", new HostedSessionSubjectAttributes
+            { FirstName = "Carmen", LastName = "Example", Birthday = "1980-01-01", DocumentNumber = "CAA000000", IssuingState = "ES" });
+
+        bound.IsError.Should().BeFalse();
+        written!.Id.Should().Be(legacy.Id, "the same person keeps the record it was bound under");
+        written.PersonKey.Should().Be(legacyKey);
+        written.PersonKeyVersion.Should().Be(KycPersonKeyDeriver.LegacyRecipeVersion);
     }
 
     private sealed class Node : IDisposable
@@ -518,6 +693,24 @@ public sealed class DiditStandaloneKycTests
                     expected.RejectionReason = reason;
                     return AZOAResult<KycSubmission>.Success(expected);
                 });
+            _kyc.As<IKycHostedRevocationStore>().Setup(store => store.TrySuspendHostedApprovalAsync(It.IsAny<KycSubmission>(),
+                    It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((KycSubmission expected, DateTimeOffset now, string reason, CancellationToken _) =>
+                {
+                    expected.Status = KycStatus.IN_REVIEW;
+                    expected.SuspendedAt = now;
+                    expected.SuspensionReason = reason;
+                    return AZOAResult<KycSubmission>.Success(expected);
+                });
+            _kyc.As<IKycHostedRevocationStore>().Setup(store => store.TryRestoreHostedApprovalAsync(It.IsAny<KycSubmission>(),
+                    It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((KycSubmission expected, DateTimeOffset _, CancellationToken _) =>
+                {
+                    expected.Status = KycStatus.APPROVED;
+                    expected.SuspendedAt = null;
+                    expected.SuspensionReason = null;
+                    return AZOAResult<KycSubmission>.Success(expected);
+                });
             Binding.Setup(binding => binding.BindHostedAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<KycProvider>(), It.IsAny<string>(),
                     It.IsAny<HostedSessionSubjectAttributes>(), It.IsAny<KycSubmission>(), It.IsAny<HostedSession>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<KycIdentity>.Success(new KycIdentity { Id = "binding-1" }));
@@ -551,7 +744,7 @@ public sealed class DiditStandaloneKycTests
         public Task<AZOAResult<HostedSessionStartResult>> Begin() => Flow.BeginAsync(Didit, new()
             { SessionId = Id, SubjectUserId = User, AdmissionKey = AttemptId, PolicyRevision = "policy-1" });
 
-        public KycGateService Gate() => new(_kyc.Object, Screening, Didit, Options.Create(Settings),
+        public KycGateService Gate(IKycScreeningStore? screening = null) => new(_kyc.Object, screening ?? Screening, Didit, Options.Create(Settings),
             Mock.Of<IHostEnvironment>(environment => environment.EnvironmentName == Environments.Production));
 
         public Task<IActionResult> Deliver(string body, Dictionary<string, string>? headers = null)
@@ -584,11 +777,12 @@ public sealed class DiditStandaloneKycTests
         }, HttpStatusCode.Created);
 
         public HttpResponseMessage Decision(string status, string amlStatus = "Approved", bool amlPresent = true, bool monitored = true,
-            string environment = "live", bool biometrics = true, string issuingState = "ESP", string? workflowId = null) => Json(new Dictionary<string, object?>
+            string environment = "live", bool biometrics = true, string issuingState = "ESP", string? workflowId = null,
+            string identityStatus = "Approved") => Json(new Dictionary<string, object?>
         {
             ["session_id"] = RemoteId, ["status"] = status, ["environment"] = environment, ["workflow_id"] = workflowId ?? Settings.Didit.WorkflowId,
             ["vendor_data"] = AttemptId,
-            ["id_verifications"] = new[] { new { node_id = "feature_ocr_1", status = "Approved", document_type = "Identity Card",
+            ["id_verifications"] = new[] { new { node_id = "feature_ocr_1", status = identityStatus, document_type = "Identity Card",
                 document_number = "CAA000000", date_of_birth = "1980-01-01", expiration_date = DocumentExpiry.ToString("yyyy-MM-dd"), issuing_state = issuingState,
                 first_name = "Carmen", last_name = "Española Española", nationality = "ESP" } },
             ["liveness_checks"] = biometrics ? new[] { new { node_id = "feature_liveness_1", status = "Approved", score = 0.98 } } : null,

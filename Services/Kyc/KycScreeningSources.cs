@@ -143,13 +143,47 @@ public static class KycAmlStreams
             : Enum.TryParse<KycScreeningDecision>(row.ProviderDecision, out var parsed) ? parsed : row.Decision;
 
     /// <summary>
-    /// The effective decision for a CHANGED vendor verdict. Over an operator verdict, a vendor "clear" never clears on its
-    /// own: it keeps an operator Clear and turns an operator Deny into MANUAL_REVIEW for the operator to re-decide.
-    /// Adverse vendor verdicts always apply.
+    /// The ONE precedence rule over a lineage's two streams (oldest first); the gate, the review desk and every writer
+    /// read through it, so a wrongly written row cannot open a gate. Null when the lineage has no rows.
+    /// See Services/Kyc/AGENTS.md §aml-streams for the table.
     /// </summary>
-    public static KycScreeningDecision EffectiveDecision(KycScreeningDecision vendor, KycScreeningResult? latest)
-        => vendor != KycScreeningDecision.NO_HIT || !IsOperatorVerdict(latest) ? vendor
-            : latest!.Decision == KycScreeningDecision.NO_HIT ? KycScreeningDecision.NO_HIT : KycScreeningDecision.MANUAL_REVIEW;
+    public static KycScreeningDecision? Effective(IReadOnlyList<KycScreeningResult> lineage)
+    {
+        if (lineage.Count == 0) return null;
+        var ordered = lineage.OrderBy(row => row.ScreenedAt).ToList();
+        var operatorIndex = ordered.FindLastIndex(IsOperatorVerdict);
+        if (operatorIndex < 0) return Plain(ordered[^1]);
+        var verdict = ordered[operatorIndex];
+        var after = ordered.Skip(operatorIndex + 1).Select(Plain).ToList();
+        if (after.Count == 0) return Plain(verdict);
+        var latest = after[^1];
+        // After a Deny nothing automatic is ever weaker than "needs a human": a vendor clear reopens review, never the gate.
+        if (verdict.Decision != KycScreeningDecision.NO_HIT)
+            return latest == KycScreeningDecision.NO_HIT ? KycScreeningDecision.MANUAL_REVIEW : KycScreeningDecision.HIT;
+        // After a Clear, adverse vendor news applies; a later vendor clear cannot vouch for news the operator never saw.
+        if (latest != KycScreeningDecision.NO_HIT) return latest;
+        return after.Any(decision => decision != KycScreeningDecision.NO_HIT) ? KycScreeningDecision.MANUAL_REVIEW : KycScreeningDecision.NO_HIT;
+    }
+
+    /// <summary>Reads one lineage and returns its newest row plus the effective decision; error when unreadable.</summary>
+    public static async Task<AZOAResult<(KycScreeningResult? Latest, KycScreeningDecision? Effective)>> ReadAsync(
+        AZOA.WebAPI.Interfaces.Stores.IKycScreeningStore store, Guid userId, Guid? tenantId, string lineageKey, CancellationToken ct)
+    {
+        var rows = await store.GetLineageResultsAsync(userId, tenantId, lineageKey, ct);
+        if (rows.IsError || rows.Result is null)
+            return AZOAResult<(KycScreeningResult?, KycScreeningDecision?)>.FailureWithCode(
+                rows.Message ?? "The AML screening ledger is unavailable.", rows.Code ?? AzoaErrorCodes.DependencyUnavailable);
+        var lineage = rows.Result.Where(row => string.Equals(row.LineageKey, lineageKey, StringComparison.Ordinal)).ToList();
+        return AZOAResult<(KycScreeningResult?, KycScreeningDecision?)>.Success(
+            (lineage.OrderBy(row => row.ScreenedAt).LastOrDefault(), Effective(lineage)));
+    }
+
+    /// <summary>True only when the lineage's effective decision is NO_HIT.</summary>
+    public static bool IsClear(IReadOnlyList<KycScreeningResult> lineage) => Effective(lineage) == KycScreeningDecision.NO_HIT;
+
+    // A NO_HIT over a truncated hit list is not evidence of absence.
+    private static KycScreeningDecision Plain(KycScreeningResult row)
+        => row is { Decision: KycScreeningDecision.NO_HIT, ResultsTruncated: true } ? KycScreeningDecision.MANUAL_REVIEW : row.Decision;
 }
 
 /// <summary>A screening source whose monitoring updates arrive as authenticated provider callbacks.</summary>
@@ -163,4 +197,10 @@ public interface IKycScreeningMonitorRefresh
     /// monitor of this source owns that reference; Success(true) means the monitored lineages are current.
     /// </summary>
     Task<AZOAResult<bool>> RefreshAsync(string providerReference, CancellationToken ct = default);
+
+    /// <summary>
+    /// Applies AML evidence the caller already read from one authoritative decision; null evidence means that read failed
+    /// and counts as a miss. Same return contract as <see cref="RefreshAsync"/>; a miss is always an error (retry).
+    /// </summary>
+    Task<AZOAResult<bool>> ApplyAsync(string providerReference, HostedSessionAmlEvidence? evidence, CancellationToken ct = default);
 }

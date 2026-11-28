@@ -7,6 +7,7 @@ using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Services.HostedSessions;
+using AZOA.WebAPI.Services.Kyc;
 using AZOA.WebAPI.Settings;
 using Microsoft.Extensions.Options;
 
@@ -16,7 +17,7 @@ namespace AZOA.WebAPI.Providers.Kyc;
 public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHostedProviderAttemptStore attempts,
     IHostedSessionStore sessions, HostedIdentityHttp transport, IHostEnvironment? environment = null)
     : PreparedHostedKycProvider(attempts, sessions, transport), IDeletableHostedSessionProvider,
-        AZOA.WebAPI.Services.Kyc.IHostedPostCompletionStatus
+        IHostedPostCompletionStatus
 {
     public const string ProviderKeyValue = "didit";
 
@@ -181,34 +182,51 @@ public sealed class DiditKycProviderService(IOptions<KycSettings> options, IHost
     }
 
     /// <summary>
-    /// After completion, a Didit identity status other than Approved acts on the approval itself: Declined revokes it,
-    /// Kyc Expired expires it. Null means the approval stands. See Providers/Kyc/AGENTS.md §didit.
+    /// One authoritative read of a completed session: what its status means for the approval (cause-aware,
+    /// deny-by-default) and the AML reports of the same document. See Services/Kyc/AGENTS.md §post-completion.
     /// </summary>
-    public async Task<AZOAResult<KycStatus?>> FetchPostCompletionRevocationAsync(string providerSessionId, CancellationToken ct = default)
+    public async Task<AZOAResult<HostedPostCompletionRead>> ReadPostCompletionAsync(string providerSessionId, CancellationToken ct = default)
     {
-        if (!GetHostedCapabilities().Available || !Guid.TryParse(providerSessionId, out var sessionId)) return Invalid<KycStatus?>();
+        if (!GetHostedCapabilities().Available || !Guid.TryParse(providerSessionId, out var sessionId)) return Invalid<HostedPostCompletionRead>();
         var canonical = sessionId.ToString("D");
         var attempt = await Attempts.GetByRemoteAsync(AdapterKey, Origin, canonical, ct);
-        if (attempt is null) return Invalid<KycStatus?>();
+        if (attempt is null) return Invalid<HostedPostCompletionRead>();
         var response = await SendAsync(HttpMethod.Get, $"/v3/session/{canonical}/decision/", null, null, ct);
-        if (response.IsError || response.Result is null || response.Result.Status != HttpStatusCode.OK) return Invalid<KycStatus?>();
+        if (response.IsError || response.Result is null || response.Result.Status != HttpStatusCode.OK) return Invalid<HostedPostCompletionRead>();
         try
         {
             using var document = HostedIdentityProtocol.Parse(response.Result.Body, MaxPayloadBytes);
             var root = document.RootElement;
             if (!Guid.TryParse(HostedIdentityProtocol.Text(root, "session_id"), out var echoed) || echoed != sessionId
                 || HostedIdentityProtocol.Text(root, "vendor_data") != attempt.Id || !EnvironmentMatches(root) || !SameWorkflow(root))
-                return Invalid<KycStatus?>();
-            return AZOAResult<KycStatus?>.Success(HostedIdentityProtocol.Text(root, "status") switch
+                return Invalid<HostedPostCompletionRead>();
+            var hasAml = root.TryGetProperty("aml_screenings", out var screenings) && screenings.ValueKind == JsonValueKind.Array;
+            var aml = new HostedSessionAmlEvidence { Source = ProviderKeyValue, ProviderReference = canonical,
+                ScreeningsJson = hasAml ? screenings.GetRawText() : null };
+            var status = HostedIdentityProtocol.Text(root, "status");
+            var identityApproved = IdentityChecksApproved(root);
+            var amlAdverse = hasAml && screenings.EnumerateArray()
+                .Any(entry => HostedIdentityProtocol.Text(entry, "status") is "Declined" or "In Review");
+            var (action, reason) = status switch
             {
-                "Declined" => KycStatus.REJECTED,
-                "Kyc Expired" => KycStatus.EXPIRED,
-                _ => null,
-            });
+                "Approved" when identityApproved => (KycPostCompletionAction.Restore, "provider-re-approved"),
+                "Approved" => (KycPostCompletionAction.Suspend, "provider-identity-checks-not-approved"),
+                // AML-caused decline: the identity still stands; the AML stream shuts the gate and an operator can review it.
+                "Declined" when identityApproved && amlAdverse => (KycPostCompletionAction.None, "provider-declined-aml"),
+                // Identity cause, or a cause the document cannot show: fail closed.
+                "Declined" => (KycPostCompletionAction.Revoke, "provider-declined-after-approval"),
+                "Kyc Expired" => (KycPostCompletionAction.Expire, "provider-kyc-expired"),
+                _ => (KycPostCompletionAction.Suspend, "provider-status:" + (HostedIdentityProtocol.SafeToken(status, 40) ? status : "unknown")),
+            };
+            return AZOAResult<HostedPostCompletionRead>.Success(new(action, reason, aml));
         }
-        catch (JsonException) { return Invalid<KycStatus?>(); }
+        catch (JsonException) { return Invalid<HostedPostCompletionRead>(); }
     }
 
+    // The checks the original approval passed: every identity report approved, plus the required biometrics.
+    private bool IdentityChecksApproved(JsonElement root)
+        => AllApproved(root, "id_verifications", required: true) && AllApproved(root, "liveness_checks", required: Settings.RequireLiveness)
+            && AllApproved(root, "face_matches", required: Settings.RequireFaceMatch);
     /// <inheritdoc/>
     public async Task<AZOAResult<bool>> DeleteProviderSessionAsync(string providerSessionId, CancellationToken ct = default)
     {

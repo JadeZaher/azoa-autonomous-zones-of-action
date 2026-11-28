@@ -40,6 +40,8 @@ DEFINE FIELD IF NOT EXISTS status ON TABLE kyc_submission TYPE string
 DEFINE FIELD IF NOT EXISTS reviewer_id ON TABLE kyc_submission TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS review_notes ON TABLE kyc_submission TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS rejection_reason ON TABLE kyc_submission TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS suspended_at ON TABLE kyc_submission TYPE option<datetime>;
+DEFINE FIELD IF NOT EXISTS suspension_reason ON TABLE kyc_submission TYPE option<string>;
 
 -- Provider session linkage (manual provider stamps the user id as a pseudo-session)
 DEFINE FIELD IF NOT EXISTS provider_session_id ON TABLE kyc_submission TYPE option<string>;

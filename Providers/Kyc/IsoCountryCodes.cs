@@ -49,6 +49,11 @@ public static class IsoCountryCodes
         return value.Length == 3 && Alpha2ByAlpha3.TryGetValue(value, out var alpha2) ? alpha2 : null;
     }
 
+    /// <summary>Every 1-/3-letter code that maps to <paramref name="alpha2"/> (ESP for ES; D and DEU for DE).</summary>
+    public static IReadOnlyList<string> AliasesOf(string alpha2)
+        => Alpha2ByAlpha3.Where(pair => pair.Value == alpha2).Select(pair => pair.Key)
+            .Concat(IcaoExtras.Where(pair => pair.Value == alpha2).Select(pair => pair.Key)).ToList();
+
     /// <summary>Number of mapped codes (drift guard).</summary>
     public static int Count => Alpha2ByAlpha3.Count;
 }

@@ -105,6 +105,17 @@ public sealed class InMemoryKycScreeningStore : IKycScreeningStore
         return Task.FromResult(new AZOAResult<KycScreeningResult> { Result = row });
     }
 
+    public Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetLineageResultsAsync(
+        Guid userId, Guid? tenantId, string lineageKey, CancellationToken ct = default)
+    {
+        if (FailReads)
+            return Task.FromResult(AZOAResult<IReadOnlyList<KycScreeningResult>>.Failure("store unavailable"));
+
+        return Task.FromResult(AZOAResult<IReadOnlyList<KycScreeningResult>>.Success(
+            MatchingResults(userId, tenantId).Where(item => item.LineageKey == lineageKey)
+                .OrderBy(item => item.ScreenedAt).ToList()));
+    }
+
     public Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetResultsForUserAsync(
         Guid userId, Guid? tenantId, int limit, CancellationToken ct = default)
     {

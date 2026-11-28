@@ -1,7 +1,6 @@
 using AZOA.WebAPI.Interfaces.HostedSessions;
 using AZOA.WebAPI.Interfaces.Providers;
 using AZOA.WebAPI.Models.HostedSessions;
-using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Kyc;
@@ -47,6 +46,19 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
         return result.IsError ? HostedIdentityCallbackDisposition.Retry : HostedIdentityCallbackDisposition.Processed;
     }
 
+    /// <summary>Applies AML evidence already read (null = the read failed); same tri-state as <see cref="RefreshMonitorAsync"/>.</summary>
+    private async Task<bool?> ApplyMonitorAsync(string adapter, string reference, HostedSessionAmlEvidence? evidence, CancellationToken ct)
+    {
+        foreach (var monitor in monitors ?? [])
+        {
+            if (!string.Equals(monitor.CallbackAdapterKey, adapter, StringComparison.Ordinal)) continue;
+            var applied = await monitor.ApplyAsync(reference, evidence, ct);
+            if (applied.IsError) return false;
+            if (applied.Result) return true;
+        }
+        return null;
+    }
+
     /// <summary>True when a monitor refreshed, false on refresh failure, null when no monitor owns the reference.</summary>
     private async Task<bool?> RefreshMonitorAsync(string adapter, string reference, CancellationToken ct)
     {
@@ -77,18 +89,22 @@ public sealed class HostedIdentityRecovery(IHostedProviderAttemptStore attempts,
             if (candidate is not null && session.ProviderSessionId is not null)
             {
                 if (candidate != session.ProviderSessionId) return AZOAResult<HostedSession>.Failure("The callback identifies another session.");
-                // A provider that withdraws a completed approval acts on the submission itself, never through AML evidence.
+                // One authoritative read per callback feeds both the identity status and the AML refresh.
                 if (session.State == HostedSessionStates.Completed && provider is IHostedPostCompletionStatus postCompletion)
                 {
-                    if (revocation is null) return AZOAResult<HostedSession>.Failure("Approval withdrawal is not wired on this node.");
-                    var withdrawn = await postCompletion.FetchPostCompletionRevocationAsync(candidate, ct);
-                    if (withdrawn.IsError) return AZOAResult<HostedSession>.Failure(withdrawn.Message);
-                    if (withdrawn.Result is { } status)
+                    if (revocation is null) return AZOAResult<HostedSession>.Failure("Post-completion handling is not wired on this node.");
+                    var read = await postCompletion.ReadPostCompletionAsync(candidate, ct);
+                    if (read.IsError || read.Result is null)
                     {
-                        var revoked = await revocation.RevokeApprovalAsync(session, status,
-                            status == KycStatus.EXPIRED ? "provider-kyc-expired" : "provider-declined-after-approval", ct);
-                        if (revoked.IsError) return AZOAResult<HostedSession>.Failure(revoked.Message);
+                        await ApplyMonitorAsync(attempt.AdapterKey, candidate, null, ct); // counts a monitoring miss
+                        return AZOAResult<HostedSession>.Failure("The completed session could not be re-read.");
                     }
+                    var transitioned = await revocation.ApplyPostCompletionAsync(session, read.Result.Action, read.Result.Reason, ct);
+                    if (transitioned.IsError) return AZOAResult<HostedSession>.Failure(transitioned.Message);
+                    if (await ApplyMonitorAsync(attempt.AdapterKey, candidate, read.Result.Aml, ct) is false)
+                        return AZOAResult<HostedSession>.Failure("The monitored AML screening could not be refreshed.");
+                    await attempts.ScheduleAsync(attempt.Id, DateTimeOffset.UtcNow, true, ct);
+                    return AZOAResult<HostedSession>.Success(session);
                 }
                 // After completion a callback can only carry ongoing-monitoring news; the screening source re-reads it.
                 var monitorRefreshed = await RefreshMonitorAsync(attempt.AdapterKey, candidate, ct);

@@ -28,6 +28,13 @@ public interface IKycScreeningStore
         Guid? tenantId,
         CancellationToken ct = default, string? lineageKey = null);
 
+    /// <summary>Every result of one exact user/tenant lineage, oldest first (both verdict streams; Services/Kyc/AGENTS.md §aml-streams).</summary>
+    Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetLineageResultsAsync(
+        Guid userId,
+        Guid? tenantId,
+        string lineageKey,
+        CancellationToken ct = default);
+
     Task<AZOAResult<IReadOnlyList<KycScreeningResult>>> GetResultsForUserAsync(
         Guid userId,
         Guid? tenantId,
