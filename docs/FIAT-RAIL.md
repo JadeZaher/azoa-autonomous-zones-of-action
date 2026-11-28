@@ -228,7 +228,9 @@ for manual schedules, provider idempotency windows and ambiguous-outcome handlin
   Stripe integration independent of the sidecar (`StripeWebhookController.cs`,
   `AzoaAllocationService.cs`). RUNBOOK D45 scopes the AZOA rail to the
   fiat↔ARDA on/off-ramp, not project checkout; see D43-D51 for the full
-  decision record.
+  decision record. **Superseded 2026-11-28 by D56:** goods checkout for tenant
+  products is now an AZOA rail of its own, kept separate from this unit rail —
+  see `conductor/tracks/marketplace-commerce_20261128/spec.md`.
 
 See `conductor/RUNBOOK.md` decisions **D9** (superseded), **D43**, **D45**
 for the complete history and rationale behind this retirement.
