@@ -263,7 +263,7 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
 **Standing decisions from the prior runbook that still bind** (full text: `git show 0522fdf:conductor/RUNBOOK.md`):
 - **D8** — Identomat callback is an untrusted trigger; `/result/` is the only authority.
 - **D23/D24/D25** — person-key uniqueness per tenant by default; AML screening ships with KYC; `KycIdentity` has retention + erasure.
-- **D43/D45** — AZOA owns the Stripe rail (fiat is first-class, no sidecar). **D44** — token-native, chain-first; fiat is only on/off-ramp. *D45's "on/off-ramp only, not project checkout" scope is superseded by D56.*
+- **D43/D45** — AZOA owns the Stripe rail (fiat is first-class, no sidecar). **D44** — token-native, chain-first; fiat is only on/off-ramp. *D45's "on/off-ramp only, not project checkout" scope is superseded by D56; D56's tenant-owned Stripe accounts by D57.*
 - **D56 (2026-11-28, owner) — supersedes D45.** AZOA runs marketplace commerce for its tenant products,
   checkout included (Aevani goods store; Glitxz auctions, memberships, print-on-demand). Each tenant keeps
   its own Stripe account as merchant of record; AZOA acts on it with tenant-scoped restricted keys and
@@ -277,6 +277,16 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
   webhook inbox, identity/KYB/AML and step-up as services while Aevani and Glitxz keep their own ledgers
   (about 30 days, less migration risk). It was set aside because it leaves two ledgers to maintain and gives
   new OverseasGenAI tenants nothing until a full commerce rail exists; O1 chose the single AZOA ledger.
+- **D57 (2026-11-28, owner) — supersedes D56's "each tenant keeps its own Stripe account" (O2) for
+  first-party products.** Escherbridge, LLC's Stripe account is the one broker platform account: it is
+  merchant of record for Aevani and Glitxz, takes their card payments and pays their sellers, artists and
+  affiliates as connected accounts under it. Products are ledger tenants with enforced sub-balances on one
+  commingled Stripe balance, plus a node reserve and a node treasury check. The unit rail shares the account
+  but keeps its own restricted key, webhook endpoint and inbox; each rail acts only on objects it created.
+  Outside ventures deployed by OverseasGenAI bring their own Stripe account and stay their own merchant of
+  record — a later follow-on track (`commerce-byo-stripe-account`), trigger: the first outside venture ready
+  to take payments. Rest of D56 still binds. Track:
+  [marketplace-commerce_20261128](tracks/marketplace-commerce_20261128/spec.md) revision 3.
 - **D46** — KYC is uniform: full document KYC plus a provisioned custodial wallet.
 - **D13/D15** — amounts carry currency (no `ulong`); USD only for now.
 - **D22** — the bridge is generic over capability and protocol.

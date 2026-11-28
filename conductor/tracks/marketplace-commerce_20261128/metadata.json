@@ -5,20 +5,21 @@
   "status": "pending",
   "created_at": "2026-11-28",
   "updated_at": "2026-11-28",
-  "branch": "docs/marketplace-commerce-track",
+  "branch": "docs/commerce-escherbridge-broker",
   "base_commit": "1e16598f",
   "decisions": [
-    "D56 supersedes D45"
+    "D56 supersedes D45",
+    "D57 supersedes D56/O2 for first-party products"
   ],
   "depends_on_external": [
-    "feat/commerce-groundwork (fake Stripe fixture, tenant-authority resolver, write-conflict retry helper, value-pattern redaction)",
-    "feat/oidc-provider (AZOA OIDC, IStepUpGuard in Services/StepUp, tenant_membership roles, JCS/SHA3-256 canonical test vectors)",
+    "feat/oidc-provider (IStepUpGuard, tenant_membership, JCS/SHA3-256 vectors)",
     "Identomat KYB/KYC live configs",
-    "GC0: Stripe support + counsel answer on third-party operation"
+    "Owner: Escherbridge payout setting (GC2)",
+    "Counsel: broker / commingling review (GC5)"
   ],
   "partitions": {
     "computed_at": "2026-11-28T00:00:00Z",
-    "computed_at_commit": "70a22952",
+    "computed_at_commit": "fcfce4ec",
     "confidence": "planned",
     "slices": [
       {
@@ -57,14 +58,10 @@
       {
         "id": "P0-s1",
         "phase": "0a",
-        "task": "Commerce persistence models + credential protector",
+        "task": "Commerce persistence models (incl. tenant funds, foreign quarantine)",
         "owns": [
           {
             "path": "Persistence/SurrealDb/Models/Commerce/",
-            "status": "future"
-          },
-          {
-            "path": "Services/Commerce/Credentials/",
             "status": "future"
           }
         ],
@@ -170,7 +167,8 @@
       },
       "3": {
         "owns": [
-          "Services/Commerce/Payouts/"
+          "Services/Commerce/Payouts/",
+          "Services/Treasury/"
         ],
         "confidence": "planned"
       },
@@ -217,15 +215,25 @@
           "docs/FIAT-RAIL.md"
         ],
         "confidence": "planned"
+      },
+      "0a-extra": {
+        "owns": [
+          "Services/Commerce/Funds/",
+          "Services/Commerce/Webhooks/Quarantine/",
+          "tests/AZOA.WebAPI.Tests/Commerce/Coexistence/"
+        ],
+        "confidence": "planned"
       }
     },
     "tripwires": [
       "Services/Commerce references Providers/Stripe/** only, never Providers/Fiat/** or Services/Fiat/**",
-      "All future paths are hypotheses at 70a22952; re-verify with git before any fan-out"
+      "All future paths are hypotheses at 70a22952; re-verify with git before any fan-out",
+      "Services/Treasury may reference only published-total interfaces in Providers/Stripe/**, never either rail's ledger"
     ]
   },
-  "spec_revision": 2,
+  "spec_revision": 3,
   "follow_on_tracks": [
+    "commerce-byo-stripe-account",
     "commerce-group-bids",
     "commerce-notary-record",
     "commerce-pod-owner-share",

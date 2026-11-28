@@ -1,201 +1,150 @@
 ---
 type: implementation-plan
 track_id: marketplace-commerce_20261128
-revision: 2
+revision: 3
 ---
 
-# Plan: Marketplace commerce
+# Plan: Marketplace commerce (Escherbridge broker account)
 
-Every phase ships on its own, behind switches that default off (spec I6), in Stripe **test** mode until
-Phase 9. Each phase ends with one integrated test sweep, `/security-review` (every phase), the extra review
-named, a one-line verdict in the review ledger, then the gate.
+Every phase ships behind switches that default off, in Stripe **test** mode on the Escherbridge account until
+Phase 9. Each phase ends with one integrated sweep, `/security-review`, the named extra review, a one-line
+verdict in the ledger, then the gate. Flow tests use real SurrealDB and the fake Stripe fixture on main
+(`tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/**`, #20), extended with a **shared-account** mode: one balance,
+both rails' objects, foreign objects. Concurrency tests provoke real write conflicts.
 
-Flow tests run against **real SurrealDB** with the **fake Stripe fixture from `feat/commerce-groundwork`**
-(spec §3.3; not re-planned here). They assert ledger rows and `ICommerceBalanceReader` output, never mock
-call counts. Every concurrency test provokes a real write conflict (spec I11). Partitions:
-`metadata.json` -> `partitions` (re-verify against HEAD before any fan-out).
-
-**Prerequisites (other branches, must merge first):** `feat/commerce-groundwork` — fake Stripe fixture,
-single tenant-authority resolver, write-conflict retry helper, value-pattern redaction (blocks 0a flow
-tests). `feat/oidc-provider` — `IStepUpGuard` in `Services/StepUp`, `tenant_membership` roles, and the
-shared C#/TS JCS/SHA3-256 canonical test vectors (blocks 0b and Phase 3 live use; 0a uses the stub).
+**Dependencies.** On main: fake Stripe, tenant-authority resolver, write-conflict retry, value-pattern
+redaction (#20). Pending: `feat/oidc-provider` (`IStepUpGuard`, `tenant_membership`, JCS/SHA3-256 vectors) —
+blocks 0b and live Phase 3. Removed: any dependency on tenants creating Stripe keys or endpoints; the GC0
+Stripe/counsel answer (moved to the BYO track). New: the owner's Escherbridge payout-setting decision (GC2)
+and counsel's broker review (GC5).
 
 ## Phase table
 
-| Phase | Scope | Days |
+| Phase | Scope | Days (rev 2 -> rev 3) |
 |---|---|---|
-| 0a | Operator-registered single tenant, single-seller order -> earning -> held -> released -> paid out -> refunded, test mode | 12 |
-| 0b | Self-serve onboarding, human roles + real step-up, acting-authority seam, delegation hooks | 8 |
-| 1 | Multi-seller, shipping, tax lines, policy versions, rounding | 7 |
-| 2 | Disputes, fees, debt reservation protocol, clawback | 10 |
-| 3 | Payout batches at scale, parts, send slot, eligibility | 9 |
-| 4 | Affiliates | 6 |
-| 5 | Storefront API, partner hosts, SDK | 6 |
-| 6 | Glitxz single-bidder auctions with holds | 16 |
-| 7 | POD + Glitxz resale royalties | 4 |
-| 8 | Glitxz migration (no memberships) | 6 |
-| 9 | Real-money enablement, GC0 answer, live drill | 6 |
-| **Total** | | **90** |
+| 0a | Single tenant on the broker; order -> earning -> held -> released -> paid out -> refunded; tenant sub-balance; commerce endpoint + foreign quarantine; unit-rail coexistence proof | 12 -> **10** |
+| 0b | Human roles + real step-up, operator actions, acting-authority seam, delegation hooks, second tenant | 8 -> **6** |
+| 1 | Multi-seller, shipping, tax, policy versions, rounding, descriptor/receipt per product | 7 -> **7** |
+| 2 | Disputes, fees, debt reservation; sub-balance effects; negative sub-balance + freeze | 10 -> **11** |
+| 3 | Batches at scale; node send slot; tenant + node float checks; node treasury reconciliation | 9 -> **11** |
+| 4 | Affiliates | 6 -> **6** |
+| 5 | Storefront API, partner hosts, SDK | 6 -> **6** |
+| 6 | Glitxz single-bidder auctions | 16 -> **16** |
+| 7 | POD + royalties | 4 -> **4** |
+| 8 | Glitxz migration to Escherbridge (re-onboard artists; no cross-account adopt) | 6 -> **5** |
+| 9 | Live enablement, broker review, drill | 6 -> **5** |
+| **Total** | | 90 -> **87** |
 
-Was ~66. The critic's realistic figure for the old scope was 90-110; this scope is narrower (group bids,
-notary, owner share, memberships and delegated administration moved out, ~25-30 days across those follow-on
-tracks), but carries the security and concurrency requirements the old estimate lacked.
+Phase 0a shrinks by **2 days net**: about 4.5 days removed (per-tenant envelope/KEK protector ~2, two-key
+registration with prefix and global-uniqueness checks ~1, per-tenant endpoints ~1, tenant revoked-key
+circuit ~0.5) and about 2.5 added (tenant sub-balance ledger and balance-transaction worker ~1.5, foreign
+quarantine and unit-rail coexistence proof ~1). The commingled balance costs more than it saves overall:
+Phases 2 and 3 grow by 3 days for isolation and node reconciliation.
 
-## Phase 0a — Operator-registered tenant, single-seller slice · ~12 days
-
-**Goal.** One tenant (Aevani, test mode) registered by an operator route; one single-seller order paid,
-earning accrued, held, released, paid out, refunded — end to end.
-
+## Phase 0a — Single tenant on the broker · ~10 days
 Tasks
-- [ ] Move shared Stripe adapters, `StripeCredentials` and the creation fence to `Providers/Stripe/**`
-  (spec §3.2); unit-rail tests unchanged as the regression proof. (2 d)
-- [ ] Gateway extensions needed by the slice (spec §3.1): transfer with group/metadata, Checkout with
-  `transfer_group` + `automatic_tax`, balance with `source_types`/`connect_reserved`, events listing, refund
-  status. Commerce scenarios added to the groundwork fake Stripe. (3 d)
-- [ ] Models for the full spec §9 schema as used by goods (full party enum incl. `processor_fee` and
-  `royalty`; `environment` everywhere; payee-scope ledger uniqueness; payment claim vs payment rows;
-  `debt_reservation`, `payout_batch_part`, `tenant_send_slot` declared), field ASSERTs, hash chains.
-- [ ] `CommerceSecretProtector` (envelope, versioned sealed-variable KEK, AAD, spec §8.1); two-key
-  registration via **operator route**, prefix/environment check, global account uniqueness, account pin.
-- [ ] Tenant webhook endpoint + inbox + dispatcher (wrong-mode ignored, endpoint-partitioned rate limit,
-  re-fetch, monotone CAS); events reconciler.
-- [ ] Order + Checkout via the fence; amount/currency/account assertion at `paid`; allocation with
-  largest-remainder rounding; `accrued`.
-- [ ] Ship/deliver (buyer-only delivered route); release worker; reader v1 filtered by environment.
-- [ ] Batch of one: digest-bound approval through `ICommerceApproval` **stub** (JCS/SHA3-256, passes the
-  shared vectors once published; second-human confirmation; live switches refused while stub registered);
-  `tenant_send_slot`; float check; find-first + token-bound key.
-- [ ] Full refund via AZOA incl. `pending`/`failed`; before release -> `reversed`; after payout -> debt.
-- [ ] Circuit breaker states; idle-key health check.
-- [ ] Architecture tests: rail separation via `Providers/Stripe/**` only; one reader; no tenant/product
-  literals; no Stripe client request logging; no handler reads amounts from `event.data.object`.
+- [ ] Move shared adapters + creation fence to `Providers/Stripe/**` (pure rename for unit rail).
+- [ ] Gateway extensions for the slice (Checkout with metadata, transfer_group, descriptor suffix,
+  automatic tax; transfer with group/metadata; balance and balance transactions; events; refund status).
+- [ ] Commerce restricted key + endpoint secret in node config (`Commerce:Stripe:{env}:*`); idle-key probe.
+- [ ] Models (spec §9): tenant, trust, policy, catalog, connected account, payee, order/lines, payment
+  claim/payment, allocation, earning, ledger events, refund, batch/part/instruction, `tenant_funds(_event)`,
+  `node_send_slot`, `stripe_foreign_object`, webhook event; ASSERTs; hash chains.
+- [ ] Operator route registers Aevani (descriptor suffix, capabilities).
+- [ ] Commerce endpoint: verify, wrong-mode ignore, re-fetch, ownership by own row (I16), foreign quarantine.
+- [ ] Order + Checkout; `paid` assertions; allocation; `accrued`; `charge_pending` -> `charge_available`.
+- [ ] Ship/deliver; release worker; reader incl. sub-balance.
+- [ ] Batch of one via `ICommerceApproval` stub (JCS/SHA3-256), tenant + node float checks, find-first.
+- [ ] Full refund (debits sub-balance; refuses below zero without operator approval).
+- [ ] Architecture tests: rails via `Providers/Stripe/**` only; one reader; no literals; no client logging;
+  no reads from `event.data.object`; goods objects never carry `azoa_intent_id`.
+Flow tests: happy path with payee balances **and** sub-balance at each step; crash after transfer create ->
+one transfer; duplicate/out-of-order webhooks; test event on live endpoint ignored; **every goods event type
+delivered to the unit endpoint changes no unit-rail row**; a Dashboard charge arrives -> quarantined, no
+ledger rows; Dashboard refund on an AZOA charge -> resolved to its order; approve -> swap payee -> send
+refused; concurrent send with a provoked write conflict -> one transfer; switches off -> nothing sent; leak
+sentinel across sinks.
+Review: security + `/code-review high`. Gate: PASS; owner sees the run in the Escherbridge test dashboard
+with the Aevani descriptor suffix. Partition: P0a.
 
-Fields `acted_by`, `acting_for_tenant_id`, `via_grant_id`, `policy_version` exist from 0a, so 0b adds no columns.
-
-Flow tests: happy path with balances at each step; crash after transfer create before DB write -> one
-transfer; duplicate/out-of-order webhooks; test-mode event on a live-enabled tenant -> zero live rows;
-wallet key cannot decrypt a commerce secret, row copy to another tenant fails, KEK rotation keeps paying;
-second tenant registering the same account refused; `rk_test_` key on a live credential refused; approve ->
-swap payee or destination with same total -> send refused; concurrent send of one batch with a provoked
-write conflict -> one transfer; refund before and after payout; switches off / reserve unset -> nothing
-sent; leak sentinel across every sink.
-Review: `/security-review` + `/code-review high`. Gate: PASS; owner sees the run in Aevani's Stripe test
-dashboard. Partition: P0a.
-
-## Phase 0b — Self-serve tenants and the authority seam · ~8 days
-Tasks: self-serve onboarding behind KYB approval (spec §7.1); trust tier rows (operator-only) and ceilings;
-payee onboarding with controller properties, `transfers` capability in eligibility, cooling-off,
-external-account events -> hold, Account Links to payee only; human roles from `tenant_membership`
-(`owner`, `finance_approver`; owner does not imply approver) and `IStepUpGuard` replacing the stub (blocked
-on `feat/oidc-provider` merge); `ICommerceActingAuthority` seam with own-tenant implementation; never-alone
-list with required roles (spec §10.3); delegate hooks (grant re-check, revocation cancels drafts, cumulative
-refund cap, AI-agent class, no delegated delivered mark).
-Flow tests: two tenants onboarded at runtime complete the slice independently; tenant API key refused on
-every never-alone action; owner-only user cannot approve a batch; delegate alone refused on each row;
-delegate 10 x (cap−1) refunds -> cumulative cap refuses; grant revoked with draft pending -> approval refused;
-new payee batched same day -> skipped and carried; digest conformance against the shared C#/TS vectors.
+## Phase 0b — Roles, operator actions, second tenant · ~6 days
+Tasks: `tenant_membership` roles and `IStepUpGuard` replacing the stub; node-operator actions with
+Escherbridge operator step-up and audit chain; `ICommerceActingAuthority` seam; never-alone table (money ->
+`finance_approver`, configuration -> `owner`); delegation hooks; register Glitxz as a second tenant; shared
+connected account for a seller on both.
+Flow tests: tenant API key refused on every never-alone action; owner-only user cannot approve; delegate
+cumulative cap; grant revoked -> draft refused; one seller on two tenants: debt at A never nets from B;
+digest conformance against the shared vectors.
 Review: security + `/code-review high`. Gate: PASS. Partition: P0b.
 
-## Phase 1 — Multi-seller, shipping, tax, policy versions · ~7 days
-Tasks: per-seller allocation; shipping to receiving seller; tax line to tenant; policy versioning with hash
-chain and tier-ceiling check; partial refunds with line allocation and `needs_allocation` for Dashboard
-refunds incl. shipping/tax; `shipping_recovered`; check Stripe Tax on Checkout partial refunds.
-Flow tests: two-seller split; policy v2 leaves v1 splits; Dashboard partial refund blocks release; shipping
-refund claws from receiving seller; tax refund never touches seller; rounding property test (sum == charge,
-residual to tenant, commission floored).
+## Phase 1 — Multi-seller, tax, policy, presentation · ~7 days
+Tasks: as revision 2, plus per-product receipts naming Escherbridge as seller of record; descriptor
+composition checked in test mode; Escherbridge tax liability posting.
+Flow tests: as revision 2 plus a receipt per product; tax never in a sub-balance.
 Review: security + `/code-review high`. Gate: PASS. Partition: P1.
 
-## Phase 2 — Disputes, fees, debt reservation · ~10 days
-Tasks: dispute ingestion keyed on funds withdrawn (inquiries no reversal); fee timing (tenant at withdrawal;
-both received and countered fee moved to seller(s) by share at closed-lost for any reason (O18); countered fee credited on win; seller notified at once and evidence collected through the tenant by the policy deadline); lost -> won; refunds
-refused while disputed; debt reservation protocol (spec §9.7); write-off + suspension; integrity reconciler;
-dispute evidence (verify file-upload permission name).
-Flow tests: lost before/after payout; won after loss; closed-before-created; reversal interleaved with a
-batch send under a provoked write conflict nets or reverses once; direct ledger UPDATE flagged by the
-reconciler and batch build frozen; seeded property test at 200 seeds against the fake Stripe.
-Review: security + `/code-review high` + `oh-my-claudecode:critic` on the debt model. Gate: property test
-green. Partition: P2.
+## Phase 2 — Disputes and isolation under stress · ~11 days
+Tasks: as revision 2 (sellers own the dispute, fees per O18, reservation protocol, write-off, integrity
+reconciler), plus sub-balance postings for withdrawals/reinstatements/fees, negative sub-balance -> freeze ->
+tenant debt to Escherbridge recovered from next pay-ins.
+Flow tests: as revision 2 plus: tenant A dispute spike drives A negative -> A frozen, **B's batch still sends
+and B's sub-balance is unchanged**; A recovers from next pay-ins.
+Review: security + `/code-review high` + critic on debt and isolation. Gate: property test (200 seeds, two
+tenants on one balance) green. Partition: P2.
 
-## Phase 3 — Payout batches at scale · ~9 days
-Tasks: builder per tenant/env/kind with deterministic split into parts (≤ 50 lines, ≤ 64 KiB JCS, lines
-sorted by `lineId`); each part held until its own approval; send re-derives the digest; re-price down only
-(reduction = new part); partial failure; restricted payee -> failed, amount stays payable, payee held;
-operator console routes; AML via `KycAmlStreams.Effective`.
-Flow tests: 120-line batch -> 3 parts, part 2 unapproved -> parts 1 and 3 send, 2 held; oversize refusal is
-typed, nothing truncated; ineligible payee carried; float shortfall refuses; two batches same tenant ->
-serialised by send slot; step-up refused leaves batch untouched.
+## Phase 3 — Batches at scale and node reconciliation · ~11 days
+Tasks: as revision 2 (deterministic parts, part held until approved, re-derived digest), plus
+`node_send_slot`; node check (Stripe card available − connect_reserved − part ≥ node reserve + Σ other
+tenants' cleared); `Services/Treasury/StripeBalanceCheck` with published-total interfaces from both rails;
+node circuit; behaviour under Escherbridge automatic payouts.
+Flow tests: two tenants' batches serialised; A's batch exceeding A's cleared funds refused while Stripe
+balance would allow it; fake automatic payout sweeps the balance -> sends refuse, circuit opens; reconciler
+mismatch per source type opens the circuit.
 Review: security + `/code-review high`. Gate: PASS (and `IStepUpGuard` merged for live). Partition: P3.
 
-## Phase 4 — Affiliates · ~6 days
-Tasks: HMAC attribution, exclusions, commission frozen and floored, reversal and restore, minimum, KYC at
-first payout. Flow tests as before plus delegate-linked refund flagging.
-Review: security (attribution privacy) + code review. Gate: PASS. Partition: P4.
+## Phases 4-7 — as revision 2
+Affiliates (6), storefront/SDK (6), single-bidder auctions (16, holds carry the Glitxz suffix and post to
+Glitxz's sub-balance at capture), POD + royalties (4).
 
-## Phase 5 — Storefront API, partner hosts, SDK · ~6 days
-Tasks: exact-origin https-only partner-host registry (owner step-up); `request_key` bound to body hash;
-catalog rows; route auth inventory; tenant-scoped repositories (I14); SDK `commerce/*` with safe-integer
-amounts.
-Flow tests: unregistered or `http` return host refused; tenant A token cannot reach any tenant B resource
-(orders, refunds, batches); same key different cart refused; SDK tests against MSW.
-Review: security (open redirect, IDOR) + `/simplify`. Gate: PASS; Aevani storefront wired in test mode.
-Partition: P5.
+## Phase 8 — Glitxz migration to Escherbridge · ~5 days
+Tasks: new lots on Escherbridge; legacy lots finish on the legacy path; artists re-onboard as Escherbridge
+connected accounts; if the legacy flow is on Escherbridge, its objects stay quarantined unless the owner
+adopts a lot.
+Gate: a legacy lot completes untouched during cutover. Partition: P8.
 
-## Phase 6 — Glitxz single-bidder auctions · ~16 days
-Tasks: gateway PI create/confirm/capture/cancel + Tax Calculation hook; `open_lot` claim row; soft close
-with `hard_end_at`; holds sized bid + max premium; release at outbid and hammer; per-bidder hold caps;
-`charge.expired` handling; re-authorisation state (`reauth_required`) for lots over 96 h; capture;
-second-chance fresh authorisation chain; shill refusal and fingerprint flagging; fake-Stripe hold scenarios
-(expiry, 3DS, MIT window). (≈2 d of the 16 is fixture work.)
-Flow tests: soft-close extension stops at hard end; outbid releases previous hold; concurrent bids with a
-provoked lot write conflict -> one leader; crash between capture and DB write adopts; leader hold expiring
--> reauth or void and pass to next; capture failure -> runner-up fresh auth captures; artist's own bid
-refused; unsold releases all holds.
-Review: security + `/code-review high` + critic on the auction state machine. Gate: PASS. Partition: P6.
-
-## Phase 7 — POD and resale royalties · ~4 days
-Tasks: POD on the goods path with artist + platform split (no owner share, O13); Glitxz-only `royalty`
-allocation on a later lot of the same work.
-Flow tests: POD split; resale credits artist royalty; non-Glitxz tenant gets no royalty.
-Review: security + code review. Gate: PASS. Partition: P7.
-
-## Phase 8 — Glitxz migration · ~6 days
-Tasks: per-lot cutover; legacy PIs ignored; optional adopt-by-find-first; endpoint count check (≤ 16);
-Glitxz app on AZOA routes for new lots. Memberships stay on Glitxz.
-Flow tests: legacy PI events are no-ops; adopted lot captures once.
-Review: security + migration review with the owner. Gate: a live legacy lot completes untouched during the
-cutover window. Partition: P8.
-
-## Phase 9 — Real-money enablement · ~6 days + owner drill
-Tasks: **GC0** answer from Stripe support and counsel recorded (or the Stripe App fallback planned as its
-own track if "no"); live credential runbook; GC1-GC5 checklist; live drill ($1 order -> refund; $1 payout;
-one Glitxz lot with a real hold released); RUNBOOK + `docs/FIAT-RAIL.md`.
-Review: security + `/codex:rescue` on the whole money path. Gate: GC0-GC5 recorded; owner flips live
-switches personally. Partition: P9.
+## Phase 9 — Real money · ~5 days + drill
+Tasks: GC1-GC5 (node key and endpoint; payout setting and reserves; broker review by counsel; regulatory
+sign-offs); live drill ($1 order per product with its descriptor -> refund; $1 payout; one Glitxz lot hold
+released); RUNBOOK + `docs/FIAT-RAIL.md` (shared account, two endpoints).
+Review: security + `/codex:rescue`. Gate: owner flips live switches personally. Partition: P9.
 
 ## Open questions for the owner
 
-Answered 2026-11-28 and recorded as spec §2 O15 (key custody: sealed-variable KEK now, cloud key
-vault at the first `established` tenant), O16 (96 h lots, ≤ 6 h extension, longer lots opt-in via
-re-authorisation — Phase 6 keeps the re-auth work) and O17 (countered fee follows the received-fee rule; sellers own the dispute).
+1. **Escherbridge automatic payouts** — the account pays out daily (2-day delay), which sweeps the balance
+   that tenants' transfers and refunds draw on. Options: (a) switch Escherbridge to **manual payouts**;
+   Escherbridge withdraws only its own share through an operator action that the treasury check bounds
+   (recommended); (b) keep automatic payouts and rely on a Stripe minimum-balance setting (unverified for a
+   platform's own account); (c) keep automatic payouts and accept that goods sends refuse whenever the sweep
+   leaves too little.
+2. **Shared sellers' debt across products** — one seller with one connected account sells on Aevani and
+   Glitxz. Options: (a) **no cross-tenant netting**: each product recovers its own seller debt (recommended;
+   keeps products' books separate); (b) net a seller's debt at one product from earnings at another.
 
-O18 (2026-11-28): on any lost dispute both fees become the seller(s)' debt by share; on a win the tenant
-keeps the received fee and Stripe returns the countered fee. No open questions remain.
-
-Stated default: every tenant starts with every batch manual with step-up (threshold 0).
+Decided (O20): outside ventures bring their own Stripe account — follow-on `commerce-byo-stripe-account`.
 
 ## What is deliberately not in this track
 
-- Follow-on tracks (spec §18) with triggers: `commerce-group-bids`, `commerce-notary-record`,
-  `commerce-pod-owner-share`, `commerce-memberships`, `commerce-delegated-admin`.
-- Managed fractional custody; non-USD; tax computation/filing; invoicing for clawback; embedded Checkout;
-  buyer KYC; extended/incremental authorisation and overcapture; any coupling to the unit rail.
-- The fake Stripe fixture, tenant-authority resolver, write-conflict helper and value-pattern redaction
-  (`feat/commerce-groundwork`); OIDC, `IStepUpGuard`, `tenant_membership`, canonical test vectors
-  (`feat/oidc-provider`).
+- **Bring your own Stripe account** (`commerce-byo-stripe-account`): outside OverseasGenAI ventures as their
+  own MoR, with tenant-scoped keys, per-tenant endpoints and the third-party-operation legal gate. Design
+  starting point: `byo-stripe-account.md`. Trigger: the first outside venture is ready to take payments.
+- Group bids, notary record, POD owner share, memberships, delegated admin beyond the seam (spec §18).
+- Custody, non-USD, tax computation, clawback invoices, embedded Checkout, buyer KYC, extended/incremental
+  authorisation, cross-tenant netting.
 
 ## Review ledger
 
 | Phase | Reviews | Verdict |
 |---|---|---|
-| spec rev 2 | critic, security, Stripe fact-check (2026-11-28) | REVISE -> addressed in rev 2; not-adopted list in spec §19 |
+| spec rev 2 | critic, security, Stripe fact-check | REVISE -> addressed (PR #18) |
+| spec rev 3 | — (broker model; needs a fresh adversarial pass on §8.3-8.4 and §9.11 before 0a) | not reviewed |
 | 0a-9 | — | not started |
