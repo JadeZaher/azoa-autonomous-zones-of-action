@@ -157,6 +157,11 @@ refetching provider authority. Callback receipt replay is safe after a crash;
 domain completion still requires the shared renewable lease and terminal evidence
 pin. Operator recovery uses recent node-operator authentication and an audit reason.
 
+Didit is a third prepared adapter with permanent idempotency (`Providers/Kyc/AGENTS.md` §didit). A
+callback for a completed attempt, or for a Didit AML-only session with no KYC attempt, is ongoing-monitoring
+news: recovery routes it to the screening source's `IKycScreeningMonitorRefresh` instead of re-deciding the
+identity (`Services/Kyc/AGENTS.md` §didit-aml).
+
 Authenticated Veriff/generic callbacks receive 503 until their trigger has been processed; invalid callbacks retain opaque 202 responses. This includes callback-before-attachment authoritative lookup outages. The saved callback body digest is not a replacement for the vendor retry obligation: unprocessed candidate session identifiers are not acknowledged as durable recovery work. Completed duplicate callbacks receive 202.
 
 

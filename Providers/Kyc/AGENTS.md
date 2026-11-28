@@ -21,8 +21,8 @@ straight through — so an adapter must place an AZOA-side correlation id there 
 keep the vendor's session id server-side. Veriff and the versioned generic adapter
 use the same durable admission and authoritative-outcome flow as Identomat.
 
-Provider selection is strict: `manual`, `veriff`, `hosted`/`generic-hosted`, and
-`identomat` are the only registered keys. Any other `Kyc:Provider` selects
+Provider selection is strict: `manual`, `veriff`, `hosted`/`generic-hosted`,
+`identomat` and `didit` are the only registered keys (`Services/Kyc/KycRegisteredAdapters.cs`). Any other `Kyc:Provider` selects
 `UnavailableKycProviderService`; it never silently inherits manual review.
 
 ## §identomat
@@ -172,3 +172,59 @@ wrapper forwards it.
 Dev return URLs: the adapter forwards `general.returnUrl` only when it is public HTTPS, so the
 dev compose default is empty (dashboard configuration applies). Set a tunnel URL ending in
 `/verify-identity` (KYC) or `/business-verification` (KYB) to exercise redirects (F-M3, D7).
+
+## §didit
+
+`DiditKycProviderService` is a second standalone provider: KYC and AML both through Didit v3, with no
+Identomat configuration on the node. It sits on `PreparedHostedKycProvider` like Veriff/generic and
+implements `IDeletableHostedSessionProvider` (`DELETE /v3/session/{id}/delete/`, 200 or 404 = deleted).
+Source of every wire fact below: `.omc/research/didit-*-2026-11-27.md` (docs.didit.me, fetched that day).
+
+- **Create.** `POST /v3/session/` with `x-api-key`, `Idempotency-Key` = the AZOA attempt id, persisted body
+  `{workflow_id, vendor_data: <attempt id>, callback: ReturnUrl}`. Didit returns the first response for the
+  same key and body, so `PermanentIdempotency` is true and a lost create is replayed byte-for-byte. The
+  response must echo `vendor_data` and `workflow_id`, and `url` must sit on `RedirectOrigins`
+  (default `https://verify.didit.me`). `session_token` is never stored.
+- **Callback is a trigger.** `POST /api/kyc/callback/didit` (its own action and a 512 KiB bound, because the
+  webhook embeds the decision). `X-Signature` = HMAC-SHA256 over the exact raw body is verified, not the
+  canonical-JSON `X-Signature-V2`: the controller decodes the raw bytes strictly and never re-serialises,
+  so there is no canonicalisation to get wrong. `X-Signature-Previous` and an explicit
+  `RetiredWebhookSecret {Secret, RetiredAt, AcceptUntil <= RetiredAt+24h}` cover rotation from either side.
+  Both `X-Timestamp` and the signed body `timestamp` must be within 300 s. `environment` must equal
+  `ExpectedEnvironment`, and a Production host refuses `ExpectedEnvironment=sandbox` outright (sandbox and
+  live share one host; the key alone decides, and key prefixes are not validated). `event_id` is the
+  receipt identity through `AdmitCallbackAsync`, so a retry is a processed no-op.
+- **Only the decision decides.** `GET /v3/session/{id}/decision/` must echo `session_id`, `vendor_data`
+  (= attempt id), `workflow_id` and the expected `environment`. Status mapping:
+
+  | Didit `status` | outcome |
+  | :-- | :-- |
+  | Not Started, In Progress, Resubmitted, Awaiting User | non-terminal `PENDING` |
+  | In Review | non-terminal `IN_REVIEW`, `IsManualReview` (like Identomat `MANUAL_CHECK`) |
+  | Approved | terminal approved (subject + AML evidence required) |
+  | Declined, Kyc Expired, Expired, Abandoned | terminal not approved |
+  | anything else | refused (fail closed) |
+
+- **Subject.** From `id_verifications[0]` (every `id_verifications`, `liveness_checks` and `face_matches`
+  entry present must be `Approved`): `first_name`, `last_name`, `date_of_birth`, `document_number`,
+  `issuing_state` and `nationality`. Didit sends ISO alpha-3; both are mapped to alpha-2
+  (`IsoCountryCodes`) because the person key is (document number, issuing state) and Veriff/generic
+  already use alpha-2. An unmapped code refuses the approval rather than forking one person into two
+  keys. `expiration_date` becomes `EvidenceValidUntil`.
+- **Pinning.** The terminal pin covers the identity verdict only (status, subject, validity). AML is
+  screening evidence and is read fresh on each resume (`HostedSessionOutcome.AmlEvidence`), so an
+  ongoing-monitoring change cannot wedge a pending approval on a pin conflict.
+
+Configure `Kyc__Didit__ApiKey`, `Kyc__Didit__WebhookSecret`, `Kyc__Didit__WorkflowId`,
+`Kyc__Didit__ReturnUrl`, `Kyc__Didit__ExpectedEnvironment` (`live`|`sandbox`), optionally
+`Kyc__Didit__BaseUrl` (default `https://verification.didit.me`), `Kyc__Didit__RedirectOrigins__0` and
+`Kyc__Didit__RetiredWebhookSecret__{Secret,RetiredAt,AcceptUntil}`. Register
+`https://<api-host>/api/kyc/callback/didit` as the Didit webhook destination. AML source rules:
+`Services/Kyc/AGENTS.md` §screening-sources.
+
+## Callback routing
+
+`HostedIdentityCallbackController` maps each route to its adapter explicitly (`veriff`, `generic-hosted`,
+`didit`); an unknown segment is acknowledged and dropped, never processed as another adapter. The old
+`EndsWith("/veriff") ? "veriff" : "generic-hosted"` ternary would have processed any new route as
+generic-hosted. `HostedIdentityRecovery.Resolve` is a dictionary over the registered prepared adapters.

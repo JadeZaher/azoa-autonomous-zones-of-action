@@ -22,6 +22,11 @@ type: runbook
 
 > Supersedes the 2026-10-18 header and §2 below, which are historical (platform-stub-closeout round 4).
 
+- **KYC providers stand alone (2026-11-27, branch `feat/kyc-standalone-providers-didit`, PR open, not merged).**
+  AML screening is provider-neutral (`Kyc:Screening:Sources`, fail-closed `AML_SCREENING_SOURCE_UNCONFIGURED`)
+  and Didit is a second complete KYC+AML provider (`/api/kyc/callback/didit`). No Didit sandbox run yet:
+  `Providers/Kyc/AGENTS.md` §didit, `Services/Kyc/AGENTS.md` §screening-sources / §didit-aml.
+
 - **Branches.** All 22 remote branches except `codex/c7-storage-maintenance-image-20261102` are
   already in `main` (ancestors) or squash-merged (PRs #1-#15 all MERGED). That one branch is a
   one-shot, branch-pinned image-publication workflow that would replace `conformance-release.yml`;

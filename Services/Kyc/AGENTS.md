@@ -425,3 +425,58 @@ poll runs wherever an Identomat `ConfigId` is set (plan A-4); `false` still turn
 `IdentomatScreeningService.RegisterMonitorAsync` takes a required `lineageKey`: a NONE
 `lineage_key` escapes the UNIQUE `kyc_screening_monitor_query` index (W1 probe), so a
 lineage-less monitor would not be single-winner.
+
+## §screening-sources
+
+AML screening is provider-neutral. `KycHostedSessionOutcomeHandler` asks `IKycScreeningSourceResolver`
+for the `IKycScreeningProvider` (Strategy) that screens THIS approval, chosen from the KYC provider that
+produced it:
+
+1. `Kyc:Screening:Sources:<profile key>` (a tenant profile id), else
+2. `Kyc:Screening:Sources:<adapter key>` (`veriff`, `generic-hosted`, `identomat`, `didit`), else
+3. the provider's own AML: Identomat -> `identomat`, Didit -> `didit`, else
+4. **fail closed**: `AML_SCREENING_SOURCE_UNCONFIGURED`, before any screening, binding or ledger write.
+
+Veriff and generic-hosted have no AML API in this codebase, so they need an explicit mapping. Nothing is
+ever skipped: an unknown source key resolves the same refusal. The order inside the handler is unchanged
+(screen -> bind -> monitor -> complete), the lineage key is unchanged, and the value gate is untouched: it
+still reads the latest result for the approval's lineage, whatever source wrote it. Every result and
+monitor row records `screening_source`; legacy rows are backfilled to `identomat` by migration
+`20261127_120000`.
+
+`IdentomatScreeningSource` forwards to `IIdentomatScreeningService` with the exact pre-seam arguments, so
+Identomat behaviour (wire calls, quota, monitor registration, cold poll) is unchanged. The legacy handler
+constructor taking `IIdentomatScreeningService` wires only that source, so only an IDENTOMAT submission
+resolves through it.
+
+**Monitoring is mandatory per source.** Every source implements `RegisterMonitorAsync`; a source that
+cannot monitor must fail it (`AML_MONITORING_UNAVAILABLE`), and that fails the approval exactly as an
+Identomat registration failure does. There is deliberately no "unmonitored" path, so no expiry policy has
+to compensate for one. Identomat monitors by cold poll (below); Didit by provider push (§didit-aml).
+
+## §didit-aml
+
+`DiditScreeningSource` decides from Didit's documented per-report `status`
+(`Approved` | `In Review` | `Declined`, plus `Not Finished`/`Resub Requested` on session reports):
+`Approved` -> NO_HIT, `In Review` -> MANUAL_REVIEW, `Declined` -> HIT; the worst report wins. Didit derives
+that status from its own two-score model and the workflow's thresholds (`aml_score_approve_threshold`,
+`aml_score_review_threshold`, `aml_match_score_threshold`), so the thresholds are operator console
+configuration, not AZOA policy. `score`, `total_hits`, `warnings[].risk` and `hits[].id` are recorded as
+`top_score`, `hit_count`, `topics`, `person_ids` (`policy_version = didit-aml-status-v1`). A missing/empty
+`aml_screenings` or any unfinished report is `AML_SCREENING_EVIDENCE_MISSING`: the approval does not
+complete.
+
+- **Didit approval**: the `aml_screenings[]` of the same authoritative decision that approved the identity.
+  Every report must carry `is_ongoing_monitoring_enabled: true`, else `AML_MONITORING_UNAVAILABLE`.
+- **Any other provider mapped to `didit`**: `POST /v3/aml/` with `include_ongoing_monitoring: true`,
+  `save_api_request: true`, `Idempotency-Key` = lineage key (a retry returns the first response and is not
+  billed twice), `vendor_data` = attempt id, nationality only when it is alpha-2. Consumes the tenant
+  screening quota. `request_id` is the persisted Didit session of that screening.
+- **Monitoring**: the monitor row's `provider_monitor_id` is the Didit session id. Didit pushes changes as
+  signed `status.updated`/`data.updated` webhooks to `/api/kyc/callback/didit`; `HostedIdentityRecovery`
+  hands a callback for a completed attempt (or for an AML-only session with no attempt) to
+  `IKycScreeningMonitorRefresh`, which re-reads `GET /v3/session/{id}/decision/` and appends a result
+  under each monitored lineage only when the verdict changed. Post-approval the session `status` also
+  counts: `Declined` -> HIT, any other non-`Approved` status cannot read clear. An unreadable report
+  reads MANUAL_REVIEW, never clear. Didit retries a webhook at most twice; a webhook lost past that is a
+  missed monitoring change until the next delivery (open question in the PR).
