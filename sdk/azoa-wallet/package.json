@@ -51,6 +51,26 @@
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js",
       "require": "./dist/react/index.cjs"
+    },
+    "./auth": {
+      "types": "./dist/auth/index.d.ts",
+      "import": "./dist/auth/index.js",
+      "require": "./dist/auth/index.cjs"
+    },
+    "./auth/react": {
+      "types": "./dist/auth/react/index.d.ts",
+      "import": "./dist/auth/react/index.js",
+      "require": "./dist/auth/react/index.cjs"
+    },
+    "./auth/node": {
+      "types": "./dist/auth/node.d.ts",
+      "import": "./dist/auth/node.js",
+      "require": "./dist/auth/node.cjs"
+    },
+    "./auth/elements": {
+      "types": "./dist/auth/elements/index.d.ts",
+      "import": "./dist/auth/elements/index.js",
+      "require": "./dist/auth/elements/index.cjs"
     }
   },
   "files": [

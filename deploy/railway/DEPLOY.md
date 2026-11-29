@@ -244,6 +244,13 @@ names, sources, and the `${{service.VAR}}` references must match).
    `NodeOperator__CredentialRevision=1`, and
    `NodeOperator__SessionMinutes=20`. The password must be a generated 24–72
    byte value known to the node owner; only its bcrypt hash is persisted.
+   OIDC provider: `Oidc__Issuer` (API public origin), `Oidc__FrontendBaseUrl`
+   and `Oidc__PairwiseSecret` are rendered by the template. **`Oidc__PairwiseSecret`
+   is write-once**: it keys every pairwise `sub`, so rotating it changes the
+   subject of every user at every relying party. Set it once and never
+   regenerate it (do not re-import the template over a live service).
+   The `azoa-schema` job must apply the 14 OIDC/step-up tables before the API
+   starts; the API never creates them.
    Required non-secret:
    `Cors__AllowedOrigins__0` = the frontend's public URL (the app fail-closes at
    boot if CORS origins are empty in Production). Preserve the `/app/data`

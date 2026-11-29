@@ -1,3 +1,4 @@
+using AZOA.WebAPI.Managers;
 using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
@@ -7,6 +8,9 @@ namespace AZOA.WebAPI.Interfaces.Managers;
 public interface IUserManager
 {
     Task<AZOAResult<IUser>> RegisterAsync(UserRegisterModel model, AZOARequest? request = null);
+    /// <summary>Creates an account for a signup already bound to an OIDC client's pending request; see <see cref="ClientSignupAuthorization"/>.</summary>
+    Task<AZOAResult<IUser>> RegisterForClientAsync(UserRegisterModel model, ClientSignupAuthorization authorization);
+
     Task<AZOAResult<string>> LoginAsync(UserLoginModel model, AZOARequest? request = null);
     Task<AZOAResult<IUser>> GetAsync(Guid id, AZOARequest? request = null);
     Task<AZOAResult<IEnumerable<IUser>>> GetAllAsync(AZOARequest? request = null);

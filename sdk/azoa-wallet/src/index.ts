@@ -292,6 +292,10 @@ export type {
   NftTransferRequestParams,
 } from "./workflow/index.js";
 
+// OIDC sign-in client (framework-free; React, elements-free Node helpers live on ./auth/react and ./auth/node)
+export { createAzoaOidcClient, AzoaAuthError } from "./auth/index.js";
+export type { AzoaOidcClient, AzoaOidcClientConfig, AzoaDiscoveryDocument, AzoaSession, AzoaPrompt, AzoaAuthErrorCode } from "./auth/index.js";
+
 // Commercial & ride-along primitives
 export {
   ACCESS_LINK_SCOPES,

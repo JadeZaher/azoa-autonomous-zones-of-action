@@ -105,6 +105,15 @@ def validate_contract(document: dict[str, Any], rendered: bool) -> None:
         if api_variables.get(key) != expected:
             fail(f"API {key} must preserve the reviewed node-operator seed contract")
 
+    expected_oidc_variables = {
+        "Oidc__Issuer": "https://${{azoa-api.RAILWAY_PUBLIC_DOMAIN}}",
+        "Oidc__FrontendBaseUrl": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}",
+        "Oidc__PairwiseSecret": "${{secret(48)}}",
+    }
+    for key, expected in expected_oidc_variables.items():
+        if api_variables.get(key) != expected:
+            fail(f"API {key} must preserve the reviewed OIDC provider contract")
+
     if api_variables.get("Kyc__Provider") != "unavailable":
         fail("Railway KYC must remain fail-closed until an operator configures a provider")
     if api_variables.get("Kyc__ApprovalPolicy__AllowManualInDevelopment") != "false":

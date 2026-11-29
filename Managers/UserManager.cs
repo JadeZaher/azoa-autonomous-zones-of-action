@@ -6,6 +6,7 @@ using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Services.Admin;
+using AZOA.WebAPI.Services.Oidc;
 using SurrealForge.Client;
 
 namespace AZOA.WebAPI.Managers;
@@ -16,13 +17,19 @@ public class UserManager : IUserManager
     private readonly IConfiguration _config;
     private readonly IAdminBootstrapStateStore? _adminBootstrapStateStore;
     private readonly IHostEnvironment? _environment;
+    private readonly IOidcStore? _oidcStore;
+    private readonly TimeProvider _clock;
 
     public UserManager(
         IUserStore userStore,
         IConfiguration config,
         IAdminBootstrapStateStore? adminBootstrapStateStore = null,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        IOidcStore? oidcStore = null,
+        TimeProvider? clock = null)
     {
+        _oidcStore = oidcStore;
+        _clock = clock ?? TimeProvider.System;
         _userStore = userStore;
         _config = config;
         _adminBootstrapStateStore = adminBootstrapStateStore;
@@ -35,7 +42,40 @@ public class UserManager : IUserManager
         // future non-HTTP caller inherits, so the gate cannot be routed around.
         if (!SelfRegistrationPolicy.IsAllowed(_config, _environment))
             return AZOAResult<IUser>.FailureWithCode(SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
+        return await CreateAccountAsync(model);
+    }
 
+    /// <inheritdoc/>
+    public async Task<AZOAResult<IUser>> RegisterForClientAsync(UserRegisterModel model, ClientSignupAuthorization authorization)
+    {
+        ArgumentNullException.ThrowIfNull(authorization);
+        // The proof only names a request; this method re-verifies it and spends it, so no caller can skip either step.
+        if (_oidcStore is null || !await IsSignupRequestLiveAsync(authorization.RequestId))
+            return AZOAResult<IUser>.FailureWithCode("The sign-up request is not available.", ClientSignupAuthorization.RequestInvalidCode);
+        // Only an explicit node-wide "off" stops a client-scoped signup; the Production acknowledgement is for anonymous strangers.
+        if (!SelfRegistrationPolicy.IsClientScopedAllowed(_config))
+            return AZOAResult<IUser>.FailureWithCode(SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
+        // One account per request: spent before creation and never released, so a duplicate identity is not distinguishable on retry.
+        if (!await _oidcStore.TryClaimSignupAsync(authorization.RequestId, default))
+            return AZOAResult<IUser>.FailureWithCode("The sign-up request was already used.", ClientSignupAuthorization.RequestClaimedCode);
+        var created = await CreateAccountAsync(model);
+        return created.IsError
+            ? AZOAResult<IUser>.FailureWithCode(RegistrationRefusedMessage, AzoaErrorCodes.InvalidRequest)
+            : created;
+    }
+
+    /// <summary>Live authorize request, <c>prompt=create</c>, owned by an active client with <c>allowSignup</c>.</summary>
+    private async Task<bool> IsSignupRequestLiveAsync(string requestId)
+    {
+        var pending = await _oidcStore!.GetPendingAsync(requestId, default);
+        return pending is { Kind: "authorize" }
+            && pending.ExpiresAt > _clock.GetUtcNow()
+            && (pending.Prompt ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("create")
+            && await _oidcStore.GetClientAsync(pending.ClientId, default) is { Status: "active", AllowSignup: true };
+    }
+
+    private async Task<AZOAResult<IUser>> CreateAccountAsync(UserRegisterModel model)
+    {
         var email = NormalizeIdentityValue(model.Email);
         var username = NormalizeIdentityValue(model.Username);
         if (string.Equals(email, NodeOperatorIdentity.ReservedEmail, StringComparison.OrdinalIgnoreCase))
@@ -407,6 +447,17 @@ public static class SelfRegistrationPolicy
     /// <summary>Wire code for the refusal, shared by password, wallet and federated sign-up.</summary>
     public const string DisabledCode = "SELF_REGISTRATION_DISABLED";
 
+    /// <summary>
+    /// Client-scoped signup (OIDC <c>prompt=create</c> for a client with <c>allowSignup</c>): the operator's client registration
+    /// is the consent, so the Production acknowledgement is not required, but the node-wide switch still turns it off.
+    /// An unparseable switch reads as OFF, as in <see cref="IsAllowed"/>.
+    /// </summary>
+    public static bool IsClientScopedAllowed(IConfiguration? configuration)
+    {
+        var switchValue = configuration?[EnabledKey];
+        return switchValue is null || (bool.TryParse(switchValue, out var enabled) && enabled);
+    }
+
     /// <summary>True only when the node allows anonymous account creation right now.</summary>
     public static bool IsAllowed(IConfiguration? configuration, IHostEnvironment? environment)
     {
@@ -424,4 +475,24 @@ public static class SelfRegistrationPolicy
         return bool.TryParse(configuration[ProductionAcknowledgementKey], out var acknowledged)
             && acknowledged;
     }
+}
+
+/// <summary>
+/// Proof that an OIDC signup was bound to a live pending authorize request for a client with <c>allowSignup</c>;
+/// only <c>OidcSignupService</c> can construct it, so <c>/api/auth/register</c> stays closed.
+/// </summary>
+public sealed class ClientSignupAuthorization
+{
+    /// <summary>Wire code: the request is unknown, expired, not <c>prompt=create</c>, or its client did not opt in.</summary>
+    public const string RequestInvalidCode = "OIDC_SIGNUP_REQUEST_INVALID";
+
+    /// <summary>Wire code: the request already created its one account.</summary>
+    public const string RequestClaimedCode = "OIDC_SIGNUP_REQUEST_CLAIMED";
+
+    private ClientSignupAuthorization(string requestId) => RequestId = requestId;
+
+    public string RequestId { get; }
+
+    /// <summary>Names the request to verify; callable only inside the assembly, by the OIDC signup service.</summary>
+    internal static ClientSignupAuthorization For(string requestId) => new(requestId);
 }

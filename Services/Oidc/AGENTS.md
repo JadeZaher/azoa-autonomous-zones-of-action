@@ -1,0 +1,30 @@
+# Services/Oidc — OIDC provider notes
+
+Plan: `docs/design/oidc-provider.md` §2. AZOA is an OpenID Provider (code + PKCE S256, ES256, pairwise `sub`) for relying parties; it never replaces the HS256 login JWT.
+
+## §token-separation
+OIDC tokens are ES256 with `kid`; `OidcTokenValidator` pins `ValidAlgorithms=[ES256]`, `ValidTypes`, keys from `IOidcSigningKeyService` only, so a login JWT can never pass it. Reverse direction: the first statement of `OnTokenValidated` in `Program.cs` fails any principal with `token_use ∈ {oidc_access, oidc_id}` (`OidcClaims.IsOidcToken`). `Jwt:Key` is read by no class here.
+
+## §single-use-and-replay
+`oidc_authorization_code` id is the hex SHA-256 of the code. `TryConsumeCodeAsync` is one conditional UPDATE (`consumed_at = NONE AND expires_at > now`); `ExchangeAsync` spends the code BEFORE checking verifier/redirect/client, so a wrong verifier burns it. A code seen already consumed (or a lost CAS race) marks that code's `revoked_at`; userinfo refuses any jti whose code is revoked or unknown.
+
+## §email-and-azoa-id
+`email`+`email_verified` only together, only with an `oidc_email_proof` row whose digest matches the user's CURRENT address (`OidcClaimsBuilder`). `User.IsVerified` is not trusted. `azoa_id` is emitted only with scope `azoa` and (first-party client or per-site consent), silently absent otherwise; userinfo re-reads consent so revocation takes effect immediately.
+
+## §signing-keys
+P-256 keys, PKCS#8 stored as DataProtection ciphertext (`azoa.oidc.signing-key.v1`), `kid` = RFC 7638 thumbprint. Rotate: new key active, old key `retiring` until `access lifetime + KeyOverlap`, then `retired` (`OidcKeyRotationWorker`, every 5 min tick, rotates after `KeyRotationInterval`, and purges expired `oidc_pending_request` rows via `SweepExpiredPendingAsync`). Purposes `oidc` and `webhook` (consumed by the step-up lane).
+
+## §cors
+Active-client origins are cached 60 s in `IMemoryCache` (`OidcCorsPolicyProvider.OriginsCacheKey`), evicted by `SurrealOidcStore` on client create/retire. `OidcCorsPolicyProvider` wraps `DynamicCorsPolicyProvider` (registered in place in `Program.cs`): `OidcClients` admits only origins of active clients' redirect URIs; `OidcPublic` is open GET for discovery/JWKS.
+
+## Store
+`IOidcStore`/`SurrealOidcStore` (one typed store for all ten tables; the plan's per-table `Stores/` split was collapsed). Only typed `SurrealQuery<T>`, `SurrealWriter.Create/Upsert/UpdateOnly/DeleteOnly`; no raw SurrealQL.
+
+## §client-scoped-signup
+`POST connect/authorize/{requestId}/signup` (anonymous, `financial` limiter) is the only account-creation path OIDC adds, and `/api/auth/register` stays exactly as `SelfRegistrationPolicy` leaves it. It succeeds only for a live parked authorize request with `prompt=create` whose client has `allow_signup` (operator opt-in at registration), once per request (`signup_claimed` CAS, never released: a failed attempt, e.g. a taken email, also spends the request so retries are no account oracle); every other case answers one 404. `RegisterForClientAsync` itself re-verifies the pending row (live, `prompt=create`, active client with `allow_signup`) and claims it; the `ClientSignupAuthorization` it receives only names the request and only `OidcSignupService` can mint it. Per-address and per-client hourly budgets (`Oidc:SignupPerAddressPerHour`, `SignupPerClientPerHour`, process-local `OidcSignupThrottle`) answer 429. Policy: the node-wide `Registration:Enabled=false` still blocks it (an unparseable value reads as off); the Production acknowledgement (`AllowPublicSelfServiceInProduction`) is NOT required, because registering the client is the operator's consent (`SelfRegistrationPolicy.IsClientScopedAllowed`). Revisit if signup should also need KYC or a CAPTCHA.
+
+## §tenant-roles
+`tenant_membership.roles` holds explicit `owner` / `finance_approver` (no role implies another; an active membership is always `member`). Authority is decided only by `ITenantAuthorityResolver.ResolveRoleAsync` (decision case `TenantRole`), through the policies `TenantRoleOwner`, `TenantRoleFinanceApprover`, `TenantRoleMember` which read the explicit `{tenantId}` route value. No endpoint uses them yet; assigning roles is deferred until the tenant-onboarding track defines who may grant `owner`. `OidcAuthorizeService.CompleteAsync` carries existing roles across re-completion.
+
+## §data-protection
+Signing keys are sealed with Data Protection (`azoa.oidc.signing-key.v1`, never `Jwt:Key` or `AZOA:WalletEncryptionKey`). The key ring is the existing `DataProtection:KeyRingPath` volume (deploy/railway/DEPLOY.md; `Program.cs` already refuses to boot without it outside Development/IntegrationTest) and `OidcRuntimeSafety` repeats the requirement for the OIDC keys. If the ring is ever lost, `GetActiveSigningCredentialsAsync` rotates instead of failing forever; the orphaned key stays in JWKS as `retiring` so tokens it signed still verify.

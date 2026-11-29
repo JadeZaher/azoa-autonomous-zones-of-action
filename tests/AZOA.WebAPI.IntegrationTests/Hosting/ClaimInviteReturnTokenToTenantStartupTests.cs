@@ -91,6 +91,10 @@ public sealed class ClaimInviteReturnTokenToTenantStartupTests
             // the JWT signing key and wallet encryption key must be real, non-placeholder values.
             builder.UseSetting("Jwt:Key", "staging-or-production-boot-guard-test-signing-key!!");
             builder.UseSetting("AZOA:WalletEncryptionKey", "staging-or-production-boot-guard-test-wallet-key!");
+            // OIDC provider guard (OidcRuntimeSafety) runs earlier in Program.cs and also demands real values here.
+            builder.UseSetting("Oidc:Issuer", "https://issuer.azoa.test");
+            builder.UseSetting("Oidc:FrontendBaseUrl", "https://app.azoa.test");
+            builder.UseSetting("Oidc:PairwiseSecret", "staging-boot-guard-test-pairwise-secret-0123456789");
             // DataProtection:KeyRingPath is required outside Development/IntegrationTest so opaque cursors
             // survive a restart.
             builder.UseSetting(

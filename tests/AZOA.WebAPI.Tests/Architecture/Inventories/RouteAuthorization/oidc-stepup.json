@@ -1,0 +1,236 @@
+[
+  {
+    "route": "POST /connect/token",
+    "controller": "OidcTokenController",
+    "action": "Token",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Credential-free OIDC protocol endpoint (docs/design/oidc-provider.md section 2): IP rate limit, no-store, no value movement; single-use code CAS, PKCE S256, exact redirect and client binding.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /connect/userinfo",
+    "controller": "OidcUserInfoController",
+    "action": "UserInfo",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Credential-free OIDC protocol endpoint (docs/design/oidc-provider.md section 2): IP rate limit, no-store, no value movement; ES256 at+jwt validated against the provider's own keys; login JWTs fail.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /connect/endsession",
+    "controller": "OidcEndSessionController",
+    "action": "EndSession",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Credential-free OIDC protocol endpoint (docs/design/oidc-provider.md section 2): IP rate limit, no-store, no value movement; post-logout URI exact-matched against the registered list.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /connect/endsession/{requestid}/complete",
+    "controller": "OidcEndSessionController",
+    "action": "Complete",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Credential-free OIDC protocol endpoint (docs/design/oidc-provider.md section 2): IP rate limit, no-store, no value movement; single-use pending end-session request.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /connect/authorize/{requestid}/signup",
+    "controller": "OidcAuthorizeController",
+    "action": "SignUp",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Credential-free OIDC protocol endpoint (docs/design/oidc-provider.md section 2): IP rate limit, no-store, no value movement; account creation only for a live pending prompt=create request of a client with allowSignup, once per request, node-wide registration switch honoured.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /connect/authorize/{requestid}/complete",
+    "controller": "OidcAccountController",
+    "action": "Complete",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "First-party session only (login JWT, never API key or child credential); identity from claims, never the body; consent is computed server-side and cannot be waived by the body; shell and inactive users are refused.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /connect/authorize/{requestid}/deny",
+    "controller": "OidcAccountController",
+    "action": "Deny",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "First-party session only (login JWT, never API key or child credential); identity from claims, never the body; spends the pending request and returns access_denied.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "DELETE /connect/account/memberships/{tenantid}",
+    "controller": "OidcAccountController",
+    "action": "Leave",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "First-party session only (login JWT, never API key or child credential); identity from claims, never the body; ends the caller's own membership, revokes consent and outstanding access tokens.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "PUT /connect/account/memberships/{tenantid}/sharing",
+    "controller": "OidcAccountController",
+    "action": "Sharing",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "First-party session only (login JWT, never API key or child credential); identity from claims, never the body; toggles the caller's own azoa_id sharing.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /connect/account/email-proof",
+    "controller": "OidcAccountController",
+    "action": "StartEmailProof",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "First-party session only (login JWT, never API key or child credential); identity from claims, never the body; mails a code to the caller's own address; attempts are CAS-limited.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /connect/account/email-proof/confirm",
+    "controller": "OidcAccountController",
+    "action": "ConfirmEmailProof",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "First-party session only (login JWT, never API key or child credential); identity from claims, never the body; confirms the caller's own mailbox proof.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/admin/oidc/keys/rotate",
+    "controller": "OidcAdminController",
+    "action": "Rotate",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator plus recent node-operator session; mapped in NodeAdminRoutePermissions; rotates the oidc and webhook signing keys; the old key stays verifiable until it retires.",
+    "policies": [
+      "Operator",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "POST /api/admin/oidc/clients",
+    "controller": "OidcAdminController",
+    "action": "Register",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator plus recent node-operator session; mapped in NodeAdminRoutePermissions; registers a relying party; retired hosts are refused forever.",
+    "policies": [
+      "Operator",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "POST /api/admin/oidc/clients/{clientid}/retire",
+    "controller": "OidcAdminController",
+    "action": "Retire",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator plus recent node-operator session; mapped in NodeAdminRoutePermissions; retires a client and its redirect hosts.",
+    "policies": [
+      "Operator",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "POST /api/stepup/approvals",
+    "controller": "StepUpApprovalsController",
+    "action": "Create",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; tenant API key carrying stepup:request resolved through TenantAuthorityResolver; clientId must belong to that tenant; Idempotency-Key required; creates a request only, never satisfies one.",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/stepup/approvals/{requestid}/decision",
+    "controller": "StepUpApprovalsController",
+    "action": "Decide",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; device token (digest match) plus hybrid ES256 and ML-DSA-65 signatures over the stored canonical request.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/stepup/approvals/{requestid}/reject",
+    "controller": "StepUpApprovalsController",
+    "action": "Reject",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; device token; refusal is the safe direction.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/stepup/enrolment-tokens",
+    "controller": "StepUpDevicesController",
+    "action": "IssueEnrolmentToken",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; fresh auth_time and exact auth_cut; a second device needs an approval from the first.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/stepup/devices",
+    "controller": "StepUpDevicesController",
+    "action": "Enrol",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; single-use enrolment token, one key per required algorithm.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/stepup/devices/{deviceid}/removal",
+    "controller": "StepUpDevicesController",
+    "action": "RequestRemoval",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; delayed removal (72 h), cancellable.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "DELETE /api/stepup/devices/{deviceid}/removal",
+    "controller": "StepUpDevicesController",
+    "action": "CancelRemoval",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; cancels a pending removal of the caller's own device.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  }
+]

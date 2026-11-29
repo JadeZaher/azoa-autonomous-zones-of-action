@@ -1,0 +1,157 @@
+[
+  {
+    "store": "IOidcStore",
+    "method": "CreateClientAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "CreateCodeAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetClientAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetCodeAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetConsentAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetEmailProofAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetMembershipAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetOrCreatePairwiseAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetPairwiseBySubAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "GetProfileAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "ListActiveClientsAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "ListClientsAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "ListClientsByTenantAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "ListMembershipsByTenantAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "ListMembershipsByUserAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "RevokeAccessForUserClientAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "RevokeConsentAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "TryClaimEmailProofAttemptAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "UpsertConsentAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IOidcStore",
+    "method": "UpsertMembershipAsync",
+    "tenantCheck": "OIDC identity data is keyed by (client, user) or user id taken from the authenticated session or a single-use secret (code digest, pending request id); no caller-supplied tenant id selects another tenant's rows; operators reach clients only through the Operator policies."
+  },
+  {
+    "store": "IStepUpApprovalStore",
+    "method": "FindByIdempotencyAsync",
+    "tenantCheck": "Approvals are read by their unguessable request id; relying-party reads require the approval's TenantId to equal the API key's own tenant (StepUpApprovalService.GetForClientAsync) and device routes require the device token to match the approval's DeviceId; the guard compares user, tenant, action, resource, amount and digest."
+  },
+  {
+    "store": "IStepUpApprovalStore",
+    "method": "GetAsync",
+    "tenantCheck": "Approvals are read by their unguessable request id; relying-party reads require the approval's TenantId to equal the API key's own tenant (StepUpApprovalService.GetForClientAsync) and device routes require the device token to match the approval's DeviceId; the guard compares user, tenant, action, resource, amount and digest."
+  },
+  {
+    "store": "IStepUpApprovalStore",
+    "method": "ListPendingForDeviceAsync",
+    "tenantCheck": "Approvals are read by their unguessable request id; relying-party reads require the approval's TenantId to equal the API key's own tenant (StepUpApprovalService.GetForClientAsync) and device routes require the device token to match the approval's DeviceId; the guard compares user, tenant, action, resource, amount and digest."
+  },
+  {
+    "store": "IStepUpApprovalStore",
+    "method": "TryCreateAsync",
+    "tenantCheck": "Approvals are read by their unguessable request id; relying-party reads require the approval's TenantId to equal the API key's own tenant (StepUpApprovalService.GetForClientAsync) and device routes require the device token to match the approval's DeviceId; the guard compares user, tenant, action, resource, amount and digest."
+  },
+  {
+    "store": "IStepUpApprovalStore",
+    "method": "TryTransitionAsync",
+    "tenantCheck": "Transitions are CAS on StateVersion of a row already authorised by approval id, device token or the guard's exact requirement match."
+  },
+  {
+    "store": "IStepUpDeviceStore",
+    "method": "CreateAsync",
+    "tenantCheck": "Devices belong to one user: every read and write is keyed by the authenticated first-party user id (StepUpDeviceService) or by a device token whose digest must match the stored device; no caller-supplied tenant id selects a row."
+  },
+  {
+    "store": "IStepUpDeviceStore",
+    "method": "GetAsync",
+    "tenantCheck": "Devices belong to one user: every read and write is keyed by the authenticated first-party user id (StepUpDeviceService) or by a device token whose digest must match the stored device; no caller-supplied tenant id selects a row."
+  },
+  {
+    "store": "IStepUpDeviceStore",
+    "method": "ListForUserAsync",
+    "tenantCheck": "Devices belong to one user: every read and write is keyed by the authenticated first-party user id (StepUpDeviceService) or by a device token whose digest must match the stored device; no caller-supplied tenant id selects a row."
+  },
+  {
+    "store": "IStepUpDeviceStore",
+    "method": "TryChangeStateAsync",
+    "tenantCheck": "Devices belong to one user: every read and write is keyed by the authenticated first-party user id (StepUpDeviceService) or by a device token whose digest must match the stored device; no caller-supplied tenant id selects a row."
+  },
+  {
+    "store": "IStepUpEnrolmentTokenStore",
+    "method": "CreateAsync",
+    "tenantCheck": "Enrolment tokens are single-use secrets stored only as digests and redeemed by the holder; minted only for the authenticated first-party user."
+  },
+  {
+    "store": "IStepUpEnrolmentTokenStore",
+    "method": "GetAsync",
+    "tenantCheck": "Enrolment tokens are single-use secrets stored only as digests and redeemed by the holder; minted only for the authenticated first-party user."
+  }
+]

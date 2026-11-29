@@ -272,3 +272,6 @@ refuses any stored value that is not a well-formed v1 digest, so a row written b
 token itself) is never compared in plaintext — the right outcome for legacy claim invites, which lived
 15 minutes. The `h1:` tag leaves room for a future `h2:` (e.g. a keyed HMAC) without ambiguity; a new
 version must keep refusing unknown tags rather than falling back.
+
+## §tenant-role-decision
+`TenantAuthorityDecision.TenantRole(tenantId, role)` is the fourth case. `ITenantAuthorityResolver.ResolveRoleAsync(principal, subjectTenant, role)` grants it only to a first-party login subject (never an API key or child credential) holding that role in an ACTIVE `tenant_membership` of the explicit subject tenant (lookup through `ITenantRoleDirectory`, implemented over `IOidcStore`). Roles never imply each other; `member` needs only the membership. The `TenantRole*` policies in `Program.cs` call it through `TenantRoleAuthorizationHandler`; no inline role or scope check exists elsewhere. `StepUpApprovalsController` now resolves its tenant API key through `Resolve(..., AzoaScopes.StepUpRequest)` (`Owner` only).

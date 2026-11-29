@@ -175,6 +175,8 @@ var externalAuthOptions = AZOA.WebAPI.Services.Auth.ExternalAuthRuntimeSafety.Gu
     builder.Environment, builder.Configuration);
 builder.Services.Configure<AZOA.WebAPI.Services.Auth.ExternalAuthOptions>(
     builder.Configuration.GetSection(AZOA.WebAPI.Services.Auth.ExternalAuthOptions.SectionName));
+// OIDC provider startup guard: Staging/Production need an https issuer, a pairwise secret and a frontend base; see Services/Oidc/AGENTS.md.
+AZOA.WebAPI.Services.Oidc.OidcRuntimeSafety.GuardStartup(builder.Environment, builder.Configuration);
 
 builder.Services.AddAuthentication(options =>
 {
@@ -209,6 +211,12 @@ builder.Services.AddAuthentication(options =>
         OnTokenValidated = async context =>
         {
             var principal = context.Principal;
+            // OIDC access/ID tokens are for relying parties only; never an AZOA session (Services/Oidc/AGENTS.md §token-separation).
+            if (AZOA.WebAPI.Services.Oidc.OidcClaims.IsOidcToken(principal))
+            {
+                context.Fail("OIDC tokens are not accepted here.");
+                return;
+            }
             // H6: the node-admin branch runs first and always ends in fail-or-return; see Services/NodeAdmin/AGENTS.md §token-validation.
             if (AZOA.WebAPI.Core.NodeAdminClaims.IsNodeAdmin(principal))
             {
@@ -601,6 +609,11 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy("TenantScope", p =>
         p.RequireAssertion(ctx =>
             AZOA.WebAPI.Helpers.ProvisioningScopeGate.HasProvisioningScope(ctx.User)));
+    // Tenant human roles (identity-tenancy §13): evaluated only through ITenantAuthorityResolver.ResolveRoleAsync against the
+    // explicit {tenantId} route value; roles never imply each other and API keys / child credentials never qualify.
+    o.AddPolicy("TenantRoleOwner", p => p.RequireAuthenticatedUser().AddRequirements(new AZOA.WebAPI.Helpers.TenantRoleRequirement(AZOA.WebAPI.Core.TenantRoles.Owner)));
+    o.AddPolicy("TenantRoleFinanceApprover", p => p.RequireAuthenticatedUser().AddRequirements(new AZOA.WebAPI.Helpers.TenantRoleRequirement(AZOA.WebAPI.Core.TenantRoles.FinanceApprover)));
+    o.AddPolicy("TenantRoleMember", p => p.RequireAuthenticatedUser().AddRequirements(new AZOA.WebAPI.Helpers.TenantRoleRequirement(AZOA.WebAPI.Core.TenantRoles.Member)));
     o.AddPolicy("TenantBusinessVerification", p =>
     {
         p.RequireAuthenticatedUser();
@@ -1035,6 +1048,9 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.Auth.IOAuthExchangeCodeService,
 // are the same credential, not two shapes that drift.
 builder.Services.AddSingleton<AZOA.WebAPI.Services.Auth.IUserLoginTokenIssuer,
     AZOA.WebAPI.Services.Auth.UserLoginTokenIssuer>();
+// OIDC provider + step-up approvals: independent of, and ordered before, the KYC gate / fiat chain below (AGENTS.md "Program.cs registration order").
+AZOA.WebAPI.Services.Oidc.OidcRegistration.AddOidcProvider(builder.Services, builder.Configuration);
+AZOA.WebAPI.Services.StepUp.StepUpRegistration.AddStepUpApprovals(builder.Services, builder.Configuration);
 // tenant-consent-delegation: the live grant store (the seam's source of truth),
 // the immutable audit trail (AC10), and the webhook outbox + registration (AC7).
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IConsentGrantStore,
@@ -1250,6 +1266,8 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.HostedSessions.IHostedSessionOut
     AZOA.WebAPI.Services.HostedSessions.HostedSessionOutcomeRouter>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AZOA.WebAPI.Helpers.ITenantAuthorityResolver, AZOA.WebAPI.Helpers.TenantAuthorityResolver>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AZOA.WebAPI.Helpers.TenantRoleAuthorizationHandler>();
 builder.Services.Configure<AZOA.WebAPI.Settings.KybSettings>(builder.Configuration.GetSection(AZOA.WebAPI.Settings.KybSettings.SectionName));
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Kyb.IdentomatKybProvider>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IKybVerificationStore,
@@ -1928,7 +1946,13 @@ if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("
             "variables before starting in Production.");
 }
 
-builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider, AZOA.WebAPI.Middleware.DynamicCorsPolicyProvider>();
+// The OIDC provider wraps the node CORS provider (edited in place): client origins for connect/token + userinfo, open GET for discovery + JWKS.
+builder.Services.AddSingleton<AZOA.WebAPI.Middleware.DynamicCorsPolicyProvider>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider>(corsProvider =>
+    new AZOA.WebAPI.Services.Oidc.OidcCorsPolicyProvider(
+        corsProvider.GetRequiredService<AZOA.WebAPI.Middleware.DynamicCorsPolicyProvider>(),
+        corsProvider.GetRequiredService<IServiceScopeFactory>(),
+        corsProvider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>()));
 builder.Services.AddCors();
 
 // ─── Fiat rail boot guard (W4.1) ───
