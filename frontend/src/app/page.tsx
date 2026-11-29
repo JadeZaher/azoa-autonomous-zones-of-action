@@ -61,7 +61,7 @@ const PRIMITIVES = [
   {
     tag: 'ACTIONS',
     title: 'Durable graphs of action',
-    body: 'They wait, resume, and reconcile against reality before acting. A retried step settles once, or not at all.',
+    body: 'They wait, resume, and reconcile against reality before acting. On one deployment, under one key, a retried step settles once, or not at all.',
   },
   {
     tag: 'HOLONS',
@@ -71,7 +71,7 @@ const PRIMITIVES = [
   {
     tag: 'RAILS',
     title: 'Networks and fiat, one seam',
-    body: "A step doesn't care where it settles. Digital networks and banks sit behind the same door.",
+    body: "A step doesn't care where it settles. Digital networks are supported today; a bank or fiat route is designed behind the same door but not enabled.",
   },
   {
     tag: 'BUNDLES',
@@ -81,7 +81,7 @@ const PRIMITIVES = [
 ]
 
 const TRUST = [
-  { label: 'EXACTLY ONCE', body: 'A retried or duplicated step settles once, or not at all. Never twice.' },
+  { label: 'EXACTLY ONCE', body: 'On one deployment, a retried step under the same key settles once, or not at all.' },
   { label: 'FAIL CLOSED', body: "Anything that can't be verified is refused — not waved through." },
   { label: 'RECONCILE, NEVER GUESS', body: 'The engine re-checks the real world before every irreversible move.' },
   { label: 'ESCALATE TO A HUMAN', body: 'Genuinely ambiguous decisions are surfaced to an operator — never faked.' },
@@ -119,7 +119,7 @@ export default function Home() {
         </div>
         <div className="az-hero-badge">
           <span className="az-dot" />
-          LIVE — AGENTS EXECUTING AN ACTION GRAPH
+          ILLUSTRATION — AN ACTION GRAPH
         </div>
       </header>
 
@@ -181,7 +181,7 @@ export default function Home() {
             ))}
           </div>
           <div className="az-prim-foot">
-            <p>MULTI-NETWORK · MULTI-ACCOUNT · FIAT-CONNECTED · SELF-HOSTED</p>
+            <p>MULTI-NETWORK · MULTI-ACCOUNT · FIAT-PLANNED · SELF-HOSTED</p>
             <Link href="/architecture" className="az-btn az-btn--outline-inv az-btn--md">
               FULL ARCHITECTURE →
             </Link>
@@ -231,10 +231,10 @@ export default function Home() {
               rel="noopener noreferrer"
               className="az-next-card az-next-card--dark"
             >
-              <div className="az-next-tag">COMING SOON — FIRST PILOT</div>
+              <div className="az-next-tag">FIRST PILOT — SIMULATED ECONOMY</div>
               <div className="az-next-title">ArdaNova</div>
               <p>
-                The new creator economy. A fair deal for the digital age — the first zone built on AZOA.
+                The new creator economy. A fair deal for the digital age — the first application being built on AZOA. Its economy is simulated today.
               </p>
               <div className="az-next-more">MEET THE PILOT ↗</div>
             </a>

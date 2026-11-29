@@ -114,10 +114,10 @@ export default function Architecture() {
           <div className="az-arch-body">
             <h2 className="az-arch-h2">Networks and fiat, the same shape.</h2>
             <p>
-              AZOA treats a digital network and a fiat partner as two kinds of settlement behind one uniform seam. Digital assets move through provider adapters. Fiat clears in the partner&apos;s own checkout — then makes one exact, verified call into AZOA to materialize the value. Once, and exactly once.
+              AZOA treats a digital network and a fiat partner as two kinds of settlement behind one uniform seam. Digital assets move through provider adapters. A fiat partner route is designed behind the same seam; it is not enabled on the hosted site.
             </p>
             <p>
-              An action doesn&apos;t care where a step settles. That is the point: the same workflow can move digital value and fiat-originated value in a single run — across networks, across accounts, one graph.
+              An action doesn&apos;t care where a step settles. That is the point: the same workflow is designed to move digital value and fiat-originated value in a single run — across networks, across accounts, one graph.
             </p>
           </div>
         </div>
@@ -168,7 +168,7 @@ export default function Architecture() {
           <div className="az-arch-body">
             <h2 className="az-arch-h2">Honest about the line.</h2>
             <p>
-              AZOA is deliberate about what software can guarantee and what a human must own. The safe path is automatic: exactly-once settlement, fail-closed verification, reconciliation before action. The ambiguous path is explicit: when a workflow is genuinely stuck, the engine flags it for a person — with full context — instead of silently resolving it.
+              AZOA is deliberate about what software can guarantee and what a human must own. The safe path is automatic: idempotent settlement on one deployment for runs admitted under a key, fail-closed verification, reconciliation before action. The ambiguous path is explicit: when a workflow is genuinely stuck, the engine flags it for a person — with full context — instead of silently resolving it.
             </p>
             <p>
               Some decisions belong to the operator. AZOA surfaces them instead of faking them.

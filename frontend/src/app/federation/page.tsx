@@ -30,7 +30,7 @@ const ARDANOVA: { label: string; body: ReactNode }[] = [
     label: 'BUILT ON AZOA',
     body: (
       <>
-        The first zone to run on the engine: self-sovereign identity, durable workflows, and value that settles across networks and fiat alike. Explore{' '}
+        The first application being built against the engine. Its economy is a simulation today; AZOA fiat settlement is not enabled. Explore{' '}
         <a href="https://ardanova.com" target="_blank" rel="noopener noreferrer">
           ArdaNova
         </a>
@@ -40,7 +40,7 @@ const ARDANOVA: { label: string; body: ReactNode }[] = [
   },
   {
     label: 'PROOF, NOT PROMISE',
-    body: 'ArdaNova is the working demonstration that a fairer economy can run on open, self-hosted infrastructure.',
+    body: 'ArdaNova is the first application being built to test whether a fairer economy can run on open, self-hosted infrastructure. Its economy is simulated today.',
   },
 ]
 
@@ -83,7 +83,7 @@ export default function Federation() {
 
       <section id="ardanova" className="az-ardanova">
         <div className="az-wrap">
-          <div className="az-ardanova-eyebrow">FIRST PILOT — COMING SOON</div>
+          <div className="az-ardanova-eyebrow">FIRST PILOT — SIMULATED ECONOMY</div>
           <h2 className="az-ardanova-title">ArdaNova</h2>
           <p className="az-ardanova-lede">
             The new creator economy. A fair deal for the digital age.

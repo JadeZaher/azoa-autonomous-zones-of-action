@@ -245,21 +245,21 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
           { strong: 'Stripe' },
           ' and real-time clearing systems like ',
           { strong: 'FedNow' },
-          ' solve this by attaching a unique identifier to every action. If a reply gets lost and the same step is submitted again, the receiving system returns the first outcome rather than running the transfer a second time.',
+          ' both attach a unique identifier to every action, but they handle a repeat differently. Stripe replays the stored result when the same key is sent again. FedNow rejects a message whose ID has already been used; after a timeout, the sender first checks the message status and, only if nothing was found, resends with a new message ID.',
         ],
       },
       { type: 'h2', text: 'How AZOA does it' },
       {
         type: 'p',
         runs: [
-          'Every step in an AZOA action graph remembers its own unique key from the moment it starts. Whether a workflow settles across digital networks or a traditional payment partner, AZOA records what happened once and refuses to send the same instruction twice.',
+          'Every workflow start is admitted under a caller-supplied key, and each step in the action graph has a deterministic identity. Whether a workflow settles across digital networks or a traditional payment partner, AZOA records what happened once and refuses to send the same instruction twice.',
         ],
       },
       { type: 'h2', text: 'In practice' },
       {
         type: 'p',
         runs: [
-          'Suppose a community fund approves a milestone payout right as a connection drops. Clicking submit a second time—or resuming after a server restart—finds the original payout attempt and shows its real state instead of issuing a second grant. Read more in ',
+          'Example (not a live deployment): Suppose a community fund approves a milestone payout right as a connection drops. Clicking submit a second time—or resuming after a server restart—finds the original payout attempt and shows its real state instead of issuing a second grant. Read more in ',
           { text: 'Paid twice, or never', href: 'https://primusneo.com/blog/paid-twice-or-never' },
           '.',
         ],
@@ -348,7 +348,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'Imagine an end-of-month supplier run where a banking partner slows down and stops confirming responses for ten minutes. Rather than hammering the partner with repeated transfers, AZOA holds each unconfirmed step, checks which ones landed once the partner recovers, and picks up cleanly from verified facts.',
+          'Example (not a live deployment): Imagine an end-of-month supplier run where a banking partner slows down and stops confirming responses for ten minutes. Rather than hammering the partner with repeated transfers, AZOA holds each unconfirmed step, checks which ones landed once the partner recovers, and picks up cleanly from verified facts.',
         ],
       },
       { type: 'sources' },
@@ -423,7 +423,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A grant program requires two reviewer approvals before releasing funds. If one reviewer revoked approval right before disbursement, or the verification service went offline, AZOA stops at the gate rather than sending money first and emailing an alert afterward.',
+          'Example (not a live deployment): A grant program requires two reviewer approvals before releasing funds. If one reviewer revoked approval right before disbursement, or the verification service went offline, AZOA stops at the gate rather than sending money first and emailing an alert afterward.',
         ],
       },
       { type: 'sources' },
@@ -488,14 +488,14 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'When they click approve, AZOA checks that the fingerprint still matches. If an organizer edited, unpublished, or replaced the workflow while they were reading, AZOA refuses to start, refreshes the updated terms, and asks for fresh confirmation.',
+          'When someone other than the workflow’s owner starts a run that moves value, the request must carry the fingerprint they were shown. For any run, if a fingerprint is sent and no longer matches, AZOA refuses to start. An owner starting their own workflow is not required to send one.',
         ],
       },
       { type: 'h2', text: 'In practice' },
       {
         type: 'p',
         runs: [
-          'An organizer reviews a twelve-person grant cohort and clicks start just as a colleague edits one recipient amount. Because the locked version no longer matches, AZOA pauses immediately and surfaces the updated summary instead of quietly paying the wrong amount.',
+          'Example (not a live deployment): A grant coordinator reviews a twelve-person cohort owned by an organizer and clicks start just as the organizer edits one recipient amount. Because the locked version no longer matches, AZOA pauses immediately and surfaces the updated summary instead of quietly paying the wrong amount.',
         ],
       },
       { type: 'sources' },
@@ -593,7 +593,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A supplier contract requires a three-day review period followed by a warehouse inspection sign-off. Even if the system restarts several times over those three days, the workflow remembers every prior result and wakes cleanly the moment the inspection is logged.',
+          'Example (not a live deployment): A supplier contract requires a three-day review period followed by a warehouse inspection sign-off. Even if the system restarts several times over those three days, the workflow remembers every prior result and wakes cleanly the moment the inspection is logged.',
         ],
       },
       { type: 'sources' },
@@ -637,18 +637,18 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
           'Real-world coordination involves multiple people and apps working together on your behalf — sending receipts, claiming credits, releasing milestones. If permissions are hidden or permanent, users lose control of their own economic lives.',
         ],
       },
-      { type: 'h2', text: 'Living permission built into every step' },
+      { type: 'h2', text: 'Living permission, checked when it is used' },
       {
         type: 'p',
         runs: [
-          'AZOA models consent as a clear agreement between you and an app: who gave permission, who received it, exactly what actions it covers, and when it ends. Before a workflow takes a delegated step, it checks that your permission is still active right now — not weeks ago at signup.',
+          'AZOA models consent as a clear agreement between you and an app: who gave permission, who received it, exactly what actions it covers, and when it ends. When an app acts with a delegated credential, AZOA checks that the grant behind it is still active right now — not weeks ago at signup.',
         ],
       },
       { type: 'h2', text: 'In practice' },
       {
         type: 'p',
         runs: [
-          'A contributor lets a workspace coordinate milestone payouts and share their public profile during a project. Two weeks later they turn sharing off; future steps stop sharing automatically while keeping past approved receipts accurate.',
+          'Example (not a live deployment): A contributor lets a workspace coordinate milestone payouts and share their public profile during a project. Two weeks later they turn sharing off; future steps stop sharing automatically while keeping past approved receipts accurate.',
         ],
       },
       { type: 'sources' },
@@ -719,7 +719,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A field coordinator approves an equipment reimbursement on weak cellular signal, refreshes the browser when the spinner stalls, and hits submit again. Because the browser saved the same request key before sending, AZOA recognizes the original attempt and shows the completed status instead of paying twice. Read more at ',
+          'Example (not a live deployment): A field coordinator approves an equipment reimbursement on weak cellular signal, refreshes the browser when the spinner stalls, and hits submit again. Because the browser saved the same request key before sending, AZOA recognizes the original attempt and shows the completed status instead of paying twice. Read more at ',
           { text: 'PrimusNeo', href: 'https://primusneo.com/guides/idempotent-requests' },
           '.',
         ],
@@ -780,14 +780,14 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
         runs: [
           'European privacy rules (Article 7) put it in one plain sentence: ',
           { strong: 'it shall be as easy to withdraw as to give consent' },
-          '. In AZOA, withdrawing an app’s permission happens directly where grants live, and every upcoming workflow step checks live permission before acting — while keeping past authorized history intact.',
+          '. In AZOA, withdrawing an app’s permission happens directly where grants live, and delegated credentials are re-checked against live grants before they act — while past authorized history stays intact.',
         ],
       },
       { type: 'h2', text: 'In practice' },
       {
         type: 'p',
         runs: [
-          'A creator joins a new app using their AZOA identity and later decides to move to another zone. With one click they withdraw the first app’s permission; their identity and history stay theirs, and the old app loses access immediately.',
+          'Example (not a live deployment): A creator joins a new app using their AZOA identity and later decides to move to another zone. With one click they withdraw the first app’s permission; their identity and history stay theirs, and the old app loses access immediately.',
         ],
       },
       { type: 'sources' },
@@ -849,7 +849,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A community newsletter app only needs permission to read opted-in member updates, never to initiate payouts. Even if that app is updated or compromised later, its narrow scope stops it from touching funds.',
+          'Example (not a live deployment): A community newsletter app only needs permission to read opted-in member updates, never to initiate payouts. Even if that app is updated or compromised later, its narrow scope stops it from touching funds.',
         ],
       },
       { type: 'sources' },
@@ -898,20 +898,20 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
           'Most costly mistakes inside organizations are not exotic hacks — they happen when one hurried person can both request a change and approve it with zero independent eyes.',
         ],
       },
-      { type: 'h2', text: 'Separate roles built into the graph' },
+      { type: 'h2', text: 'Separate roles, partly enforced today' },
       {
         type: 'p',
         runs: [
           'Security guidance (',
           { strong: 'NIST AC-5' },
-          ') starts by naming which duties must stay apart and enforcing that split in permissions. In AZOA, one role designs and publishes a workflow, another runs it with explicit user consent, and a dedicated operator role handles rare human escalations separately from everyday members.',
+          ') starts by naming which duties must stay apart and enforcing that split in permissions. Today AZOA keeps operator and tenant lanes apart, and a tenant key cannot approve its own identity checks. Separating who authors a workflow from who approves it is planned and is not enforced yet.',
         ],
       },
       { type: 'h2', text: 'In practice' },
       {
         type: 'p',
         runs: [
-          'A team sets up a supplier settlement flow where the person who edits workflow templates cannot also sign off as the finance reviewer at the release gate — catching honest typos before funds ever leave.',
+          'Example (not a live deployment): the goal for a supplier settlement flow is that the person who edits workflow templates is not also the finance reviewer at the release gate, so honest typos get caught before funds leave. AZOA does not enforce that split per workflow yet.',
         ],
       },
       { type: 'sources' },
@@ -973,7 +973,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'Three months after a grant round closes, an auditor asks whether a milestone waited for manual sign-off or released automatically on a timer. AZOA shows the exact timeline, consent grant, and step-by-step history in one place.',
+          'Example (not a live deployment): Three months after a grant round closes, an auditor asks whether a milestone waited for manual sign-off or released automatically on a timer. AZOA shows the exact timeline, consent grant, and step-by-step history in one place.',
         ],
       },
       { type: 'sources' },
@@ -1041,7 +1041,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A co-op board wants to know what happens if a delivery arrives damaged after a deposit was held. Looking at the visual action graph together makes the inspection gate, hold release, and human review branch obvious before a single transaction runs.',
+          'Example (not a live deployment): A co-op board wants to know what happens if a delivery arrives damaged after a deposit was held. Looking at the visual action graph together makes the inspection gate, hold release, and human review branch obvious before a single transaction runs.',
         ],
       },
       { type: 'sources' },
@@ -1105,7 +1105,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A grant workflow reserves funds in step one, verifies milestone paperwork in step two, and fails an independent quality check in step three. AZOA automatically triggers the release of the reserved funds back to the pool and records the whole story clearly.',
+          'Example (not a live deployment): A grant workflow reserves funds in step one, verifies milestone paperwork in step two, and fails an independent quality check in step three. AZOA automatically triggers the release of the reserved funds back to the pool and records the whole story clearly.',
         ],
       },
       { type: 'sources' },
@@ -1176,7 +1176,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'When an organizer receives an invitation or milestone link by email, opening it only displays the clear terms and asks for an explicit button press. No link previewer or accidental page refresh can advance the agreement behind their back.',
+          'Example (not a live deployment): When an organizer receives an invitation or milestone link by email, opening it only displays the clear terms and asks for an explicit button press. No link previewer or accidental page refresh can advance the agreement behind their back.',
         ],
       },
       { type: 'sources' },
@@ -1242,7 +1242,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'If a member asks why an app had access to trigger a payout last month, AZOA points to the exact dated consent record they approved — and proves immediately when they turned it off afterward.',
+          'Example (not a live deployment): If a member asks why an app had access to trigger a payout last month, AZOA points to the exact dated consent record they approved — and proves immediately when they turned it off afterward.',
         ],
       },
       { type: 'sources' },
@@ -1308,7 +1308,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'A creator joining a workspace sees separate, readable controls for account sign-in, search visibility, and specific payout permissions — instead of signing away everything under a single hidden checkbox.',
+          'Example (not a live deployment): A creator joining a workspace sees separate, readable controls for account sign-in, search visibility, and specific payout permissions — instead of signing away everything under a single hidden checkbox.',
         ],
       },
       { type: 'sources' },

@@ -19,7 +19,7 @@ export default function TermsPage() {
 
       <LegalSection kicker="02 — ACCOUNTS" title="What you give us.">
         <p>
-          Creating an account sends a username, an email address, and a password. The password is stored as a hash. Account recovery is not configured on this site. You keep the password.
+          Self-registration is closed on the hosted site at the time of writing. Creating an account sends a username, an email address, and a password. The password is stored as a hash. Account recovery is not configured on this site. You keep the password.
         </p>
         <p>
           The profile form can also save a first name, a last name, and a title, and a switch for whether other signed-in people can find your username in search.

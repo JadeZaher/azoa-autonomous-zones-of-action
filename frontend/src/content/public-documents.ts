@@ -215,7 +215,7 @@ const MARKETING: PublicDocument[] = [
     path: '/news',
     title: 'News — AZOA',
     description:
-      'Announcements, release milestones, and pilot updates for AZOA as new pilots and capabilities ship.',
+      'No announcements have been posted yet. Dated announcements will appear here when there are any.',
     kind: 'website',
     index: false,
     inSitemap: false,
@@ -482,6 +482,11 @@ export function buildLlmsTxt(): string {
   ].join('\n')
 }
 
+/** Formats a YYYY-MM-DD date as an RFC 822 date at 00:00:00 GMT (RSS 2.0 pubDate). */
+export function toRfc822(isoDate: string): string {
+  return new Date(`${isoDate}T00:00:00Z`).toUTCString()
+}
+
 export function buildFeedXml(): string {
   const items = feedItems()
     .map((item) => {
@@ -491,12 +496,15 @@ export function buildFeedXml(): string {
         `<title>${escapeXml(item.title)}</title>`,
         `<link>${link}</link>`,
         `<guid>${link}</guid>`,
-        `<pubDate>${item.publishedAt}</pubDate>`,
+        `<pubDate>${toRfc822(item.publishedAt)}</pubDate>`,
         `<description>${escapeXml(item.description)}</description>`,
         `<author>${OPERATOR_EMAIL} (${AUTHOR})</author>`,
         '</item>',
       ].join('')
     })
     .join('')
-  return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>AZOA</title><link>${SITE}</link><description>${escapeXml(DEFAULT_DESCRIPTION)}</description>${items}</channel></rss>`
+  const newest = feedItems()[0]?.publishedAt
+  const lastBuildDate = newest ? `<lastBuildDate>${toRfc822(newest)}</lastBuildDate>` : ''
+  const selfLink = `<atom:link href="${absoluteUrl('/feed.xml')}" rel="self" type="application/rss+xml"/>`
+  return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>AZOA</title><link>${SITE}</link><description>${escapeXml(DEFAULT_DESCRIPTION)}</description>${selfLink}${lastBuildDate}${items}</channel></rss>`
 }

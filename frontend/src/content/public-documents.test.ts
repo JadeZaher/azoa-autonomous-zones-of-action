@@ -51,7 +51,8 @@ describe('public documents', () => {
   it('builds an RSS feed from the essays and workflow pages', () => {
     const xml = buildFeedXml()
     expect(xml.startsWith('<?xml')).toBe(true)
-    expect(xml).toContain('<rss version="2.0">')
+    expect(xml).toContain('<rss version="2.0"')
+    expect(xml).toContain('xmlns:atom="http://www.w3.org/2005/Atom"')
     expect(xml).toContain('/notes/settle-once-or-not-at-all')
     for (const slug of EXPECTED_SLUGS) {
       expect(xml).toContain(`/workflows/${slug}`)
@@ -62,6 +63,17 @@ describe('public documents', () => {
     expect(xml).not.toContain('never double-spend')
     expect(xml.toLowerCase()).not.toContain('kyc is available')
     expect(xml).not.toContain('FIAT-BRIDGED')
+  })
+
+  it('serves RFC 822 pubDate values from the real /feed.xml route', async () => {
+    const { GET } = await import('@/app/feed.xml/route')
+    const xml = await GET().text()
+    const dates = [...xml.matchAll(/<(?:pubDate|lastBuildDate)>([^<]*)</g)].map((match) => match[1])
+    expect(dates.length).toBeGreaterThan(EXPECTED_SLUGS.length)
+    for (const date of dates) {
+      expect(date).toMatch(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} 00:00:00 GMT$/)
+    }
+    expect(xml).toContain('<pubDate>Tue, 17 Nov 2026 00:00:00 GMT</pubDate>')
   })
 
   it('keeps the runtime API url off public html and on the sign-in route', () => {
@@ -137,7 +149,7 @@ describe('public documents', () => {
 
     const pinned = workflowBodyText(bySlug['version-pinned-execution']!)
     expect(pinned).toContain('fingerprint')
-    expect(pinned).toContain('updated terms')
+    expect(pinned).toContain('refuses to start')
 
     const durable = workflowBodyText(bySlug['durable-waits-and-signals']!)
     expect(durable).toContain('cooling-off window')
