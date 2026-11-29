@@ -296,7 +296,6 @@ export function LandingFooter() {
           <Link href="/" className="az-flink">HOME</Link>
           <Link href="/workflows" className="az-flink">WORKFLOWS</Link>
           <Link href="/blog" className="az-flink">BLOG</Link>
-          <Link href="/news" className="az-flink">NEWS</Link>
           <Link href="/notes" className="az-flink">NOTES</Link>
           <Link href="/federation" className="az-flink">FEDERATION</Link>
           <Link href="/contact" className="az-flink">CONTACT</Link>

@@ -60,8 +60,6 @@ export default function BlogPage() {
               <Link href="/feed.xml">RSS feed</Link>
               {' · '}
               <Link href="/notes">All notes</Link>
-              {' · '}
-              <Link href="/news">News</Link>
             </p>
             <WorkflowFunnelGate context="blog" />
           </div>
