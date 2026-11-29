@@ -52,6 +52,7 @@ describe('public documents', () => {
     const xml = buildFeedXml()
     expect(xml.startsWith('<?xml')).toBe(true)
     expect(xml).toContain('<rss version="2.0"')
+    expect(xml).toContain('xmlns:atom="http://www.w3.org/2005/Atom"')
     expect(xml).toContain('/notes/settle-once-or-not-at-all')
     for (const slug of EXPECTED_SLUGS) {
       expect(xml).toContain(`/workflows/${slug}`)
@@ -148,7 +149,7 @@ describe('public documents', () => {
 
     const pinned = workflowBodyText(bySlug['version-pinned-execution']!)
     expect(pinned).toContain('fingerprint')
-    expect(pinned).toContain('fresh confirmation')
+    expect(pinned).toContain('refuses to start')
 
     const durable = workflowBodyText(bySlug['durable-waits-and-signals']!)
     expect(durable).toContain('cooling-off window')

@@ -25,7 +25,7 @@ export default function PrivacyPage() {
       </LegalSection>
 
       <LegalSection kicker="03 — ACCOUNT" title="Registration and profile.">
-        <p>Self-registration is closed; accounts are provisioned or invited. An account stores:</p>
+        <p>Self-registration is closed on the hosted node at the time of writing. Creating an account sends, and the API stores:</p>
         <ul>
           <li>a username</li>
           <li>an email address</li>

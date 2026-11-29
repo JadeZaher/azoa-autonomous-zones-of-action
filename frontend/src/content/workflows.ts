@@ -252,7 +252,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'Every AZOA run is admitted under a caller-supplied key, and each step in the action graph has a deterministic identity. Whether a workflow settles across digital networks or a traditional payment partner, AZOA records what happened once and refuses to send the same instruction twice.',
+          'Every workflow start is admitted under a caller-supplied key, and each step in the action graph has a deterministic identity. Whether a workflow settles across digital networks or a traditional payment partner, AZOA records what happened once and refuses to send the same instruction twice.',
         ],
       },
       { type: 'h2', text: 'In practice' },
@@ -488,14 +488,14 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
       {
         type: 'p',
         runs: [
-          'For runs that move value, the approval carries the fingerprint the reviewer was shown, and AZOA checks that it still matches. If an organizer edited, unpublished, or replaced the workflow while they were reading, AZOA refuses to start and asks for fresh confirmation. The check applies when the client sends the fingerprint it previewed.',
+          'When someone other than the workflow’s owner starts a run that moves value, the request must carry the fingerprint they were shown. For any run, if a fingerprint is sent and no longer matches, AZOA refuses to start. An owner starting their own workflow is not required to send one.',
         ],
       },
       { type: 'h2', text: 'In practice' },
       {
         type: 'p',
         runs: [
-          'Example (not a live deployment): An organizer reviews a twelve-person grant cohort and clicks start just as a colleague edits one recipient amount. Because the locked version no longer matches, AZOA pauses immediately and surfaces the updated summary instead of quietly paying the wrong amount.',
+          'Example (not a live deployment): A grant coordinator reviews a twelve-person cohort owned by an organizer and clicks start just as the organizer edits one recipient amount. Because the locked version no longer matches, AZOA pauses immediately and surfaces the updated summary instead of quietly paying the wrong amount.',
         ],
       },
       { type: 'sources' },
@@ -898,7 +898,7 @@ export const WORKFLOWS: readonly WorkflowPage[] = [
           'Most costly mistakes inside organizations are not exotic hacks — they happen when one hurried person can both request a change and approve it with zero independent eyes.',
         ],
       },
-      { type: 'h2', text: 'Separate roles built into the graph' },
+      { type: 'h2', text: 'Separate roles, partly enforced today' },
       {
         type: 'p',
         runs: [

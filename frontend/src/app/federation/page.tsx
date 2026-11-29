@@ -83,7 +83,7 @@ export default function Federation() {
 
       <section id="ardanova" className="az-ardanova">
         <div className="az-wrap">
-          <div className="az-ardanova-eyebrow">FIRST PILOT — LIVE AS A SIMULATION</div>
+          <div className="az-ardanova-eyebrow">FIRST PILOT — SIMULATED ECONOMY</div>
           <h2 className="az-ardanova-title">ArdaNova</h2>
           <p className="az-ardanova-lede">
             The new creator economy. A fair deal for the digital age.

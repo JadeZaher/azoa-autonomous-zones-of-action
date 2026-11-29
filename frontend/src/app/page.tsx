@@ -61,7 +61,7 @@ const PRIMITIVES = [
   {
     tag: 'ACTIONS',
     title: 'Durable graphs of action',
-    body: 'They wait, resume, and reconcile against reality before acting. A retried step settles once, or not at all.',
+    body: 'They wait, resume, and reconcile against reality before acting. On one deployment, under one key, a retried step settles once, or not at all.',
   },
   {
     tag: 'HOLONS',
@@ -71,7 +71,7 @@ const PRIMITIVES = [
   {
     tag: 'RAILS',
     title: 'Networks and fiat, one seam',
-    body: "A step doesn't care where it settles. Digital networks and banks sit behind the same door.",
+    body: "A step doesn't care where it settles. Digital networks are supported today; a bank or fiat route is designed behind the same door but not enabled.",
   },
   {
     tag: 'BUNDLES',
@@ -231,7 +231,7 @@ export default function Home() {
               rel="noopener noreferrer"
               className="az-next-card az-next-card--dark"
             >
-              <div className="az-next-tag">LIVE AS A SIMULATION — FIRST PILOT</div>
+              <div className="az-next-tag">FIRST PILOT — SIMULATED ECONOMY</div>
               <div className="az-next-title">ArdaNova</div>
               <p>
                 The new creator economy. A fair deal for the digital age — the first application being built on AZOA. Its economy is simulated today.
