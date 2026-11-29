@@ -148,7 +148,7 @@ describe('public documents', () => {
 
     const pinned = workflowBodyText(bySlug['version-pinned-execution']!)
     expect(pinned).toContain('fingerprint')
-    expect(pinned).toContain('updated terms')
+    expect(pinned).toContain('fresh confirmation')
 
     const durable = workflowBodyText(bySlug['durable-waits-and-signals']!)
     expect(durable).toContain('cooling-off window')

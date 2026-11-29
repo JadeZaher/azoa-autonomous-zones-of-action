@@ -81,7 +81,7 @@ const PRIMITIVES = [
 ]
 
 const TRUST = [
-  { label: 'EXACTLY ONCE', body: 'Within a node, a retried step under the same key settles once, or not at all.' },
+  { label: 'EXACTLY ONCE', body: 'On one deployment, a retried step under the same key settles once, or not at all.' },
   { label: 'FAIL CLOSED', body: "Anything that can't be verified is refused — not waved through." },
   { label: 'RECONCILE, NEVER GUESS', body: 'The engine re-checks the real world before every irreversible move.' },
   { label: 'ESCALATE TO A HUMAN', body: 'Genuinely ambiguous decisions are surfaced to an operator — never faked.' },

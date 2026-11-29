@@ -28,7 +28,7 @@ export default function SettleOncePage() {
               <a href="https://primusneo.com">PrimusNeo</a> lab — exists to keep that record honest. Instead of gluing together fragile scripts and background timers, AZOA models financial workflows, circular economies, organizational approvals, and grants as living graphs of action. Every step knows what it has already asked for, can pause for hours or days while the real world catches up, and checks what actually happened before making any irreversible move.
             </p>
             <p>
-              One rule sits at the center of that design: a retried or duplicated step, admitted under the same key within a node, settles once, or not at all. When an outside partner or network goes quiet mid-step, AZOA does not fire off blind retries hoping for the best. It pauses, remembers the original attempt, and checks the source of truth before deciding what comes next.
+              One rule sits at the center of that design: a retried or duplicated step, admitted under the same key on one deployment, settles once, or not at all. When an outside partner or network goes quiet mid-step, AZOA does not fire off blind retries hoping for the best. It pauses, remembers the original attempt, and checks the source of truth before deciding what comes next.
             </p>
             <p>
               <a href="https://primusneo.com">PrimusNeo</a> wrote openly about this exact gap because most workflow systems gloss over it. By separating the core rules of an agreement from whatever network or bank sits underneath, teams can test and prove those guarantees cleanly before real money ever enters the picture.
