@@ -31,7 +31,7 @@ export default function FailClosedPage() {
               Built within the <a href="https://primusneo.com">PrimusNeo</a> stack, AZOA applies that rule across identity, consent, and agreements alike. Before any process runs, participants see the exact terms they are approving, and if anything changes before they confirm, the process refuses to start on stale terms. If a person withdraws permission partway through, future steps stop cleanly while preserving an honest history of what already happened.
             </p>
             <p>
-              Just as important, AZOA is honest about the boundary between what software can guarantee automatically and what needs human judgment. When a situation is genuinely unclear, the engine pauses and brings it to an operator with full context instead of silently choosing an outcome. Pilots like <a href="https://ardanova.com">ArdaNova</a> run on those exact rules so real communities never have to trade transparency for automation.
+              Just as important, AZOA is honest about the boundary between what software can guarantee automatically and what needs human judgment. When a situation is genuinely unclear, the engine pauses and brings it to an operator with full context instead of silently choosing an outcome. <a href="https://ardanova.com">ArdaNova</a>, the first application being built against AZOA, is meant to follow those same rules; its economy is simulated today.
             </p>
             <p>
               You can explore the open-source code, read our plain-language guides under{' '}
