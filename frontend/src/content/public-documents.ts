@@ -127,6 +127,26 @@ export const ESSAYS = [
     summary:
       'Why missing consent, changed terms, and unverified checks must stop a process outright rather than waving it through.',
   },
+  {
+    slug: 'number-your-receipts',
+    title: 'Number your receipts: retrying a payment without paying twice',
+    seoTitle: 'Number your receipts',
+    description:
+      'A numbered receipt book shows how a request key lets a retry be recognised as the same payment, where the comparison breaks, and what AZOA does today.',
+    publishedAt: '2026-11-29',
+    summary:
+      'How a request key turns a nervous second click into the same request instead of a second payment, with questions to ask any system.',
+  },
+  {
+    slug: 'the-petty-cash-float',
+    title: 'The petty-cash float: giving an app fifteen minutes of permission',
+    seoTitle: 'The petty-cash float',
+    description:
+      'A petty-cash float shows why an app should get a small, short-lived permission instead of the keys, where the comparison breaks, and what AZOA does today.',
+    publishedAt: '2026-11-29',
+    summary:
+      'Why an app acting for a user should hold a narrow, short-lived permission, what to ask any system that offers one, and what AZOA does today.',
+  },
 ] as const
 
 export type Essay = (typeof ESSAYS)[number]
@@ -197,7 +217,7 @@ const MARKETING: PublicDocument[] = [
     path: '/notes',
     title: 'Notes — AZOA',
     description:
-      'Why AZOA exists: essays on settling steps once or not at all and failing closed when proof is missing.',
+      'Why AZOA exists: essays on settling steps once, failing closed, numbering receipts, and giving an app a small, short-lived permission.',
     kind: 'website',
     index: true,
     inSitemap: true,
@@ -235,7 +255,7 @@ const MARKETING: PublicDocument[] = [
 export function publicDocuments(): PublicDocument[] {
   const essays: PublicDocument[] = ESSAYS.map((essay) => ({
     path: essayPath(essay.slug),
-    title: `${essay.title} — AZOA`,
+    title: `${'seoTitle' in essay ? essay.seoTitle : essay.title} — AZOA`,
     description: essay.description,
     kind: 'article',
     index: true,

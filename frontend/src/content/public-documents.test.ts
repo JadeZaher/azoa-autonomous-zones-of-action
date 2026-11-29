@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { blocksText, indexBodyText, WORKFLOW_INDEX, workflowBodyText } from './workflows'
 import {
@@ -54,6 +56,8 @@ describe('public documents', () => {
     expect(xml).toContain('<rss version="2.0"')
     expect(xml).toContain('xmlns:atom="http://www.w3.org/2005/Atom"')
     expect(xml).toContain('/notes/settle-once-or-not-at-all')
+    expect(xml).toContain('/notes/number-your-receipts')
+    expect(xml).toContain('/notes/the-petty-cash-float')
     for (const slug of EXPECTED_SLUGS) {
       expect(xml).toContain(`/workflows/${slug}`)
     }
@@ -101,7 +105,7 @@ describe('public documents', () => {
   })
 
   it('organizes workflows in plain language with bottom citations and clean safety claims', () => {
-    expect(ESSAYS).toHaveLength(2)
+    expect(ESSAYS).toHaveLength(4)
     expect(WORKFLOWS.map((workflow) => workflow.slug)).toEqual(EXPECTED_SLUGS)
     const index = indexBodyText()
     expect(index).toContain(WORKFLOW_INDEX.h1)
@@ -242,5 +246,21 @@ describe('public documents', () => {
     }
     expect(index).not.toContain('action-graphs')
     expect(index).not.toContain('grants-and-bounties')
+  })
+})
+
+describe('bridge notes follow the editorial rules', () => {
+  const NOTES = ['number-your-receipts', 'the-petty-cash-float']
+  const bannedWords = /trustless|decentrali[sz]ed|compliant|regulated|audited|bank-grade|secure by design|immutable|guarantee|TODO|TBD/i
+
+  it('labels the comparison, states where it breaks, and avoids banned claims', () => {
+    for (const slug of NOTES) {
+      const source = readFileSync(join(process.cwd(), 'src/app/notes', slug, 'page.tsx'), 'utf8')
+      expect(source).toMatch(/Imagine /)
+      expect(source).toContain('Where the comparison breaks')
+      expect(source).toContain('self-registration is closed by configuration')
+      expect(source).not.toMatch(bannedWords)
+      expect(ESSAYS.some((essay) => essay.slug === slug && essay.publishedAt === '2026-11-29')).toBe(true)
+    }
   })
 })

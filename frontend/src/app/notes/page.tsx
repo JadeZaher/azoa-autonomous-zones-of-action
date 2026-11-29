@@ -8,7 +8,7 @@ export default function NotesPage() {
     <LegalDocument
       eyebrow="NOTES"
       title="Why AZOA exists."
-      lede="Two essays on what it takes to trust a digital process with real value: why a retried step should settle once or not at all, and why anything unverified should stop rather than guess."
+      lede="Essays on what it takes to trust a digital process with real value: why a retried step should settle once or not at all, why anything unverified should stop rather than guess, and how to retry a payment or delegate to an app without handing over the keys."
     >
       <section className="az-arch-section">
         <div className="az-arch-grid">
