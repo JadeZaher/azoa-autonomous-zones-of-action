@@ -3,7 +3,7 @@ type: persona
 name: Integrating developer
 role: developer of a relying-party product (Aevani/Glitxz-style)
 product: AZOA API, SDK, tenant credentials
-status: evidenced
+status: hypothesis
 ---
 
 # Integrating developer
@@ -14,8 +14,9 @@ scopes (`uxqa/fixtures/tenant-designer.md` step 4). [E] Child credentials live 1
 (`Managers/TenantManager.cs:21`), scopes are the intersection of tenant and member grant
 (`Services/Consent/AGENTS.md:50`), revoked or expired keys are refused (`Services/Consent/DelegatedChildCredentialGate.cs:41`).
 [E] Browser request keys persist across reloads (`frontend/src/lib/persisted-request-key.ts`). [E] Aevani and Glitxz as
-tenants are planned (`conductor/tracks/marketplace-commerce_20261128/spec.md`). OIDC sign-in is on an unmerged
-branch at the time of writing. Background below is [H].
+tenants are planned (`conductor/tracks/marketplace-commerce_20261128/spec.md`). [E] An OIDC sign-in provider is on
+main (`Controllers/Oidc/OidcAccountControllers.cs`, `Services/Oidc/`); no relying-party client is registered and its
+public issuer address is not yet resolvable. Background below is [H].
 
 ## Situation
 Small team building a store, auction or community app; wants identity, approvals and money handled by
@@ -45,4 +46,5 @@ Shows real code and a failure case, with a pattern they can copy into any stack.
 - Apache-2.0 (`LICENSE`).
 - Run admission is keyed; a step's identity is deterministic (`Services/Actions/AGENTS.md`). Not a per-step caller key.
 - Preview is a GET (`Controllers/ActionController.cs:188`).
-- Sign in with AZOA is GATED until the OIDC branch merges.
+- Sign in with AZOA: the provider exists (`Services/Oidc/`); posts are GATED until a first relying-party client is registered and the issuer address is live.
+- Self-registration is closed on this node by configuration; the operator provisions accounts (`Managers/UserManager.cs:434-445`, `Registration:Enabled`; Production also requires `Registration:AllowPublicSelfServiceInProduction`).

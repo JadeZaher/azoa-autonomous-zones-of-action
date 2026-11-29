@@ -45,6 +45,6 @@ show their committee, useful even without AZOA.
 
 ## Facts that matter to them
 - Card commerce and fiat settlement are not available (`app/terms/page.tsx` §01; commerce plan Phase 0 unchecked `conductor/tracks/marketplace-commerce_20261128/plan.md`).
-- Self-registration is closed (`Controllers/UserController.cs:40-44`).
-- A run admitted under the same request key settles once (`frontend/src/lib/persisted-request-key.ts`, `Core/Idempotency/`).
-- Compensation unwinds earlier steps atomically when a later one fails (`Services/Sagas/AGENTS.md` §compensation-atomicity).
+- Self-registration is closed on this node by configuration; the operator provisions accounts (`Managers/UserManager.cs:434-445`, `Registration:Enabled`; Production also requires `Registration:AllowPublicSelfServiceInProduction`).
+- A request is admitted once per key (`Core/Idempotency/`); the browser keeps the key per scope and user across reloads (`frontend/src/lib/persisted-request-key.ts:14,17`).
+- Each compensation is enqueued atomically with its step's status change (`Services/Sagas/AGENTS.md:170-178`).

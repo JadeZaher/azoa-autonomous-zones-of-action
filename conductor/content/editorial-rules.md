@@ -19,14 +19,14 @@ partner, pilot or deployment. Every bridge states where it breaks, in the post.
 Personas are hypotheses; never cite them as research.
 
 **R3. Claims match code and the live node.** Current state to respect (re-check before each publish):
-- Self-registration is closed until the sign-in provider ships (`Controllers/UserController.cs:40-44`).
+- Self-registration is closed on this node by configuration; the operator provisions accounts (`Managers/UserManager.cs:434-445`, `Registration:Enabled`; Production also requires `Registration:AllowPublicSelfServiceInProduction`); refusal at `Controllers/UserController.cs:40-44`.
 - Card payments and marketplace commerce are a plan (`conductor/tracks/marketplace-commerce_20261128/plan.md`, Phase 0 unchecked).
 - Fiat settlement is not enabled; real-value bridge routes are off (`README.md:146`, `app/terms/page.tsx` §01).
 - Four-eyes approval is deferred (`Services/NodeAdmin/AGENTS.md:384`).
 - ArdaNova's economy is simulated (ArdaNova `appsettings.json` `Azoa.Mode: Simulated`). Say "the first application being built against AZOA; its economy is a simulation today".
 - Fractional ownership is deferred pending counsel; AZOA is only a notary record.
 - Managed-tenant delegation is a plan (`conductor/tracks/managed-tenant-delegation_20261128/spec.md`).
-- The published-hash pin applies to runs that acknowledge economic effects and send the previewed hash (`Managers/ActionManager.cs:1732,1766`).
+- Published-hash pin: `Managers/ActionManager.cs:1732` requires the hash only when `acknowledgeEconomicEffects` is true; `:1766` checks it whenever a hash is sent; `EnforceEconomicConsent` returns early for the action's owner (`:231-232`), so owner-run actions skip the economic consent check.
 - Idempotency keys scope run admission; step identity is deterministic, not a per-step caller key.
 Scope guarantees: "within a node, for runs admitted under a key", never bare "exactly once".
 
@@ -70,6 +70,6 @@ AZOA is the worked example, not the pitch.
 - [ ] External standard quoted from a saved primary document, section pinned (R7).
 - [ ] No drafting notes or internal IDs (R8).
 - [ ] Every CTA works today for an anonymous reader (R9).
-- [ ] Gated topics: gate is met (sign-in provider merged / commerce Phase 0 / counsel sign-off).
+- [ ] Gated topics: gate is met (first relying-party client registered and issuer address live / commerce Phase 0 / counsel sign-off).
 - [ ] Dates: `publishedAt` is real; `modifiedAt` set on edits.
 - [ ] Content tests run once at the end of the batch (`frontend/src/content/*.test.ts*`).

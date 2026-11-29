@@ -3,7 +3,7 @@ type: persona
 name: Node operator
 role: operator / node admin
 product: AZOA node
-status: evidenced
+status: hypothesis
 ---
 
 # Node operator
@@ -12,8 +12,8 @@ status: evidenced
 `conductor/tracks/node-admin-rbac-cli_20261018`). [E] UX persona `qa-uxqa-operator`, "interrupted node
 operator inspecting state only" (`uxqa/passes/05-release-readiness/personas.json`). [E] Gold tasks: recover a
 lapsed operator session, find the KYC audit trail (`uxqa/study.md` config). [E] Manual KYC approval stays on
-the operator surface; a tenant key "can never self-approve" (`Providers/Kyc/AGENTS.md:11`). [E] Parked runs
-await an operator (`Services/Sagas/AGENTS.md:79-112`). Everything about their wider life is [H].
+the operator surface; a tenant key "can never self-approve" (`Providers/Kyc/AGENTS.md:11`). [E] Operator
+recovery surfaces for parked, dead-lettered and awaiting-reconciliation work (`Services/Sagas/AGENTS.md:79-115`). Everything about their wider life is [H].
 
 ## Situation
 Runs one AZOA node for several tenants, often alone or in a two-person team, alongside other ops work. Gets
@@ -45,7 +45,7 @@ what they may and may not do, with the file to check.
 
 ## Facts that matter to them
 - Real-value bridge routes are disabled by default (`README.md:146`, `RealValueEnabled=false`).
-- Ambiguous outcomes park as `AwaitingReconciliation` instead of retrying (`Services/Sagas/AGENTS.md:106`).
+- Recovery: saga steps that are `Parked` or `DeadLettered` (automatic retries exhausted) get operator requeue/cancel (`Services/Sagas/AGENTS.md:79-98`); runs in `AwaitingReconciliation` are resolved by `runs/{id}/reconcile` and `runs/reconcile-sweep`, which probe chain truth and then advance, retry or park, never re-broadcasting (`Services/Sagas/AGENTS.md:102-115`, `Controllers/ActionController.cs:305-312`).
 - Four-eyes approval is deferred; root alone mints an owner today (`Services/NodeAdmin/AGENTS.md:384`, `Managers/NodeAdminManager.cs:133`).
 - Self-hosting guide exists (`docs/NODE-HOST.md`).
 - Transparency checkpoint is a content hash (`Controllers/NodeTransparencyController.cs:75`); verify what it proves before wording.
