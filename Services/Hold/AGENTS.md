@@ -182,6 +182,46 @@ the instant at a precision they can round-trip (whole seconds) before calling, o
 committed child's `releaseNotBefore` from `/liabilities`. Flow tests:
 `SurrealHoldCommandTests.TenantKeyDraw.cs` (`PlainTenantKeyContinuation*`).
 
+### §offer-inputs — what a partner reads to build a release offer
+
+`HoldLiabilityView.Version` and `.DefinitionHash` are `HoldLedger.Version` / `.DefinitionHash`
+(SHA-256 of the canonical `HoldDefinition` JSON, fixed at admission; `ReleaseIntoHold` children get
+their own at `HoldAggregateProjection.Create`). They are the `holdVersion` and `terms.definitionHash` an
+offer must echo (`HoldReleaseMandateIdentity.ValidTerms`). They are not secrets: every offer is
+authorised by `OwnerUserId == actor`, the same custody tenant, a live `transfer:sign` consent and a
+server-authored quote, none of which a hash substitutes for. A beneficiary who is not the owner can read
+them and still cannot offer. `Version` moves on every hold change (mandate activation included), so a
+read is only good until the next write. The recipient wallet (`id`, `address`) and the chain's
+native currency/decimals are NOT in this view: the partner needs the beneficiary's wallet from the
+beneficiary, and the offer refuses a wallet row that is not the beneficiary's (`RECIPIENT_MISMATCH`).
+
+### §mandate-codes — offer and accept refusals
+
+`HoldMandateErrorCodes` are the stable `code` of a refused `POST hold-release-mandates/offers|accept`
+(the human `message` stays). `TERMS_CHANGED`, `HOLD_BUSY`, `IMMUTABLE_CONFLICT` answer 409,
+`QUOTE_UNAVAILABLE` 503, all others 400. Retry guidance: re-read the liability and re-offer on
+`TERMS_CHANGED`; wait on `HOLD_BUSY` and `QUOTE_UNAVAILABLE`; re-offer with fresh terms on
+`MANDATE_EXPIRED`/`QUOTE_EXPIRED`/`WINDOW_NOT_OPEN`/`COSTS_EXCEED_MAXIMUM`; never retry
+`HOLD_NOT_RELEASABLE`, `IMMUTABLE_CONFLICT` (use a new `requestId`), `RECIPIENT_MISMATCH`. Mandate
+status is `Active`, `Revoked`, `Completed`, `Cancelled`; only `Active` is non-terminal, and expiry
+is a time check on an `Active` row, not a status. `Completed` is written only by `CompleteRailAsync` from
+confirmed on-chain evidence of the exact submitted transfer.
+
+### §mandate-expiry — an unexecuted mandate expires and frees its hold
+
+Statuses are `Active`, `Revoked`, `Completed`, `Cancelled`, `Expired`; only `Active` is non-terminal. Before this
+change nothing ever left `Active` on a missed deadline, so `HoldLedger.ActiveReleaseMandateId` kept blocking every
+new offer (`HoldReleaseMandateIdentity.ValidTerms`) while execution refused (`ExpiresAt <= now`). Now
+`SurrealHoldReleaseMandateStore.ExpireAsync` runs one transaction: the mandate goes `Active -> Expired` (CAS on
+version, status, `OperationId == null`, `ExpiresAt <= now`) and the hold's pointer is unset only if it still names
+that mandate and no command is active. It is applied lazily on a mandate read or list, on a new offer or accept for
+the hold (`SettleHoldPointerAsync`), and by `HoldReleaseMandateWorker.SweepAsync`. A mandate that already claimed a
+transfer (`OperationId` set) is never expired: its in-flight operation may still settle, and the owner revokes it.
+`_mandate_renew_expiry` in `ChangeAuthorityAsync` only stops a reauthorize from reviving an expired mandate; there is
+no way to extend `ExpiresAt`, so a replacement is a fresh offer. Revoke needs owner authority with no acting tenant
+(`credential.OwnerAuthority && TenantId is null`); an API key with restricted scopes or a tenant credential cannot.
+`GET hold-release-mandates?holdRecordId=` narrows the caller's own list (index `hold_release_mandate_hold`).
+
 ## History
 
 The source-slice record for this design is in

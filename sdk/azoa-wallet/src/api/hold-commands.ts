@@ -70,6 +70,8 @@ export interface HoldLiabilityView {
   ownerUserId: string; beneficiaryUserId: string; funderUserId?: string | null; custodyTenantId?: string | null;
   fundingSource: string; reservePartition: string; releaseNotBefore?: string | null; autoRelease: boolean;
   activeReleaseMandateId?: string | null; purchased: boolean; openingCommandId?: string | null; createdAt: string; updatedAt: string;
+  /** Offer inputs: `holdVersion` and `terms.definitionHash` of a release-mandate offer must equal these. */
+  version: number; definitionHash?: string | null;
 }
 export interface HoldLiabilityPage { items: HoldLiabilityView[]; nextOffset?: number | null }
 /** `GET /api/hold-commands/reserve-assets`: exactly what a hold intent's `asset` must name, with drawable partitions. */

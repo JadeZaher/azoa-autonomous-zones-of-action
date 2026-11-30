@@ -1536,6 +1536,8 @@ Recorded from the ArdaNova side on 2026-11-30; AZOA has not yet answered any of 
 - (d) The ArdaNova tenant has not completed business verification, so `POST /api/fiat/price-schedule` answers 403 `KYB_REQUIRED` and ArdaNova's on-ramp has no registered price.
 - (e) Whether the release-mandate route exists is being checked by an ArdaNova slice with a hard date of 2026-12-23.
 - (f) ArdaNova will launch as a Colorado limited cooperative association and keeps an investor member class (owner decisions 2026-11-30). This bears on which legal entity the AZOA tenant should be verified as.
+- (g) AZOA scopes exchange idempotency per API key (`Helpers/ExchangeHoldSourceIdentity.cs:10-11`, `Managers/ReserveExchangeManager.cs:129-131`, `:246-254`), so a partner that rotates its key can have an already-admitted exchange admitted again and cannot read the old key's receipt. The fix owed is tenant-scoped idempotency or cross-key receipt reads; behaviour unchanged in the hold-terms PR.
+- (h) Before the hold-terms PR, a release mandate that passed `expiresAt` unexecuted stayed `Active`, kept `HoldLedger.ActiveReleaseMandateId` set and so blocked every new offer for that hold (`HoldReleaseMandateService.Execution.cs:24` refused execution, `HoldReleaseMandateIdentity.cs:17` refused the offer). That PR adds a terminal `Expired` status and frees the hold; until it is deployed a partner's only recourse is `POST api/hold-release-mandates/{id}/revoke` with owner authority (no acting tenant, unrestricted key).
 
 ## 22. Revision 5 assumptions and findings
 

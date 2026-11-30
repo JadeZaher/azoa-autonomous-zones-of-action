@@ -25,6 +25,7 @@ public sealed class HoldReleaseMandateWorker(IServiceScopeFactory scopes, ILogge
         var store = scope.ServiceProvider.GetRequiredService<IHoldReleaseMandateStore>();
         var service = scope.ServiceProvider.GetRequiredService<HoldReleaseMandateService>();
         var now = DateTimeOffset.UtcNow;
+        foreach (var lapsed in await store.ListExpiredAsync(now, 50, ct)) await store.ExpireAsync(lapsed, now, ct);
         foreach (var row in await store.ListDueAsync(now, 50, ct))
         {
             ct.ThrowIfCancellationRequested();

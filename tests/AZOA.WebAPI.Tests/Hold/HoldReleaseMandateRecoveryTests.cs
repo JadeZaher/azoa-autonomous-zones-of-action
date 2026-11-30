@@ -35,7 +35,7 @@ public sealed class HoldReleaseMandateRecoveryTests
         store.SetupSequence(value => value.GetRecoveryAsync(row.Id, "MandateRevoke", request, credential, It.IsAny<CancellationToken>()))
             .ReturnsAsync((HoldReleaseMandate?)null).ReturnsAsync(committedDuringRead ? applied : null);
         store.Setup(value => value.GetAsync(row.Id, It.IsAny<CancellationToken>())).ReturnsAsync(row);
-        var service = new HoldReleaseMandateService(store.Object, null!, null!, null!, null!, null!);
+        var service = new HoldReleaseMandateService(store.Object, null!, null!, null!, null!, null!, null!);
         var result = await service.ReconcileRecoveryAsync(row.Id, new("MandateRevoke", request), credential);
         result.IsError.Should().BeFalse(); result.Result!.State.Should().Be(expected);
         result.Result.Mandate!.Status.Should().Be(committedDuringRead ? "Revoked" : "Active");

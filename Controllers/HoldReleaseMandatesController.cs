@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AZOA.WebAPI.Models.Blockchain;
+using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Services.Hold;
 using AZOA.WebAPI.Services.Signing;
 using Microsoft.AspNetCore.Authorization;
@@ -16,25 +17,26 @@ public sealed class HoldReleaseMandatesController(HoldReleaseMandateService mand
     public async Task<IActionResult> Offer([FromBody] HoldReleaseMandateOfferRequest request, CancellationToken ct)
     {
         var credential = await authority.CaptureCredentialAsync(User, ct);
-        if (credential.IsError || credential.Result is null) return BadRequest(credential);
+        if (credential.IsError || credential.Result is null) return Refusal(credential, HoldMandateErrorCodes.AuthorityMissing);
         var result = await mandates.OfferAsync(request, credential.Result, ct);
-        return result.IsError ? BadRequest(result) : Ok(result);
+        return result.IsError ? Refusal(result) : Ok(result);
     }
 
     [HttpPost("accept"), EnableRateLimiting("financial")]
     public async Task<IActionResult> Accept([FromBody] HoldReleaseMandateAcceptance request, CancellationToken ct)
     {
         var credential = await authority.CaptureCredentialAsync(User, ct);
-        if (credential.IsError || credential.Result is null) return BadRequest(credential);
+        if (credential.IsError || credential.Result is null) return Refusal(credential, HoldMandateErrorCodes.AuthorityMissing);
         var result = await mandates.AcceptAsync(request, credential.Result, ct);
-        return result.IsError ? BadRequest(result) : Ok(result);
+        return result.IsError ? Refusal(result) : Ok(result);
     }
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] int offset = 0, [FromQuery] int limit = 25, CancellationToken ct = default)
+    public async Task<IActionResult> List([FromQuery] int offset = 0, [FromQuery] int limit = 25, [FromQuery] string? holdRecordId = null,
+        CancellationToken ct = default)
     {
         if (Actor() is not { } actor) return Unauthorized();
-        var result = await mandates.ListAsync(actor, User.GetActingTenantId(), offset, limit, ct);
+        var result = await mandates.ListAsync(actor, User.GetActingTenantId(), offset, limit, ct, holdRecordId);
         return result.IsError ? BadRequest(result) : Ok(result);
     }
 
@@ -71,6 +73,13 @@ public sealed class HoldReleaseMandatesController(HoldReleaseMandateService mand
         if (credential.IsError || credential.Result is null) return BadRequest(credential);
         var result = await mandates.ReconcileRecoveryAsync(id, request, credential.Result, ct);
         return result.IsError ? BadRequest(result) : Ok(result);
+    }
+
+    /// <summary>Offer/accept refusals carry a stable code; conflicts map to 409 and an unavailable quote to 503.</summary>
+    private ObjectResult Refusal<T>(AZOAResult<T> result, string? fallbackCode = null)
+    {
+        result.Code ??= fallbackCode;
+        return StatusCode(HoldMandateErrorCodes.Status(result.Code), result);
     }
 
     private Guid? Actor() => Guid.TryParse(User.FindFirstValue("UserId") ?? User.FindFirstValue(ClaimTypes.NameIdentifier)
