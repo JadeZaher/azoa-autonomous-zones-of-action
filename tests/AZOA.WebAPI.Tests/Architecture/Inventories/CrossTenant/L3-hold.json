@@ -171,6 +171,16 @@
   },
   {
     "store": "IHoldReleaseMandateStore",
+    "method": "ListExpiredAsync",
+    "tenantCheck": "no caller identity: reached from owner-scoped reads and offers/accepts (after the ownership check) and the worker sweep; expires only an unexecuted, past-expiry, non-exchange non-workflow mandate and releases its own hold pointer, never signs or moves value"
+  },
+  {
+    "store": "IHoldReleaseMandateStore",
+    "method": "ExpireAsync",
+    "tenantCheck": "no caller identity: reached from owner-scoped reads and offers/accepts (after the ownership check) and the worker sweep; expires only an unexecuted, past-expiry, non-exchange non-workflow mandate and releases its own hold pointer, never signs or moves value"
+  },
+  {
+    "store": "IHoldReleaseMandateStore",
     "method": "ScheduleAsync",
     "tenantCheck": "worker-only: no caller identity; observes, schedules or rebroadcasts already-authorized saved bytes and never signs for a participant"
   },

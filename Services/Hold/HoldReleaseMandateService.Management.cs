@@ -33,15 +33,24 @@ public sealed partial class HoldReleaseMandateService
     {
         var row = await mandates.GetAsync(id, ct);
         return row is not null && row.ActorUserId == actor.ToString("N") && row.TenantId == tenant?.ToString("N")
-            ? AZOAResult<HoldReleaseMandateView>.Success(View(row)) : AZOAResult<HoldReleaseMandateView>.Failure("Release mandate not found.");
+            ? AZOAResult<HoldReleaseMandateView>.Success(View(await SettleExpiryAsync(row, ct))) : AZOAResult<HoldReleaseMandateView>.Failure("Release mandate not found.");
     }
 
-    public async Task<AZOAResult<HoldReleaseMandatePage>> ListAsync(Guid actor, Guid? tenant, int offset, int limit, CancellationToken ct = default)
+    public async Task<AZOAResult<HoldReleaseMandatePage>> ListAsync(Guid actor, Guid? tenant, int offset, int limit, CancellationToken ct = default,
+        string? holdRecordId = null)
     {
+        if (holdRecordId is not null && (holdRecordId = holdRecordId.Trim()).Length is 0 or > 200)
+            return AZOAResult<HoldReleaseMandatePage>.Failure("A bounded hold record id is required.");
         if (actor == Guid.Empty || tenant == Guid.Empty || offset < 0 || offset > int.MaxValue - 100 || limit is < 1 or > 100)
             return AZOAResult<HoldReleaseMandatePage>.Failure("A valid owner scope and bounded page are required.");
-        var rows = await mandates.ListOwnerAsync(actor, tenant, offset, limit, ct);
-        return AZOAResult<HoldReleaseMandatePage>.Success(new(rows.Select(View).ToArray(), rows.Count == limit ? offset + rows.Count : null));
+        var rows = await mandates.ListOwnerAsync(actor, tenant, offset, limit, ct, holdRecordId);
+        var settled = new List<HoldReleaseMandate>(rows.Count);
+        var expiryWrites = 0;
+        // at most MaxLazyExpiryWrites per page; the sweep expires the rest
+        foreach (var row in rows)
+            settled.Add(row.Status == "Active" && row.OperationId is null && row.ExpiresAt <= DateTimeOffset.UtcNow && expiryWrites++ < MaxLazyExpiryWrites
+                ? await SettleExpiryAsync(row, ct) : row);
+        return AZOAResult<HoldReleaseMandatePage>.Success(new(settled.Select(View).ToArray(), rows.Count == limit ? offset + rows.Count : null));
     }
 
     public async Task<AZOAResult<HoldReleaseMandateView>> ReauthorizeAsync(string id, HoldRecoveryRequest request,
@@ -63,6 +72,8 @@ public sealed partial class HoldReleaseMandateService
         return row is null ? AZOAResult<HoldReleaseMandateView>.Failure("The original mandate, exact request version or owner authority changed.")
             : AZOAResult<HoldReleaseMandateView>.Success(View(row));
     }
+
+    private const int MaxLazyExpiryWrites = 10;
 
     private static HoldReleaseMandateView View(HoldReleaseMandate row)
         => new(row.Id, row.Version, row.Status, JsonSerializer.Deserialize<HoldReleaseMandateTerms>(row.TermsJson)!, row.OperationId, row.Detail);

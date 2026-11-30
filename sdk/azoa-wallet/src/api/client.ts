@@ -3307,8 +3307,10 @@ export class AzoaApiClient {
     return this.request('POST', '/api/hold-release-mandates/accept', request);
   }
 
-  async listHoldReleaseMandates(offset = 0, limit = 25): Promise<Result<HoldMandatePage, SdkError>> {
-    return this.request('GET', `/api/hold-release-mandates?offset=${offset}&limit=${limit}`);
+  /** Lists the caller's own mandates, newest first; `holdRecordId` narrows to one hold (an unowned hold reads as empty). */
+  async listHoldReleaseMandates(offset = 0, limit = 25, holdRecordId?: string): Promise<Result<HoldMandatePage, SdkError>> {
+    const hold = holdRecordId ? `&holdRecordId=${encodeURIComponent(holdRecordId)}` : '';
+    return this.request('GET', `/api/hold-release-mandates?offset=${offset}&limit=${limit}${hold}`);
   }
 
   async getHoldReleaseMandate(id: string): Promise<Result<HoldMandateView, SdkError>> {

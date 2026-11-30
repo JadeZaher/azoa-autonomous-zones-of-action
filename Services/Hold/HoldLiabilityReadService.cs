@@ -18,11 +18,11 @@ public interface IHoldLiabilityReadStore
         CancellationToken ct = default);
 }
 
-/// <summary>Participant-safe view of one custody liability.</summary>
+/// <summary>Participant-safe view of one custody liability; <c>Version</c> and <c>DefinitionHash</c> are the offer inputs (§mandate-codes).</summary>
 public sealed record HoldLiabilityView(string HoldRecordId, string HoldId, HoldAssetIdentity Asset, string QuantityBaseUnits,
     string State, Guid OwnerUserId, Guid BeneficiaryUserId, Guid? FunderUserId, Guid? CustodyTenantId, string FundingSource,
     string ReservePartition, DateTimeOffset? ReleaseNotBefore, bool AutoRelease, string? ActiveReleaseMandateId, bool Purchased,
-    string? OpeningCommandId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    string? OpeningCommandId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, long Version, string? DefinitionHash);
 
 /// <summary>One page of liabilities.</summary>
 public sealed record HoldLiabilityPage(IReadOnlyList<HoldLiabilityView> Items, int? NextOffset);
@@ -99,7 +99,7 @@ public sealed class HoldLiabilityReadService(IHoldLiabilityReadStore store, IHol
             new(row.Chain, network, row.ProtocolIdentity, row.AssetId, row.HoldingAddress), row.Amount, row.State,
             owner, beneficiary, ParseUser(row.FunderUserId), ParseUser(row.TenantId), row.FundingSource, row.ReservePartition,
             row.ReleaseNotBefore, row.AutoRelease, row.ActiveReleaseMandateId, row.EconomicSourceId is not null,
-            row.OpeningCommandId, row.CreatedAt, row.UpdatedAt);
+            row.OpeningCommandId, row.CreatedAt, row.UpdatedAt, row.Version, row.DefinitionHash);
     }
 
     private static HoldReserveAssetView? ReserveView(PlatformReserveLedger row)

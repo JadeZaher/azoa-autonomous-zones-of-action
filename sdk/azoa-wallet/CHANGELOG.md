@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- `HoldLiabilityView` gains `version` and `definitionHash`, the two values a release-mandate offer must echo.
+  Mandate offer/accept refusals carry a stable `code` (`serverCode` on the `SdkError`): `TERMS_CHANGED`,
+  `HOLD_BUSY`, `HOLD_NOT_RELEASABLE`, `QUOTE_UNAVAILABLE`, `QUOTE_EXPIRED`, `AUTHORITY_MISSING`,
+  `IMMUTABLE_CONFLICT`, `WINDOW_NOT_OPEN`, `MANDATE_EXPIRED`, `COSTS_EXCEED_MAXIMUM`, `RECIPIENT_MISMATCH`.
+  `TERMS_CHANGED`, `HOLD_BUSY` and `IMMUTABLE_CONFLICT` now answer HTTP 409 and `QUOTE_UNAVAILABLE` 503 (was 400).
+- A mandate status can now be `Expired` (terminal): an `Active` mandate past its `expiresAt` that never started a
+  transfer is expired on read, on a new offer, and by the node's release worker, and its hold becomes offerable again.
+  `listHoldReleaseMandates(offset, limit, holdRecordId?)` filters the caller's own mandates to one hold.
+
 - `DEFAULT_REDIRECT_ORIGINS` admits `https://verify.didit.me` (the Didit hosted KYC flow), and
   `KycProviderKind` gains `"DIDIT"`.
 
