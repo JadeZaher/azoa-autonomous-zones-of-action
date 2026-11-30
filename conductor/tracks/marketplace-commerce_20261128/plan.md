@@ -1,8 +1,8 @@
 ---
 type: implementation-plan
 track_id: marketplace-commerce_20261128
-revision: 4
-spec_revision: 4
+revision: 5
+spec_revision: 5
 ---
 
 # Plan: Marketplace commerce (two credential modes: Escherbridge broker or own keys)
@@ -16,7 +16,7 @@ provoke real write conflicts.
 
 **Dependencies.** On main: fake Stripe, tenant-authority resolver, write-conflict retry, value-pattern
 redaction (#20). Pending: `feat/oidc-provider` (`IStepUpGuard`, `tenant_membership`, JCS/SHA3-256 vectors) —
-blocks 0b and live Phase 3. Owner actions: switch the **test** Escherbridge account to manual payouts now and
+blocks 0b and live Phase 3. *(Rev 5: `feat/oidc-provider` appears merged as #23 "Sign-in provider (OIDC) and step-up approvals" (`74399acf`); the Phase 0b author confirms `IStepUpGuard` and `tenant_membership` on main before starting.)* Owner actions: switch the **test** Escherbridge account to manual payouts now and
 the live one at GC2 (O21); restrict Dashboard charge/refund access to the owner with two-factor (O25, GC1);
 complete the Connect platform profile and get Stripe support to confirm the account is enabled as a Connect
 platform (GC1); seller-agreement set-off clauses before O22's switch; written confirmation that the brands are
@@ -24,16 +24,27 @@ divisions of Escherbridge, LLC (O23, GC5); counsel's broker review (GC5). Own-ke
 counsel on third-party operation (GC0) before any own-keys tenant goes live; a tenant sandbox account with two
 restricted keys for Phase 3b tests (not a blocker: the fake Stripe fixture covers a second account).
 
+## Workflow for this track (rev 5, owner 2026-11-30)
+
+- **Lanes merge their own PRs** (`gh pr merge --squash`, branch kept) once their single end sweep is green and
+  the phase's reviews have a recorded verdict. End-to-end QA is the gate, not a held merge.
+- **Per-phase e2e QA step.** After a phase's lanes merge, a QA lane runs the phase's flows end to end against
+  the deployed test environment (fake or test-mode Stripe only), including the ArdaNova flows named in spec
+  §21.4, and records PASS/FAIL in the review ledger. A FAIL reopens the phase.
+- **Keep ArdaNova in step (spec §21.4).** Every phase's exit criteria include updating ArdaNova's mirror track
+  (`Escherbridge/Ardanova` `conductor/tracks/gated-commerce-and-azoa-settlement/`) and running ArdaNova's
+  affected flows against the phase.
+
 ## Phase table (the only source of sizes; headings below repeat these numbers)
 
 | Phase | Scope | Days |
 |---|---|---|
-| 0a-i | Thin money slice: adapters to `Providers/Stripe`, gateway extensions, account + Connect endpoints, foreign quarantine, `IStripeObjectOwnership` + unit reversal handler change, one sub-product registered by a minimal operator command, order -> earning -> held -> released -> paid out -> refunded, sub-balance with the full kind list, the one send formula with the unit-liability ceiling, node key checks and breaker, rotation runbook, **credential resolver seam + `commerce_credential_binding` row (broker implementation only), `binding_id` and `stripe_account_id` on every money row and key** | 15 |
+| 0a-i | Thin money slice: adapters to `Providers/Stripe`, gateway extensions, account + Connect endpoints, foreign quarantine, `IStripeObjectOwnership` + unit reversal handler change, one sub-product registered by a minimal operator command, order -> earning -> held -> released -> paid out -> refunded, sub-balance with the full kind list, the one send formula with the unit-liability ceiling, node key checks and breaker, rotation runbook, **credential resolver seam + `commerce_credential_binding` row (broker implementation only), `binding_id` and `stripe_account_id` on every money row and key**; *rev 5:* broker bindings for Aevani **and ArdaNova** (O33), payee keys + seller-only link delivery (O37, spec §7.3b), the `GET` payout-account status fix F-R5-1, reference-behaviour tests from the removed partner code (O32, spec §3.4) | 16 |
 | 0a-ii | Sub-product holon abstraction: `CommerceHolonTypes` + registry rows, `CommerceHolonStoreGuard` (store decorator) + overlay mirror, `SubProductCommands`, `sub_product_state` / `sub_product_gate` CAS rows, claim rows, audit chain, lifecycle machine, projection writer + reconciler, per-surface guard tests | 8 |
 | 0b | Roles and real step-up, operator actions, delegation hooks, second sub-product created as data, shared payee, per-product views | 6 |
 | 1 | Multi-seller, shipping, tax (marketplace withholding), policy versions, rounding, descriptor + receipt per product | 7 |
 | 2 | Disputes, fees, debt reservation, negative sub-balance -> freeze, shared-payee loss attribution | 11 |
-| 3 | Batches at scale, `node_send_slot`, `IUnitRailPublishedLiability`, balance-transaction reconciliation, bounded `broker.withdraw`, refund advance, cross-product set-off with reversal | 14 |
+| 3 | Batches at scale, `account_send_slot` (the broker account's row is the former `node_send_slot`), `IUnitRailPublishedLiability`, balance-transaction reconciliation, bounded `broker.withdraw`, refund advance, cross-product set-off with reversal | 14 |
 | 3b | **Own-keys mode (O27):** `CommerceSecretProtector` + KEK, two-key registration with account pin and global uniqueness, rotation, idle-key health check, partner circuit breaker, tenant-created endpoints + routing, per-account send check and reconciliation, per-tenant payees, mode switch with drain, sentinel extension | 13 |
 | 4 | Affiliates | 6 |
 | 5 | Storefront API, partner hosts, SDK | 6 |
@@ -41,7 +52,7 @@ restricted keys for Phase 3b tests (not a blocker: the fake Stripe fixture cover
 | 7 | Glitxz resale royalties; attribution seam check (POD removed, O30) | 2 |
 | 8 | Glitxz migration to Escherbridge | 5 |
 | 9 | Real money: gates, broker review, drill; own-keys GC0/GC1'/GC5' and a second drill on a tenant account | 6 |
-| **Total** | | **115** |
+| **Total** | | **116** |
 
 History: rev 2 was 90; the first rev 3 commit said 87, then 91. The rev 3 review showed Phase 0a at 20-24 days
 once the coexistence fix, the single send formula and the store-layer guard are counted; it is now 22 across
@@ -50,6 +61,7 @@ Rev 4 (O27): +1 in 0a-i (the seam), +13 for Phase 3b, +1 in Phase 9 = 117; then 
 sized again against rev 3: KEK + protector 2; registration, pin, uniqueness, rotation 2.5; tenant endpoints and
 routing 2; circuit breaker + idle-key probe 1; per-account send check and reconciliation 2; per-tenant payees
 and uniqueness change 1; mode switch with drain and pinned tail 1.5; sentinel and isolation property test 1.
+Rev 5 (O31-O38): +1 in 0a-i (0.5 for F-R5-1 with its SDK note; 0.5 for payee keys and seller-only link delivery, the ArdaNova binding and the reference-behaviour tests) = **116**. O34 removes nothing from 3b (no per-payment cut was sized). Phase 8 keeps 5 days under assumption A5-3 (spec §22).
 Not included: the Stripe App fallback (follow-on `commerce-stripe-app-auth`, roughly 8-10 days, only if GC0
 says no).
 
@@ -61,7 +73,7 @@ with 4 and 5 once Phase 3 merges. The seam in 0a-i is what keeps it from being a
 already carries `binding_id`, every call already goes through the resolver, and 3b adds one resolver
 implementation and new tables without touching a call site.
 
-## Phase 0a-i — Thin money slice · ~15 days
+## Phase 0a-i — Thin money slice · ~16 days
 Tasks
 - [ ] Move shared adapters + creation fence to `Providers/Stripe/**` (pure rename for unit rail). (2)
 - [ ] Gateway extensions: Checkout and PI with `payment_method_types=[card]`, metadata, `transfer_group`,
@@ -84,11 +96,21 @@ Tasks
   `Ignored` for goods-owned refunds/disputes. (1)
 - [ ] Minimal models: sub-product state row, policy, catalog, connected account, payee, order/lines,
   payment claim/payment, allocation, earning, ledger events, refund, batch/part/instruction,
-  `tenant_funds(_event)` with the full kind list, `node_send_slot`, `stripe_foreign_object`, webhook event. (2)
+  `tenant_funds(_event)` with the full kind list, `account_send_slot` (broker row), `stripe_foreign_object`, webhook event. (2)
 - [ ] Order + Checkout; `paid` assertions; allocation; `accrued`; sub-balance postings incl.
   `processor_fee`; release worker; reader. (2)
 - [ ] Batch of one via `ICommerceApproval` stub (JCS/SHA3-256); the one node formula with
   `Commerce:UnitLiabilityCeilingMinor` (unset = refuse); find-first. Full refund against available. (1)
+- [ ] *Rev 5 (O32, spec §3.4):* payout instruction states carry the Glitxz machine (`pending|failed -> sending ->
+  paid|failed|voided`, claim before the Stripe call, ambiguous = stays `sending` until find-first); release
+  blocked by an open refund; payee eligibility applies Aevani's readiness rule (US, `transfers` active,
+  `currently_due` empty, no `disabled_reason`). (inside the 2 + 1 above)
+- [ ] *Rev 5 (O37, spec §7.3b):* `commerce_payee` unique `(binding_id, subject, kind)`; connected account
+  created with the Stripe-managed shape (O36); Account Link delivered only to the seller's first-party
+  session, never in a partner response; broker bindings for Aevani and ArdaNova (O33). (0.5)
+- [ ] *Rev 5 (F-R5-1):* `GET /api/fiat/payouts/{userId}/account` returns only the readiness projection to a
+  tenant-consented caller; SDK note in `sdk/azoa-wallet/src/money/AGENTS.md`; ArdaNova work item AN-1
+  (spec §21) scheduled before deploy. (0.5)
 Flow tests: happy path with payee and sub-balance values at each step, every row carrying the binding id;
 a sub-product with no binding cannot open Checkout; a **fake second binding** (own-keys shape, second fake
 Stripe account, test-only resolver) resolves through the same seam, its calls carry the second account's key
@@ -97,8 +119,37 @@ transfer; test event on live endpoint ignored; every goods event type on the **u
 unit-rail row; a Dashboard refund on a **unit** charge still lands `Unmatched`; a Dashboard Checkout Session
 with a real unit intent id in `client_reference_id` is handled by the unit rail only; Dashboard charge
 quarantined; ceiling unset -> send refused; wrong-prefix key refuses boot; leak sentinel across sinks.
+*Rev 5:* a Stripe timeout on transfer create leaves the instruction `sending` and find-first settles it (never
+`failed`); release refused while a refund is open; a payee whose account has `currently_due` items or a
+`disabled_reason` is not eligible; a partner's API call to invite a seller returns no Account Link URL; an
+ArdaNova-bound order completes the slice on the same broker account with suffix `ARDANOVA`; a refund after
+payout whose transfer reversal the fake refuses (empty connected balance) posts the gap as seller debt; a
+tenant-consented `GET .../account` gets only the readiness projection while the first-party caller gets the
+full status, and `POST .../account` from a tenant still returns 403 `account_holder_required`.
 Review: security + `/code-review high`. Gate: PASS; owner sees the run in the Escherbridge test dashboard with
-the `AEVANI` suffix. Partition: P0a-i.
+the `AEVANI` suffix. Partition: P0a-i (slice table below).
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
+
+### Phase 0a-i slices (mirror of `metadata.json` → `partitions`, verified at `df9a15c2`)
+
+Waves come from `depends_on`. Each slice ships an `Add*` registration in its own directory; only the join
+edits `Program.cs` registrations. `T/` = `tests/AZOA.WebAPI.Tests/`.
+
+| Slice | Owns | Reads only | Wave | Tier | Flow tests it adds |
+|---|---|---|---|---|---|
+| s1 Stripe namespace | `Providers/Stripe/` (not `Commerce/`, `Ownership/`); the five moved `Providers/Fiat/*` files + `Providers/Fiat/AGENTS.md`; `using` lines in the 33 referencing files (list in metadata) | all | 1 | sonnet | none; existing Fiat suite green unchanged |
+| s3 Models | `Persistence/SurrealDb/Models/Commerce/`; new `Generated/Schemas/*.surql` for commerce tables; commerce flowchart; `T/Commerce/Persistence/` | CONVENTION.md, spec §9 | 1 | sonnet | each unique constraint refuses a duplicate on real SurrealDB |
+| s7 F-R5-1 | `Controllers/FiatPayoutController.cs`; `sdk/azoa-wallet/src/money/`; `T/Fiat/PayoutAccountTenantScopeTests.cs` | `PayoutAccountService.cs` | 1 | sonnet | tenant GET gets readiness only, first-party full; tenant POST still 403 |
+| s2 Gateway + fake | `Providers/Stripe/Commerce/`; `T/Fiat/FakeStripe/`; `T/Commerce/Harness/` | `Providers/Stripe/**` | 2 | sonnet | shared-account balance; reversal refused on empty balance; timeout reported ambiguous |
+| s4 Credential seam | `Services/Commerce/Credentials/`; `T/Commerce/Credentials/`; `T/Architecture/CommerceCredentialSeamTests.cs`; RUNBOOK commerce-keys | models, `Providers/Stripe/**` | 2 | **opus** (the seam every later phase plugs into) | second fake binding resolves with its own key + pin; wrong prefix refuses boot; revoked/draining rules; seam architecture test |
+| s5 Ownership | `Providers/Stripe/Ownership/`; `Services/Fiat/Reversal/FiatReversalEventHandler.cs`; `Services/Commerce/Ownership/`; `T/Commerce/Coexistence/` | models | 2 | sonnet | goods events change no unit row; unit Dashboard refund still `Unmatched`; unit intent id handled by unit rail |
+| s6 Webhooks | `Controllers/CommerceWebhookController.cs`; `Services/Commerce/Webhooks/`; `T/Commerce/Webhooks/` | Credentials, Ownership, Stripe | 3 | sonnet | duplicate no-op; test event on live ignored; Dashboard charge quarantined |
+| s10 Payees | `Services/Commerce/Payees/`; `T/Commerce/Payees/` | Credentials, `Providers/Stripe/Commerce/` | 3 | sonnet | partner invite has no link URL; Aevani readiness table test |
+| s9 Money | `Controllers/CommerceController.cs`; `Services/Commerce/{Registration,Orders,Ledger,Funds,Payouts,Refunds}/`; `T/Commerce/Money/` | Credentials, Payees, Ownership, Stripe | 4 | sonnet | happy path with values and `binding_id`; ArdaNova order; no binding refused; crash/timeout -> one transfer; refund hold; refused reversal -> debt; ceiling unset |
+| s8 Join | `Program.cs` registrations; `Services/Commerce/AGENTS.md`; `T/Architecture/Inventories/`, `GateInventory.cs`, `CommerceRailSeparationTests.cs`; empty `Commerce:Stripe` slots in appsettings | all | join | sonnet | rail-separation architecture test; leak sentinel; one sweep, reviews, self-merge, then the e2e QA lane incl. ArdaNova |
+
+Serialized overlaps (not collisions): s1 then s5 on `FiatReversalEventHandler.cs`, s1 then s2 on
+`FakeStripe/`, s1 then s8 on `Program.cs`. Single verification: the join's sweep, then the phase e2e QA.
 
 ## Phase 0a-ii — Sub-product holon abstraction · ~8 days
 Tasks: `CommerceHolonTypes` + registry rows; `CommerceHolonStoreGuard` decorator on `IHolonStore` keyed on
@@ -113,6 +164,7 @@ deploy via `DeploymentService`; direct store callers (`AllocationManager`, `Dapp
 lifecycle transitions with a provoked conflict -> one wins. Architecture tests: no `IHolon.Metadata` reads in
 `Services/Commerce/**` outside the projection writer and read composer; no product names or id literals.
 Review: security + `/code-review high`. Gate: PASS. Partition: P0a-ii.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 0b — Roles, operator actions, second sub-product · ~6 days
 Tasks: `tenant_membership` roles and `IStepUpGuard` replacing the stub; operator actions with Escherbridge
@@ -123,6 +175,7 @@ Flow tests: tenant API key refused on every never-alone action; owner-only user 
 cumulative cap; Glitxz completes the slice with no deploy or code change; Aevani's view of a shared seller
 shows no Glitxz holds or membership.
 Review: security + `/code-review high`. Gate: PASS. Partition: P0b.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 1 — Multi-seller, tax, policy, presentation · ~7 days
 Tasks: per-seller allocation; shipping; tax per marketplace guide (transfers exclude the Session's tax total;
@@ -131,6 +184,7 @@ Escherbridge, LLC; suffix validation (≤ 10 characters for prefix `ESCHERBRID`)
 Flow tests: two-seller split; policy v2 leaves v1; Dashboard partial refund blocks release; tax never in a
 sub-balance or transfer; rounding property test.
 Review: security + `/code-review high`. Gate: PASS. Partition: P1.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 2 — Disputes and isolation · ~11 days
 Tasks: sellers own the dispute (O18); fee kinds; reservation protocol; write-off; integrity reconciler;
@@ -140,9 +194,10 @@ Flow tests: A's dispute spike freezes A while B's batch still sends and B's sub-
 payee negative -> loss attributed to the causing sub-product; property test (200 seeds, two sub-products, one
 balance).
 Review: security + `/code-review high` + critic on debt and isolation. Gate: property test green. Partition: P2.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 3 — Scale, treasury, set-off · ~14 days
-Tasks: deterministic parts; `node_send_slot`; `IUnitRailPublishedLiability` (unit rail implements; replaces
+Tasks: deterministic parts; `account_send_slot` (per Stripe account); `IUnitRailPublishedLiability` (unit rail implements; replaces
 the ceiling); balance-transaction reconciliation mapping each transaction to one owner (unmapped = mismatch;
 freeze rule); `broker.withdraw` bounded by the formula; refund advance (O26) with cap and `awaiting_funds`;
 cross-product set-off (lines in B's signed digest, A notified) with reversal (O24) and write-off race CAS,
@@ -151,6 +206,7 @@ Flow tests: A's batch beyond A's cleared funds refused while Stripe would allow 
 transaction freezes goods sends until attributed; withdrawal above Escherbridge's share refused; refund with A's
 money pending -> advanced under cap, waits above it; set-off, reversal and write-off race tests (spec §9.12).
 Review: security + `/code-review high`. Gate: PASS (and `IStepUpGuard` merged for live). Partition: P3.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 3b — Own-keys mode · ~13 days
 Tasks: `CommerceSecretProtector` + `IKeyWrapper` with the sealed-variable KEK, `commerce_secret` rows, KEK
@@ -176,16 +232,20 @@ open; after a switch, a refund on an old order goes to the old account; leak sen
 property test (200 seeds, one broker and one own-keys tenant).
 Review: `/security-review` (secrets: non-negotiable) + `/code-review high` + critic on the switch. Gate: PASS;
 own-keys live additionally needs GC0. Partition: P3b.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 4 — Affiliates · ~6 days
 As revision 2. Partition: P4.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 5 — Storefront API, partner hosts, SDK · ~6 days
 As revision 2. Partition: P5.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 6 — Glitxz single-bidder auctions · ~16 days
 As revision 2; holds carry the `GLITXZ` suffix and goods metadata, captured holds post to Glitxz's
 sub-balance, Tax Calculation API with AZOA-managed tax transactions. Partition: P6.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 7 — Glitxz resale royalties · ~2 days
 O30: Shopify handles print on demand. **Removed:** the POD order path and the artist + platform POD split
@@ -199,10 +259,12 @@ payee); architecture test that no allocation code reads the attribution columns.
 Flow tests: resale credits the artist royalty; a non-Glitxz partner gets no royalty; an order line with
 attribution set allocates exactly as one without it.
 Review: security + `/code-review high`. Gate: PASS. Partition: P7.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 8 — Glitxz migration to Escherbridge · ~5 days
 New lots on Escherbridge; legacy lots finish on the legacy path; artists re-onboard (Express/embedded
 dashboard). Gate: a legacy lot completes untouched. Partition: P8.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Phase 9 — Real money · ~6 days + drill
 Estimate kept at 6 after review: no partner is planned to launch in own-keys mode (first-party partners
@@ -212,12 +274,18 @@ not this track's total.
 GC1-GC5 (and, per own-keys tenant, GC0, GC1', GC5' with a $1 drill on that tenant's account); live drill ($1 per product with its suffix -> refund; $1 payout; one Glitxz hold released); RUNBOOK
 and `docs/FIAT-RAIL.md` (shared account, four endpoints, ownership interface). Review: security +
 `/codex:rescue`. Gate: owner flips live switches personally. Partition: P9.
+E2E QA: QA lane runs this phase's flows and ArdaNova's affected flows end to end after merge (spec §21.4); verdict in the ledger.
 
 ## Open questions for the owner
 
 Decided 2026-11-28: O20-O26. Decided 2026-11-29: O27 (two credential modes, both in this track), O28 (partners = sub-products), O29
 (seller model), O30 (POD to Shopify; attribution deferred). Open, each
 changes the design and cannot be decided from the files:
+
+Rev 5 (2026-11-30): **Q1, Q2 and Q3 are closed** by O31 (separate entity must use own-keys; broker
+refused for it), O34 (invoice for metered usage; no per-payment cut) and O34 (own-keys needs no Connect
+platform; multi-seller own-keys still needs the attestation). The table is kept for history. **No owner
+questions are open.**
 
 | # | Question | Recommended default | Cost of reversing |
 |---|---|---|---|
@@ -242,4 +310,5 @@ changes the design and cannot be decided from the files:
 | spec rev 2 | critic, security, Stripe fact-check | REVISE -> addressed (PR #18) |
 | spec rev 3 | adversarial review (`.omc/research/sweep-rev3.md`) | REVISE -> addressed in PR #22; not-adopted list in spec §19 |
 | spec rev 4 | independent review (O27-O30) | MERGE AFTER FIXES -> 14 findings addressed in the review-fix commit (own-keys-only account uniqueness, tail rows inherit binding, keys outlive the tail, tail debt as switch cost, own-keys check limits, node account context, contradictions fixed, Q1 as owner question, GC0 moved to 0a, second-binding test, Connect-platform attestation, Phase 9 justified, terminology, 3b partition) |
+| spec rev 5 | owner decisions O31-O38 recorded; no independent review yet | pending: run `/code-review` on the rev 5 diff before Phase 0a-i lanes start |
 | 0a-i to 9 | — | not started |

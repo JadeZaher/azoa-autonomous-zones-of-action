@@ -4,14 +4,15 @@
   "type": "feature",
   "status": "pending",
   "created_at": "2026-11-28",
-  "updated_at": "2026-11-29",
-  "branch": "docs/commerce-credential-modes",
+  "updated_at": "2026-11-30",
+  "branch": "docs/commerce-track-rev5",
   "base_commit": "fcfce4ec",
   "decisions": [
     "D56 supersedes D45",
     "D57 supersedes D56/O2 for first-party products",
     "D58 (O27) supersedes D57/O20 deferral: broker mode or own-keys mode per tenant per environment, both in this track; D57 broker default for first-party products stands",
-    "O28-O30 (2026-11-29): partner = sub-product; seller model; POD to Shopify, work/artist attribution deferred with nullable seam"
+    "O28-O30 (2026-11-29): partner = sub-product; seller model; POD to Shopify, work/artist attribution deferred with nullable seam",
+    "D59 (O31-O38, 2026-11-30): separate entity must use own-keys, all current partners (Aevani, Glitxz, ArdaNova, AZOA) broker; no Stripe key on Aevani/Glitxz; ArdaNova partner from 0a-i; own-keys invoiced, no Connect requirement; awaiting_credentials auto-resume; Stripe-managed losses; partner-brought sellers are commerce payees (unit-rail per-person account and F-H8 403 untouched); brand stamping live 2026-11-30T12:55:37Z"
   ],
   "depends_on_external": [
     "feat/oidc-provider (IStepUpGuard, tenant_membership, JCS/SHA3-256 vectors) - blocks 0b and live Phase 3",
@@ -20,21 +21,24 @@
     "Owner: Connect platform profile completed; Stripe support confirms Connect platform enablement (GC1)",
     "Owner/legal: set-off clause in Aevani Vendor Agreement and Glitxz artist terms before O22 switch",
     "Owner/counsel: written confirmation brands are divisions of Escherbridge, LLC; broker review (GC5)",
-    "Stripe support + counsel: third-party operation of a tenant account with tenant-created restricted keys (GC0) - blocks own-keys live only"
+    "Stripe support + counsel: third-party operation of a tenant account with tenant-created restricted keys (GC0) - blocks own-keys live only",
+    "ArdaNova (Escherbridge/Ardanova, ardanova-client + BFF): AN-1 before F-R5-1 deploys; AN-2 with 0b; AN-3 with 5 (spec 21)"
   ],
   "partitions": {
-    "computed_at": "2026-11-28T00:00:00Z",
-    "computed_at_commit": "fcfce4ec",
-    "confidence": "planned",
+    "computed_at": "2026-11-30T00:00:00Z",
+    "computed_at_commit": "df9a15c2",
+    "confidence": "verified",
+    "verification": "0a-i only: existing owns checked with git ls-files at df9a15c2; every future path absent there and owned by one 0a-i slice; s1 blast radius from git grep of the moved type names. Files touched by s1 and a later slice (FiatReversalEventHandler.cs, FakeStripe/, Program.cs) are serialized by depends_on. Later-phase slices stay 'planned'.",
     "slices": [
       {
         "id": "P0a-i-s1",
         "phase": "0a-i",
-        "task": "Move shared Stripe adapters + creation fence to Providers/Stripe (pure rename)",
+        "task": "Move StripeGateway, StripeConnectGateway, StripeTransferReversal, IStripeRefundGateway, FiatHostedCreation (+ StripeCredentials) to Providers/Stripe; pure rename",
         "owns": [
           {
             "path": "Providers/Stripe/",
-            "status": "future"
+            "status": "future",
+            "note": "excluding Commerce/ (s2) and Ownership/ (s5)"
           },
           {
             "path": "Providers/Fiat/StripeGateway.cs",
@@ -55,15 +59,257 @@
           {
             "path": "Providers/Fiat/FiatHostedCreation.cs",
             "status": "exists"
+          },
+          {
+            "path": "Providers/Fiat/AGENTS.md",
+            "status": "exists"
+          },
+          {
+            "path": "Program.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Providers/Fiat/FiatRailProvider.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/OffRampRegistration.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/OffRampService.Resolution.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/PayoutAccountService.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/TenantPayoutTopUp.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/OnRamp/OnRampRecovery.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/Reversal/FiatReversalEventHandler.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "Services/Fiat/Reversal/StripeReversalFactSource.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/BankPayoutProcessorTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/CheckoutCreationFenceTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FailedBankPayoutRecoveryTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutHarness.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutIntentLostCasTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutSameKeyReplayTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutVoidTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/OffRampTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/OnRampRecoveryTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/OnRampSagaTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutAccountCreationFenceTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutReversalReconciliationTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/RailTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/ReversalTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StampingCutoffAndReadinessTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeBankPayoutGatewayTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeBrandAndAccountShapeTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeRefundGatewayTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/TenantPayoutTopUpTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeCrashInjectionTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeEndpointTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.Routes.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeIdempotencyTests.cs",
+            "status": "exists",
+            "note": "using/namespace lines only"
           }
         ],
+        "reads": [
+          "everything"
+        ],
         "model": "sonnet",
-        "depends_on": []
+        "depends_on": [],
+        "tests": [
+          "existing Fiat suite passes unchanged (rename proof); no new tests"
+        ]
+      },
+      {
+        "id": "P0a-i-s3",
+        "phase": "0a-i",
+        "task": "Commerce persistence models + emitted schemas (minimal set incl. credential binding, payee unique (binding_id, subject, kind), refund awaiting_credentials, Glitxz instruction states, tenant_funds, account_send_slot, stripe_foreign_object, webhook event, nullable attribution seam)",
+        "owns": [
+          {
+            "path": "Persistence/SurrealDb/Models/Commerce/",
+            "status": "future"
+          },
+          {
+            "path": "Persistence/SurrealDb/Generated/Schemas/commerce_*.surql",
+            "status": "future"
+          },
+          {
+            "path": "Persistence/SurrealDb/Generated/Schemas/{tenant_funds,tenant_funds_event,account_send_slot,stripe_foreign_object,payout_batch,payout_batch_part,payout_instruction,sub_product_state}.surql",
+            "status": "future",
+            "note": "no name collides at df9a15c2"
+          },
+          {
+            "path": "Persistence/SurrealDb/Generated/Flowcharts/",
+            "status": "exists",
+            "note": "commerce chart only; if the emitter rewrites other charts, s3 owns that diff"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Persistence/",
+            "status": "future"
+          }
+        ],
+        "reads": [
+          "Persistence/SurrealDb/CONVENTION.md",
+          "spec 9"
+        ],
+        "model": "sonnet",
+        "depends_on": [],
+        "tests": [
+          "real SurrealDB: each unique constraint refuses a duplicate (active binding, own-keys account, payee binding+subject+kind, inbox key)",
+          "money columns refuse negatives"
+        ]
+      },
+      {
+        "id": "P0a-i-s7",
+        "phase": "0a-i",
+        "task": "F-R5-1: tenant-consented GET /api/fiat/payouts/{userId}/account returns only the readiness projection; SDK note/types",
+        "owns": [
+          {
+            "path": "Controllers/FiatPayoutController.cs",
+            "status": "exists"
+          },
+          {
+            "path": "sdk/azoa-wallet/src/money/",
+            "status": "exists"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutAccountTenantScopeTests.cs",
+            "status": "future"
+          }
+        ],
+        "reads": [
+          "Services/Fiat/OffRamp/PayoutAccountService.cs"
+        ],
+        "model": "sonnet",
+        "depends_on": [],
+        "tests": [
+          "HTTP: tenant-consented GET gets readiness only; first-party GET gets full status",
+          "HTTP: tenant POST still 403 account_holder_required"
+        ]
       },
       {
         "id": "P0a-i-s2",
         "phase": "0a-i",
-        "task": "Gateway extensions + fake Stripe shared-account scenarios",
+        "task": "Gateway extensions + Stripe-managed connected-account create + fake Stripe shared-account mode + commerce test harness",
         "owns": [
           {
             "path": "Providers/Stripe/Commerce/",
@@ -72,58 +318,63 @@
           {
             "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/",
             "status": "exists"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Harness/",
+            "status": "future"
           }
+        ],
+        "reads": [
+          "Providers/Stripe/**"
         ],
         "model": "sonnet",
         "depends_on": [
           "P0a-i-s1"
-        ]
-      },
-      {
-        "id": "P0a-i-s3",
-        "phase": "0a-i",
-        "task": "Commerce persistence models (minimal set incl. tenant funds, foreign quarantine)",
-        "owns": [
-          {
-            "path": "Persistence/SurrealDb/Models/Commerce/",
-            "status": "future"
-          }
         ],
-        "model": "sonnet",
-        "depends_on": []
+        "tests": [
+          "fake shared account: one balance with both rails' objects",
+          "transfer reversal refused on empty connected balance",
+          "timeout on transfer create reported ambiguous, not failed"
+        ]
       },
       {
         "id": "P0a-i-s4",
         "phase": "0a-i",
-        "task": "Account + Connect endpoints, inbox, ownership-by-own-row, quarantine, node key checks and breaker; credential resolver seam + commerce_credential_binding (broker only, O27)",
+        "task": "Credential seam (resolver, CommerceStripeContext, ResolveNode, broker impl, own_keys refused); node config + prefix check + revoked-key breaker + idle-key probe; RUNBOOK commerce-keys rotation",
         "owns": [
           {
-            "path": "Controllers/CommerceWebhookController.cs",
-            "status": "future"
-          },
-          {
-            "path": "Services/Commerce/Webhooks/",
-            "status": "future"
-          },
-          {
             "path": "Services/Commerce/Credentials/",
             "status": "future"
           },
           {
-            "path": "Services/Commerce/Credentials/",
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Credentials/",
+            "status": "future"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Architecture/CommerceCredentialSeamTests.cs",
             "status": "future"
           }
         ],
-        "model": "sonnet",
+        "reads": [
+          "Persistence/SurrealDb/Models/Commerce/**",
+          "Providers/Stripe/**"
+        ],
+        "model": "opus",
         "depends_on": [
           "P0a-i-s1",
           "P0a-i-s3"
+        ],
+        "tests": [
+          "fake second binding resolves through the seam with its own key and passes the account-pin check",
+          "wrong-prefix key refuses boot",
+          "revoked refuses; draining resolves only tail rows whose parent carries it",
+          "architecture: no Commerce:Stripe read or StripeCredentials construction outside Credentials/"
         ]
       },
       {
         "id": "P0a-i-s5",
         "phase": "0a-i",
-        "task": "IStripeObjectOwnership (neutral) + FiatReversalEventHandler ignores goods-owned objects",
+        "task": "IStripeObjectOwnership (neutral) + commerce implementation; FiatReversalEventHandler ignores goods-owned objects",
         "owns": [
           {
             "path": "Providers/Stripe/Ownership/",
@@ -142,20 +393,97 @@
             "status": "future"
           }
         ],
+        "reads": [
+          "Persistence/SurrealDb/Models/Commerce/**"
+        ],
         "model": "sonnet",
         "depends_on": [
           "P0a-i-s1",
           "P0a-i-s3"
+        ],
+        "tests": [
+          "unit webhook: goods refund/dispute changes no unit-rail row",
+          "Dashboard refund on a unit charge still Unmatched",
+          "Checkout Session with a unit intent id handled by the unit rail only"
         ]
       },
       {
         "id": "P0a-i-s6",
         "phase": "0a-i",
-        "task": "Orders, checkout, ledger, sub-balance, reader, release, payout, refund",
+        "task": "Commerce account + Connect webhook endpoints: verify, wrong-mode ignore, inbox, re-fetch, ownership by own row, quarantine",
+        "owns": [
+          {
+            "path": "Controllers/CommerceWebhookController.cs",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Webhooks/",
+            "status": "future"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Webhooks/",
+            "status": "future"
+          }
+        ],
+        "reads": [
+          "Services/Commerce/Credentials/**",
+          "Services/Commerce/Ownership/**",
+          "Providers/Stripe/**"
+        ],
+        "model": "sonnet",
+        "depends_on": [
+          "P0a-i-s2",
+          "P0a-i-s4",
+          "P0a-i-s5"
+        ],
+        "tests": [
+          "HTTP signed event: duplicate is a 2xx no-op",
+          "test-mode event on live endpoint ignored",
+          "Dashboard-created charge quarantined"
+        ]
+      },
+      {
+        "id": "P0a-i-s10",
+        "phase": "0a-i",
+        "task": "Payees (O37): payee per (binding, subject), Stripe-managed connected account, Account Link only to the seller's first-party session, Aevani readiness rule",
+        "owns": [
+          {
+            "path": "Services/Commerce/Payees/",
+            "status": "future",
+            "note": "0b extends this dir later"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Payees/",
+            "status": "future"
+          }
+        ],
+        "reads": [
+          "Services/Commerce/Credentials/**",
+          "Providers/Stripe/Commerce/**"
+        ],
+        "model": "sonnet",
+        "depends_on": [
+          "P0a-i-s2",
+          "P0a-i-s4"
+        ],
+        "tests": [
+          "HTTP: partner invite response has no Account Link URL; seller session gets it",
+          "table test: US / transfers active / currently_due empty / no disabled_reason"
+        ]
+      },
+      {
+        "id": "P0a-i-s9",
+        "phase": "0a-i",
+        "task": "Minimal registration (Aevani + ArdaNova broker bindings), orders + Checkout, allocation, ledger + sub-balance, reader, release worker (blocked by open refund), batch of one (Glitxz state machine, find-first), node formula with ceiling, full refund (refused reversal -> seller debt)",
         "owns": [
           {
             "path": "Controllers/CommerceController.cs",
             "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Registration/",
+            "status": "future",
+            "note": "moved onto SubProducts/ in 0a-ii"
           },
           {
             "path": "Services/Commerce/Orders/",
@@ -178,14 +506,79 @@
             "status": "future"
           },
           {
-            "path": "tests/AZOA.WebAPI.Tests/Commerce/",
+            "path": "tests/AZOA.WebAPI.Tests/Commerce/Money/",
             "status": "future"
           }
+        ],
+        "reads": [
+          "Services/Commerce/{Credentials,Payees,Ownership}/**",
+          "Providers/Stripe/**"
         ],
         "model": "sonnet",
         "depends_on": [
           "P0a-i-s2",
-          "P0a-i-s3"
+          "P0a-i-s4",
+          "P0a-i-s10"
+        ],
+        "tests": [
+          "HTTP happy path order -> earning -> held -> released -> paid -> refunded with sub-balance values and binding_id on every row",
+          "ArdaNova-bound order completes with suffix ARDANOVA",
+          "no binding -> Checkout refused",
+          "crash after transfer create -> one transfer; timeout stays sending until find-first",
+          "release refused while a refund is open",
+          "refund after payout with refused reversal posts seller debt",
+          "ceiling unset -> send refused"
+        ]
+      },
+      {
+        "id": "P0a-i-s8",
+        "phase": "0a-i",
+        "task": "JOIN: DI registration, inventories, rail-separation architecture test, Services/Commerce/AGENTS.md, single sweep, /security-review + /code-review high, self-merge, then e2e QA lane incl. ArdaNova flows",
+        "owns": [
+          {
+            "path": "Program.cs",
+            "status": "exists",
+            "note": "registrations; after s1"
+          },
+          {
+            "path": "Services/Commerce/AGENTS.md",
+            "status": "future"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Architecture/Inventories/",
+            "status": "exists"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Architecture/GateInventory.cs",
+            "status": "exists"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Architecture/CommerceRailSeparationTests.cs",
+            "status": "future"
+          },
+          {
+            "path": "appsettings.json",
+            "status": "exists",
+            "note": "empty Commerce:Stripe slots only"
+          },
+          {
+            "path": "appsettings.IntegrationTest.json",
+            "status": "exists"
+          }
+        ],
+        "reads": [
+          "everything"
+        ],
+        "model": "sonnet",
+        "depends_on": [
+          "P0a-i-s6",
+          "P0a-i-s7",
+          "P0a-i-s9"
+        ],
+        "tests": [
+          "architecture: Services/Commerce never references Providers/Fiat or Services/Fiat; no product-name literals",
+          "leak sentinel across sinks",
+          "e2e QA: ArdaNova cash-out and payout-setup flow against the merged build"
         ]
       },
       {
@@ -207,7 +600,8 @@
           }
         ],
         "model": "opus",
-        "depends_on": []
+        "depends_on": [],
+        "confidence": "planned"
       },
       {
         "id": "P0a-ii-s2",
@@ -227,24 +621,25 @@
         "depends_on": [
           "P0a-ii-s1",
           "P0a-i-s3"
-        ]
+        ],
+        "confidence": "planned"
       }
     ],
     "shared_writes": [
       {
         "path": "Program.cs",
-        "owner": "P0a-i-s6",
-        "reason": "service registration (incl. IHolonStore decorator, ownership interface); one owner serializes"
-      },
-      {
-        "path": "tests/AZOA.WebAPI.Tests/Architecture/",
-        "owner": "P0a-i-s6",
-        "reason": "rail separation, one reader, no literals, no metadata reads, banned correlation keys"
+        "owner": "P0a-i-s1 then P0a-i-s8",
+        "reason": "s1 edits using lines in wave 1; s8 owns all registrations at the join; each slice ships an Add* extension in its own dir"
       },
       {
         "path": "conductor/RUNBOOK.md",
         "owner": "P0a-i-s4",
         "reason": "commerce-keys rotation runbook and endpoint topology"
+      },
+      {
+        "path": "tests/AZOA.WebAPI.Tests/Architecture/",
+        "owner": "P0a-i-s8",
+        "reason": "inventories; s4 adds only its named new file"
       }
     ],
     "phases": {
@@ -342,11 +737,14 @@
       "Services/Commerce references Providers/Stripe/** only, never Providers/Fiat/** or Services/Fiat/**",
       "Services/Fiat changes are limited to FiatReversalEventHandler (0a-i) and the liability publisher (Phase 3)",
       "Services/Treasury may reference only published-total interfaces in Providers/Stripe/**",
-      "All future paths are hypotheses at fcfce4ec; re-verify with git before any fan-out",
-      "No Commerce:Stripe:* config read or StripeCredentials construction under Services/Commerce outside Services/Commerce/Credentials/"
-    ]
+      "0a-i paths verified at df9a15c2; re-verify with git if code moved since (docs-only commits do not count)",
+      "No Commerce:Stripe:* config read or StripeCredentials construction under Services/Commerce outside Services/Commerce/Credentials/",
+      "PayoutAccountService admission key and OffRampService destination selection are NOT changed by this track (spec 7.3b)"
+    ],
+    "waves_derived_note": "derived from depends_on: 1 = s1,s3,s7; 2 = s2,s4,s5; 3 = s6,s10; 4 = s9; join = s8",
+    "integration_slice": "P0a-i-s8"
   },
-  "spec_revision": 4,
+  "spec_revision": 5,
   "follow_on_tracks": [
     "commerce-group-bids",
     "commerce-notary-record",
@@ -356,5 +754,16 @@
     "commerce-stripe-app-auth",
     "commerce-work-attribution"
   ],
-  "estimate_days": 115
+  "estimate_days": 116,
+  "open_questions": [],
+  "closed_questions": {
+    "Q1": "O31",
+    "Q2": "O34",
+    "Q3": "O34"
+  },
+  "workflow": {
+    "merge": "each lane merges its own PR (squash, branch kept) after its sweep is green",
+    "gate": "per-phase e2e QA lane after merge, incl. ArdaNova flows (spec 21.4)",
+    "keep_in_step": "each phase updates Escherbridge/Ardanova conductor/tracks/gated-commerce-and-azoa-settlement and runs ArdaNova flows (ardanova-client Next.js + BFF)"
+  }
 }

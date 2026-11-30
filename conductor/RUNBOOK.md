@@ -22,6 +22,15 @@ type: runbook
 
 > Supersedes the 2026-10-18 header and §2 below, which are historical (platform-stub-closeout round 4).
 
+- **Fiat brand stamping is live (2026-11-30).** `Fiat__BrandStampingStartedAt` was set on the live API at
+  `2026-11-30T12:55:37Z` (#28): fiat attempts first made at or after that instant carry the brand stamp
+  (`Providers/Fiat/FiatRailProvider.cs:207-213`) and new connected accounts open under Stripe-managed risk
+  (`Providers/Fiat/StripeConnectGateway.cs:149-175`, `losses.payments=stripe`). Do not move the instant
+  backwards: earlier attempts are deliberately unstamped.
+- **Commerce track rev 5 (2026-11-30, D58/D59).** Every current partner (Aevani, Glitxz, ArdaNova, AZOA) is
+  broker mode; Aevani and Glitxz hold no Stripe key. Phase 0a-i is partitioned for parallel build in
+  `tracks/marketplace-commerce_20261128/metadata.json` → `partitions` (re-verify against HEAD before fan-out).
+
 - **KYC providers stand alone (2026-11-27, branch `feat/kyc-standalone-providers-didit`, PR open, not merged).**
   AML screening is provider-neutral (`Kyc:Screening:Sources`, fail-closed `AML_SCREENING_SOURCE_UNCONFIGURED`)
   and Didit is a second complete KYC+AML provider (`/api/kyc/callback/didit`). No Didit sandbox run yet:
@@ -291,6 +300,28 @@ Full evidence for every row, with file:line, is in the [join ledger](tracks/plat
   holons of one registered type under a broker holon, managed by one command service; money facts stay
   ledger tables. Rest of D56 still binds. Track:
   [marketplace-commerce_20261128](tracks/marketplace-commerce_20261128/spec.md) revision 3.
+  *The "later follow-on track" clause is superseded by D58.*
+- **D58 (2026-11-29, owner O27) — supersedes D57's deferral of own accounts.** Two credential modes per
+  partner (sub-product) per environment, both in the commerce track: **broker** (AZOA acts on the
+  partner's behalf on the Escherbridge account; Escherbridge is merchant of record; node sub-balance) or
+  **own-keys** (the partner's own restricted keys and webhook secrets; the partner is merchant of record).
+  The mode lives on the durable `commerce_credential_binding` row and every Stripe call resolves through
+  one seam (`ICommerceCredentialResolver`), never ambient config. Switching is drain-first with a pinned
+  tail. Rest of D57 stands. Spec revision 4, §8.0-§8.9.
+- **D59 (2026-11-30, owner O31-O38) — who uses which mode, and what the AZOA route must carry.**
+  (1) A separate legal entity **must** bring its own keys for now; Aevani, Glitxz, ArdaNova and AZOA itself
+  are not separate entities, so all are **broker**. (2) Aevani and Glitxz reach Stripe **only through
+  AZOA** — no Stripe key on either product; the removed direct code (Glitxz `1df7d4e6`, Aevani
+  `394b8db1`) is the behavioural reference: Glitxz's payout state machine and Aevani's connected-account
+  readiness rule. (3) ArdaNova is a broker partner from Phase 0a-i. (4) Own-keys partners are invoiced for
+  metered usage; no per-payment cut; own-keys does not require a Connect platform. (5) A refund in
+  `awaiting_credentials` resumes when valid keys are registered again on that binding. (6) Stripe carries
+  connected-account losses (`losses.payments=stripe`, `requirement_collection=stripe`, Express dashboard); a
+  transfer reversal can be refused on an empty seller balance, so refund-after-payout can leave the
+  platform balance covering the gap. (7) Partner-brought sellers get payout accounts as **commerce payees**
+  (goods rail), never by re-keying the unit rail's per-person payout account; its F-H8 403 stays.
+  (8) `Fiat__BrandStampingStartedAt` set on the live API at **2026-11-30T12:55:37Z**: brand stamping and
+  the Stripe-managed-risk account shape are on from that instant. Spec revision 5, §2a.
 - **D46** — KYC is uniform: full document KYC plus a provisioned custodial wallet.
 - **D13/D15** — amounts carry currency (no `ulong`); USD only for now.
 - **D22** — the bridge is generic over capability and protocol.
