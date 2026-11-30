@@ -24,21 +24,25 @@ public sealed partial class SurrealHoldReleaseMandateStore
     /// <inheritdoc/>
     public async Task<IReadOnlyList<HoldReleaseMandate>> ListExpiredAsync(DateTimeOffset now, int limit, CancellationToken ct = default)
         => await executor.QueryAsync<HoldReleaseMandate>(SurrealQuery<HoldReleaseMandate>.From()
-            .Where(row => row.Status == "Active" && row.ExpiresAt <= now && row.OperationId == null)
+            .Where(row => row.Status == "Active" && row.ExpiresAt <= now && row.OperationId == null
+                && row.WorkflowSourceJson == null && row.ExchangeSourceJson == null)
             .OrderBy(row => row.ExpiresAt).ThenBy(row => row.Id).Limit(Math.Clamp(limit, 1, 100)), ct);
 
     /// <inheritdoc/>
     public async Task<bool> ExpireAsync(HoldReleaseMandate row, DateTimeOffset now, CancellationToken ct = default)
     {
-        if (row.Status != "Active" || row.OperationId is not null || row.ExpiresAt > now || row.Version is < 0 or long.MaxValue) return false;
+        if (row.Status != "Active" || row.OperationId is not null || row.ExpiresAt > now || row.Version is < 0 or long.MaxValue
+            || row.WorkflowSourceJson is not null || row.ExchangeSourceJson is not null) return false;
         // raw: the mandate's terminal transition and the hold's pointer release commit together; a claimed transfer is never expired.
         var statements = new List<SurrealQuery> { SurrealQuery.Of("BEGIN") };
         statements.Add(SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<HoldReleaseMandate>(row.Id)
-            .Where(value => value.Version == row.Version && value.Status == "Active" && value.OperationId == null && value.ExpiresAt <= now)
+            .Where(value => value.Version == row.Version && value.Status == "Active" && value.OperationId == null
+                && value.WorkflowSourceJson == null && value.ExchangeSourceJson == null)
             .Set(value => value.Version, row.Version + 1).Set(value => value.Status, "Expired")
             .Set(value => value.Detail, "The mandate expiry passed before it executed; no transfer was started.")
             .Set(value => value.UpdatedAt, now).Build(), "mandate_expire", "_mandate_expire"));
-        statements.Add(SurrealQuery.Of("IF $_mandate_expire = NONE OR $_mandate_expire = [] { THROW 'HOLD_MANDATE_CHANGED' }"));
+        // raw: the database clock decides expiry (as in the release fence), so a fast app clock cannot expire a mandate early.
+        statements.Add(SurrealQuery.Of("IF $_mandate_expire = NONE OR $_mandate_expire = [] OR $_mandate_expire.expires_at > time::now() { THROW 'HOLD_MANDATE_CHANGED' }"));
         statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.UpdateOnly<HoldLedger>(row.HoldRecordId)
             .Where(value => value.ActiveReleaseMandateId == row.Id && value.ActiveCommandId == null)
             .Unset(value => value.ActiveReleaseMandateId).Build(), "mandate_expire_pointer"));

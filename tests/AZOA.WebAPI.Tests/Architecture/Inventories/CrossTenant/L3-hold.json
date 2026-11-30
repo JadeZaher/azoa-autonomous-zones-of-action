@@ -172,12 +172,12 @@
   {
     "store": "IHoldReleaseMandateStore",
     "method": "ListExpiredAsync",
-    "tenantCheck": "worker-only: no caller identity; sets only an unexecuted, past-expiry mandate to Expired and releases its own hold pointer, never signs or moves value"
+    "tenantCheck": "no caller identity: reached from owner-scoped reads and offers/accepts (after the ownership check) and the worker sweep; expires only an unexecuted, past-expiry, non-exchange non-workflow mandate and releases its own hold pointer, never signs or moves value"
   },
   {
     "store": "IHoldReleaseMandateStore",
     "method": "ExpireAsync",
-    "tenantCheck": "worker-only: no caller identity; sets only an unexecuted, past-expiry mandate to Expired and releases its own hold pointer, never signs or moves value"
+    "tenantCheck": "no caller identity: reached from owner-scoped reads and offers/accepts (after the ownership check) and the worker sweep; expires only an unexecuted, past-expiry, non-exchange non-workflow mandate and releases its own hold pointer, never signs or moves value"
   },
   {
     "store": "IHoldReleaseMandateStore",

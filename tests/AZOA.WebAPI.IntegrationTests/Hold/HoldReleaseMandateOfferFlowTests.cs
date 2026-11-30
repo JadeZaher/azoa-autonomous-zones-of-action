@@ -210,6 +210,81 @@ public sealed class HoldReleaseMandateOfferFlowTests : IntegrationTestBase, ICla
         accepts.Select(response => response.StatusCode).Order().Should().Equal(HttpStatusCode.OK, HttpStatusCode.Conflict);
     }
 
+    [Theory]
+    [InlineData("exchange")]
+    [InlineData("workflow")]
+    public async Task ExchangeOrWorkflowSourcedMandatePastExpiryStaysActiveAndKeepsItsHoldPointer(string source)
+    {
+        var hold = await OpenHoldAsync();
+        var id = await LapseMandateAsync(hold, mandate => Execute(source == "exchange"
+            ? SurrealWriter.UpdateOnly<HoldReleaseMandate>(mandate).Where(row => row.Version >= 0).Set(row => row.ExchangeSourceJson, "{}").Build()
+            : SurrealWriter.UpdateOnly<HoldReleaseMandate>(mandate).Where(row => row.Version >= 0).Set(row => row.WorkflowSourceJson, "{}").Build()));
+
+        await Client.GetAsync($"api/hold-release-mandates/{id}");
+        await RunReleaseWorkerAsync();
+
+        (await StoredStateAsync(id, hold)).Should().Be(("Active", id), "only mandates with no exchange or workflow source expire");
+    }
+
+    [Fact]
+    public async Task AFastAppClockCannotExpireAMandateBeforeTheDatabaseClockReachesItsExpiry()
+    {
+        var hold = await OpenHoldAsync();
+        var id = (await AcceptUnexecutableAsync([hold], TimeSpan.FromHours(1)))[0];
+        using var scope = Factory.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IHoldReleaseMandateStore>();
+
+        (await store.ExpireAsync((await store.GetAsync(id))!, DateTimeOffset.UtcNow.AddDays(1))).Should().BeFalse();
+
+        (await StoredStateAsync(id, hold)).Should().Be(("Active", id));
+    }
+
+    [Fact]
+    public async Task ACallerWhoDoesNotOwnTheHoldCannotTriggerItsMandateExpiry()
+    {
+        var hold = await OpenHoldAsync();
+        var id = await LapseMandateAsync(hold);
+        using var outsider = Factory.CreateAuthenticatedClientForUser(_outsider);
+
+        var refused = await outsider.PostAsJsonAsync("api/hold-release-mandates/offers", OfferFrom(await ReadLiabilityAsync(Client, hold)));
+
+        refused.StatusCode.Should().NotBe(HttpStatusCode.OK);
+        (await StoredStateAsync(id, hold)).Should().Be(("Active", id), "the outsider was refused before any expiry write");
+    }
+
+    [Fact]
+    public async Task OneMandateWhoseExpiryFailsDoesNotStopTheSweepOrBreakItsRead()
+    {
+        var hold = await OpenHoldAsync();
+        var id = (await AcceptUnexecutableAsync([hold], TimeSpan.FromSeconds(3)))[0];
+        var broken = await StoreUnexpirableMandateAsync(id);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            var read = await Client.GetAsync($"api/hold-release-mandates/{broken}");
+            read.StatusCode.Should().Be(HttpStatusCode.OK, "a failed lazy expiry returns the row as read");
+            await RunReleaseWorkerAsync();
+            (await StoredStateAsync(broken, hold)).Status.Should().Be("Active");
+            (await StoredStateAsync(id, hold)).Should().Be(("Expired", null), "the sweep moves on past the failing row");
+        }
+        finally { await Remove(broken); }
+    }
+
+    [Fact]
+    public async Task ListingWritesAtMostTenLazyExpiriesPerPage()
+    {
+        var holds = new List<string>();
+        for (var index = 0; index < 12; index++) holds.Add(await OpenHoldAsync());
+        var ids = await AcceptUnexecutableAsync(holds, TimeSpan.FromSeconds(3));
+        await Task.Delay(TimeSpan.FromSeconds(4));
+
+        (await Client.GetAsync("api/hold-release-mandates?limit=50")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var expired = 0;
+        for (var index = 0; index < ids.Count; index++) if ((await StoredStateAsync(ids[index], holds[index])).Status == "Expired") expired++;
+        expired.Should().BeInRange(1, 10);
+    }
+
     [Fact]
     public async Task MandateListFiltersByHoldWithinTheCallersOwnMandatesOnly()
     {
@@ -241,22 +316,56 @@ public sealed class HoldReleaseMandateOfferFlowTests : IntegrationTestBase, ICla
     }
 
     /// <summary>Accepts a mandate whose quote can never succeed before it expires, then waits it out; returns its id.</summary>
-    private async Task<string> LapseMandateAsync(string hold)
+    private async Task<string> LapseMandateAsync(string hold, Func<string, Task>? mark = null)
     {
-        var offer = OfferFrom(await ReadLiabilityAsync(Client, hold));
-        offer["terms"]!["expiresAt"] = DateTimeOffset.UtcNow.AddSeconds(3);
-        var disclosed = (await Body(await Client.PostAsJsonAsync("api/hold-release-mandates/offers", offer)))["result"]!;
-        _chain.Chain.QuoteFails = true;
-        try
-        {
-            var accepted = await Client.PostAsJsonAsync("api/hold-release-mandates/accept", new
-            { offerId = disclosed["id"]!.GetValue<string>(), requestHash = disclosed["requestHash"]!.GetValue<string>() });
-            accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
-            await Task.Delay(TimeSpan.FromSeconds(4));
-        }
-        finally { _chain.Chain.QuoteFails = false; }
-        return disclosed["id"]!.GetValue<string>();
+        var id = (await AcceptUnexecutableAsync([hold], TimeSpan.FromSeconds(3), mark))[0];
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        return id;
     }
+
+    /// <summary>Accepts one mandate per hold whose quote always fails, so none can execute; `mark` runs on each before it lapses.</summary>
+    private async Task<IReadOnlyList<string>> AcceptUnexecutableAsync(IReadOnlyList<string> holds, TimeSpan lifetime, Func<string, Task>? mark = null)
+    {
+        var ids = new List<string>();
+        foreach (var hold in holds)
+        {
+            var offer = OfferFrom(await ReadLiabilityAsync(Client, hold));
+            offer["terms"]!["expiresAt"] = DateTimeOffset.UtcNow.Add(lifetime);
+            var disclosed = (await Body(await Client.PostAsJsonAsync("api/hold-release-mandates/offers", offer)))["result"]!;
+            _chain.Chain.QuoteFails = true;
+            try
+            {
+                var accepted = await Client.PostAsJsonAsync("api/hold-release-mandates/accept", new
+                { offerId = disclosed["id"]!.GetValue<string>(), requestHash = disclosed["requestHash"]!.GetValue<string>() });
+                accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+            }
+            finally { _chain.Chain.QuoteFails = false; }
+            ids.Add(disclosed["id"]!.GetValue<string>());
+            if (mark is not null) await mark(ids[^1]);
+        }
+        return ids;
+    }
+
+    private async Task<(string Status, string? Pointer)> StoredStateAsync(string mandateId, string hold)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var row = await scope.ServiceProvider.GetRequiredService<IHoldReleaseMandateStore>().GetAsync(mandateId);
+        return (row!.Status, (await Stored(hold)).ActiveReleaseMandateId);
+    }
+
+    /// <summary>Stores an owner-scoped lapsed mandate whose hold id is empty, so expiring it fails the way a corrupt row would.</summary>
+    private async Task<string> StoreUnexpirableMandateAsync(string likeMandateId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var real = (await scope.ServiceProvider.GetRequiredService<IHoldReleaseMandateStore>().GetAsync(likeMandateId))!;
+        var broken = JsonSerializer.Deserialize<HoldReleaseMandate>(JsonSerializer.Serialize(real))!;
+        broken.Id = "broken" + Guid.NewGuid().ToString("N"); broken.HoldRecordId = ""; broken.ExpiresAt = DateTimeOffset.UtcNow.AddYears(-1);
+        broken.NotBefore = broken.ExpiresAt.AddDays(-1); broken.NextAttemptAt = null; broken.Status = "Active"; broken.OperationId = null;
+        await Execute(SurrealWriter.Create(broken));
+        return broken.Id;
+    }
+
+    private Task Remove(string mandateId) => Execute(SurrealWriter.DeleteOnly<HoldReleaseMandate>(mandateId).Where(row => row.Version >= 0).Build());
 
     private JsonObject OfferFrom(JsonNode read)
     {

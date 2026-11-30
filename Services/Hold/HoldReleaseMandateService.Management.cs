@@ -45,7 +45,11 @@ public sealed partial class HoldReleaseMandateService
             return AZOAResult<HoldReleaseMandatePage>.Failure("A valid owner scope and bounded page are required.");
         var rows = await mandates.ListOwnerAsync(actor, tenant, offset, limit, ct, holdRecordId);
         var settled = new List<HoldReleaseMandate>(rows.Count);
-        foreach (var row in rows) settled.Add(await SettleExpiryAsync(row, ct));
+        var expiryWrites = 0;
+        // at most MaxLazyExpiryWrites per page; the sweep expires the rest
+        foreach (var row in rows)
+            settled.Add(row.Status == "Active" && row.OperationId is null && row.ExpiresAt <= DateTimeOffset.UtcNow && expiryWrites++ < MaxLazyExpiryWrites
+                ? await SettleExpiryAsync(row, ct) : row);
         return AZOAResult<HoldReleaseMandatePage>.Success(new(settled.Select(View).ToArray(), rows.Count == limit ? offset + rows.Count : null));
     }
 
@@ -68,6 +72,8 @@ public sealed partial class HoldReleaseMandateService
         return row is null ? AZOAResult<HoldReleaseMandateView>.Failure("The original mandate, exact request version or owner authority changed.")
             : AZOAResult<HoldReleaseMandateView>.Success(View(row));
     }
+
+    private const int MaxLazyExpiryWrites = 10;
 
     private static HoldReleaseMandateView View(HoldReleaseMandate row)
         => new(row.Id, row.Version, row.Status, JsonSerializer.Deserialize<HoldReleaseMandateTerms>(row.TermsJson)!, row.OperationId, row.Detail);

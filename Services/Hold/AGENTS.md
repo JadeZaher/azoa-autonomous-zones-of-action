@@ -222,6 +222,14 @@ no way to extend `ExpiresAt`, so a replacement is a fresh offer. Revoke needs ow
 (`credential.OwnerAuthority && TenantId is null`); an API key with restricted scopes or a tenant credential cannot.
 `GET hold-release-mandates?holdRecordId=` narrows the caller's own list (index `hold_release_mandate_hold`).
 
+Expiry rules and caveats:
+- Only mandates with both `WorkflowSourceJson` and `ExchangeSourceJson` null expire: exchange absence settlement returns null when the hold pointer names a non-Active mandate, so expiring one would block cancellation. The filter is in the store's CAS and in `ListExpiredAsync`.
+- The CAS pre-filters on the app clock, but the transaction throws `HOLD_MANDATE_CHANGED` unless `expires_at <= time::now()` (database clock, as in `HoldReleaseMandateFence`).
+- Lazy expiry runs only after the owner/tenant check (offer, accept). Reads log and return the row as read on any expiry failure; List does at most 10 lazy expiry writes per page, the sweep does the rest. The sweep isolates each row in its own try/catch.
+- The hold version is not bumped on expiry, so an older pending offer by the owner on the same hold version becomes acceptable after expiry; it is owner-authored and bounded by quote expiry.
+- Revoke needs a direct owner credential with no tenant (`SurrealHoldReleaseMandateStore.Management.cs:53`) and does not free a hold whose release transfer is already claimed; recovery is command reconciliation. A partner holding only a tenant-bound or scope-restricted key can offer and accept but never revoke.
+- `DefinitionHash` covers the free-text `purpose`, so a beneficiary or custodian can confirm a guessable purpose offline; never put sensitive low-entropy text in `purpose`.
+
 ## History
 
 The source-slice record for this design is in

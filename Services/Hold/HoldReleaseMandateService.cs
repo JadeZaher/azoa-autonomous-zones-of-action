@@ -15,7 +15,7 @@ namespace AZOA.WebAPI.Services.Hold;
 /// <summary>Discloses and activates one exact delayed-release mandate under current actual owner authority.</summary>
 public sealed partial class HoldReleaseMandateService(IHoldReleaseMandateStore mandates, IHoldCommandStore holds,
     SigningAdmissionAuthorityFactory authorities, IBlockchainProviderFactory providers, IValueAccessService access,
-    HoldRailExecutor rail, IWalletStore wallets)
+    HoldRailExecutor rail, IWalletStore wallets, ILogger<HoldReleaseMandateService>? logger = null)
 {
     public async Task<AZOAResult<HoldReleaseMandateOfferView>> OfferAsync(HoldReleaseMandateOfferRequest request,
         SigningCredentialWitness credential, CancellationToken ct = default)
@@ -30,11 +30,12 @@ public sealed partial class HoldReleaseMandateService(IHoldReleaseMandateStore m
                 ? AZOAResult<HoldReleaseMandateOfferView>.Success(new(id, original.RequestHash,
                     JsonSerializer.Deserialize<HoldReleaseMandateRequest>(original.RequestJson)!))
                 : Refuse<HoldReleaseMandateOfferView>("This original mandate request has different immutable terms.", HoldMandateErrorCodes.ImmutableConflict);
-        await SettleHoldPointerAsync(request.Terms.HoldRecordId, ct);
         var hold = await holds.GetHoldAsync(request.Terms.HoldRecordId, ct);
         if (hold?.DefinitionJson is null || hold.OwnerUserId != credential.ActorUserId.ToString("N")
             || SurrealRecordGuid.ParseOptional(hold.TenantId) != credential.TenantId)
             return Refuse<HoldReleaseMandateOfferView>("The owned custody liability was not found.", AzoaErrorCodes.NotFound);
+        // lazy expiry only after the ownership check; see §mandate-expiry
+        if (await SettleHoldPointerAsync(hold, ct)) hold = await holds.GetHoldAsync(request.Terms.HoldRecordId, ct) ?? hold;
         if (ClassifyHold(hold, request.HoldVersion) is { } held)
             return Refuse<HoldReleaseMandateOfferView>(held.Message, held.Code);
         if (request.Terms.Asset != JsonSerializer.Deserialize<HoldDefinition>(hold.DefinitionJson)!.Asset
@@ -79,7 +80,10 @@ public sealed partial class HoldReleaseMandateService(IHoldReleaseMandateStore m
         var authority = await authorities.BindConsentAsync(credential, [AzoaScopes.TransferSign], ct);
         if (authority.IsError || authority.Result is null)
             return Refuse<HoldReleaseMandateView>(authority.Message, HoldMandateErrorCodes.AuthorityMissing);
-        if (await mandates.GetOfferAsync(acceptance.OfferId, ct) is { } pending) await SettleHoldPointerAsync(pending.HoldRecordId, ct);
+        if (await mandates.GetOfferAsync(acceptance.OfferId, ct) is { } pending
+            && pending.ActorUserId == credential.ActorUserId.ToString("N") && pending.TenantId == credential.TenantId?.ToString("N")
+            && await holds.GetHoldAsync(pending.HoldRecordId, ct) is { } pendingHold)
+            await SettleHoldPointerAsync(pendingHold, ct);
         var saved = await mandates.AdmitAsync(acceptance, authority.Result, ct);
         return saved is null ? await ExplainAdmissionRefusalAsync(acceptance, credential, ct)
             : AZOAResult<HoldReleaseMandateView>.Success(View(saved));
@@ -107,18 +111,27 @@ public sealed partial class HoldReleaseMandateService(IHoldReleaseMandateStore m
     }
 
     /// <summary>Applies a due expiry to the mandate a hold points at, so an expired mandate cannot block a fresh offer; see §mandate-expiry.</summary>
-    private async Task SettleHoldPointerAsync(string holdRecordId, CancellationToken ct)
+    private async Task<bool> SettleHoldPointerAsync(HoldLedger hold, CancellationToken ct)
     {
-        var hold = await holds.GetHoldAsync(holdRecordId, ct);
-        if (hold?.ActiveReleaseMandateId is { } pointer && await mandates.GetAsync(pointer, ct) is { } row) await SettleExpiryAsync(row, ct);
+        if (hold.ActiveReleaseMandateId is not { } pointer || await mandates.GetAsync(pointer, ct) is not { } row) return false;
+        return (await SettleExpiryAsync(row, ct)).Status == "Expired";
     }
 
     /// <summary>Returns the mandate as it stands once any due expiry is persisted (Expired is also what a read reports).</summary>
     internal async Task<HoldReleaseMandate> SettleExpiryAsync(HoldReleaseMandate row, CancellationToken ct)
     {
         if (row.Status != "Active" || row.OperationId is not null || row.ExpiresAt > DateTimeOffset.UtcNow) return row;
-        await mandates.ExpireAsync(row, DateTimeOffset.UtcNow, ct);
-        return await mandates.GetAsync(row.Id, ct) ?? row;
+        try
+        {
+            await mandates.ExpireAsync(row, DateTimeOffset.UtcNow, ct);
+            return await mandates.GetAsync(row.Id, ct) ?? row;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            logger?.LogError(exception, "Lazy expiry of release mandate {MandateId} failed; returning it as read.", row.Id);
+            return row;
+        }
     }
 
     /// <summary>Why the hold cannot take a mandate now; null when its state, pointers and version are as offered.</summary>

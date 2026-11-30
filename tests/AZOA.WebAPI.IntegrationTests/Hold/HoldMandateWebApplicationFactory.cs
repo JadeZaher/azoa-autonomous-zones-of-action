@@ -29,6 +29,9 @@ public sealed class HoldMandateWebApplicationFactory : AZOATestWebApplicationFac
             new Dictionary<string, string?> { ["RateLimiting:Financial:PermitLimit"] = "500" }));
         builder.ConfigureTestServices(services =>
         {
+            // tests drive the mandate sweep explicitly, so a background tick cannot race their expiry assertions
+            foreach (var worker in services.Where(descriptor => descriptor.ImplementationType == typeof(AZOA.WebAPI.Services.Hold.HoldReleaseMandateWorker)).ToList())
+                services.Remove(worker);
             services.RemoveAll<IValueAccessService>();
             services.AddSingleton<IValueAccessService, ReadyValueAccessService>();
             var provider = new Mock<IBlockchainProvider>(MockBehavior.Strict);
