@@ -321,6 +321,8 @@ new key is a new first attempt); the funding transfer = the creation time of its
 **Deploy step.** Deploy the code first (it changes no request bytes while the setting is unset), then set
 `Fiat:BrandStampingStartedAt` to an instant after the deploy finished. Until then new payout accounts still use the legacy
 shape, which Stripe refuses on this platform; so set it promptly. Never move it earlier once set.
+The value is set once, to an instant after the deploy that introduced stamping finished, and is never moved earlier afterwards;
+moving it earlier re-exposes replays that were in flight at that deploy. (No runtime check: a value earlier than process start is normal on every restart.)
 
 ## §brand-stamp — every create names its owner (`eb_brand`)
 

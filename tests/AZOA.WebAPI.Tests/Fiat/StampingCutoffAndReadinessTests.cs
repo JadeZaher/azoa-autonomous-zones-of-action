@@ -13,7 +13,7 @@ namespace AZOA.WebAPI.Tests.Fiat;
 
 /// <summary>
 /// The payout-account flow against FakeStripe through the real service and gateway: a create replays the bytes of its
-/// first attempt across the stamping cutoff, and a transfer needs the transfers capability.
+/// first attempt across the stamping cutoff, and funding needs transfers active and payouts enabled.
 /// </summary>
 public sealed class StampingCutoffAndReadinessTests
 {
@@ -48,9 +48,10 @@ public sealed class StampingCutoffAndReadinessTests
     }
 
     [Theory]
-    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
     [InlineData(false, true, false)]
-    public async Task A_transfer_needs_the_transfers_capability_whatever_payouts_enabled_says(
+    public async Task A_cash_out_needs_transfers_active_and_payouts_enabled_and_sends_no_transfer_otherwise(
         bool transfersActive, bool payoutsEnabled, bool ready)
     {
         var harness = new Harness { BrandStamping = true };
@@ -64,6 +65,9 @@ public sealed class StampingCutoffAndReadinessTests
 
         verdict.IsError.Should().Be(!ready);
         status.Result!.ReadyToReceive.Should().Be(ready);
+        // The cash-out is admitted (an account id comes back) only when ready; a refusal precedes any transfer.
+        (verdict.Result is not null && !verdict.IsError).Should().Be(ready);
+        harness.Stripe.CallsTo(HttpMethod.Post, "/v1/transfers").Should().BeEmpty();
     }
 
     private sealed class Harness

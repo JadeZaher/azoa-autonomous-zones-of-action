@@ -38,11 +38,11 @@ public sealed class PayoutAccountSetupFlowTests(HttpFlowWebApplicationFactory fa
         ready.ReadyToReceive.Should().BeTrue();
         ready.SetupUrl.Should().BeNull();
 
-        // A transfer needs the transfers capability; payouts_enabled alone does not make the account receivable.
+        // Funding needs both transfers active and payouts enabled; either alone is not receivable.
         var account = Flow.Stripe.Fake.AccountIds.Single();
         Flow.Stripe.Fake.SetAccountCapabilities(account, transfersActive: false, payoutsEnabled: true);
         (await ReadOkAsync<PayoutAccountStatus>(await client.GetAsync($"api/fiat/payouts/{member}/account"))).ReadyToReceive.Should().BeFalse();
         Flow.Stripe.Fake.SetAccountCapabilities(account, transfersActive: true, payoutsEnabled: false);
-        (await ReadOkAsync<PayoutAccountStatus>(await client.GetAsync($"api/fiat/payouts/{member}/account"))).ReadyToReceive.Should().BeTrue();
+        (await ReadOkAsync<PayoutAccountStatus>(await client.GetAsync($"api/fiat/payouts/{member}/account"))).ReadyToReceive.Should().BeFalse();
     }
 }

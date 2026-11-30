@@ -40,8 +40,11 @@ public sealed class StripeConnectedAccount
     /// <summary>Who controls the account (<c>controller.type</c>, e.g. <c>application</c>). Never a gate.</summary>
     public string? ControllerType { get; init; }
 
-    /// <summary>Whether the <c>transfers</c> capability is <c>active</c>: the gate for sending a transfer (bank payouts use <see cref="PayoutsEnabled"/>).</summary>
+    /// <summary>Whether the <c>transfers</c> capability is <c>active</c>: required, with <see cref="PayoutsEnabled"/>, to send a transfer (see <see cref="ReadyForFunding"/>).</summary>
     public bool TransfersActive { get; init; }
+
+    /// <summary>Whether money may be moved to this account: transfers active AND payouts enabled, so a funded balance can always leave by bank payout.</summary>
+    public bool ReadyForFunding => TransfersActive && PayoutsEnabled;
 }
 
 /// <summary>The one-time hosted onboarding link a person is sent to.</summary>

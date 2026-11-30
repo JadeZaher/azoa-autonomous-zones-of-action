@@ -271,8 +271,8 @@ public sealed class PayoutAccountService : IPayoutAccountService
             return AZOAResult<string>.FailureWithCode(
                 account.Message, account.Code ?? FiatPayoutErrors.PayoutBusyCode);
 
-        // A transfer needs the transfers capability; bank payouts are gated on payouts_enabled in BankPayoutProcessor.
-        if (!account.Result.TransfersActive)
+        // Funding needs transfers active AND payouts_enabled: a transfer into an account that cannot pay out parks the money in its balance.
+        if (!account.Result.ReadyForFunding)
         {
             // Logged with the provider's own reason; the person is told a sentence they can act
             // on. "capability_disabled_requirements.past_due" helps nobody outside this log line.
@@ -483,7 +483,7 @@ public sealed class PayoutAccountService : IPayoutAccountService
     private PayoutAccountStatus Describe(
         StripeConnectedAccount account, string? setupUrl, DateTimeOffset? expiresAt)
     {
-        var message = account.TransfersActive
+        var message = account.ReadyForFunding
             ? ReadyMessage
             : account.DetailsSubmitted
                 ? (account.OutstandingRequirementCount > 0 ? BlockedMessage : PendingMessage)
@@ -492,11 +492,11 @@ public sealed class PayoutAccountService : IPayoutAccountService
         return new PayoutAccountStatus(
             Available: true,
             AccountOpened: true,
-            ReadyToReceive: account.TransfersActive,
+            ReadyToReceive: account.ReadyForFunding,
             DetailsSubmitted: account.DetailsSubmitted,
             OutstandingRequirementCount: account.OutstandingRequirementCount,
-            SetupUrl: account.TransfersActive ? null : setupUrl,
-            SetupUrlExpiresAt: account.TransfersActive ? null : expiresAt,
+            SetupUrl: account.ReadyForFunding ? null : setupUrl,
+            SetupUrlExpiresAt: account.ReadyForFunding ? null : expiresAt,
             StatusMessage: message);
     }
 
