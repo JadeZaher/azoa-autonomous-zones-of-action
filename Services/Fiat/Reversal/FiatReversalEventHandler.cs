@@ -5,6 +5,7 @@ using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe.Ownership;
 using AZOA.WebAPI.Sagas;
 using AZOA.WebAPI.Services.Fiat.OnRamp;
 using SurrealForge.Client;
@@ -34,6 +35,12 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
     private readonly ISagaCoordinator _sagas;
     private readonly ILogger<FiatReversalEventHandler> _logger;
     private readonly TimeProvider _clock;
+    private readonly IStripeObjectOwnership? _goodsOwnership;
+
+    // Rides the existing "SurrealForge" meter registration (OpenTelemetryExtensions.AddMeter); alert on a sustained non-zero rate.
+    private static readonly System.Diagnostics.Metrics.Counter<long> OwnershipReadFailures =
+        new System.Diagnostics.Metrics.Meter(AZOA.WebAPI.Observability.OpenTelemetryExtensions.SurrealInstrumentationName)
+            .CreateCounter<long>("azoa.fiat.goods_ownership_read_failures", description: "Reversal deliveries retried because goods ownership could not be read");
 
     public FiatReversalEventHandler(
         FiatOptions fiat,
@@ -43,7 +50,8 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         IOnRampLotLookup lots,
         ISagaCoordinator sagas,
         ILogger<FiatReversalEventHandler> logger,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        IStripeObjectOwnership? goodsOwnership = null)
     {
         _fiat = fiat ?? throw new ArgumentNullException(nameof(fiat));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -53,6 +61,7 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         _sagas = sagas ?? throw new ArgumentNullException(nameof(sagas));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _clock = clock ?? TimeProvider.System;
+        _goodsOwnership = goodsOwnership;
     }
 
     /// <inheritdoc />
@@ -125,8 +134,15 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         var lot = await ResolveLotAsync(charge.ChargeId, charge.PaymentIntentId, ct);
         if (lot.IsError)
             return FiatEventOutcome.Failed;
-        if (lot.Result is null && StripeBrandStamp.Classify(charge.Brand) == StripeObjectBrand.Foreign)
-            return IgnoreForeign(context, charge.Brand);
+        if (lot.Result is null)
+        {
+            // Goods-owned (commerce row) composes BEFORE the foreign-stamp check; see Services/Fiat/AGENTS.md section shared-account-ownership.
+            var goods = await IgnoreIfGoodsOwnedAsync(context, isLive, charge.PaymentIntentId, ct);
+            if (goods is not null)
+                return goods.Value;
+            if (StripeBrandStamp.Classify(charge.Brand) == StripeObjectBrand.Foreign)
+                return IgnoreForeign(context, charge.Brand);
+        }
 
         return await UpsertAsync(
             context,
@@ -190,6 +206,10 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         // A dispute object carries no brand stamp of its own; the charge it is against does.
         if (lot.Result is null)
         {
+            var goods = await IgnoreIfGoodsOwnedAsync(context, isLive, context.PaymentIntentId, ct);
+            if (goods is not null)
+                return goods.Value;
+
             var charge = await _facts.GetChargeAsync(credentials, dispute.ChargeId, ct);
             if (charge.Code == StripeReversalFactSource.ResourceMissingCode)
                 return RetryMissingObject(context, dispute.ChargeId);
@@ -233,6 +253,36 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
             "Stripe holds no object {ObjectId} for a {EventType} delivery (resource_missing); the credentials may point at the wrong account or mode. The delivery stays retryable.",
             objectId ?? "unknown", context.EventType);
         return FiatEventOutcome.Failed;
+    }
+
+    /// <summary>
+    /// Commerce (the goods rail) holds a row that created this object: acknowledge it and write nothing. A failed ownership read is
+    /// retryable, never "not goods". Null means "not goods-owned, carry on". Only asked when this node has no row of its own.
+    /// </summary>
+    private async Task<FiatEventOutcome?> IgnoreIfGoodsOwnedAsync(
+        FiatEventContext context, bool isLive, string? paymentIntentId, CancellationToken ct)
+    {
+        if (_goodsOwnership is null)
+            return null;
+
+        var owned = await _goodsOwnership.IsGoodsOwnedAsync(
+            isLive ? RailEnvironmentNames.Live : RailEnvironmentNames.Test, context.ProviderAccountId, paymentIntentId, ct);
+        if (owned.IsError)
+        {
+            OwnershipReadFailures.Add(1);
+            _logger.LogWarning(
+                new EventId(4101, "GoodsOwnershipReadFailed"),
+                "Goods ownership of the object behind a {EventType} delivery could not be read; the delivery is retryable and nothing was recorded.",
+                context.EventType);
+            return FiatEventOutcome.Failed;
+        }
+
+        if (!owned.Result)
+            return null;
+
+        _logger.LogInformation(
+            "Ignored a {EventType} delivery for a Stripe object the goods rail owns; nothing was recorded.", context.EventType);
+        return FiatEventOutcome.Ignored;
     }
 
     /// <summary>Acknowledges an object another brand (or nobody) owns: no reversal row, only a countable log line.</summary>

@@ -64,9 +64,16 @@ decides ownership per event, in this order:
 
 Applies to `FiatReversalEventHandler` (refunds and disputes; a dispute is classified through its charge, which is what
 carries the stamp) and, unchanged, to `TenantPayoutTopUpReversalHandler`. Payout and transfer
-handlers already key on this node's own payout row and ignore anything without one. The check is deliberately local to the
-reversal handlers rather than an interface: the marketplace-commerce track plans `IStripeObjectOwnership` (is this a
-goods-owned object), a different question; when it lands it composes before this check.
+handlers already key on this node's own payout row and ignore anything without one.
+
+**Goods rail (`IStripeObjectOwnership`, `Providers/Stripe/Ownership/`).** A different question from the brand stamp: "does the
+commerce (goods) rail hold a row that created this object?". `FiatReversalEventHandler` takes it as an OPTIONAL last constructor
+parameter; with nothing registered (today) the check is skipped and the handler behaves as before. When registered it is
+consulted only when NO unit lot matches the charge (an own lot wins and the goods rail is never asked), and BEFORE the
+foreign-stamp check. Goods-owned means `Ignored`, no `fiat_reversal` row. A failed read is `Failed` (retried, never "foreign" or
+"goods"), counted by `azoa.fiat.goods_ownership_read_failures` and logged as event `GoodsOwnershipReadFailed`. The lookup is by
+`(environment, account, PaymentIntent)` against commerce's payment and claim rows; a platform event passes no account and commerce
+resolves it from its broker bindings. Preconditions for registering it in production: `Providers/Stripe/Ownership/AGENTS.md` section registration-gate.
 
 **The inbox.** `fiat_event` rows hold ids and a payload digest, never the body, so a foreign event leaves one `Ignored` row
 with ids (no money, no payload). It is kept because the row is what answers Stripe's redelivery without re-running handlers;
