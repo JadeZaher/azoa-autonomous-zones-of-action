@@ -7,7 +7,7 @@ tags: [fiat, stripe, hosted-session, creation-fence, D1, request-void, stripe-se
 # Providers/Fiat
 
 Stripe checkout (`FiatRailProvider`, `StripeGateway`) and Stripe Connect (`StripeConnectGateway`)
-adapters. Domain rules for money in/out live in `Services/Fiat/**/AGENTS.md`; this file covers the
+adapters. The gateway files now live in `Providers/Stripe/` (see its `AGENTS.md`); this file keeps their invariants. Domain rules for money in/out live in `Services/Fiat/**/AGENTS.md`; this file covers the
 adapter-level invariants.
 
 ## §creation-fence — one Stripe object per hosted claim (D1, round 4)
