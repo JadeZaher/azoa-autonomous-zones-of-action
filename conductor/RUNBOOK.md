@@ -530,3 +530,39 @@ orchestrator commits and merges.
    lane), separate contexts prompted to refute, then ≤3 fixers. Trigger: plan §7; never self-approve.
 4. **Sweep:** **inline**, because it's one sequential gate pass and failures batch; fixers by domain in
    worktrees.
+
+## 10. §commerce-keys — commerce Stripe keys on the Escherbridge account (marketplace-commerce 0a-i)
+
+Spec §8.1, §8.3; code `Services/Commerce/Credentials/AGENTS.md`. Commerce never uses the unit rail's `Fiat__*` key.
+
+**Slots** (Railway variables, per environment `test|live`): `Commerce__Stripe__{env}__RestrictedKey` (must start
+`rk_{env}_`; `sk_` refuses boot), `__RestrictedKeyNext` (rotation only), `__BrokerAccountId` (`acct_…`, required with a
+key; stand-in for the broker claim row until 0a-ii), `__AccountWebhookSecret`, `__ConnectWebhookSecret` and their
+`…Previous` (`whsec_…`). Empty = commerce off for that environment. A wrong-shaped value stops the API at boot; the
+message names the slot, never the value.
+
+**Create the key** (Dashboard, restricted): the §8.1 permission list; no `webhook_write`, no Billing; never tag it as an
+agent key. The connected-account create permission is unverified: prove it in test mode first.
+
+**Rotate the restricted key:** create the new key -> set it as `RestrictedKeyNext` -> deploy -> the daily health probe
+(or a restart) must report `nextMatches=true` -> move it to `RestrictedKey`, clear `RestrictedKeyNext` -> deploy -> revoke
+the old key in the Dashboard. If the old key is believed leaked, revoke first and treat waiting refunds as `leaked`
+(O35a: find-first before any resend, operator acknowledges the reconciled list).
+
+**Roll a webhook secret:** roll in the Dashboard (both signatures valid for up to 7 days) -> put the new secret in
+`…WebhookSecret` and the old one in `…WebhookSecretPrevious` -> deploy -> clear `…Previous` after the overlap.
+
+**Node goods circuit open** (log `Commerce node goods circuit OPEN`): Stripe rejected the commerce key (401/403) or
+webhook signatures failed in a burst. Commerce calls stop (refunds park in `awaiting_credentials`). Check the key in
+the Dashboard (revoked? idle-limited? restore access), fix the slot, deploy; the next passing health probe closes it.
+
+**Endpoint topology** (record here, operator task; not readable from the repo): the Escherbridge account should have
+three endpoints: the unit endpoint (all events), the commerce account endpoint and the commerce Connect endpoint
+(`connect=true`) at `/api/commerce/webhooks/stripe/{account|connect}`. List them in the Dashboard per environment and
+record ids and subscribed event types below when they are created.
+
+| Environment | Endpoint | Id | Events |
+|---|---|---|---|
+| test | unit | _to record_ | all |
+| test | commerce account | _to record_ | _to record_ |
+| test | commerce connect | _to record_ | _to record_ |
