@@ -11,6 +11,7 @@ const SOURCES = [
   },
   { label: 'AZOA code: the saved request key in the browser', href: `${REPO}/frontend/src/lib/persisted-request-key.ts` },
   { label: 'AZOA code: the payout top-up screen that uses it', href: `${REPO}/frontend/src/app/(dashboard)/payout-balance/page.tsx` },
+  { label: 'AZOA code: the top-up endpoint and its request key', href: `${REPO}/Services/Fiat/OffRamp/TenantPayoutBalanceController.cs` },
   { label: 'AZOA code: admitting a workflow run under a key', href: `${REPO}/Managers/ActionManager.cs#L1728-L1741` },
   { label: 'AZOA code: the run panel and its start key', href: `${REPO}/frontend/src/components/action-builder/run-panel.tsx` },
 ]
@@ -30,7 +31,7 @@ export default function NumberYourReceiptsPage() {
               Imagine a receipt book with a printed number on every stub. You write stub 0412 for a member’s annual dues, and a minute later you cannot remember whether you finished it. You do not write a fresh receipt. You look for 0412. If it is there, the dues are recorded and you stop. If it is not, you write it. The number turns “did I already do this?” into a question with an answer.
             </p>
             <p>
-              That is the whole idea behind retrying a payment without paying twice, and it is useful whether or not you ever touch AZOA. If you look after shared money for a co-op, a fund or a small shop, the question to put to any payment system is not “does it retry?” but “what tells it that the second attempt is the first one again?” This note uses the receipt book as a comparison, says where the comparison fails, and then describes, with sources, what AZOA does about it today.
+              This applies to any payment system, AZOA or not. If you look after shared money for a co-op, a fund or a small shop, the question to put to a system is not “does it retry?” but “what tells it that the second attempt is the first one again?”
             </p>
 
             <h2 className="az-arch-h2">What the numbered book gets right</h2>
@@ -43,38 +44,40 @@ export default function NumberYourReceiptsPage() {
 
             <h2 className="az-arch-h2">Where the comparison breaks</h2>
             <p>
-              A paper book cannot refuse a duplicate stub. Nothing stops you writing 0412 twice, or writing 0412 for 40 on Monday and 0412 for 60 on Friday. The book depends on your discipline and on someone reading it at month end. Software that uses a request key has to do the refusing itself: hand back the answer to the first request, or turn the second one down. The book also sits in your drawer, while the number in an app lives in a browser or on a server, and where it is kept decides what happens when you switch device.
+              A paper book cannot refuse a duplicate stub. Nothing stops you writing 0412 twice, or writing 0412 for 40 on Monday and 0412 for 60 on Friday. The book depends on your discipline and on someone reading it at month end. Software that uses a request key has to do the refusing itself: hand back the answer to the first request, or turn the second one down. Which details count as “the same request” is a design choice, and it differs from system to system. The book also sits in your drawer, while the number in an app lives in a browser or on a server, and where it is kept decides what happens when you switch device.
             </p>
 
-            <h2 className="az-arch-h2">Two honest ways to handle a repeat</h2>
+            <h2 className="az-arch-h2">Two valid ways to handle a repeat</h2>
             <p>
-              Stripe’s API reference says that, for its version 1 API, Stripe saves the status code and body of the first request made with a given idempotency key and returns that saved response to retries. It also says Stripe compares the incoming parameters with those of the original request and returns an error if they differ.
+              Stripe’s API reference says that, for its version 1 API, Stripe saves the status code and body of the first request made with a given idempotency key and returns that saved response to retries. It saves a result only once execution of the endpoint begins, so a request that fails validation can be retried. It also says Stripe compares the incoming parameters with those of the original request and returns an error if they differ. Its version 2 API behaves differently: retries do not repeat successful operations, and Stripe retries failed or partly failed work to completion where it can.
             </p>
             <p>
-              FedNow’s operating procedures take another route. Participants must use a unique message ID, and the service rejects a message that does not have one. A participant that is unsure of a message’s status after the payment timeout should first ask for its status. Only if the message is not found should it resend, with a new unique message ID.
+              FedNow’s operating procedures take another route. Participants must use a unique message ID, and the service rejects a message that does not have one. A participant that is unsure of a message’s status after the payment timeout should first ask for its status. If no message is found and the participant wants to resend, it should use a new unique message ID.
             </p>
             <p>
-              Neither rule is more correct. They are two answers to the same question: replay the first answer, or ask what happened before sending again. When you evaluate a system, find out which one it uses. Our <Link href="/workflows/settle-once">settle-once guide</Link> sets the two side by side.
+              Both are valid designs; they differ in what the sender must do next. When you evaluate a system, find out which one it uses. Our <Link href="/workflows/settle-once">settle-once guide</Link> sets the two side by side.
             </p>
 
             <h2 className="az-arch-h2">What AZOA does today</h2>
             <p>
-              Two places in AZOA’s code show the receipt book at work. Both have limits worth knowing.
+              The web app’s screen for topping up an organization’s payout balance saves the payment’s number in your browser before it sends anything. Press the button again for the same amount and the saved number is reused, so the second press resumes the first payment instead of starting another. If you type a different amount while an earlier attempt is still unresolved, the screen stops and asks whether to resume the old one or drop it. The number is forgotten when the answer is final or when you choose to discard it, and the screen warns that a payment page you already completed still counts.
             </p>
             <p>
-              <strong>In the browser.</strong> The web app’s screen for topping up an organization’s payout balance creates a random key for each request and saves it in the browser’s local storage before the request is sent. The saved entry is kept per screen and per signed-in user, together with the amount. Press the button again for the same amount and the saved key is reused. Enter a different amount while an earlier attempt is unresolved and the screen does not quietly replace the key. It shows the unresolved request and asks you to resume or discard it.
+              Two limits. The number lives in one browser, so a different browser, or cleared storage, has no stub to look up. And this screen depends on card payments, which are designed but not enabled on the hosted site. The hosted site runs simulated payloads, real-value routes are off, a bank route is designed rather than enabled, and self-registration is closed by configuration, so there is no account to open. Today this is something to read, not something to click through.
+            </p>
+
+            <h3>For developers</h3>
+            <p>
+              <strong>Top-up screen, browser side.</strong> The key is a random UUID saved in local storage under the screen and the signed-in user, with the amount. It is cleared on a final state (a checkout intent that is complete, failed or expired, or settlement reported as funds applied or payment failed), on a 400, 403, 404 or 422, on a “payments not configured” refusal, or when you discard it. A dropped connection, a 401, a 409, a 429 or a server error keeps it, because the request may have gone through.
             </p>
             <p>
-              The key is forgotten only when the answer is definite: the payment reached a final state (complete, failed or expired), or the refusal was a 400, 403, 404 or 422. A dropped connection, a 401, a 409, a 429 or a server error keeps the key, because the request may have gone through. The limit is one the paper book shares: the key lives in one browser, so a different browser, or cleared storage, has no stub to look up.
+              <strong>Top-up, server side.</strong> The endpoint takes a request key of 1 to 128 characters, and the same key resumes the same top-up. The key is combined with the tenant’s identity to form the admission key for the checkout. A finished or expired checkout answers with a typed 409.
             </p>
             <p>
-              <strong>On the server.</strong> Starting a workflow run needs a caller-supplied key, not empty and at most 200 characters. AZOA derives the run’s identity from the action, the user, the acting organization and that key. Send the same start request again and you get the run that was already admitted. Reuse the key for a different request and it is refused as conflicting with the request already admitted.
+              <strong>Workflow start, a separate path.</strong> Starting a workflow run needs a caller-supplied key, not empty and at most 200 characters. AZOA derives the run’s identity from the action, the user, the acting organization and the key, so changing any of those starts a different run. Send the same start request again and you get the run that was already admitted. Reuse the key with a different economic acknowledgement or a different published version of the workflow and it is refused as conflicting. A different action, user or organization simply starts a different run. A workflow start carries no amount.
             </p>
             <p>
-              That is the whole scope of the promise: on one deployment, for a run admitted under one key. The steps inside a run have identities derived from the run, not keys you supply. And the key does not protect every other control in the app. Resuming a paused run from the run panel, for example, generates a fresh key on each click.
-            </p>
-            <p>
-              Plainly: this is a demonstration. The hosted site runs simulated payloads, real-value routes are off, card payments and a bank route are designed rather than enabled, and self-registration is closed by configuration, so there is no account to open. The payout top-up depends on card payments, so today that code is something to read rather than something to click through.
+              The scope of the protection is on one deployment, for a run admitted under one key. Steps inside a run have identities derived from the run, not keys you supply. And the key does not protect every other control in the app: resuming a paused run from the run panel, for example, generates a fresh key on each click. The top-up and workflow-start paths do not share a key store or a rule.
             </p>
 
             <h2 className="az-arch-h2">Questions to ask any system</h2>

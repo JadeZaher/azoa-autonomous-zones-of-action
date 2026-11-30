@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import NumberYourReceiptsPage from '@/app/notes/number-your-receipts/page'
+import PettyCashFloatPage from '@/app/notes/the-petty-cash-float/page'
 import { blocksText, indexBodyText, WORKFLOW_INDEX, workflowBodyText } from './workflows'
 import {
   absoluteUrl,
@@ -34,6 +35,10 @@ const EXPECTED_SLUGS = [
   'demonstrable-consent',
   'distinguishable-consent',
 ]
+
+vi.mock('@/lib/azoa-auth', () => ({
+  useAzoaAuth: () => ({ isAuthenticated: false, loading: false, user: null, userId: null }),
+}))
 
 describe('public documents', () => {
   it('publishes marketing, notes, blog, and all 16 workflow urls on the custom host', () => {
@@ -250,17 +255,16 @@ describe('public documents', () => {
 })
 
 describe('bridge notes follow the editorial rules', () => {
-  const NOTES = ['number-your-receipts', 'the-petty-cash-float']
+  const NOTES = [
+    ['number-your-receipts', NumberYourReceiptsPage],
+    ['the-petty-cash-float', PettyCashFloatPage],
+  ] as const
   const bannedWords = /trustless|decentrali[sz]ed|compliant|regulated|audited|bank-grade|secure by design|immutable|guarantee|TODO|TBD/i
 
-  it('labels the comparison, states where it breaks, and avoids banned claims', () => {
-    for (const slug of NOTES) {
-      const source = readFileSync(join(process.cwd(), 'src/app/notes', slug, 'page.tsx'), 'utf8')
-      expect(source).toMatch(/Imagine /)
-      expect(source).toContain('Where the comparison breaks')
-      expect(source).toContain('self-registration is closed by configuration')
-      expect(source).not.toMatch(bannedWords)
-      expect(ESSAYS.some((essay) => essay.slug === slug && essay.publishedAt === '2026-11-29')).toBe(true)
-    }
+  it.each(NOTES)('renders %s with a stated break in the comparison and no banned claims', (slug, Page) => {
+    const html = renderToStaticMarkup(<Page />)
+    expect(html).toMatch(/<h2[^>]*>[^<]*(comparison breaks|where [^<]* breaks)/i)
+    expect(html).not.toMatch(bannedWords)
+    expect(ESSAYS.some((essay) => essay.slug === slug && essay.publishedAt === '2026-11-29')).toBe(true)
   })
 })

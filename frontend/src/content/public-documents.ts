@@ -130,7 +130,7 @@ export const ESSAYS = [
   {
     slug: 'number-your-receipts',
     title: 'Number your receipts: retrying a payment without paying twice',
-    seoTitle: 'Number your receipts',
+    seoTitle: 'Number your receipts: retry without paying twice',
     description:
       'A numbered receipt book shows how a request key lets a retry be recognised as the same payment, where the comparison breaks, and what AZOA does today.',
     publishedAt: '2026-11-29',
