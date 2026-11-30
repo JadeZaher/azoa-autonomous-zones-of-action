@@ -22,6 +22,7 @@ public sealed partial class CommerceCatalogItem : ISurrealRecord
     [Assert(CommerceAsserts.Money)] public long UnitMinor { get; set; }
     [Assert(CommerceAsserts.Usd)] [Default("\"USD\"")] public string Currency { get; set; } = "USD";
     public string? TaxCode { get; set; }
+    [Inside("goods", "security_like", "token", "share", "ico_like", "crowdfunding")] [Default("\"goods\"")] public string ItemClass { get; set; } = "goods";
     public string? WorkId { get; set; }
     [References(typeof(CommercePayee), Optional = true)] public string? AttributedPayeeId { get; set; }
     [Default("true")] public bool Active { get; set; } = true;

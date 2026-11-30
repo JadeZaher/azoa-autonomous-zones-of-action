@@ -19,9 +19,9 @@ public sealed class CommerceUniquenessTests(CommerceSurrealFixture db) : IClassF
     private static string AccountRow(string environment, string platform, string stripeAccount, string subject) =>
         $"{{ environment: '{environment}', platform_account_id: '{platform}', stripe_account_id: '{stripeAccount}', subject: '{subject}', created_at: time::now() }}";
 
-    private static string PayeeRow(string sub, string binding, string subject, string kind, string? account = null) =>
+    private static string PayeeRow(string sub, string binding, string subject, string kind) =>
         $"{{ sub_product_id: '{sub}', environment: 'test', binding_id: type::record('{Binding}', '{binding}'), subject: '{subject}', kind: '{kind}', " +
-        (account is null ? "" : $"connected_account_id: type::record('{Account}', '{account}'), ") + "created_at: time::now() }";
+        "created_at: time::now() }";
 
     [RealSurrealFact]
     public async Task One_active_binding_per_sub_product_and_environment_even_when_a_second_is_activated_later()
@@ -95,17 +95,6 @@ public sealed class CommerceUniquenessTests(CommerceSurrealFixture db) : IClassF
         (await db.CreateAsync(Payee, NewId(), PayeeRow(sub, binding, "subj_" + NewId(), "seller"))).Should().BeTrue();
 
         (await db.RowAsync(Payee, first)).Should().Be(before);
-    }
-
-    [RealSurrealFact]
-    public async Task One_payee_of_a_kind_per_connected_account_in_a_sub_product()
-    {
-        var (sub, account) = (NewId(), NewId());
-        (await db.CreateAsync(Payee, NewId(), PayeeRow(sub, NewId(), "subj_" + NewId(), "seller", account))).Should().BeTrue();
-
-        (await db.CreateAsync(Payee, NewId(), PayeeRow(sub, NewId(), "subj_" + NewId(), "seller", account))).Should().BeFalse();
-        (await db.CreateAsync(Payee, NewId(), PayeeRow(sub, NewId(), "subj_" + NewId(), "affiliate", account))).Should().BeTrue();
-        (await db.CreateAsync(Payee, NewId(), PayeeRow(NewId(), NewId(), "subj_" + NewId(), "seller", account))).Should().BeTrue();
     }
 
     [RealSurrealFact]

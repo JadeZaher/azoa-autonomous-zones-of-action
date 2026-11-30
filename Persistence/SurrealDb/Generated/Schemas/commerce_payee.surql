@@ -38,8 +38,3 @@ DEFINE INDEX IF NOT EXISTS commerce_payee_binding_subject_kind
     ON TABLE commerce_payee
     FIELDS binding_id, subject, kind
     UNIQUE;
-
-DEFINE INDEX IF NOT EXISTS commerce_payee_account_kind
-    ON TABLE commerce_payee
-    FIELDS sub_product_id, environment, kind, connected_account_id
-    UNIQUE;

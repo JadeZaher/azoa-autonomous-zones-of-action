@@ -10,7 +10,6 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
 [SurrealNote("A partner-created payee starts invited and is paid only after the seller accepts in their own session.")]
 [Slice("commerce")]
 [Index("commerce_payee_binding_subject_kind", Fields = new[] { "binding_id", "subject", "kind" }, Unique = true)]
-[Index("commerce_payee_account_kind", Fields = new[] { "sub_product_id", "environment", "kind", "connected_account_id" }, Unique = true)]
 public sealed partial class CommercePayee : ISurrealRecord
 {
     public const string SchemaNameConst = "commerce_payee";

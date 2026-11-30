@@ -14,7 +14,7 @@ Not expressible here, left to the credential resolver (s4): an own-keys binding 
 
 ## §payees — `commerce_payee`
 - UNIQUE `(binding_id, subject, kind)`: one payee per binding, person and role (decided key, §7.3b). A person may hold two kinds under one binding, never two `seller` payees.
-- UNIQUE `(sub_product_id, environment, kind, connected_account_id)` (§9 table). It does not contradict the first: a binding switch (§8.9) re-onboards the seller on a new connected account, so the two never collide. `connected_account_id` is optional (an invited payee has no account yet); NONE falls outside this index.
+- This is the only payee uniqueness rule (spec rev 5.1). The earlier `(sub_product_id, environment, kind, connected_account_id)` rule from the �9 table is not implemented; `connected_account_id` is optional (an invited payee has no account yet).
 - `status` defaults to `invited`; only the seller's own first-party acceptance moves it to `active` and sets `accepted_at`. Nothing defaults a payee to active; "nothing is paid to an invited payee" is service logic (s10/s9), not schema.
 - `commerce_connected_account` is UNIQUE `(environment, platform_account_id, stripe_account_id)` and `(environment, platform_account_id, subject)`.
 

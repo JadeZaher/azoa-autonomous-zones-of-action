@@ -8,6 +8,7 @@
 -- ── Enums ─────────────────────────────────────────────────
 
 DEFINE PARAM IF NOT EXISTS $commerce_catalog_item_environment VALUE ["test", "live"];
+DEFINE PARAM IF NOT EXISTS $commerce_catalog_item_item_class VALUE ["goods", "security_like", "token", "share", "ico_like", "crowdfunding"];
 
 DEFINE TABLE IF NOT EXISTS commerce_catalog_item SCHEMAFULL;
 
@@ -25,6 +26,9 @@ DEFINE FIELD IF NOT EXISTS currency ON TABLE commerce_catalog_item TYPE string
     ASSERT $value = "USD"
     DEFAULT "USD";
 DEFINE FIELD IF NOT EXISTS tax_code ON TABLE commerce_catalog_item TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS item_class ON TABLE commerce_catalog_item TYPE string
+    ASSERT $value INSIDE $commerce_catalog_item_item_class
+    DEFAULT "goods";
 DEFINE FIELD IF NOT EXISTS work_id ON TABLE commerce_catalog_item TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS attributed_payee_id ON TABLE commerce_catalog_item TYPE option<record<commerce_payee>>;
 DEFINE FIELD IF NOT EXISTS active ON TABLE commerce_catalog_item TYPE bool
