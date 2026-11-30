@@ -334,8 +334,8 @@
           "Services/Commerce/Treasury/PerAccount/",
           "tests/AZOA.WebAPI.Tests/Commerce/OwnKeys/"
         ],
-        "confidence": "planned",
-        "note": "Services/Commerce/Credentials/ (resolver seam + binding row) is owned by P0a-i; 3b adds an implementation only"
+        "confidence": "none",
+        "note": "paths are hypotheses, not verified. Services/Commerce/Credentials/ (resolver seam + binding row) is owned by P0a-i; 3b adds an implementation only"
       }
     },
     "tripwires": [

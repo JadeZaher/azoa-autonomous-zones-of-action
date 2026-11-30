@@ -34,7 +34,7 @@ restricted keys for Phase 3b tests (not a blocker: the fake Stripe fixture cover
 | 1 | Multi-seller, shipping, tax (marketplace withholding), policy versions, rounding, descriptor + receipt per product | 7 |
 | 2 | Disputes, fees, debt reservation, negative sub-balance -> freeze, shared-payee loss attribution | 11 |
 | 3 | Batches at scale, `node_send_slot`, `IUnitRailPublishedLiability`, balance-transaction reconciliation, bounded `broker.withdraw`, refund advance, cross-product set-off with reversal | 14 |
-| 3b | **Own-keys mode (O27):** `CommerceSecretProtector` + KEK, two-key registration with account pin and global uniqueness, rotation, idle-key health check, tenant circuit breaker, tenant-created endpoints + routing, per-account send check and reconciliation, per-tenant payees, mode switch with drain, sentinel extension | 13 |
+| 3b | **Own-keys mode (O27):** `CommerceSecretProtector` + KEK, two-key registration with account pin and global uniqueness, rotation, idle-key health check, partner circuit breaker, tenant-created endpoints + routing, per-account send check and reconciliation, per-tenant payees, mode switch with drain, sentinel extension | 13 |
 | 4 | Affiliates | 6 |
 | 5 | Storefront API, partner hosts, SDK | 6 |
 | 6 | Glitxz single-bidder auctions | 16 |
@@ -54,7 +54,7 @@ Not included: the Stripe App fallback (follow-on `commerce-stripe-app-auth`, rou
 says no).
 
 **Why own-keys lands in Phase 3b.** It needs 0b (owner step-up to bind keys), Phase 2 (disputes, freezes,
-integrity reconciler; the tenant circuit reuses them) and Phase 3 (the send check and balance-transaction
+integrity reconciler; the partner circuit reuses them) and Phase 3 (the send check and balance-transaction
 reconciliation, which 3b generalises from one account to many). Placing it earlier would build the per-account
 treasury check before the single-account one exists. Phases 4-9 do not depend on it, so 3b can run in parallel
 with 4 and 5 once Phase 3 merges. The seam in 0a-i is what keeps it from being a retrofit: every money row
@@ -67,6 +67,10 @@ Tasks
 - [ ] Gateway extensions: Checkout and PI with `payment_method_types=[card]`, metadata, `transfer_group`,
   `statement_descriptor_suffix`, automatic tax; transfers with group/metadata; balance and balance
   transactions; events; refund status. Fake Stripe shared-account scenarios. (3)
+- [ ] **GC0 question, no engineering (0 days):** ask Stripe support and counsel whether a third party (AZOA)
+  may operate a partner's account, including Connect transfers, with partner-created restricted keys. A "no"
+  invalidates roughly 4-5 of Phase 3b's 13 days (registration and key custody move to the Stripe App path).
+  **Phase 3b does not start before the answer is recorded.**
 - [ ] Credential seam (O27): `ICommerceCredentialResolver`, `CommerceStripeContext`, `commerce_credential_binding`
   (mode `broker` implemented; `own_keys` refused as not yet available), `binding_id` on every money row,
   `stripe_account_id` in every Stripe-id key and in the inbox key; architecture test: no `Commerce:Stripe:*` read
@@ -86,7 +90,9 @@ Tasks
 - [ ] Batch of one via `ICommerceApproval` stub (JCS/SHA3-256); the one node formula with
   `Commerce:UnitLiabilityCeilingMinor` (unset = refuse); find-first. Full refund against available. (1)
 Flow tests: happy path with payee and sub-balance values at each step, every row carrying the binding id;
-a sub-product with no binding cannot open Checkout; crash after transfer create -> one
+a sub-product with no binding cannot open Checkout; a **fake second binding** (own-keys shape, second fake
+Stripe account, test-only resolver) resolves through the same seam, its calls carry the second account's key
+and pass the account-pin check, and a node command resolves the node account context; crash after transfer create -> one
 transfer; test event on live endpoint ignored; every goods event type on the **unit** endpoint changes no
 unit-rail row; a Dashboard refund on a **unit** charge still lands `Unmatched`; a Dashboard Checkout Session
 with a real unit intent id in `client_reference_id` is handled by the unit rail only; Dashboard charge
@@ -153,15 +159,19 @@ keys, pin, global unique `(environment, stripe_account_id)` across both modes, b
 operator, capability probe, Connect-platform attestation; key rotation (N+1 must match the pin); daily health
 check (idle-key limitation blocks sends); `commerce_webhook_endpoint` rows and the
 `/api/commerce/webhooks/stripe/t/{endpointId}` route (404/500 rules, per-endpoint secret, binding attribution,
-`rejected_cross_tenant`); tenant circuit breaker; `account_send_slot` and the per-account send check;
+`rejected_cross_tenant`); partner circuit breaker; `account_send_slot` and the per-account send check;
 per-account reconciliation with foreign transactions; payees as connected accounts of the tenant account
 (uniqueness widened); mode switch (drain precondition, CAS pair, pinned tail); offboarding of a binding.
 Flow tests: an own-keys tenant completes the Phase 0a slice on a second fake Stripe account with no change to
 order, refund or payout code; registering the Escherbridge account id as own-keys refuses; a second tenant
 registering the same account refuses; key N+1 for another account refuses; ciphertext copied to another
 binding fails to decrypt; an event on tenant A's endpoint naming tenant B's connected account is
-`rejected_cross_tenant`; idle-key limit blocks sends but not refunds; tenant withdraws money owed to payees ->
-tenant circuit opens, node circuit stays closed, broker tenants still send; switch refused while a payable is
+`rejected_cross_tenant`; idle-key limit blocks sends but not refunds; partner balance short of the goods sub-balance ->
+partner circuit opens, node circuit stays closed, broker partners still send; with foreign revenue present, a
+partner payout of money owed to payees is **not** caught by the balance check (documented limitation, spec
+§9.11) while a payout-schedule change back to automatic is; a Dashboard refund on an AZOA charge posts to the
+sub-balance; a tail refund after a switch resolves from the old binding via its parent row; the first 401 on a
+draining binding alerts; switch refused while a payable is
 open; after a switch, a refund on an old order goes to the old account; leak sentinel across sinks; isolation
 property test (200 seeds, one broker and one own-keys tenant).
 Review: `/security-review` (secrets: non-negotiable) + `/code-review high` + critic on the switch. Gate: PASS;
@@ -195,6 +205,10 @@ New lots on Escherbridge; legacy lots finish on the legacy path; artists re-onbo
 dashboard). Gate: a legacy lot completes untouched. Partition: P8.
 
 ## Phase 9 — Real money · ~6 days + drill
+Estimate kept at 6 after review: no partner is planned to launch in own-keys mode (first-party partners
+default to broker), so Phase 9 runs **one** reference own-keys drill on a test partner's live account. Each
+later own-keys partner's GC0/GC1'/GC5' and $1 drill (about 0.5 day each) is part of that partner's go-live,
+not this track's total.
 GC1-GC5 (and, per own-keys tenant, GC0, GC1', GC5' with a $1 drill on that tenant's account); live drill ($1 per product with its suffix -> refund; $1 payout; one Glitxz hold released); RUNBOOK
 and `docs/FIAT-RAIL.md` (shared account, four endpoints, ownership interface). Review: security +
 `/codex:rescue`. Gate: owner flips live switches personally. Partition: P9.
@@ -207,7 +221,7 @@ changes the design and cannot be decided from the files:
 
 | # | Question | Recommended default | Cost of reversing |
 |---|---|---|---|
-| Q1 | May a **separate legal entity** (an outside venture) use **broker mode**, with Escherbridge as its MoR? O27 says "everything" may use the Escherbridge account; O23 and spec §17 assume broker tenants are Escherbridge's own divisions | **No for now:** broker mode only for Escherbridge divisions; outside ventures use own-keys. Enforced by a node switch `broker.allow_external_entities = false`; turning it on needs counsel's broker review extended to that entity | Low before any outside venture is live on the broker (flip the switch after counsel). High after: a venture already on the broker must drain and re-onboard its payees to move (spec §8.9) |
+| Q1 | May a **separate legal entity** (an outside venture) use **broker mode**, with Escherbridge as its MoR? O27 says "everything" should be able to use the Escherbridge account, which reads as yes; O23 and spec §17 assume broker partners are Escherbridge's own divisions. **Yes:** Escherbridge is MoR for another company's sales; it carries that company's chargebacks, the sales aggregate into Escherbridge's tax nexus, its 1099 duties cover that company's sellers, and the payment-facilitator flag sharpens (flags, not legal advice). **No:** outside ventures use own-keys only and stay their own MoR | **Until the owner answers, the spec does "no"**, behind node switch `broker.allow_external_entities = false`. Recommended answer: no until counsel reviews the first such entity, then yes per entity | Low before any outside venture is live on the broker (flip the switch after counsel). High after: a venture already on the broker must drain and re-onboard its payees to move (spec §8.9) |
 | Q2 | How is Escherbridge paid by an **own-keys** tenant? In broker mode the platform fee is an allocation on Escherbridge's own balance; on a tenant account that money is the tenant's, and SC&T on a separate account gives Escherbridge no application fee | **Invoice outside the ledger** (monthly, from AZOA's statement of the tenant's volume); the tenant policy's platform party is the tenant itself | Medium: an in-Stripe fee later would make the tenant account a connected account of Escherbridge, a different design rather than a parameter |
 | Q3 | Must an own-keys tenant's account be a **Connect platform**, or may a single-merchant tenant (no third-party sellers) use own-keys with no payees? | **Allow both:** multi-seller own-keys requires Connect platform attestation; single-merchant own-keys has payees disabled and no transfers | Low: a capability flag on the binding; adding the Connect requirement later only refuses new payees |
 
@@ -227,5 +241,5 @@ changes the design and cannot be decided from the files:
 |---|---|---|
 | spec rev 2 | critic, security, Stripe fact-check | REVISE -> addressed (PR #18) |
 | spec rev 3 | adversarial review (`.omc/research/sweep-rev3.md`) | REVISE -> addressed in PR #22; not-adopted list in spec §19 |
-| spec rev 4 | not yet reviewed (O27 credential modes) | — |
+| spec rev 4 | independent review (O27-O30) | MERGE AFTER FIXES -> 14 findings addressed in the review-fix commit (own-keys-only account uniqueness, tail rows inherit binding, keys outlive the tail, tail debt as switch cost, own-keys check limits, node account context, contradictions fixed, Q1 as owner question, GC0 moved to 0a, second-binding test, Connect-platform attestation, Phase 9 justified, terminology, 3b partition) |
 | 0a-i to 9 | — | not started |
