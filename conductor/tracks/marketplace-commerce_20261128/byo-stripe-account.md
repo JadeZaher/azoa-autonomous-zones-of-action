@@ -1,10 +1,18 @@
 ---
 type: design-note
 track_id: marketplace-commerce_20261128
-status: deferred
+status: superseded
+superseded_by: spec.md revision 4 (O27 / D58), §8.0 and §8.5-§8.9
 ---
 
 # Bring your own Stripe account (follow-on track starting point)
+
+**Superseded 2026-11-29 by [`spec.md`](spec.md) revision 4 (O27 / D58).** Own-keys mode is now in this track,
+not a follow-on; the design below was folded into spec §8.5 (key hierarchy), §8.6 (keys, registration,
+rotation, idle key, GC0), §8.7 (tenant webhook endpoints and routing), §8.8 (circuit breaker) and §8.9 (mode
+switching), and reconciled with revision 3. Where the two disagree, the spec wins; notably, the claim below
+that Stripe treats `webhook_write` as administrative is corrected in spec §8.6. Kept unchanged below as
+history.
 
 Deferred by D57 (2026-11-28): first-party products run on the Escherbridge broker account; **outside
 ventures deployed by OverseasGenAI bring their own Stripe account and stay their own merchant of record**.

@@ -4,8 +4,9 @@ track_id: marketplace-commerce_20261128
 title: "Marketplace commerce: card checkout, order splits, refunds, disputes and payouts for first-party products"
 status: pending
 supersedes_decision: D45
-decision: D56, D57
-revision: 3 (2026-11-28, Escherbridge broker account replaces tenant-owned accounts)
+decision: D56, D57, D58
+revision: 4 (2026-11-29, two credential modes: Escherbridge broker account or the tenant's own Stripe keys)
+supersedes_doc: byo-stripe-account.md
 ---
 
 # Track Specification: Marketplace commerce
@@ -14,14 +15,37 @@ revision: 3 (2026-11-28, Escherbridge broker account replaces tenant-owned accou
 
 AZOA takes card payments for goods for the node operator's first-party products, splits each order between
 sellers/artists, the product (the tenant) and affiliates, handles refunds and disputes, and pays out. First
-two tenants: **Aevani** (multi-seller goods store) and **Glitxz** (timed art auctions; print-on-demand).
+two tenants: **Aevani** (multi-seller goods store) and **Glitxz** (timed art auctions; print on demand is handled by Shopify, outside this track — O30).
 
 **Revision 3 (D57):** there is **one Stripe platform account, Escherbridge, LLC's**, owned by the node
 operator. It takes every card payment for Aevani and Glitxz and pays their sellers, artists and affiliates as
 connected accounts under it. Each product is a **tenant of the ledger**, not a Stripe account. This reverses
-O2 (tenant keeps its own Stripe account). Outside ventures deployed by OverseasGenAI bring their own Stripe
-account later; that mode is the follow-on track `commerce-byo-stripe-account` (§18), starting from
-[`byo-stripe-account.md`](byo-stripe-account.md).
+O2 (tenant keeps its own Stripe account) as the **default** for first-party products.
+
+**Revision 4 (O27, D58):** every tenant (sub-product) chooses, per environment, one of two **credential
+modes**, and both are in this track:
+- **broker mode** — AZOA acts on the tenant's behalf on the Escherbridge account; Escherbridge is merchant of
+  record; the tenant has a sub-balance on the node ledger. This is revision 3, unchanged, and stays the
+  default for first-party products (that half of D57 stands).
+- **own-keys mode** — the tenant registers its own Stripe restricted keys and webhook secrets; the tenant's
+  own Stripe account takes the payment and the tenant is its own merchant of record.
+
+The mode is recorded on the tenant's durable **credential binding** row (`commerce_credential_binding`), and
+every command resolves its credentials from that row through one seam (§8.0), never from ambient config. The
+own-keys design parked in [`byo-stripe-account.md`](byo-stripe-account.md) (now superseded) is folded back in
+as §8.5-§8.8, reconciled with revision 3. **§20 is the by-mode matrix**: per section, what differs by mode and
+what is identical. The follow-on track `commerce-byo-stripe-account` is withdrawn.
+
+**Vocabulary (O28).** Escherbridge is the organisation that owns this AZOA node and its Stripe platform
+account. An **AZOA partner** is an integrating platform (Aevani, Glitxz, others); in this spec a partner is a
+**sub-product** — the `CommerceSubProduct` holon and the `sub_product_id` on every money row. "Tenant" in
+earlier text, and in rev 4 sections written before O28, means the same thing; it is not a separate concept.
+Code names stay `SubProduct`; prose from O28 on says "partner". A partner's **sellers** are **payees**; each
+payee has one **connected account** per Stripe platform account it is paid on (§7.3, §7.3a). The identity
+tenant (`tenant_membership`, `sub_product_state.identity_tenant_id`) is a different thing and keeps its name.
+
+**Stripe facts.** Each Stripe behaviour this revision relies on is marked "verified 2026-11-29 (URL)" or
+"unverified". Revision 3's "checked 2026-11-28" marks stand as written and were not re-checked.
 
 Where a section says "unchanged from revision 2", the full text is `git show 7d9d4e35:conductor/tracks/marketplace-commerce_20261128/spec.md` (PR #18) and still binds.
 
@@ -38,7 +62,7 @@ unit rail, even though both rails now share one Stripe account (§8.4, §15).
 | O4 | Glitxz: soft-close auctions, holds, group bids, notary record, POD owner share (counsel first), Glitxz-only royalties, memberships | §12; group bids, notary, owner share, memberships -> follow-on tracks (§18) |
 | O5 | Sign-in via AZOA OIDC; one KYC/KYB/AML provider per node (Identomat) | §14 |
 | O6 | Return URLs only for registered partner hosts | §11 |
-| O7 | Tenants are provisioned dynamically; a tenant may be administered by another under a delegation grant | §7, §10. Under O20 self-serve tenants on the broker are first-party only |
+| O7 | Tenants are provisioned dynamically; a tenant may be administered by another under a delegation grant | §7, §10. Registration is an Escherbridge operator action in both modes; an own-keys tenant's `owner` binds its keys (§8.6) |
 | O8 | Unrecoverable seller debt: tenant absorbs after N days (default 180) and the seller is suspended | §9.5 |
 | O9 | Capture failure: group cover window (follow-on); single winners get a second-chance offer | §12.3 |
 | O10, O17, O18 | **Sellers own the dispute.** Lost for any reason: both Stripe fees (received, countered) become the seller(s)' debt by allocation share; won: tenant keeps the non-returnable received fee, Stripe returns the countered fee; fees sit on the tenant's loss account while open | §9.4 |
@@ -46,10 +70,10 @@ unit rail, even though both rails now share one Stripe account (§8.4, §15).
 | O12 | Affiliates KYC at first payout | §6, §14 |
 | O13 | POD owner share not computed before counsel | §12.5 |
 | O14 | Delegate refunds alone only up to a per-grant cap, cumulative | §10.4 |
-| ~~O15~~ | ~~Commerce KEK in a sealed Railway variable~~ — moot for v1: no per-tenant secrets exist. Carried to the BYO track | — |
+| O15 | Commerce KEK in a sealed Railway variable behind an `IKeyWrapper` seam — moot in revision 3, **revived by O27**: own-keys mode stores per-tenant secrets | §8.5 |
 | O16 | 96 h continuous-hold lots, ≤ 6 h total soft-close extension; longer lots opt-in via re-authorisation | §12.1, §12.4 |
 | **O19** | "i would like to use my escherbidge account as the main broker": **Escherbridge, LLC's Stripe account is the one platform account** for first-party products; Escherbridge is merchant of record for each | §1, §5, §8, D57 |
-| **O20** | First-party products (Aevani, Glitxz) run on the broker; **outside ventures bring their own Stripe account** and stay their own MoR — a later follow-on track, trigger: first outside venture ready to take payments | §18 |
+| **O20** | First-party products (Aevani, Glitxz) run on the broker; **outside ventures bring their own Stripe account** and stay their own MoR — ~~a later follow-on track~~; **since O27 this is own-keys mode, in this track**. Whether a separate legal entity may use broker mode is plan Q1 | §8.5, §20 |
 
 | **O21** | Escherbridge switches to **manual payouts**: nothing leaves the Stripe balance automatically; Escherbridge withdraws only its own share through an operator action bounded by the treasury check. Switching the live account's schedule is an owner action in the Stripe Dashboard and a launch gate (GC2); the test account is switched too so tests match | §9.11, §15 |
 | **O22** | **Net seller debt across products**: a seller's debt on one sub-product may be recovered from their earnings on another under the same broker, as a broker-level operation; off until every sub-product's seller agreement carries a set-off clause | §7.3, §9.12 |
@@ -58,6 +82,15 @@ unit rail, even though both rails now share one Stripe account (§8.4, §15).
 | **O24** | **Set-off undo:** when the earning that funded a set-off is later refunded or disputed, the set-off is **reversed** — the creditor product reimburses the funding product and the seller's original debt reopens; no product ever pays another's loss | §9.12 |
 | **O25** | **Escherbridge Dashboard:** only the owner, with two-factor, may create charges or refunds there; everything else goes through AZOA; Dashboard-created objects are quarantined and reconciled; restricting team access is an owner action and a launch gate | §8.4, §15 |
 | **O26** | **Refund while the product's own money is pending:** the refund goes out at once, advanced from Escherbridge's earmarked share, booked as that sub-product's debt until its funds clear, capped per sub-product (`funds.refund_advance_cap_minor`); above the cap the refund waits | §9.3, §9.11 |
+
+Decided 2026-11-29:
+
+| # | Decision | Where it lands |
+|---|---|---|
+| **O27** | "i want everything to be able to leverage the escherbridge account on their behalf or use stripe keys": every tenant chooses **broker mode** (AZOA acts on its behalf on the Escherbridge account; Escherbridge MoR; node sub-balance) or **own-keys mode** (the tenant's own restricted keys and webhook secrets; tenant MoR), per environment, recorded on its credential binding row. Both modes are in this track. **Supersedes the deferral in D57 / O20** (own account as a follow-on); the rest of D57 stands — first-party products default to broker mode. Recorded as **D58** | §1, §8.0, §8.5-§8.9, §20 |
+| **O28** | "escherbridge is the org owning the azoa node ... all the platforms that integrate are to be treated as azoa partners": **Escherbridge** is the organisation that owns this AZOA node and its Stripe platform account. Every integrating platform (Aevani, Glitxz, later others) is an **AZOA partner**. *Partner* is the owner-facing name for the existing **sub-product** (`CommerceSubProduct`, `sub_product_id`); no new concept | §1 vocabulary, §7.1 |
+| **O29** | "we are setting them up as sellers ... in the case of glitxz we are helping set up many artists as sellers as we onboard": a partner's own sellers (Glitxz's artists, Aevani's vendors) are **payees**, each with its own connected account, onboarded with the partner's and Escherbridge's help; the partner itself is a seller only when it is a separate legal entity (assumption, §7.3a) | §7.3a |
+| **O30** | "shopify will handle print on demand but certain products will be tied to certain work and certain artists or not it depends we can stitch that in later if needed": **print on demand leaves this track** (Shopify handles it); linking a product to a work and an artist is **deferred**. A nullable attribution seam exists now so it can be added without a migration | §9 (order line), §12.5, plan Phase 7 |
 
 Node operator: **Escherbridge** (delegation-track decision).
 
@@ -127,7 +160,8 @@ foreign objects on a shared account), not the fixture.
   re-opened as a new incarnation with a new token.
 - **I2 Find-first reconciliation** before any create on a stale claim; found objects are adopted.
 - **I3 One reader.** Every payee balance and every **tenant sub-balance** comes from
-  `ICommerceBalanceReader`, filtered by `(tenant_id, environment)`.
+  `ICommerceBalanceReader`, filtered by `(sub_product_id, environment, binding_id)` (rev 4 adds `binding_id`;
+  §8.9).
 - **I4 Explicit event types**; credits name the row they undo.
 - **I5 Reserved vs nettable debt** (§9.7).
 - **I6 Money switches off by default**; unset number = refuse.
@@ -144,12 +178,31 @@ foreign objects on a shared account), not the fixture.
 - **I14 Tenant scope on every read**; random ids; unknown and disabled ids both 404.
 - **I15 Tenant money isolation (new).** A transfer, refund or fee for tenant A is debited from A's
   sub-balance and **never** from another tenant's, even though Stripe holds one commingled balance. A send
-  that would take A's cleared sub-balance below A's reserve refuses.
+  that would take A's cleared sub-balance below A's reserve refuses. *Rev 4:* stated per Stripe account. On
+  the broker account it is the ledger rule above; on an own-keys account it holds by construction (one tenant
+  per account, §8.6) and the ledger rule still runs, so money never moves between two Stripe accounts.
 - **I16 Ownership from AZOA's own row (new).** The tenant (and the rail) of a Stripe object is the one on
-  the AZOA row that created it, found by Stripe id. Metadata (`azoa_rail`, `azoa_tenant`) and
-  `transfer_group` are routing hints only. An object with no AZOA row is **foreign** and quarantined.
+  the AZOA row that created it, found by `(stripe_account_id, Stripe id)`. Metadata (`azoa_rail`,
+  `azoa_tenant`) and `transfer_group` are routing hints only. An object with no AZOA row is **foreign** and
+  quarantined. *Rev 4:* the key widens from Stripe id to `(stripe_account_id, Stripe id)` because own-keys
+  accounts are distinct Stripe accounts; on an own-keys account the row must also name the binding that
+  account is pinned to.
+- **I17 Credentials from the binding row (new, rev 4).** Every Stripe call resolves its key through
+  `ICommerceCredentialResolver` — either `Resolve(bindingId)`, where `bindingId` comes from the command's
+  durable row (order, payment claim, refund, batch part, payee, lot, endpoint, cursor; tail rows inherit it from
+  their parent, §8.0), or `ResolveNode(environment)`, the **node account context** from the broker holon's
+  claim, for the listed node commands (§8.0). No code path reads a commerce Stripe key from
+  ambient configuration, a request, a cache keyed by anything but the binding, or a holon. A row records the
+  binding it was created under and keeps it for life (like the pinned policy version), so a mode change never
+  retargets an open object (§8.9).
 
 ## 5. Payment model
+
+*Rev 4:* this section describes **broker mode**. Own-keys mode uses the same charge shapes (SC&T, cards only,
+the same Checkout and PaymentIntent parameters, the same `transfer_group` and metadata) on the **tenant's**
+account, with the differences in §8.7 and §20: the tenant is MoR, its own account prefix forms the
+descriptor, its payees are its own connected accounts, and the tenant's account must itself be a Connect
+platform before it can have payees other than itself.
 
 **SC&T on the Escherbridge platform account.** Escherbridge is merchant of record for every first-party
 charge. Payees are connected accounts of Escherbridge created with **controller properties**
@@ -211,8 +264,10 @@ holon conventions". Each product under the broker (Aevani, Glitxz, later others)
 own sub-balance, policy, catalog, capabilities, launch gates and people, managed by **one** command service
 (`Services/Commerce/SubProducts/SubProductCommands`) over holons of registered types. "Tenant" elsewhere in
 this spec means "sub-product"; every commerce money row's `tenant_id` column is named **`sub_product_id`**
-and holds the sub-product holon id. Registration is an Escherbridge operator action; there is no self-serve
-onboarding on the broker (O20: outside ventures use their own account).
+and holds the sub-product holon id. Registration is an Escherbridge operator action in both credential modes;
+there is no self-serve onboarding. *Rev 4:* a sub-product in own-keys mode is still a `CommerceSubProduct`
+under the broker holon — the broker holon is the node's commerce root, not a statement that the money sits on
+the Escherbridge account. Which account holds the money is the credential binding (§8.0), a CAS row.
 
 **Conventions followed (verified at `fcfce4ec`).**
 - A holon is `Id, Name, ParentHolonId, UserId` (single owner)`, AssetType, Metadata, PeerHolonIds, IsPublic`
@@ -243,7 +298,8 @@ the table holds the money-critical state (the D39 split).
 |---|---|---|---|---|
 | Broker | holon | `CommerceBroker` | root | metadata `stripeAccountId` (not secret), `environment`; one per environment (claim row) |
 | Sub-product | holon | `CommerceSubProduct` | broker | metadata are **projections only** (`tenantId`, `slug`, `descriptorSuffix`, `capabilities`, `lifecycle`); the authority for each is a CAS row (G-G) |
-| Payee | holon + tables | `CommercePayee` holon (person/entity, `connectedAccountId`) — **belongs to the broker** (O22) | broker | per-sub-product enrolment, eligibility, holds, suspension and the lock are `commerce_payee`, `commerce_connected_account`, `payee_account_lock` rows; `PeerHolonIds` lists the sub-products it sells on (navigation only) |
+| Credential binding | table | `commerce_credential_binding` (§8.0) | — | CAS-governed authority for mode, account pin and secret revisions; never a holon (it decides where money goes) |
+| Payee | holon + tables | `CommercePayee` holon (person/entity, `connectedAccountId`) — **belongs to the broker** (O22) in broker mode; *rev 4:* in own-keys mode the payee holon hangs under the **sub-product**, because its connected account belongs to the tenant's account | broker (broker mode) / sub-product (own-keys) | per-sub-product enrolment, eligibility, holds, suspension and the lock are `commerce_payee`, `commerce_connected_account`, `payee_account_lock` rows; `PeerHolonIds` lists the sub-products it sells on (navigation only) |
 | Policy version | holon + table | `CommercePolicyVersion` (`version`, `hash`) + `commerce_policy` row (body, hash chain) | sub-product | the row is the authority |
 | Catalog item | holon | `CommerceCatalogItem` (`productRef`, `unitMinor`, `taxCode`, `payeeId`) | sub-product | price is frozen into order lines at order time, so last-writer-wins on the holon is safe |
 | Partner host | holon | `CommercePartnerHost` (`origin`) | sub-product | unique per sub-product via claim row |
@@ -324,6 +380,13 @@ an exposure cap** (outstanding refundable + disputable captured volume over the 
 sub-balance). On one commingled balance, these ceilings are what stop one product's spike from spending
 another product's money, so they are required, not advisory.
 
+*Rev 4, own-keys mode:* the same table and ceilings apply, but their purpose changes. A spike on an own-keys
+tenant cannot spend another tenant's money (separate Stripe balance), so the reserve floor and exposure cap
+there protect the tenant's own payees and AZOA's operational exposure (AZOA is the one sending transfers
+from the tenant's balance), not other tenants. The operator may set a lower floor for an own-keys tenant;
+`exposure_cap` and velocity limits stay required. The idle-key and revoked-key states feed the partner circuit
+breaker (§8.8).
+
 ### 7.3 Payees (shared connected accounts)
 
 - **One connected account per real person or entity** under Escherbridge, recorded once in
@@ -343,9 +406,41 @@ another product's money, so they are required, not advisory.
   inside the payout window, post `connect_reserve` / `connect_collection` to each, and hold the payee in every sub-product until
   resolved. Stripe's order with platform liability: debit the seller's bank (`debit_negative_balances`), then a
   `reserve_transaction` on Escherbridge's available balance, then after 180 days a `connect_collection_transfer`.
+- **Own-keys mode (rev 4).** Payees of an own-keys tenant are connected accounts of **the tenant's** Stripe
+  account, not of Escherbridge. A person who sells on a broker sub-product and on an own-keys tenant has two
+  connected accounts (one per platform account) and must complete Stripe onboarding on each; connected
+  accounts do not move between platforms. AZOA-side identity (Identomat KYB/KYC, AML) is per subject and is
+  reused, so `commerce_connected_account` uniqueness becomes `(environment, platform_account_id,
+  stripe_account_id)` and `(environment, platform_account_id, subject)`. Loss attribution is simpler: the
+  tenant's account is the only platform the payee has there, so a negative payee balance is the tenant's
+  (`controller.losses.payments = application` on the tenant's platform), never Escherbridge's. Cross-product
+  netting (O22) never crosses Stripe accounts (§9.12).
 - **Per-product views do not leak.** A sub-product sees its own enrolment and "held: identity" or "held:
   account" only. The cause of an account-level hold, holds caused by another sub-product, and the payee
   holon's `PeerHolonIds` (which sub-products the seller sells on) are operator-only.
+
+### 7.3a Seller model (O29)
+
+Two kinds of seller, one mechanism (`commerce_payee` + `commerce_connected_account`, §7.3):
+
+| Seller | Broker mode | Own-keys mode |
+|---|---|---|
+| **A partner's own sellers** (Glitxz artists, Aevani vendors; many per partner) | one `commerce_payee` per (partner, seller), kind `seller`; the connected account is under **Escherbridge's** platform and shared across partners (§7.3) | kind `seller`; the connected account is under the **partner's** platform account, separate from any account the same person has under Escherbridge |
+| **The partner itself** | **not a payee** when the partner is a division of Escherbridge (O23: Aevani, Glitxz). Its share is the `platform` allocation party and the rounding residual, which stay on its sub-balance — that money is already Escherbridge's, so a transfer to a connected account would move Escherbridge's money to itself. If Q1 ever allows a separate entity in broker mode, that partner gets a payee of kind `partner` with its own connected account, and its share is transferred | **not a payee**: the partner *is* the platform account, so its share stays in its own balance |
+
+**Assisted onboarding.** Escherbridge and the partner may create the seller's payee and connected account,
+prefill what the partner already knows, and send invitations in bulk (many artists for Glitxz), but the Account
+Link goes only to the seller (§7.3) and the seller completes Stripe's identity steps and Identomat KYB/KYC
+themselves. Partner staff with `owner` may add payees (§10); nobody but the seller can submit the seller's
+identity or bank details.
+
+**Assumption (stated, not an owner question).** O29 can be read as "every partner always has its own
+connected account in addition to its sellers' accounts". The reading above is the one consistent with
+revision 3, where the partner's share is the `platform` party on its sub-balance and partners are Escherbridge
+divisions (O23). Both readings use the same tables (`commerce_payee.kind` already distinguishes kinds), so
+they do not lead to different data models; the other reading only routes the `platform` party to a `partner`
+payee. Reversal cost: low — add the payee kind and change allocation for that partner's new orders; no
+migration.
 
 ### 7.4 Freezes
 
@@ -355,23 +450,101 @@ integrity reconciler fails for it; or the operator freezes it. A frozen tenant n
 tenant's funds. The node-level circuit (§9.11) opens when Stripe's balance cannot cover the sum of tenant
 sub-balances; it freezes **all** goods sends.
 
+*Rev 4:* the node circuit covers **broker-mode** tenants only (they share the Escherbridge balance). An
+own-keys tenant has its own **partner circuit** (§8.8), opened by its key, account or reconciliation failing;
+it never opens the node circuit and the node circuit never stops it, because neither can spend the other's
+balance. Both freeze kinds use the same frozen state of `sub_product_state`; the cause names which circuit.
+
 ### 7.5 Offboarding a tenant
 
 Switches off -> cancel holds and unsent batches -> drain in-flight instructions by find-first -> settle the
 sub-balance (refund window and dispute window run out; residual paid to the tenant's payees or retained per
 the operator's agreement) -> ledger retained read-only.
 
+*Rev 4, own-keys mode:* the same sequence, then: the residual stays in the tenant's own Stripe balance (it is
+the tenant's money; AZOA moves nothing out); the binding goes `retiring` -> `revoked` after the last refund
+and dispute window; ciphertext of both keys and every webhook secret is wiped; the tenant is told to delete its
+restricted keys and its two webhook endpoints in its Dashboard (AZOA has no `webhook_write`, §8.6, so it
+cannot delete them itself); the account pin is kept on the revoked row so the account cannot be bound to a
+different tenant without operator action.
+
 ## 8. Credentials and webhooks
 
-### 8.1 Credentials
+### 8.0 Credential resolution seam (rev 4)
+
+One seam, two modes. `ICommerceCredentialResolver` (in `Services/Commerce/Credentials/**`) is the only code
+that turns a binding into a Stripe key, webhook secret and expected account id. Every gateway call takes the
+resolved `CommerceStripeContext(bindingId, mode, stripeAccountId, environment, key)` from it; nothing else
+constructs one (architecture test: no reference to `Commerce:Stripe:*` configuration and no
+`StripeCredentials` construction under `Services/Commerce/**` outside the resolver).
+
+`commerce_credential_binding` (CAS row, hash-chained like policy rows, I13):
+
+| Field | Meaning |
+|---|---|
+| `binding_id` | random id; recorded on every commerce money row created under it (I17) |
+| `sub_product_id`, `environment` | one **active** binding per `(sub_product_id, environment)` (claim row `binding_active`) |
+| `mode` | `broker` or `own_keys` |
+| `stripe_account_id` | broker: the Escherbridge account id from the broker holon's claim; own-keys: pinned at registration (§8.6) |
+| `state` | `pending_verification` -> `active` -> `draining` -> `retiring` -> `revoked` (§8.9) |
+| `key_refs` | broker: names of node-config slots; own-keys: ids of `commerce_secret` rows (§8.5) |
+| `endpoint_ids` | own-keys only: the partner's two webhook endpoint rows (§8.7) |
+| `version`, `prev_hash`, `hash` | CAS and chain |
+
+Resolution rules, identical in both modes: the resolver takes `bindingId` from the command's durable row,
+never from ambient state; it refuses a binding in `revoked`; a `draining` or `retiring` binding refuses new
+orders, Checkout Sessions, lots and payees (§8.9) but resolves for **tail rows**. A tail row is any row created
+after cutover because of an earlier object — a refund, dispute, transfer reversal, debt or set-off-undo on an
+old order or charge. A tail row **inherits `binding_id` from its parent order or charge row** when it is
+created, never from the partner's active binding, and the resolver accepts a draining or retiring binding only
+when the row's parent carries that same binding. A tail row whose parent cannot be found is quarantined, not
+resolved. It checks the key prefix against `environment` on
+every resolve (`rk_test_` / `rk_live_`; `sk_` refused); every Stripe response's account is compared with
+`stripe_account_id`, failing closed; no client or key is cached across bindings. What differs by mode is only
+**where the secret lives** (node config vs encrypted row) and **which breaker trips** (node vs partner).
+
+**Node account context.** Some commands have no partner row to read a binding from. They resolve through
+`ICommerceCredentialResolver.ResolveNode(environment)`, which returns the broker account's context from the
+broker holon's claim row (`commerce_claim(kind=broker)`, account id) and the node-config key slots — never from
+any other ambient value. Commands that resolve this way, and only these:
+- the broker webhook endpoints' re-fetch before ownership is known (§8.4 step 3);
+- the node reconciler's `GET /v1/events` sweep on the broker account and per connected account (§8.4 step 6);
+- the 25-day stale-cursor find-first sweep on the broker account;
+- `broker.withdraw` (§9.11);
+- `Services/Treasury/StripeBalanceCheck` and the balance-transaction reconciliation (§9.11);
+- the broker key health probe and revoked-key breaker (§8.1);
+- operator replay of an event received on a broker endpoint (§8.4 step 7).
+Own-keys equivalents (endpoint re-fetch, per-binding events sweep, find-first sweep, per-account check,
+health probe, replay of a partner-endpoint event) resolve from the binding named by the endpoint row or the
+cursor row, which is durable. Once a broker command has found the AZOA row, every later call in it resolves
+from that row's binding.
+
+The thin slice (Phase 0a-i) ships the seam, the row and the broker implementation; the own-keys
+implementation plugs into the same interface in Phase 3b, so no call site changes.
+
+### 8.1 Credentials (broker mode)
 
 The Escherbridge account's keys stay in **node configuration** as today. Commerce uses a **separate
 restricted key on the same account** (`Commerce:Stripe:{environment}:RestrictedKey`), with Checkout,
 PaymentIntents, Refunds, Transfers, Transfer Reversals, Accounts/Account Links, Disputes write and Balance,
 Balance Transactions, Charges, Events, Payouts, Tax read; no `webhook_write`, no Billing. The unit rail keeps
 its own key. Two keys on one account keep the rails' blast radii and revocation separate and keep "commerce
-cannot resolve unit-rail `FiatOptions` keys" true. Never tag either key as an agent key. Idle-key limitation
-(180 days without transfers/payouts) is checked daily by a health probe.
+cannot resolve unit-rail `FiatOptions` keys" true. Never tag either key as an agent key (agent-tagged keys
+are "automatically subject to approval rules" covering payouts and refunds — verified 2026-11-29,
+https://docs.stripe.com/keys#agent-keys). Idle-key limitation is checked daily by a health probe: "An API key
+might have its access limited if it hasn't been used to create transfers, payouts, or update payout
+destinations for over 180 days. You can't use a limited access key to create payouts and transfers"; access is
+restored from the Dashboard (verified 2026-11-29, https://docs.stripe.com/keys#restore-api-key-access). Rev 4
+permission names: Checkout Sessions `checkout_session_write`, PaymentIntents `payment_intent_write`, refunds
+are under "Charges and Refunds" `charge_write`, `transfer_write` (create and reverse), `dispute_write`
+(evidence) plus `file_write` (evidence uploads), `account_link_write`, `balance_read`,
+`balance_transaction_source_read`, `event_read`, `payout_read`, `tax_calculations_and_transactions_write`
+(verified 2026-11-29 as Stripe Apps permission names, https://docs.stripe.com/stripe-apps/reference/permissions;
+that the Dashboard's restricted-key editor uses the same resource grouping is **unverified**). The
+permission to create connected accounts: the Apps list shows only `connected_account_read`; the Dashboard
+editor lets you "select the permission to allow for this key when accessing connected accounts" (verified
+2026-11-29, https://docs.stripe.com/keys/restricted-api-keys), but the exact permission that allows
+`POST /v1/accounts` with a restricted key is **unverified** — Phase 0a-i proves it in test mode.
 
 Restored for the **node** key and secrets (dropped with the per-tenant ones in the first rev 3 commit):
 - the key's environment prefix must match its slot (`rk_test_` in `Commerce:Stripe:test`, `rk_live_` in
@@ -383,9 +556,10 @@ Restored for the **node** key and secrets (dropped with the per-tenant ones in t
   webhook secrets roll in the Dashboard (two signatures for up to 7 days) and keep current + previous in
   config during the overlap.
 
-Removed for v1 (moved to the BYO track): per-tenant envelope encryption and KEK, rotation per tenant, two
+~~Removed for v1 (moved to the BYO track): per-tenant envelope encryption and KEK, rotation per tenant, two
 restricted keys per tenant, key-prefix-per-tenant checks, the global unique `(environment,
-stripe_account_id)` index, the per-tenant revoked-key circuit breaker.
+stripe_account_id)` index, the per-tenant revoked-key circuit breaker.~~ *Rev 4:* all of these return as
+own-keys mode, §8.5-§8.8. The broker binding keeps its keys in node config as above.
 
 ### 8.2 Redaction and sentinel
 
@@ -404,15 +578,15 @@ everything**. That is accepted: each rail ignores objects it did not create (I16
 controller untouched and the rails uncoupled — no shared front door, no router that knows both rails.
 
 Recommendation recorded for the operator (not a code change): narrow the unit endpoint's subscription to the
-event types the unit rail handles, to cut noise. 16-endpoint cap is not a concern (at most 4 of 16). Phase 0a-i lists the account's existing endpoints and records the topology in RUNBOOK.
+event types the unit rail handles, to cut noise. 16-endpoint cap is not a concern: three on the Escherbridge account (one unit, two commerce) of 16 (*rev 4 fix:* was "at most 4"; no fourth endpoint is specified). Phase 0a-i lists the account's existing endpoints and records the topology in RUNBOOK.
 
 ### 8.4 Routing on the commerce endpoint
 
 1. Verify with the commerce secret only. Wrong `livemode` (live endpoints also receive test events) ->
    `ignored_wrong_mode`, 2xx, no alarm.
-2. Inbox unique `(environment, stripe_event_id)`; duplicate = 2xx no-op.
+2. Inbox unique `(environment, stripe_account_id, stripe_event_id)` (rev 4, §8.7); duplicate = 2xx no-op.
 3. **Resolve ownership by re-fetch + own row (I16):** re-fetch the object with the commerce key; find the AZOA
-   row by Stripe id (payment by PI/charge, refund by refund id or charge, dispute by charge, transfer by
+   row by `(stripe_account_id, Stripe id)` (I16; payment by PI/charge, refund by refund id or charge, dispute by charge, transfer by
    transfer id, payee by connected account). The row gives tenant and environment.
 4. **No row -> foreign -> quarantine:** `quarantined_foreign` with object type, id and the metadata hints,
    2xx, counted per day. Sources: Dashboard-created charges, unit-rail objects (`azoa_intent_id` metadata,
@@ -445,37 +619,209 @@ Escherbridge Dashboard; all other access is read-only or removed. Dashboard-crea
 Dashboard refunds on AZOA charges resolve to their order and post to its sub-balance. Restricting team access
 is an owner action and gate GC1.
 
+### 8.5 Own-keys mode: key hierarchy (`CommerceSecretProtector`)
+
+From revision 2 §8.1 (parked in `byo-stripe-account.md`), unchanged except where noted. Not
+`WalletEncryptionKey`. Envelope encryption: each `commerce_secret` row gets a fresh 256-bit data key
+(AES-GCM); the data key is wrapped by a **commerce KEK** identified by `kek_id` + version on the row.
+Associated data = `sub_product_id|environment|binding_id|revision|purpose` (purposes `stripe-rk-onboarding`,
+`stripe-rk-money`, `whsec-account`, `whsec-connect`), so a ciphertext moved to another row, binding or purpose
+fails authentication. *Reconciled:* revision 2 bound to `tenant_id`; revision 3 renamed that column
+`sub_product_id` and rev 4 adds `binding_id`, so a re-registration under a new binding can never decrypt the
+old one's secrets.
+
+KEK custody (O15, revived): a dedicated, versioned KEK in a Railway sealed variable (`Commerce__Kek__v1`,
+`Commerce__Kek__Active=v1`), behind an `IKeyWrapper` seam so a cloud KMS can replace it by re-wrap only.
+Stated residual risk: it does not protect against full compromise of the API process or the Railway project.
+Trigger to move to a cloud KMS: the first own-keys partner past the `established` tier. Only the in-process
+resolver decrypts; no reveal route, no admin route. KEK rotation: add v2, re-wrap in a worker, retire v1.
+Broker mode stores no `commerce_secret` rows.
+
+### 8.6 Own-keys mode: restricted keys and registration
+
+**Two keys per own-keys binding** (the partner creates them in its Dashboard and pastes them; a self-created
+live restricted key cannot be revealed again — verified 2026-11-29, https://docs.stripe.com/keys#reveal-an-api-key):
+- **Onboarding key:** connected-account create/update and `account_link_write`; `connected_account_read`.
+  (Exact create permission: unverified, as §8.1.)
+- **Money key:** the broker commerce key's permission set from §8.1, minus connected-account write.
+- Neither key gets `webhook_write`. *Reconciled:* revision 2 said Stripe treats `webhook_write` as
+  administrative. That is **not** what the docs show: `webhook_write` is an ordinary resource permission
+  that "lets you create, update, and delete webhook endpoints" and "receive notification payloads for all
+  events ... even when the key lacks read access to the resource" (verified 2026-11-29,
+  https://docs.stripe.com/stripe-apps/reference/permissions). It is withheld as **our least-privilege
+  choice** (a leaked money key must not be able to add an endpoint that receives every event), not because
+  Stripe forbids it. Hence the partner creates the endpoints (§8.7).
+- No Billing write. Never tag either key as an agent key (§8.1).
+- Documented minimum if a partner refuses two keys: one key with the onboarding permissions removed after
+  payees are onboarded, recorded as a launch-gate exception.
+
+**Registration** (partner `owner` step-up; binding starts `pending_verification`): refuse `sk_`; prefix must
+match `environment`; call `GET /v1/account` with each key and require the same account id from both; **pin**
+`stripe_account_id`; **unique `(environment, stripe_account_id)` among non-revoked own-keys bindings**, and
+**refuse any own-keys binding whose account equals the broker holon's account** — so one partner account is
+bound to at most one partner, while every broker binding legitimately pins the same Escherbridge account
+(review fix: the earlier "across both modes" rule would have blocked a second broker partner); the operator compares the account's business profile with the partner's KYB-approved entity; a
+capability probe confirms `card_payments` and `transfers` on the partner account and, if the partner has payees
+other than itself, that the account can act as a Connect platform, with `losses.payments = application` on the
+partner's platform so negative payee balances are the partner's (how to detect platform enablement from the
+API: **unverified**; until proven, operator attestation recorded as gate evidence). Only then `active`.
+
+**Rotation:** register key revision N+1 -> verify -> **refuse unless its account equals the pin** -> N
+`retiring` -> after the window `revoked`, ciphertext wiped. In-flight claims are unaffected (objects belong to
+the account, not the key). Stripe's own Dashboard rotation keeps old and new working "for up to 7 days"
+(verified 2026-11-29, https://docs.stripe.com/keys#rolling-keys); AZOA's window must be shorter than whatever
+expiry the partner chose, so registration of N+1 asks for it.
+
+**Idle key:** the same 180-day limitation (§8.1, verified) applies to partner keys; the daily health check
+(`GET /v1/balance` plus a capability probe) opens the partner circuit (§8.8) on failure and tells the partner to
+restore access in its Dashboard. *Reconciled:* revision 2 said the check opens the circuit on the idle limit;
+since the limit blocks only transfers/payouts, the circuit opened for that cause blocks **sends** only, and
+checkout and refunds continue.
+
+**Leak sentinel:** the rev 3 sentinel (§8.2) is extended to an own-keys run: `rk_test_SENTINEL…` registered,
+a Surreal failure injected during registration and a Stripe 401, then every sink grepped; zero hits.
+
+**Third-party operation (GC0, restored as a per-partner gate for own-keys live).** Confirm with Stripe support
+and counsel that AZOA (a third party) may operate a partner's account, including Connect transfers, with
+partner-created restricted keys. Docs show restricted keys are the recommended way to give a third party access
+("Third-party sharing ... Safer: you hand out only the access the third party needs", verified 2026-11-29,
+https://docs.stripe.com/keys/restricted-api-keys); whether that extends to Connect money movement under the
+partner's agreement: **unverified**. Fallback if no: AZOA becomes a Stripe App installed by the partner using
+restricted-key authentication, which issues a permissioned key on install
+(https://docs.stripe.com/stripe-apps/api-authentication/rak, verified 2026-11-29 that this auth method
+exists); credentials, ledger and webhooks are unchanged. Not a blocker for test mode.
+
+### 8.7 Own-keys mode: webhook endpoints and routing
+
+The partner creates **two endpoints in its Dashboard** per environment — account scope and Connect scope (the
+same two-endpoint reason as §8.3) — at `POST /api/commerce/webhooks/stripe/t/{endpointId}` (`endpointId`
+random, constant-time lookup), and pastes each signing secret. The `t/` segment keeps partner endpoints apart
+from the broker's `{account|connect}` routes. 16-endpoint cap per account (rev 2; **unverified** in rev 4):
+the partner's other endpoints count, AZOA uses two. Secret rotation: Dashboard "roll" with two signatures for up
+to 7 days (rev 2 claim, **unverified** in rev 4); the endpoint row holds current + previous secret with
+expiry.
+
+Routing (differences from §8.4 in bold):
+1. Unknown or disabled `endpointId` -> 404. Known, secret unconfigured -> 500.
+2. **Verify with that endpoint's secret only.** Wrong `livemode` -> `ignored_wrong_mode`, 2xx.
+3. **Attribution:** the endpoint row names the binding, so the partner is known before the body is read; the
+   event's account (`event.account` for Connect, otherwise the endpoint's account) must equal the binding's
+   pin, and for Connect events `event.account` must be a payee connected account of the same binding; else
+   `rejected_cross_tenant`, 2xx, alert.
+4. Inbox unique `(environment, stripe_account_id, stripe_event_id)` in both modes — *reconciled:* event ids
+   are unique per Stripe account, not globally, and two bindings on one account (old and new after a
+   switch) must dedupe the same way, so the key is the account, not the binding. Rate limit partitioned by `endpointId`.
+5. Re-fetch with the binding's money key; then **I16 as in broker mode** — find the AZOA row by
+   `(stripe_account_id, Stripe id)`. No row -> `quarantined_foreign`. A partner's own non-AZOA use of its
+   account (its other products, Dashboard charges) is expected and counted, not alarmed, unless the hints say
+   `azoa_rail=goods`.
+6. Ordering, reconciler (`GET /v1/events` per binding cursor plus per connected account with
+   `Stripe-Account`; 25-day stale-cursor sweep) and operator replay as §8.4.
+7. **No unit-rail coexistence rule**: the unit rail never runs on a partner account, so
+   `IStripeObjectOwnership` is not consulted and `FiatReversalEventHandler` is untouched by own-keys traffic.
+
+Broker-mode attribution is by own row only (one account, two endpoints, §8.4). Own-keys attribution is by
+endpoint first, then own row; both end at the same row lookup.
+
+### 8.8 Own-keys mode: partner circuit breaker
+
+From revision 2 §7.4. `sub_product_state.circuit` (`closed|open|half_open`, reason, since) for own-keys
+bindings. Opens on: Stripe 401/403 with the money key; the partner account restricted (`account.updated`
+with requirements past due or charges disabled); the idle-key limitation (sends only, §8.6); a signature
+failure burst on either endpoint; the per-account reconciliation failing (§9.11). While open, workers skip
+the binding (no retry storm), webhooks are stored but not dispatched (2xx), and the partner `owner` and node
+operator are alerted. *Reconciled:* revision 2's `account.application.deauthorized` trigger applied to an
+OAuth / App connection; with pasted keys there is no application to deauthorise, so it applies only under
+the Stripe App fallback (§8.6). The payee-level equivalent (restricted payee fails its instruction, amount
+returns to payable, payee on hold) is identical in both modes.
+
+### 8.9 Mode choice and switching
+
+The mode is chosen per `(sub_product, environment)` at registration; test and live may differ (e.g. own-keys
+in test against a partner sandbox before its live keys exist). First-party products default to broker.
+
+**Switching is "no switch with open money; drain first", with a pinned tail.** A switch is a new binding,
+never an edit of the old one:
+1. The partner `owner` requests it (step-up); the operator countersigns. The new binding is registered and
+   verified (`pending_verification`) while the old one stays `active`.
+2. **Cutover precondition (drain), checked by CAS on the old binding:** no open order or Checkout Session, no
+   uncaptured auction hold, no open lot, no unsent or unapproved batch part, no `awaiting_funds` refund, no
+   outstanding `refund_advance`, **zero payable** for every payee (paid out, or moved to debt), and the partner
+   sub-balance on the old binding settled to its reserve. If any fails, the switch refuses with the list.
+3. At cutover the old binding goes `draining` (new orders refused on it) and the new one `active`, in one
+   CAS pair. New orders are created under the new binding.
+4. **The tail stays on the old account.** Refunds and disputes on old orders can only happen on the account
+   that took the charge, so they resolve through the old binding (I17), post to the old binding's
+   sub-balance, and any resulting seller debt is recovered only from that seller's earnings on the **same**
+   binding; it does not follow them to the new account. After the last charge's dispute window (120 days
+   from the last capture) and a zero sub-balance, the old binding goes `retiring` -> `revoked`.
+   - **Keys must outlive the tail (own-keys -> broker).** Refunds, dispute evidence and reversals on old
+     orders need the old money key until the binding is `revoked`. The partner agreement carries a term that
+     the partner keeps both keys and both endpoints valid until AZOA marks the binding `revoked`, and a launch
+     gate item (GC1') records the partner's acceptance. The first 401/403 on a `draining` or `retiring`
+     binding alerts the partner `owner` and the node operator at once. If the partner revokes anyway, AZOA can
+     no longer refund or submit evidence for old orders: those refunds stop at `refund.status = awaiting_credentials` (a waiting state like `awaiting_funds`: the
+     refund is recorded, nothing is sent, and it resumes if valid keys are registered again on that binding), open
+     disputes go unanswered and are likely lost, and the resulting loss and seller-debt bookings are the
+     partner's (it holds the money and the account). AZOA does not fund them from the broker account.
+   - **Tail seller debt is effectively unrecoverable in-ledger.** A draining binding takes no new orders, so a
+     seller's debt arising in the tail can only be set against that seller's remaining unpaid earnings on the
+     old binding, which the drain has already brought to zero. **Default: it is a cost of switching borne by
+     the partner** — it runs the normal write-off path (§9.5) on the old binding after N days and the partner
+     absorbs it. Not adopted: recovering it in the ledger from the seller's earnings on the new binding, which
+     would book a debt on one account against payouts made from another account (I15, I17).
+5. **Payees re-onboard** on the new platform account (connected accounts do not transfer between platforms,
+   §13). Their AZOA identity is reused; Stripe onboarding is repeated. A payee is not eligible on the new
+   binding until its new connected account passes §7.3.
+6. Money never moves between the two Stripe accounts. Any residual on the old broker sub-balance is paid to
+   its payees or retained per the operator agreement (§7.5); any residual on an old own-keys account is the
+   partner's.
+
+Why not a cheaper live switch: moving open payables would mean a transfer between two platform accounts,
+which SC&T does not do, and splitting one order across two bindings breaks I17. Draining is bounded by the
+hold period (14 days after delivery) plus fulfilment, which the partner can plan around.
+
 ## 9. Data model
 
-All money rows: `tenant_id`, `environment`, `*_minor` with `ASSERT >= 0` and upper bounds, `currency =
+All money rows (rev 4: column names follow §7.1, `sub_product_id`): `sub_product_id`, `environment`, `*_minor` with `ASSERT >= 0` and upper bounds, `currency =
 'USD'`, checked arithmetic.
 
 | Table | Key fields | Uniqueness / guarantee |
 |---|---|---|
-| `commerce_tenant` | tenant_id, capabilities, descriptor_suffix, active_policy_version, frozen, switches | unique tenant_id; unique descriptor_suffix |
-| `commerce_tenant_trust` | tenant_id, tier, ceilings, reserve_floor_minor, exposure_cap | unique tenant_id |
-| `commerce_tenant_role` | tenant_id, user_id, role (`support`) | `owner`/`finance_approver` live in `tenant_membership` |
-| `commerce_policy` | tenant_id, version, json, hash, prev_hash | unique (tenant_id, version) |
-| `commerce_catalog_item` | tenant_id, environment, product_ref, payee_id, unit_minor, tax_code | unique (tenant_id, environment, product_ref) |
-| `commerce_connected_account` | environment, stripe_account_id, subject (person/entity), identity_status, capability_status, payable_after, hold | unique (environment, stripe_account_id); unique (environment, subject) |
-| `commerce_payee` | tenant_id, environment, kind, connected_account_id, status | unique (tenant_id, environment, kind, connected_account_id) |
-| `commerce_order` / `_line` | as revision 2 (request_key + hash, pinned policy, buyer-only delivered) | as revision 2 |
+| `commerce_tenant` | sub_product_id, capabilities, descriptor_suffix, active_policy_version, frozen, switches | unique sub_product_id; unique descriptor_suffix |
+| `commerce_tenant_trust` | sub_product_id, tier, ceilings, reserve_floor_minor, exposure_cap | unique sub_product_id |
+| `commerce_tenant_role` | sub_product_id, user_id, role (`support`) | `owner`/`finance_approver` live in `tenant_membership` |
+| `commerce_policy` | sub_product_id, version, json, hash, prev_hash | unique (sub_product_id, version) |
+| `commerce_catalog_item` | sub_product_id, environment, product_ref, payee_id, unit_minor, tax_code | unique (sub_product_id, environment, product_ref) |
+| `commerce_connected_account` | environment, stripe_account_id, subject (person/entity), identity_status, capability_status, payable_after, hold | unique (environment, platform_account_id, stripe_account_id); unique (environment, platform_account_id, subject) (rev 4, §7.3; adds `platform_account_id`) |
+| `commerce_payee` | sub_product_id, environment, kind, connected_account_id, status | unique (sub_product_id, environment, kind, connected_account_id) |
+| `commerce_order` / `_line` | as revision 2 (request_key + hash, pinned policy, buyer-only delivered); *rev 4 (O30)*: `_line` gains nullable `work_id` and `attributed_payee_id`, frozen at order time from the catalog item, **stored but read by no allocation** | as revision 2 |
+| `commerce_catalog_item` attribution (rev 4, O30) | nullable `work_id`, `attributed_payee_id` on the catalog item / `CommerceCatalogItem` holon | unset for every item until the attribution follow-on |
 | `commerce_payment_claim`, `commerce_payment` | as revision 2 plus `balance_transaction_id`, `available_on`, `fee_minor` | unique (environment, stripe_payment_intent_id) |
 | `commerce_allocation` | party (`payee|platform|affiliate|tax|processor_fee|royalty`) | sum == captured |
 | `commerce_earning`, `commerce_ledger_event` | as revision 2 (earning- and payee-scope uniqueness, hash chain) | |
 | `affiliate_commission`, `affiliate_attribution` | as revision 2 | |
 | `commerce_refund`, `_allocation`, `commerce_dispute` | as revision 2 | |
 | `debt_reservation` | as revision 2 | |
-| `tenant_funds_event` | tenant_id, environment, source_type, kind (`charge_pending|charge_available|refund|dispute_withdrawn|dispute_reinstated|fee|transfer_out|reversal_in|reserve_hold|reserve_release|operator_adjust`), amount_minor (signed), stripe_ref, prev_hash, hash | unique (tenant_id, environment, kind, stripe_ref); hash chain per tenant |
-| `tenant_funds` | tenant_id, environment, version | the I10 last lock; sends and refunds CAS here |
+| `tenant_funds_event` | sub_product_id, environment, source_type, kind (full list: §9.11), amount_minor (signed), stripe_ref, prev_hash, hash | unique (sub_product_id, environment, kind, stripe_ref); hash chain per tenant |
+| `tenant_funds` | sub_product_id, environment, version | the I10 last lock; sends and refunds CAS here |
 | `payout_batch`, `payout_batch_part`, `payout_instruction` | as revision 2 (≤ 50 lines / 64 KiB per approved part) | |
-| `node_send_slot` | environment, holder, reserved_minor, version | one row per environment: serialises goods sends against the shared balance |
+| ~~`node_send_slot`~~ | — | replaced by `account_send_slot` below (rev 4) |
 | `stripe_foreign_object` | environment, object_type, stripe_id, hints, first_seen, count | quarantine (§8.4) |
 | `auction_lot`, `open_lot`, `auction_bid`, `auction_hold` | as revision 2 | |
-| `commerce_webhook_event` | environment, stripe_event_id, status | unique (environment, stripe_event_id) |
+| `commerce_webhook_event` | environment, stripe_account_id, binding_id, stripe_event_id, status | unique (environment, stripe_account_id, stripe_event_id) (rev 4: was (environment, stripe_event_id)) |
+| `commerce_credential_binding` (rev 4) | §8.0 | one active per (sub_product_id, environment); unique (environment, stripe_account_id) among non-revoked **own-keys** bindings; an own-keys binding may not pin the broker account; broker bindings all pin the broker account |
+| `commerce_secret` (rev 4, own-keys) | binding_id, purpose, revision, kek_id, kek_version, wrapped_dek, ciphertext, nonce, state | unique (binding_id, purpose, revision) |
+| `commerce_webhook_endpoint` (rev 4, own-keys) | endpoint_id, binding_id, scope (`account|connect`), secret refs (current, previous, expiry), enabled | unique endpoint_id; unique (binding_id, scope) |
+| `account_send_slot` (rev 4) | environment, stripe_account_id, holder, reserved_minor, version | generalises `node_send_slot`: one per Stripe account; the broker account's row is the node slot |
 
-Removed versus revision 2: `commerce_stripe_credential`, `commerce_webhook_endpoint`,
-`commerce_tenant_gate.GC0`, per-tenant `tenant_send_slot` (replaced by `tenant_funds` + `node_send_slot`).
+*Rev 4:* every money row in this table also carries `binding_id` (I17), and every key that included a Stripe
+object id now also includes `stripe_account_id` (I16).
+
+Removed versus revision 2: `commerce_stripe_credential` (rev 4: replaced by `commerce_credential_binding` +
+`commerce_secret`), ~~`commerce_webhook_endpoint`~~ (restored for own-keys), `commerce_tenant_gate.GC0`
+(rev 4: GC0 is a `sub_product_gate` row for own-keys live), per-tenant `tenant_send_slot` (replaced by
+`tenant_funds` + `account_send_slot`).
 
 ### 9.1-9.10 (unchanged from revision 2 except as noted)
 
@@ -493,17 +839,25 @@ Removed versus revision 2: `commerce_stripe_credential`, `commerce_webhook_endpo
   `insufficient_funds` after 45 days (`refund.failed`) ([Connect charges](https://docs.stripe.com/connect/charges));
   non-card refunds fail outright, another reason for cards only in v1. Stripe `pending` refunds (balance short)
   now mean the **whole account** is short — node circuit opens.
+  *Rev 4, own-keys:* the refund advance (O26) **does not exist** — Escherbridge's earmarked share is on a
+  different Stripe account and cannot fund it. A refund short of the tenant's available sub-balance waits
+  (`awaiting_funds`) until funds clear; above total it needs the tenant's `finance_approver`, not the node
+  operator, since the shortfall would hit the tenant's own account. Stripe `pending` refunds on an own-keys
+  account open that tenant's circuit only.
 - **9.4 Disputes** — sellers own the dispute: notified at once, evidence through the tenant by the policy
   deadline, earnings reversed while open; Escherbridge (as account holder) submits the evidence. Fees on the
   tenant's loss account while open; on **lost for any reason** both fees become the seller(s)' debt by share;
   on won the tenant keeps the received fee and Stripe returns the countered fee. Funds movements also post
-  `dispute_withdrawn` / `dispute_reinstated` / `fee` to the tenant's sub-balance.
+  `dispute_withdrawn` / `dispute_reinstated` / `fee` to the tenant's sub-balance. *Rev 4, own-keys:* the
+  allocation rules are identical (they are tenant policy), but the **tenant** is the account holder that
+  submits evidence (AZOA does it with the tenant's money key) and bears the loss Stripe debits; Escherbridge
+  carries no liability for an own-keys tenant's disputes or its payees' negative balances.
 - **9.5 Unrecoverable debt** — unchanged (tenant absorbs after 180 days; seller suspended in that tenant).
 - **9.6 Fulfilment** — unchanged.
 - **9.7 Debt reservation protocol** — unchanged; reversal proceeds post `reversal_in` to the tenant that
   made the transfer.
 - **9.8 Payout batches** — unchanged approval contract (JCS/SHA3-256, parts ≤ 50 lines / 64 KiB, each part
-  held until its own approval, send re-derives the digest). Send changes: (a) claim `node_send_slot`; (b)
+  held until its own approval, send re-derives the digest). Send changes: (a) claim the `account_send_slot` of the binding's account (rev 4; for the broker account this is the former `node_send_slot`); (b)
   CAS `tenant_funds`; (c) **tenant check**: tenant cleared sub-balance (card source, `available`) −
   part total ≥ tenant reserve; (d) **node check — the one formula used everywhere** (send, refund advance, `broker.withdraw`):
   `available.card − connect_reserved − amount ≥ node_reserve + Σ all goods sub-balances (the sender's at its
@@ -513,6 +867,12 @@ Removed versus revision 2: `commerce_stripe_credential`, `commerce_webhook_endpo
   `Commerce:UnitLiabilityCeilingMinor` is set** to a conservative operator-chosen ceiling, which stands in
   for the term; (e) per instruction as revision 2; post `transfer_out` in the same transaction as
   `transferred`.
+  *Rev 4:* step (a) claims the `account_send_slot` of the binding's account. Step (d) is evaluated **per
+  Stripe account**. On the broker account it is the formula above. On an own-keys account it is
+  `available.card − connect_reserved − amount ≥ tenant reserve + this tenant's goods sub-balance (post-send)`
+  — no unit-rail term (the unit rail never uses that account) and no Escherbridge earmarked share (none is
+  held there). The tenant's other, non-AZOA money on its own account is not AZOA's to protect and is not in
+  the formula; it shows up as foreign balance transactions (§9.11).
 - **9.9 Timers** and **9.10 integrity reconciler** — unchanged, plus §9.11.
 
 ### 9.11 Tenant sub-balances and node reconciliation (new)
@@ -522,8 +882,9 @@ environment, source_type)` from `tenant_funds_event`:
 Full kind list (amounts in minor units, signed; each names its Stripe balance transaction or AZOA row):
 - **In:** `charge_pending` at `paid` (gross), `charge_available` (pending -> available at `available_on`),
   `dispute_reinstated`, `dispute_fee_returned` (countered fee on a win), `reversal_in`, `refund_failed_return`
-  (a failed refund's money comes back), `setoff_credit`, `setoff_reversal_credit`, `refund_advance_repaid`
-  (to Escherbridge, out of this sub-product: see Out).
+  (a failed refund's money comes back), `setoff_credit`, `setoff_reversal_credit`. (*Rev 4 fix:*
+  `refund_advance_repaid` was also listed here with the note "out of this sub-product: see Out"; it moves money
+  from the sub-product back to Escherbridge's earmarked share, so it is an **Out** kind only.)
 - **Out:** `processor_fee` (from the balance transaction), `refund`, `refund_advance` (in as a liability:
   the refund leaves; the advance is debt), `dispute_withdrawn`, `dispute_fee`, `transfer_out`, `setoff_debit`,
   `setoff_reversal_debit`, `connect_reserve` (Stripe's `reserve_transaction` on the platform balance while a payee account is negative),
@@ -566,7 +927,47 @@ applies to a platform's **own** account is **unverified**, so the Dashboard is t
 that don't have a defined source_transaction"); the **test** account is switched too so tests match. Goods sends still refuse if
 the balance is ever short (defence if the schedule is changed back).
 
+**Own-keys mode (rev 4).** Who holds the funds: the tenant's Stripe account, so the money is the tenant's,
+not Escherbridge's, and there is no commingling with other tenants. The sub-balance ledger **still applies**
+(same `tenant_funds_event` kinds, same I3 reader, same "cleared" definition), keyed by `binding_id`, because
+AZOA still needs to know how much of that balance is owed to payees, reserved, or the tenant's own. What
+changes:
+- Kinds that cannot occur: `refund_advance`, `refund_advance_repaid` (§9.3), `setoff_*` (§9.12), and
+  Escherbridge's `tax_liability` (tax is the tenant's, posted to the tenant's own tax liability kind
+  `tax_liability_tenant`).
+- **Per-account reconciliation** replaces the node formula for that account. Every balance transaction on the
+  tenant account is mapped to an AZOA row of that binding or classified **foreign** (the tenant's own other
+  business). Foreign transactions are expected and **not** a mismatch. So the check is one-sided, not an
+  equality: AZOA requires `Stripe available.card − connect_reserved ≥ partner goods sub-balance + partner
+  reserve` before every send part, and daily that every AZOA-mapped transaction agrees with its ledger event.
+  A shortfall opens the **partner circuit**, never the node circuit.
+- **What this check cannot see, stated plainly.** In own-keys mode the sub-balance is **a claim AZOA asserts
+  about the partner's balance, not a guarantee**. `available.card` includes the partner's unrelated card
+  revenue, so a partner that pays out money owed to payees is masked as long as its other revenue covers the
+  difference; the check fires only when the whole balance is short. The partner can also refund AZOA charges
+  or change settings from its own Dashboard. What AZOA does: Dashboard refunds on AZOA charges resolve through
+  the charge's row (as §8.4) and post to the sub-balance; the daily health check **re-reads the payout
+  schedule** and opens the partner circuit for sends if it is no longer manual; the partner agreement makes
+  the partner liable to its payees for amounts the ledger shows as owed. Flow test: with foreign revenue on
+  the account, a payout of money owed to payees is **not** detected by the balance check (documented
+  limitation) but a payout-schedule change is, and a Dashboard refund on an AZOA charge posts to the
+  sub-balance.
+- Payouts on the tenant account are the tenant's setting. AZOA cannot impose O21 (manual payouts) on an
+  account it does not own; registration **records** the payout schedule and the binding refuses `active` in
+  live unless it is manual, because automatic payouts "can interfere with transfers that don't have a
+  defined source_transaction" (rev 3 citation, §9.11 above). This is a launch gate for the tenant, not a
+  Stripe-enforced rule.
+- Negative sub-balance: the tenant's own account goes negative, per its own Stripe settings; AZOA books it as
+  the tenant's own loss, not as debt to Escherbridge.
+- The node treasury check (`Services/Treasury/StripeBalanceCheck`) **excludes own-keys accounts**; its formula
+  and its circuit are about the Escherbridge account only.
+
 ### 9.12 Cross-product set-off (O22)
+
+*Rev 4:* set-off runs only **between broker-mode sub-products**. An own-keys tenant never participates, as
+creditor or debtor: set-off would move value between two Stripe accounts (the seller's two connected accounts
+sit on different platforms), and the ledger rule "only that seller's own earnings move" cannot be honoured
+without a cross-account transfer. A seller with debt on an own-keys tenant is recovered on that tenant only.
 
 A seller's nettable debt on sub-product A may be recovered from their payable on sub-product B under the same
 broker. It is a broker-level operation, run by the batch builder for B:
@@ -608,6 +1009,9 @@ Unchanged from revision 2 with the identity contract:
   configuration and trust changes (policy activation, switches and gates, payee add and payout-account
   change, partner hosts, grant and cap changes, capability enablement) need `owner`. The "Stripe credentials
   and webhook endpoints" row is removed for v1 (they are node config, changed by the node operator).
+  *Rev 4:* restored for own-keys bindings — registering, rotating or revoking keys, adding or rolling endpoint
+  secrets, and requesting a mode switch need the tenant's `owner` step-up; a switch also needs the operator's
+  countersign (§8.9). Broker-mode credentials stay node config.
 - **Node-operator actions** (new, outside tenant roles): tenant registration, trust tier, reserve floors,
   freezes, operator refund approval past a sub-balance, tenant-debt write-off, Escherbridge payout setting.
   Each needs a step-up by an Escherbridge operator principal; recorded in an operator audit chain.
@@ -633,7 +1037,23 @@ fingerprint flagging (detection, not prevention). Additions: each hold carries t
 and goods metadata; a captured hold posts `charge_pending` to Glitxz's sub-balance; held (uncaptured)
 amounts are not in any sub-balance.
 
-POD (artist + platform, O13) and Glitxz-only royalties as revision 2.
+~~POD (artist + platform, O13) and Glitxz-only royalties as revision 2.~~ *Rev 4 (O30):*
+
+### 12.5 Print on demand and attribution
+
+- **Print on demand is out of this track.** Shopify handles POD; this track does not design the Shopify
+  integration, take POD payments, or compute a POD split. Removed: revision 2 §12.5's "POD orders take the
+  goods path with an artist + platform split". O13 (no owner share) still holds wherever POD lives.
+- **Product-to-work-to-artist attribution is deferred.** Some products will be tied to a work and an artist,
+  some not. Trigger to revisit: **the first product whose revenue must be attributed to an artist** (follow-on
+  `commerce-work-attribution`).
+- **Seam that exists now, so attribution needs no migration:** nullable `work_id` and `attributed_payee_id`
+  on catalog items and order lines (§9), frozen into the line at order time like the price; the `royalty`
+  allocation party already exists in the enum. Nothing reads them today (architecture test: no allocation
+  code references them). The follow-on adds the allocation rule and a policy field; old lines with nulls stay
+  unattributed.
+- **Kept:** Glitxz-only resale royalties on auction lots. They do not depend on POD: a lot already references
+  its `CommerceWork` (§7.1), and the artist is that work's payee.
 
 ## 13. Migration
 
@@ -671,8 +1091,18 @@ Launch gates (per tenant unless noted; recorded by the node operator):
 - **GC5** regulatory sign-offs (§17) recorded, including the broker review and **written confirmation by the
   owner / counsel that Aevani and Glitxz are divisions of Escherbridge, LLC** (O23; not a blocker for test mode).
 
-The GC0 "third party operating a tenant's account" gate is removed for v1 (AZOA operates its own operator's
-account); it moves to the BYO track.
+~~The GC0 "third party operating a tenant's account" gate is removed for v1 (AZOA operates its own operator's
+account); it moves to the BYO track.~~ *Rev 4:* GC0 is restored **for own-keys bindings in live** (§8.6), per
+tenant. Own-keys live also needs, per tenant: GC1' — binding `active` (both keys verified, account pinned,
+business profile matched to KYB entity, Connect platform attested if it has payees), both tenant endpoints
+verified with a signed test event, payout schedule recorded as manual; GC2-GC4 as above against the tenant's
+account; GC5' — the tenant's own regulatory position (§17) recorded. The node gates GC1/GC2 (Escherbridge
+account) are not needed for a node whose only tenants are own-keys, but every current node has broker
+tenants, so they stay.
+
+*Rev 4, two rails:* the unit rail runs only on the Escherbridge account; own-keys accounts carry goods only, so
+§15's separation rules (keys, endpoints, `IStripeObjectOwnership`, treasury check) are about the broker account
+and do not extend to tenant accounts.
 
 ## 16. Tax
 
@@ -682,6 +1112,13 @@ auctions. **Registrations, nexus and marketplace-facilitator obligations are Esc
 first-party products combined** (nexus thresholds aggregate across products). Stripe does not adjust tax to
 the captured amount or reverse tax on disputes; those are Escherbridge's duties. Product tax codes per
 catalog item. Tax never enters a payee or tenant sub-balance; it is posted to an Escherbridge tax liability.
+
+*Rev 4, own-keys:* the same mechanics (`automatic_tax`, Tax Calculation API, marketplace withholding from
+transfers) run on the **tenant's** account against the **tenant's** Stripe Tax registrations; nexus,
+registration, filing and facilitator obligations are the tenant's, and the tenant's volume does not count
+toward Escherbridge's nexus. Tax is posted to the tenant's tax liability. Registration records whether Stripe
+Tax is active on the tenant account; if not, `automatic_tax` is off and the tenant attests it handles tax
+(gate evidence).
 
 ## 17. Regulatory flags (flags, not advice)
 
@@ -700,6 +1137,26 @@ catalog item. Tax never enters a payee or tenant sub-balance; it is posted to an
 - **Securities:** POD owner share and group ownership remain counsel-gated follow-ons.
 - **1099-K / 1099-NEC:** Escherbridge files for all connected accounts via Stripe Connect.
 
+Flags that change in **own-keys mode** (rev 4; flags, not advice):
+- **MoR and customer contract:** the tenant is merchant and seller of record; the buyer contracts with the
+  tenant, not Escherbridge. Escherbridge's broker/payment-facilitator-like flag does not apply to that tenant.
+- **Third-party operation:** AZOA (operated by Escherbridge) moves money on another business's Stripe account
+  with its keys — GC0 (§8.6). Counsel on whether this makes Escherbridge the tenant's agent or service
+  provider, and what the service agreement must say about liability for AZOA errors (a wrong transfer is now
+  paid from someone else's balance).
+- **Money transmission:** funds are received by the tenant and paid to the tenant's sellers on the tenant's
+  platform; any marketplace exemption analysis is the tenant's. Escherbridge holds no tenant funds.
+- **Commingling:** none across tenants; a tenant's AZOA money and its other business share its own balance.
+- **Tax and 1099:** the tenant's registrations and the tenant's 1099 filing for its connected accounts.
+- **Key custody:** AZOA holds encrypted credentials for another business's account — a security commitment
+  that belongs in the tenant agreement (KEK residual risk, §8.5).
+- **Broker mode for a separate legal entity** (plan Q1, an open owner question) would make Escherbridge MoR
+  for another company's sales: Escherbridge carries that company's chargeback liability, its sales count
+  toward Escherbridge's aggregated tax nexus, Escherbridge's 1099 duties extend to that company's sellers, and
+  the payment-facilitator-like flag sharpens because Escherbridge is no longer selling its own divisions'
+  goods. Until the owner answers, the spec refuses it (node switch `broker.allow_external_entities = false`).
+  Flags, not advice.
+
 ## 18. Out of scope and follow-on tracks
 
 Out of scope: custody, non-USD, ownership trading, tax computation, clawback invoices, embedded Checkout,
@@ -707,7 +1164,9 @@ buyer KYC, extended/incremental authorisation and overcapture.
 
 | Track | Contents | Trigger |
 |---|---|---|
-| `commerce-byo-stripe-account` | Outside ventures as their own MoR: tenant-scoped restricted keys with envelope/KEK custody (former O15), per-tenant webhook endpoints and 16-endpoint cap, third-party-operation legal gate with the Stripe App fallback, tenant circuit breaker. Starting point: [`byo-stripe-account.md`](byo-stripe-account.md) | first outside venture ready to take payments (O20) |
+| ~~`commerce-byo-stripe-account`~~ | **Withdrawn by O27 (rev 4)**: its contents are own-keys mode in this track (§8.5-§8.9, plan Phase 3b) | — |
+| `commerce-work-attribution` (O30) | product -> work -> artist attribution and its allocation rule, using the §12.5 seam | first product whose revenue must be attributed to an artist |
+| `commerce-stripe-app-auth` | Stripe App with restricted-key authentication as the own-keys credential source (§8.6 fallback) | GC0 answer is no, or a tenant refuses to paste keys |
 | `commerce-group-bids` | group bids, cover window | single-bidder auctions live 30 days |
 | `commerce-notary-record` | signed ownership record | securities counsel opinion |
 | `commerce-pod-owner-share` | O13 switch | counsel + notary |
@@ -720,4 +1179,54 @@ Revision 2's table (§19 at `7d9d4e35`) stands for findings still relevant. Find
 track): security B1 (KEK), B4 (two keys per tenant), B5/B6 (tenant key rotation/revocation), A1 (one
 account two tenants), A3/A4 (per-tenant endpoints), Stripe #2 (`webhook_write`), the endpoint cap, and the
 GC0 legal question. Security A4's environment partition and C9's send serialisation are kept and widened
-(§9.11).
+(§9.11). *Rev 4:* those findings are live again for own-keys mode and are answered in §8.5-§8.9 (B1 KEK §8.5;
+B4 two keys, B5/B6 rotation and revocation §8.6; A1 global account uniqueness §8.6; A3/A4 per-tenant endpoints
+§8.7; Stripe #2 `webhook_write` corrected in §8.6; GC0 §8.6, §15).
+
+## 20. By-mode matrix (rev 4)
+
+Rev-4 sections (§8.0, §8.5-§8.9, this section) say "partner"; older sections say "tenant" or "sub-product" for the same thing (§1 vocabulary).
+
+"Same" means the text in the cited section binds both modes unchanged.
+
+| Area | Broker mode | Own-keys mode | Identical in both |
+|---|---|---|---|
+| Credentials (§8.0) | node config slots, one commerce key on the Escherbridge account | two partner keys per binding, envelope-encrypted (§8.5-§8.6) | resolver seam, binding row, prefix check, account pin check on every response, I17 |
+| Merchant of record, descriptor (§5) | Escherbridge; `ESCHERBRID* <suffix>`, suffix ≤ 10 | partner; the partner account's own prefix, optional suffix validated against that prefix's length (reading the prefix from the account object: **unverified**) | per-product AZOA receipt; checkout terms name the MoR |
+| Who holds funds (§9.11) | Escherbridge's one balance; partner sub-balance on the node ledger | the partner's own balance; sub-balance still kept per binding | `tenant_funds_event`, I3 reader, cleared definition |
+| Send check (§9.8) | node formula incl. unit-rail liability and Escherbridge share | per-account formula, partner terms only | claim slot, CAS `tenant_funds`, find-first |
+| Reconciliation (§9.11) | every balance transaction maps to one owner; equality; node circuit | AZOA transactions must match; foreign expected; one-sided check; partner circuit | daily + before each part |
+| Refund advance (O26) | yes, capped | none; refund waits | refund against available |
+| Cross-product set-off (O22) | between broker sub-products, behind switch | never | — |
+| Payees / sellers (§7.3, §7.3a) | one connected account per seller under Escherbridge, shared across partners; a division partner is not a payee | connected accounts of the partner's account, per partner; the partner is the platform, not a payee | AZOA identity/AML per subject, eligibility rules, assisted onboarding, Account Links only to the seller |
+| Webhooks (§8.3/§8.7) | owner creates two commerce endpoints on the one account (beside the unit endpoint); attribution by own row | partner creates two endpoints per binding; attribution by endpoint -> binding, then own row | no `webhook_write` on any commerce key; verify, wrong-mode ignore, inbox, re-fetch, I9, I16, reconciler, replay |
+| Object ownership (I16) | metadata stamping as hints + own row; unit-rail coexistence via `IStripeObjectOwnership` | account pin + own row; no unit rail | own row is the authority |
+| Trust tier, freezes (§7.2, §7.4) | protect other partners on one balance; node circuit | protect the partner's payees and AZOA exposure; partner circuit | same table and frozen state |
+| Disputes, losses (§9.4) | Escherbridge account holder and loss bearer of last resort | partner | seller-owns-dispute allocation, fee kinds |
+| Tax (§16) | Escherbridge registrations, aggregated nexus | partner registrations | mechanics |
+| Payout schedule | manual on Escherbridge (O21) | partner's setting; live requires manual (gate) | sends refuse when balance short |
+| Switching (§8.9) | — | — | no switch with open money; drain first; tail pinned to old binding; payees re-onboard |
+| Offboarding (§7.5) | residual per operator agreement | residual stays with the partner; keys and endpoints removed by partner | sequence |
+| Launch gates (§15) | GC1-GC5 | GC0, GC1', GC2-GC4, GC5' per partner | per-phase security review |
+| Regulatory (§17) | broker/MoR, commingling, money transmission flags on Escherbridge | third-party operation, key custody; MoR/tax/1099 on partner | flags, not advice |
+
+**Stripe facts this revision relies on that are unverified** (each also marked in place): the permission
+that lets a restricted key create connected accounts (§8.1); whether the Dashboard key editor groups
+permissions as the Apps reference does (§8.1); how to detect from the API that a partner account is enabled
+as a Connect platform — required before an own-keys partner has payees of its own, with
+`losses.payments = application` putting payee losses on the partner; until proven this rests on operator
+attestation (§8.6); reading the descriptor prefix from the account object (§20); third-party operation of
+Connect money with partner keys (GC0, §8.6); the 16-endpoint cap and two-signature secret roll (§8.7).
+
+**Invariants changed by rev 4 and why:** I3 and I16 widen their keys (`binding_id`, `stripe_account_id`)
+because there is more than one Stripe account; I15 is restated per account because own-keys accounts are not
+commingled; I17 is new (the seam). The rev 3 claim "commerce has no per-partner secrets" (O15 moot, §8.1) is
+withdrawn. The rev 2 claim that Stripe treats `webhook_write` as administrative is corrected (§8.6). No other
+invariant changes.
+
+**Rev 3 text found contradictory while revising (all fixed in the text by the rev 4 review pass):** §8.3 says "at most 4 of 16" endpoints and plan Phase 9
+documents "four endpoints", but rev 3 specifies three on the Escherbridge account (one unit, two commerce);
+the fourth is never named. Phase 0a-i records the real count. §9 still names the column `tenant_id` while
+§7.1 says every money row's column is `sub_product_id`; rev 4 follows §7.1. The §9.3 refund text says
+"booked against Escherbridge's earmarked share" and the kind list books `refund_advance_repaid` under both In
+and Out; rev 4 leaves it, flagged for the Phase 3 author.

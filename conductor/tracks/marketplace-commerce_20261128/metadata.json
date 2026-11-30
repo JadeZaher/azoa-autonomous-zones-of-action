@@ -4,12 +4,14 @@
   "type": "feature",
   "status": "pending",
   "created_at": "2026-11-28",
-  "updated_at": "2026-11-28",
-  "branch": "docs/commerce-escherbridge-broker",
+  "updated_at": "2026-11-29",
+  "branch": "docs/commerce-credential-modes",
   "base_commit": "fcfce4ec",
   "decisions": [
     "D56 supersedes D45",
-    "D57 supersedes D56/O2 for first-party products"
+    "D57 supersedes D56/O2 for first-party products",
+    "D58 (O27) supersedes D57/O20 deferral: broker mode or own-keys mode per tenant per environment, both in this track; D57 broker default for first-party products stands",
+    "O28-O30 (2026-11-29): partner = sub-product; seller model; POD to Shopify, work/artist attribution deferred with nullable seam"
   ],
   "depends_on_external": [
     "feat/oidc-provider (IStepUpGuard, tenant_membership, JCS/SHA3-256 vectors) - blocks 0b and live Phase 3",
@@ -17,7 +19,8 @@
     "Owner: manual payouts on test now, live at GC2 (O21); Dashboard access owner-only with 2FA (O25)",
     "Owner: Connect platform profile completed; Stripe support confirms Connect platform enablement (GC1)",
     "Owner/legal: set-off clause in Aevani Vendor Agreement and Glitxz artist terms before O22 switch",
-    "Owner/counsel: written confirmation brands are divisions of Escherbridge, LLC; broker review (GC5)"
+    "Owner/counsel: written confirmation brands are divisions of Escherbridge, LLC; broker review (GC5)",
+    "Stripe support + counsel: third-party operation of a tenant account with tenant-created restricted keys (GC0) - blocks own-keys live only"
   ],
   "partitions": {
     "computed_at": "2026-11-28T00:00:00Z",
@@ -92,7 +95,7 @@
       {
         "id": "P0a-i-s4",
         "phase": "0a-i",
-        "task": "Account + Connect endpoints, inbox, ownership-by-own-row, quarantine, node key checks and breaker",
+        "task": "Account + Connect endpoints, inbox, ownership-by-own-row, quarantine, node key checks and breaker; credential resolver seam + commerce_credential_binding (broker only, O27)",
         "owns": [
           {
             "path": "Controllers/CommerceWebhookController.cs",
@@ -100,6 +103,10 @@
           },
           {
             "path": "Services/Commerce/Webhooks/",
+            "status": "future"
+          },
+          {
+            "path": "Services/Commerce/Credentials/",
             "status": "future"
           },
           {
@@ -302,7 +309,7 @@
       "7": {
         "owns": [
           "Services/Commerce/Allocation/Royalty/",
-          "tests/AZOA.WebAPI.Tests/Commerce/Pod/"
+          "tests/AZOA.WebAPI.Tests/Commerce/Royalty/"
         ],
         "confidence": "planned"
       },
@@ -319,23 +326,35 @@
           "docs/FIAT-RAIL.md"
         ],
         "confidence": "planned"
+      },
+      "3b": {
+        "owns": [
+          "Services/Commerce/Credentials/OwnKeys/",
+          "Services/Commerce/Webhooks/TenantEndpoints/",
+          "Services/Commerce/Treasury/PerAccount/",
+          "tests/AZOA.WebAPI.Tests/Commerce/OwnKeys/"
+        ],
+        "confidence": "none",
+        "note": "paths are hypotheses, not verified. Services/Commerce/Credentials/ (resolver seam + binding row) is owned by P0a-i; 3b adds an implementation only"
       }
     },
     "tripwires": [
       "Services/Commerce references Providers/Stripe/** only, never Providers/Fiat/** or Services/Fiat/**",
       "Services/Fiat changes are limited to FiatReversalEventHandler (0a-i) and the liability publisher (Phase 3)",
       "Services/Treasury may reference only published-total interfaces in Providers/Stripe/**",
-      "All future paths are hypotheses at fcfce4ec; re-verify with git before any fan-out"
+      "All future paths are hypotheses at fcfce4ec; re-verify with git before any fan-out",
+      "No Commerce:Stripe:* config read or StripeCredentials construction under Services/Commerce outside Services/Commerce/Credentials/"
     ]
   },
-  "spec_revision": 3,
+  "spec_revision": 4,
   "follow_on_tracks": [
-    "commerce-byo-stripe-account",
     "commerce-group-bids",
     "commerce-notary-record",
     "commerce-pod-owner-share",
     "commerce-memberships",
-    "commerce-delegated-admin"
+    "commerce-delegated-admin",
+    "commerce-stripe-app-auth",
+    "commerce-work-attribution"
   ],
-  "estimate_days": 102
+  "estimate_days": 115
 }
