@@ -5,7 +5,7 @@ title: "Marketplace commerce: card checkout, order splits, refunds, disputes and
 status: pending
 supersedes_decision: D45
 decision: D56, D57, D58, D59
-revision: 5 (2026-11-30, owner decisions O31-O38: who uses which mode, AZOA-only Stripe access, ArdaNova, Stripe-managed losses, partner-brought seller payout accounts)
+revision: 5.1 (2026-11-30, rev 5 plus review fixes C1, C2, H1-H4, M1-M4, L1-L2; rev 5 = owner decisions O31-O38: who uses which mode, AZOA-only Stripe access, ArdaNova, Stripe-managed losses, partner-brought seller payout accounts)
 revision_history: "4 (2026-11-29, two credential modes: Escherbridge broker account or the tenant's own Stripe keys)"
 supersedes_doc: byo-stripe-account.md
 ---
@@ -45,6 +45,13 @@ broker partner from Phase 0a-i** (§21). Own-keys partners are invoiced for mete
 Connect platforms (former Q2, Q3 closed). Stripe carries connected-account losses (§5, §7.3). Partner-brought
 sellers get payout accounts as commerce payees on the goods rail, never by re-keying the unit rail's
 per-person payout account (§7.3b). Rev 5 assumptions: §22.
+
+**Revision 5.1 (2026-11-30, critic review of rev 5):** Phase 0a-i's Stripe move is directory-only and the
+namespace rename belongs to the join slice; the F-R5-1 slice is gated on ArdaNova AN-1 and the tenant projection
+gains `statusMessage`; a partner-created payee stays `invited` until the seller accepts that relationship (§7.3b);
+refused reversals post the distinct kind `reversal_shortfall` and hold only the causing sub-product; payee
+uniqueness is `(binding_id, subject, kind)`; the key-compromise resume rule is promoted to owner decision O35a
+(plan Q4); gate GC5 now covers securities-like sales on broker bindings (§15). Days unchanged (116).
 
 **Vocabulary (O28).** Escherbridge is the organisation that owns this AZOA node and its Stripe platform
 account. An **AZOA partner** is an integrating platform (Aevani, Glitxz, others); in this spec a partner is a
@@ -110,7 +117,8 @@ Decided 2026-11-29:
 | **O32** | Aevani and Glitxz reach Stripe **only through AZOA**: no Stripe key on either product. Their direct-to-Stripe code is being removed now by separate lanes (not this track). The removed code's behaviour is the **reference** for the AZOA route: §3.4 names what must be carried over | §3.4, plan Phase 0a-i, Phase 3, Phase 8 |
 | **O33** | **ArdaNova is a partner from phase one**, broker mode, alongside Aevani and Glitxz | §21, plan Phase 0a-i |
 | **O34** | Own-keys partners are **billed by invoice for metered usage**; a per-payment cut (application fee) is not built. Own-keys **does not require** the partner to be a Connect platform (a single-merchant own-keys partner has payees disabled; multi-seller own-keys still needs the Connect-platform attestation, §8.6). Closes plan Q2 and Q3 | §8.6, §20, plan Phase 3b |
-| **O35** | A refund in `awaiting_credentials` **resumes automatically** when valid keys are registered again on that binding (the §8.9 sentence, previously unreviewed, now decided). Key-compromise safety rule: assumption A5-2, §22 | §8.9, §22 |
+| **O35** | A refund in `awaiting_credentials` **resumes automatically** when valid keys are registered again on that binding (the §8.9 sentence, previously unreviewed, now decided). Key-compromise safety rule: **O35a** below | §8.9, §22 |
+| **O35a** | *(proposed, awaiting owner confirmation; rev 5.1, promoted from assumption A5-2)* **Before resuming ANY `awaiting_credentials` refund, AZOA always checks Stripe for an existing refund on that payment and reconciles** (find-first by PaymentIntent and idempotency key), whatever the revocation reason. Key revocation records a reason, `rotated` or `leaked`, **defaulting to `leaked`** unless the operator states otherwise. For `leaked`, resume additionally needs the operator's acknowledgement of the reconciled list; nothing is resent blind. Plan question Q4 | §8.9, §22, plan Q4 |
 | **O36** | **Stripe carries losses on connected accounts**: controller `losses.payments = stripe`, `requirement_collection = stripe`, `stripe_dashboard.type = express`. Consequence: a transfer reversal can be **refused** when the seller's connected balance is empty, so a refund after the seller was paid out can leave the platform balance covering the gap (booked as seller debt, §9.5) | §5, §7.3, §9.3, §20 |
 | **O37** | Partner-brought sellers must be able to get a **payout account through AZOA**. Placement decided in §7.3b: commerce payees with their own connected accounts on the goods rail; the unit rail's per-person payout account and its F-H8 403 are untouched; the `GET` status leak is fixed in Phase 0a-i | §7.3b, plan Phase 0a-i |
 | **O38** | `Fiat__BrandStampingStartedAt` was set on the live API at **2026-11-30T12:55:37Z**: brand stamping and the Stripe-managed-risk connected-account shape are on from that instant | §3, RUNBOOK §2.0 |
@@ -167,7 +175,7 @@ Rev 3 review (`.omc/research/sweep-rev3.md`, untracked) — every finding fixed 
 ### 3.2 Neutral Stripe namespace
 
 The shared HTTP adapter, `StripeCredentials`, refund/transfer/reversal adapters and the creation fence move
-to `Providers/Stripe/**`, a pure rename for the unit rail. Both rails depend on it; neither depends on the
+to `Providers/Stripe/**`, a pure rename for the unit rail (rev 5.1: the file move lands first with the namespace unchanged; the namespace rename to `AZOA.WebAPI.Providers.Stripe` and the `using` additions in all consumers happen once, at the Phase 0a-i join). Both rails depend on it; neither depends on the
 other (§15).
 
 ### 3.3 Prerequisites
@@ -451,16 +459,18 @@ breaker (§8.8).
 - **Rev 5 (O36): Stripe-managed losses.** A connected account that goes negative is Stripe's loss, not a
   `reserve_transaction` on Escherbridge. What still reaches Escherbridge's balance: a refund or dispute on a
   charge whose transfer was already paid out, when the transfer reversal is refused for an empty connected
-  balance. That shortfall posts to the causing sub-product as `connect_collection` (the kind is reused; the
-  name now means "uncovered reversal") and becomes the seller's debt in that sub-product (§9.5); the payee is
-  held in every sub-product until resolved. The H2 text below is kept for the attribution rule; its Stripe
-  collection order is superseded.
-- **Loss attribution for a shared payee (H2).** *(rev 3/4; collection mechanism superseded by O36)* A connected account that goes negative is collected from
-  Escherbridge (`losses.payments = application`). The loss is attributed to the sub-product whose transfer
-  or reversal caused the deficit; if ambiguous, split by that payee's outstanding transfers per sub-product
-  inside the payout window, post `connect_reserve` / `connect_collection` to each, and hold the payee in every sub-product until
-  resolved. Stripe's order with platform liability: debit the seller's bank (`debit_negative_balances`), then a
-  `reserve_transaction` on Escherbridge's available balance, then after 180 days a `connect_collection_transfer`.
+  balance. That shortfall posts to the causing sub-product as the distinct ledger kind **`reversal_shortfall`**
+  (rev 5.1, H3: not `connect_collection`, which keeps Stripe's meaning, a `connect_collection_transfer` after
+  180 days negative) and becomes the seller's debt in that sub-product (§9.5). **The payee is held in the
+  sub-product whose sale caused the debt.** Widening the hold to the payee's other sub-products needs operator
+  review (rev 5.1, H1); the other partners' views of that payee show that a hold exists and that it originates
+  elsewhere, with no detail about the other partner, its sales or the amount.
+- **Loss attribution for a shared payee (H2).** The deficit is attributed to the sub-product whose transfer
+  or reversal caused it; if ambiguous, split by that payee's outstanding transfers per sub-product inside the
+  payout window and post `reversal_shortfall` to each. *(Rev 5.1: the rev 3/4 Stripe collection order,
+  `losses.payments = application`, `reserve_transaction` then `connect_collection_transfer`, is deleted:
+  superseded by O36. `connect_reserve` and `connect_collection` stay in the kind list for those Stripe
+  balance transactions if one ever appears, §9.11.)*
 - **Own-keys mode (rev 4).** Payees of an own-keys tenant are connected accounts of **the tenant's** Stripe
   account, not of Escherbridge. A person who sells on a broker sub-product and on an own-keys tenant has two
   connected accounts (one per platform account) and must complete Stripe onboarding on each; connected
@@ -481,14 +491,16 @@ Two kinds of seller, one mechanism (`commerce_payee` + `commerce_connected_accou
 
 | Seller | Broker mode | Own-keys mode |
 |---|---|---|
-| **A partner's own sellers** (Glitxz artists, Aevani vendors; many per partner) | one `commerce_payee` per (partner, seller), kind `seller`; the connected account is under **Escherbridge's** platform and shared across partners (§7.3) | kind `seller`; the connected account is under the **partner's** platform account, separate from any account the same person has under Escherbridge |
+| **A partner's own sellers** (Glitxz artists, Aevani vendors; many per partner) | one `commerce_payee` per (binding, person, kind), kind `seller`; the connected account is under **Escherbridge's** platform and shared across partners (§7.3) | kind `seller`; the connected account is under the **partner's** platform account, separate from any account the same person has under Escherbridge |
 | **The partner itself** | **not a payee** when the partner is a division of Escherbridge (O23: Aevani, Glitxz). Its share is the `platform` allocation party and the rounding residual, which stay on its sub-balance — that money is already Escherbridge's, so a transfer to a connected account would move Escherbridge's money to itself. ArdaNova (O33) is the same case. *Rev 5 (O31):* a separate entity may not use broker mode, so the `partner` payee kind is reserved and unused | **not a payee**: the partner *is* the platform account, so its share stays in its own balance |
 
 **Assisted onboarding.** Escherbridge and the partner may create the seller's payee and connected account,
 prefill what the partner already knows, and send invitations in bulk (many artists for Glitxz), but the Account
 Link goes only to the seller (§7.3) and the seller completes Stripe's identity steps and Identomat KYB/KYC
 themselves. Partner staff with `owner` may add payees (§10); nobody but the seller can submit the seller's
-identity or bank details.
+identity or bank details. *Rev 5.1 (H1):* a payee a partner creates stays **`invited`** until the seller accepts
+that specific partner relationship in the seller's own first-party AZOA session (§7.3b); an `invited` payee gets
+no transfer and no funds allocation.
 
 **Assumption (stated, not an owner question).** O29 can be read as "every partner always has its own
 connected account in addition to its sellers' accounts". The reading above is the one consistent with
@@ -513,11 +525,26 @@ not mint an onboarding link for a person's single global bank destination. The 4
 A lane that tried to let partners open that account was stopped as unsafe.
 
 **Decision: partner-brought sellers are commerce payees with connected accounts on the goods rail.** Keys:
-`commerce_payee` unique `(binding_id, subject)` — one payee per (partner binding, seller);
+`commerce_payee` unique `(binding_id, subject, kind)` — one payee per binding, person and role;
 `commerce_connected_account` unique `(environment, platform_account_id, subject)` as §7.3 (one per seller
 per Stripe platform account, shared by that seller's broker payees). The unit rail's per-person payout
 account, its admission key, its cash-out selection and the F-H8 403 are **untouched**. A person who cashes
 out units *and* sells goods has two Express accounts under Escherbridge (one per rail).
+
+**Seller consent (rev 5.1, H1).** Delivering the Account Link only to the seller does not by itself prove the
+seller wants this partner. So:
+- A payee a partner creates (invitation, bulk or assisted) is `invited`. It becomes `active` only when the seller
+  accepts **that specific partner relationship** in the seller's own first-party AZOA session (OIDC sign-in);
+  the acceptance row names the binding and the seller.
+- **No transfer and no funds allocation to an `invited` payee.** Allocation at order time skips it (the
+  order's seller line is refused or held, never silently reassigned); the batch builder never selects it.
+- A partner **cannot attach a new payee to an existing connected account** (one the seller already holds under
+  that platform account for another binding) without that acceptance. Without it the partner's request creates
+  an `invited` payee and nothing else; the seller sees the invitation and decides.
+- Required tests for slice `P0a-i-s10` (payees): (1) an `invited` payee receives no allocation and no transfer;
+  (2) a partner-created payee pointing at a seller's existing connected account stays `invited` and is not
+  attached until the seller accepts in a first-party session; (3) acceptance by a tenant-consented or API-key
+  caller is refused.
 
 Why this and not re-keying the unit-rail account to (member, tenant):
 - **Rail separation (D43/D44/D56, §3.2 tripwire).** Goods money never reads or writes unit-rail rows; the
@@ -530,8 +557,8 @@ Why this and not re-keying the unit-rail account to (member, tenant):
 - **No wire break and no live migration.** Re-keying changes the admission key of existing live rows (and
   stamping is live, O38), changes cash-out selection, and changes the `account_holder_required` contract that
   the SDK and ArdaNova already code against.
-- **It is already the O29/§7.3a model.** Payees per (partner, seller) with a connected account per platform
-  account is what rev 4 specified; rev 5 only fixes the keys and the link-delivery rule.
+- **It is already the O29/§7.3a model.** Payees per (binding, person, kind) with a connected account per platform
+  account is what rev 4 specified; rev 5 fixes the keys and the link-delivery rule, rev 5.1 adds seller consent.
 Cost accepted: double onboarding for people on both rails. Reversal cost: medium — reusing one account for
 both rails later means a cross-rail eligibility seam and an F-H8 re-review, but no data migration of commerce
 rows.
@@ -544,10 +571,14 @@ onboarding command already ship there; the happy path pays a payee). Bulk invita
 (`Controllers/FiatPayoutController.cs:85-92`) authorises the caller but then calls
 `_accounts.GetStatusAsync(userId, ...)` without the tenant (`:92`), so any tenant holding the person's consent
 reads the person's full payout-account status. Fix: a tenant-consented caller gets only the readiness
-projection it needs to route the person to first-party setup (account exists, ready to receive); the full
-status stays first-party. The response shape for tenant callers is a wire change to the SDK
+projection it needs to route the person to first-party setup, `{available, accountOpened, readyToReceive,
+statusMessage}` where `statusMessage` is a generic partner-safe sentence (rev 5.1, C2). **Withheld from a
+tenant caller:** the details-submitted flag, the outstanding-requirement count, the setup URL and its expiry.
+The full status stays first-party. The response shape for tenant callers is a wire change to the SDK
 (`sdk/azoa-wallet/src/money/`) and to ArdaNova's `AzoaCashOutClient` (§21), so the fix ships with an SDK note
-and an ArdaNova work item. Tracked as finding **F-R5-1**; slice `P0a-i-s7`.
+and an ArdaNova work item. Tracked as finding **F-R5-1**; slice `P0a-i-s7`, which **must not merge until
+ArdaNova AN-1 (§21) is deployed, with the deploy evidence recorded** (a gate, not a courtesy: ArdaNova maps
+the withheld fields today).
 
 ### 7.4 Freezes
 
@@ -868,7 +899,7 @@ never an edit of the old one:
      gate item (GC1') records the partner's acceptance. The first 401/403 on a `draining` or `retiring`
      binding alerts the partner `owner` and the node operator at once. If the partner revokes anyway, AZOA can
      no longer refund or submit evidence for old orders: those refunds stop at `refund.status = awaiting_credentials` (a waiting state like `awaiting_funds`: the
-     refund is recorded, nothing is sent, and it resumes if valid keys are registered again on that binding — *decided, O35 (rev 5); safety rule for a compromised key: assumption A5-2, §22*), open
+     refund is recorded, nothing is sent, and it resumes if valid keys are registered again on that binding — *decided, O35 (rev 5); safety rule for a compromised key: O35a, §2 and plan Q4, awaiting owner confirmation*), open
      disputes go unanswered and are likely lost, and the resulting loss and seller-debt bookings are the
      partner's (it holds the money and the account). AZOA does not fund them from the broker account.
    - **Tail seller debt is effectively unrecoverable in-ledger.** A draining binding takes no new orders, so a
@@ -899,9 +930,9 @@ All money rows (rev 4: column names follow §7.1, `sub_product_id`): `sub_produc
 | `commerce_tenant_trust` | sub_product_id, tier, ceilings, reserve_floor_minor, exposure_cap | unique sub_product_id |
 | `commerce_tenant_role` | sub_product_id, user_id, role (`support`) | `owner`/`finance_approver` live in `tenant_membership` |
 | `commerce_policy` | sub_product_id, version, json, hash, prev_hash | unique (sub_product_id, version) |
-| `commerce_catalog_item` | sub_product_id, environment, product_ref, payee_id, unit_minor, tax_code | unique (sub_product_id, environment, product_ref) |
+| `commerce_catalog_item` | sub_product_id, environment, product_ref, payee_id, unit_minor, tax_code, item_class (*rev 5.1, GC5:* `goods` default, or `security_like`/`token`/`share`/`ico_like`/`crowdfunding`) | unique (sub_product_id, environment, product_ref) |
 | `commerce_connected_account` | environment, stripe_account_id, subject (person/entity), identity_status, capability_status, payable_after, hold | unique (environment, platform_account_id, stripe_account_id); unique (environment, platform_account_id, subject) (rev 4, §7.3; adds `platform_account_id`) |
-| `commerce_payee` | sub_product_id, environment, binding_id, subject, kind, connected_account_id, status | unique (sub_product_id, environment, kind, connected_account_id); *rev 5 (O37, §7.3b):* also unique (binding_id, subject, kind) |
+| `commerce_payee` | sub_product_id, environment, binding_id, subject, kind, connected_account_id, status | unique (binding_id, subject, kind) (*rev 5 (O37, §7.3b); rev 5.1, H4:* this is the only payee uniqueness rule. The older `(sub_product_id, environment, kind, connected_account_id)` rule is **removed**: it is redundant (one connected account per person per platform account, §7.3, makes it say the same as the rule above) and it would wrongly refuse an `invited` payee that has no connected account yet, and a payee of the same person under both a draining and a new binding of one sub-product) |
 | `commerce_order` / `_line` | as revision 2 (request_key + hash, pinned policy, buyer-only delivered); *rev 4 (O30)*: `_line` gains nullable `work_id` and `attributed_payee_id`, frozen at order time from the catalog item, **stored but read by no allocation** | as revision 2 |
 | `commerce_catalog_item` attribution (rev 4, O30) | nullable `work_id`, `attributed_payee_id` on the catalog item / `CommerceCatalogItem` holon | unset for every item until the attribution follow-on |
 | `commerce_payment_claim`, `commerce_payment` | as revision 2 plus `balance_transaction_id`, `available_on`, `fee_minor` | unique (environment, stripe_payment_intent_id) |
@@ -996,6 +1027,7 @@ Full kind list (amounts in minor units, signed; each names its Stripe balance tr
   the refund leaves; the advance is debt), `dispute_withdrawn`, `dispute_fee`, `transfer_out`, `setoff_debit`,
   `setoff_reversal_debit`, `connect_reserve` (Stripe's `reserve_transaction` on the platform balance while a payee account is negative),
   `connect_collection` (`connect_collection_transfer` after 180 days negative; [account balances](https://docs.stripe.com/connect/account-balances)),
+  `reversal_shortfall` (*rev 5.1, H3:* a transfer reversal Stripe refused because the seller's connected balance was empty; the refund is paid from the platform balance and the gap becomes the seller's debt in the causing sub-product, §7.3, §9.5; an AZOA posting, not a Stripe balance transaction of its own),
   `tax_liability` (tax collected moves to Escherbridge's tax liability), `refund_advance_repaid`.
 - **Reserve:** `reserve_hold` / `reserve_release`.
 - **Rounding:** `rounding_residue` (the largest-remainder residual that the platform party keeps).
@@ -1006,8 +1038,9 @@ Full kind list (amounts in minor units, signed; each names its Stripe balance tr
 per-product breakdown, so the equality is proven from **balance transactions**: every balance transaction
 (`GET /v1/balance_transactions` by `available_on`, card source) must map to **exactly one owner** — a goods
 sub-product (via the AZOA row for its source object), the unit rail (via `IStripeObjectOwnership` = not goods
-and a unit row), or Escherbridge's own share (fees, withdrawals, operator adjustments). `reserve_transaction` and
-`connect_collection_transfer` map to the sub-product by the §7.3 attribution rule. An **unmapped**
+and a unit row), or Escherbridge's own share (fees, withdrawals, operator adjustments). `reserve_transaction` (-> `connect_reserve`) and
+`connect_collection_transfer` (-> `connect_collection`) map to the sub-product by the §7.3 attribution rule; the
+refund's own balance transaction maps through its refund row, and `reversal_shortfall` is the matching AZOA posting. An **unmapped**
 transaction is a mismatch. Then per `available`/`pending`: `Σ goods sub-balances + unit-rail liability +
 Escherbridge share == Stripe balance`.
 **Who is frozen:** an unmapped transaction opens the **node goods circuit** (all goods sends stop) until it
@@ -1197,6 +1230,12 @@ Launch gates (per tenant unless noted; recorded by the node operator):
 - **GC4** payee KYB/KYC, AML, capability and cooling-off gates failing closed.
 - **GC5** regulatory sign-offs (§17) recorded, including the broker review and **written confirmation by the
   owner / counsel that Aevani and Glitxz are divisions of Escherbridge, LLC** (O23; not a blocker for test mode).
+  *Rev 5.1 (M4), securities-like sales:* **no securities-like, token, share, ICO-like or crowdfunding sale is
+  charged through broker mode (the shared Escherbridge Stripe account) without counsel approval recorded**
+  (a `sub_product_gate` row for GC5 naming the item class). Until it exists, such flows are **refused at the
+  commerce API for broker bindings**: an order line whose catalog `item_class` is not `goods` is refused with
+  `counsel_approval_required`, never sent to Stripe. Every phase in which a sale can be charged carries this
+  as an exit criterion (plan, every phase from 0a-i); ArdaNova surfaces it covers: §21.
 
 ~~The GC0 "third party operating a tenant's account" gate is removed for v1 (AZOA operates its own operator's
 account); it moves to the BYO track.~~ *Rev 4:* GC0 is restored **for own-keys bindings in live** (§8.6), per
@@ -1241,7 +1280,9 @@ Tax is active on the tenant account; if not, `automatic_tax` is off and the tena
 - **Customer contract:** the buyer contracts with Escherbridge, LLC (seller of record) for each product;
   terms, refund policy and chargeback liability flow from that.
 - **Tax:** marketplace facilitator registration as Escherbridge.
-- **Securities:** POD owner share and group ownership remain counsel-gated follow-ons.
+- **Securities:** POD owner share and group ownership remain counsel-gated follow-ons. *Rev 5.1 (GC5):* any
+  securities-like, token, share, ICO-like or crowdfunding sale through the shared broker account needs counsel
+  approval first (§15); ArdaNova's token surfaces are named in §21.
 - **1099-K / 1099-NEC:** Escherbridge files for all connected accounts via Stripe Connect.
 
 Flags that change in **own-keys mode** (rev 4; flags, not advice):
@@ -1355,7 +1396,7 @@ its .NET backend (BFF calls it with tenant API keys, `Azoa__*` settings in
 | Touchpoint | Path | AZOA route |
 |---|---|---|
 | Funding checkout (unit rail) | `ardanova-backend-api-mcp/api-server/src/ArdaNova.Infrastructure/Azoa/AzoaFiatRailGateway.cs:29-53,123` | `/api/fiat/checkout/*`, `/api/fiat/price-schedule`, `/api/fiat/checkout/capabilities` |
-| Cash-out and payout destination | `.../ArdaNova.Infrastructure/Azoa/AzoaCashOutClient.cs:30,50,73-78,97,147,173` | `/api/fiat/payouts/{avatarId}[/availability|/account]`; `GET` and `POST .../account` (the POST is the F-H8 403 path, §7.3b) |
+| Cash-out and payout destination | `ardanova-backend-api-mcp/api-server/src/ArdaNova.Infrastructure/Azoa/AzoaCashOutClient.cs:30,50,73-78,97,147,167-190` | `/api/fiat/payouts/{avatarId}[/availability|/account]`; `GET` and `POST .../account` (the POST is the F-H8 403 path, §7.3b) |
 | Task holds / escrow (unit holds) | `.../ArdaNova.Infrastructure/Azoa/AzoaHoldClient.cs`, `.../ArdaNova.Application/Services/Implementations/TaskCommerceService.cs`, `TaskEscrowServices.cs` | AZOA holds, custody tenant id |
 | Settlement, allocation, custodial accounts | `.../Services/Interfaces/IAzoaSettlementGateway.cs`, `IFiatRailGateway.cs`, `AzoaAllocationService.cs`, `AzoaCustodialAccountService.cs`, `PayoutService.cs` | unit rail |
 | Refusal-code mirror of the SDK | `ardanova-client/src/lib/azoa-money/transport.ts:71,236`, `ardanova-client/src/lib/commerce/money-refusal.ts:10`, `on-ramp-status.ts:170` | mirrors `sdk/azoa-wallet/src/money` codes incl. `account_holder_required`; does not depend on the SDK package |
@@ -1365,8 +1406,10 @@ its .NET backend (BFF calls it with tenant API keys, `Azoa__*` settings in
 **What each phase changes for ArdaNova.**
 - **0a-i:** a broker binding for ArdaNova (suffix `ARDANOVA`, 8 ≤ 10) registered by the minimal operator
   command beside Aevani's; no ArdaNova code change. The `GET .../account` fix (F-R5-1) changes what a
-  tenant-consented caller sees — **ArdaNova's `AzoaCashOutClient.DestinationAsync` (`:170-185`) maps fields
-  such as `DetailsSubmitted` that a tenant caller will no longer receive**.
+  tenant-consented caller sees — **ArdaNova's `AzoaCashOutClient.DestinationAsync`
+  (`ardanova-backend-api-mcp/api-server/src/ArdaNova.Infrastructure/Azoa/AzoaCashOutClient.cs:167-190`) maps
+  `DetailsSubmitted`, `OutstandingRequirementCount`, `SetupUrl` and `SetupUrlExpiresAt`, which a tenant caller will no longer receive**
+  (it keeps `Available`, `AccountOpened`, `ReadyToReceive` and `StatusMessage`).
 - **0a-ii:** ArdaNova's registration migrates onto the holon abstraction with the others.
 - **0b:** ArdaNova staff roles (`tenant_membership`) and assisted payee invitations for its members who sell.
 - **1-3:** none specific; ArdaNova inherits per-product receipts, disputes, set-off as a broker partner.
@@ -1374,14 +1417,22 @@ its .NET backend (BFF calls it with tenant API keys, `Azoa__*` settings in
 - Phases 3b, 6-8: none (ArdaNova is broker; auctions, royalties and migration are Glitxz).
 
 **ArdaNova work items the track schedules (in the ArdaNova repository, by its owners):**
-1. **AN-1 (with Phase 0a-i, before F-R5-1 deploys):** `AzoaCashOutClient.DestinationAsync` and its wire type
-   accept the tenant readiness projection; tests in `ardanova-backend-api-mcp/api-server/tests/` cover a
+1. **AN-1 (with Phase 0a-i, before F-R5-1 deploys; gates slice `P0a-i-s7`):** `AzoaCashOutClient.DestinationAsync` and its wire type
+   accept the tenant readiness projection `{available, accountOpened, readyToReceive, statusMessage}`; tests in `ardanova-backend-api-mcp/api-server/tests/` cover a
    tenant-scoped `GET` response without full status.
 2. **AN-2 (Phase 0b):** a "set up your payout account" hand-off that sends the member to AZOA first-party
    setup (the 403 `account_holder_required` path already exists in `transport.ts:236`); goods-seller payee
    invitations arrive from AZOA, not from ArdaNova.
 3. **AN-3 (Phase 5):** decide whether ArdaNova sells goods; if so, a commerce client beside
    `AzoaFiatRailGateway` against `/api/commerce/*`, and the refusal mirror extended with commerce codes.
+
+**Securities-like surfaces (GC5, rev 5.1, M4).** ArdaNova's client carries token and money surfaces that GC5
+(section 15) covers: `ardanova-client/src/server/api/routers/project-tokens.ts`,
+`ardanova-client/src/server/api/routers/token-balances.ts` and `ardanova-client/src/server/api/routers/money.ts`
+(paths checked present at `2e44d82`; whether each sells anything chargeable is not asserted here). No token,
+share, ICO-like or crowdfunding sale from these or any other surface may be charged through the ArdaNova broker
+binding (the shared Escherbridge account) without counsel approval recorded; until then the commerce API
+refuses such order lines for broker bindings.
 
 **Mirror track.** ArdaNova's `conductor/tracks/gated-commerce-and-azoa-settlement/` is the track that should
 mirror this one (its plan's §1 covers payout and AZOA controller surfaces); AN-1..AN-3 belong there. No file
@@ -1413,7 +1464,7 @@ The workspace's `arda-nova-frontend` (SvelteKit + Appwrite README/TODO, branch `
 |---|---|---|
 | ArdaNova runs its own Stripe collection: Stripe provider options, raw-body webhook verification, event/account allowlists, PaymentIntent/refund/dispute handling (core spec FR-3; core plan Phase 3; workspace plan Phase 2 "payment-provider adapter/webhook verification") | **No Stripe key on a partner** (O32 for Aevani/Glitxz, and ArdaNova is broker, O31/O33). Card money enters only through AZOA (unit-rail checkout today; `/api/commerce/*` from Phase 5). ArdaNova consumes AZOA outcomes, never Stripe events | O31-O33, §8.0 |
 | AZOA is a generic engine with no partner concept; ArdaNova is just a caller with an idempotency key | ArdaNova is an **AZOA partner = sub-product** with a **broker credential binding** per environment (D58); every commerce money row carries its `sub_product_id` and `binding_id` | O28, §8.0 |
-| Participants are payees implicitly via "AZOA settlement" | Sellers are **payees** (`commerce_payee` per (binding, subject)) with their own connected account; the partner is not a payee | O29, §7.3a, §7.3b |
+| Participants are payees implicitly via "AZOA settlement" | Sellers are **payees** (`commerce_payee` per (binding, subject, kind)) with their own connected account; the partner is not a payee | O29, §7.3a, §7.3b |
 | Participant "readiness" is AZOA's normalized KYC/wallet readiness only | Payout readiness additionally follows the Stripe-account readiness rule (US, transfers active, nothing due, no disabled reason) and is per payee | §3.4, §7.3 |
 | Payout destination is reachable by ArdaNova on the participant's behalf | The unit-rail payout account is per person and **first-party only** (403 `account_holder_required`); a tenant `GET` sees only readiness after F-R5-1; goods payouts use commerce payees | §7.3b |
 | No brand on Stripe objects | AZOA stamps its brand on fiat objects from 2026-11-30T12:55:37Z and opens Stripe-managed-risk connected accounts | O36, O38 |
@@ -1482,11 +1533,11 @@ Assumptions (stated, not owner questions; each with default and reversal cost):
 | # | Assumption | Default | Reversal cost |
 |---|---|---|---|
 | A5-1 | AZOA itself as a partner (O31) means a broker binding for AZOA's own sub-product only when AZOA sells goods; nothing in Phase 0a-i registers it | not registered | Low: a registration row |
-| A5-2 | **Key-compromise safety for O35's automatic resume.** Resume happens only when the newly registered key passes the account-pin check (§8.6) **and** the binding is not marked `compromised`. When the old key was revoked because it leaked, the operator marks the binding `compromised`; then each `awaiting_credentials` refund first runs find-first on Stripe (refunds by PaymentIntent and idempotency key, since a stolen key may already have refunded or paid out) and resumes only after the operator acknowledges the reconciled list; nothing is resent blind | on | Low: a flag and a gate on resume; removing it is a config change |
+| A5-2 | *Promoted in rev 5.1 to owner decision **O35a** (§2), awaiting owner confirmation; plan question **Q4**.* Default stated there: find-first before ANY `awaiting_credentials` resume; revocation reason `rotated` or `leaked`, default `leaked`; `leaked` also needs operator acknowledgement of the reconciled list | `leaked` default | Low: a reason column and a gate on resume; removing it is a config change |
 | A5-3 | O32's removal lanes close every in-flight Glitxz/Aevani direct-Stripe payout, refund and lot before their code is deleted; Phase 8's "legacy lots finish on the legacy path" therefore has no legacy path, and Phase 8 becomes data import + artist re-onboarding. Days kept at 5 until the removal lanes report | 5 days kept | Low: Phase 8 days shrink when the lanes report |
 | A5-4 | Own-keys payees are opened with the same Stripe-managed controller shape as broker payees (O36), so negative payee balances are Stripe's, not the partner's | same shape | Medium: a per-binding controller option and its loss accounting |
-| A5-5 | `connect_collection` is reused for "refused reversal" shortfalls (O36) rather than a new kind | reuse | Low before Phase 2 ships |
-| A5-6 | The F-R5-1 tenant projection is `{accountOpened, readyToReceive}`; field names follow the existing `PayoutAccountStatus` | minimal | Low: add fields later |
+| A5-5 | A refused transfer reversal (O36) posts the distinct ledger kind `reversal_shortfall` (rev 5.1, H3), not `connect_collection`; `connect_collection` keeps its Stripe meaning and `connect_collection_transfer` maps to it (§9.11) | distinct kind | Low before Phase 2 ships |
+| A5-6 | The F-R5-1 tenant projection is `{available, accountOpened, readyToReceive, statusMessage}` (rev 5.1, C2); `statusMessage` is a generic partner-safe sentence; details-submitted, outstanding-requirement count, setup URL and its expiry are withheld. Field names follow the existing `PayoutAccountStatus` | minimal | Low: add fields later |
 | A5-7 | ArdaNova sells no goods until it decides otherwise (AN-3); phase one gives it a binding and payees, not a storefront | no storefront | Low |
 | A5-8 | The commit citations in §3.4 (other repositories) are taken as given; they were not opened from here | as given | none |
 | A5-9 | `Escherbridge/Ardanova` (Next.js `ardanova-client` + BFF) is the authoritative ArdaNova — frontend confirmed by the owner 2026-11-30; that the workspace's `arda-nova-core` .NET track is also superseded is the assumption (§21.1) | live repo authoritative | Low: if `arda-nova-core` is revived, §21.3 items 7-9 become "align" rather than "supersede" |

@@ -29,7 +29,7 @@ type: runbook
   backwards: earlier attempts are deliberately unstamped.
 - **Commerce track rev 5 (2026-11-30, D58/D59).** Every current partner (Aevani, Glitxz, ArdaNova, AZOA) is
   broker mode; Aevani and Glitxz hold no Stripe key. Phase 0a-i is partitioned for parallel build in
-  `tracks/marketplace-commerce_20261128/metadata.json` → `partitions` (re-verify against HEAD before fan-out).
+  `tracks/marketplace-commerce_20261128/metadata.json` → `partitions` (re-verify against HEAD before fan-out). Rev 5.1 (critic review): s1 is a directory-only move, s8 owns the namespace rename; s7 waits for ArdaNova AN-1; one owner decision (Q4 / O35a, key-compromise resume rule) awaits confirmation with its default stated in the plan.
 
 - **KYC providers stand alone (2026-11-27, branch `feat/kyc-standalone-providers-didit`, PR open, not merged).**
   AML screening is provider-neutral (`Kyc:Screening:Sources`, fail-closed `AML_SCREENING_SOURCE_UNCONFIGURED`)
