@@ -214,7 +214,7 @@ per owner — the lookup key).
 | Step | Call | Notes |
 |---|---|---|
 | provision | `POST /api/tenant/users` `{ "externalUserId": "...", "externalRef": "..." }` | Idempotent on `externalUserId`. Requires `tenant:provision`. |
-| act-as | `POST /api/tenant/users/{userId}/credential` `{ "scopes": [...] }` | ⚠ **Disabled.** Unconditionally returns `503` — "Delegated child credentials are unavailable until every accepting endpoint has an explicit scope policy" (`Controllers/TenantController.cs:158-165`). Documents the intended shape only; issues no JWT today. |
+| act-as | `POST /api/tenant/users/{userId}/credential` `{ "scopes": [...] }` | ⚠ **Off by default.** Returns `503` — "Delegated child credentials are disabled on this node." — unless the node switch `Tenant:DelegatedChildCredentials:Enabled` is on (`Services/Consent/DelegatedChildCredentialGate.cs:12`, checked at `Controllers/TenantController.cs:222`). Even when on, it refuses acting-as callers and non-API-key principals. Documents the intended shape; issues no JWT on a node where the switch is off. |
 | resolve | `GET /api/tenant/users/{externalUserId}` | userId → user; 404 if not this owner's. |
 
 (Full prose: `conductor/tracks/tenant-onboarding/ONBOARDING.md`. A
@@ -434,12 +434,21 @@ decomposition intent and consult `conductor/tracks.md` for actual status.
 > #1) — never self-registered, self-sovereign AZOA identities. This makes
 > §4.1's fleet-mapping table the ArdaNova path.
 >
+> ⚠ **Corrected 2026-11-30 (provisioning route).** The call ArdaNova ships is
+> `PUT /api/tenant/custodial-accounts/{externalSubject}` with an `Idempotency-Key`
+> header. It is idempotent per subject and creates the AZOA user and platform
+> wallet (AZOA spec `marketplace-commerce_20261128` §21.3 item 3; ArdaNova
+> `ardanova-backend-api-mcp/api-server/src/ArdaNova.Infrastructure/Azoa/AzoaCustodialAccountGateway.cs:286`;
+> AZOA `Controllers/TenantController.cs:52`). Its consent binds `tenant:provision`,
+> `wallet:manage` and `kyc:read`. `POST /api/tenant/users` (§4.1) is the generic
+> fleet route; ArdaNova does not call it. The ratified decision above stands.
+>
 > ⚠ **Corrected 2026-09-07.** This previously read "self-register + self-run
 > users … no fleet map, no `tenant:provision`, no acting-as path" — a model
 > the code never built and the ratified decision rejects. §11.1's
 > node-hosting split is unchanged.
 
-- `azoa-user-onboarding` — link each ArdaNova user to a **tenant-custodial** AZOA child user, provisioned via `POST /api/tenant/users` under `tenant:provision`; wallet-bound check before Tier-2 (§4, §4.1, §5.1). ⚠ Corrected 2026-09-07 (ratified decision #1) — previously said "self-sovereign … No `tenant:provision`."
+- `azoa-user-onboarding` — link each ArdaNova user to a **tenant-custodial** AZOA child user, provisioned via `PUT /api/tenant/custodial-accounts/{externalSubject}` (2026-11-30 correction above; ratified as tenant-custodial under `tenant:provision`); wallet-bound check before Tier-2 (§4, §4.1, §5.1). ⚠ Corrected 2026-09-07 (ratified decision #1) — previously said "self-sovereign … No `tenant:provision`."
 - `azoa-provider-adapter` — `AzoaBackedAlgorandService` via the shared node's standard API, feature-flagged, platform mnemonic removed (§9).
 - `azoa-action-authoring` — publish the scrum-lifecycle action definitions/templates; **users self-run**; map board events → gate signals (§5).
 - `treasury-reward-to-azoa-allocation` — funding + task-reward → `POST /api/allocation` with stable idempotency keys (§6, §7).
@@ -784,3 +793,39 @@ the exchange probe asked for `swap:sign`, which the implied grant did not yet co
 | A `Completed` hold command / creation view / terminal receipt is final. | The consumer never sends a fiat amount to the exchange or a hold (§12.1). |
 | A replay of the same hold request key and bytes returns the saved receipt, even after the admitting authority lapsed (AZOA `Services/Hold/AGENTS.md` §command-model). | The consumer derives `holdRecordId` with the pinned vectors (§12.2.1) and echoes `asset` verbatim from `reserve-assets`. |
 | KYC on value doors is the node's hosted-provider approval with a clear AML screening, never a manual one (decision A-4); value doors fail closed without it. | The consumer treats `AwaitingReconciliation` / `Submitted` as non-terminal and polls instead of re-deciding (§7, §12.1.2). |
+
+---
+
+## 2026-11-30 alignment (AZOA marketplace-commerce rev 5.1)
+
+Additive. Nothing above is rewritten; where this section and an earlier one disagree on the points
+below, this section is current. Source: AZOA `conductor/tracks/marketplace-commerce_20261128/spec.md` §21.
+
+**ArdaNova's identity at AZOA.** ArdaNova is an AZOA **partner**, registered as a sub-product with a
+**broker** credential binding per environment (suffix `ARDANOVA`). Broker mode means ArdaNova's card money
+runs through the Escherbridge Stripe account that AZOA operates on its behalf. ArdaNova **holds no Stripe
+key and never will under broker mode**; it consumes AZOA outcomes, never Stripe events. (A separate legal
+entity would use own-keys mode instead; ArdaNova is not one.)
+
+**Obligations that changed:**
+
+1. **Reduced partner payout status.** A tenant-scoped `GET /api/fiat/payouts/{id}/account` now returns only
+   `{available, accountOpened, readyToReceive, statusMessage}`. `detailsSubmitted`,
+   `outstandingRequirementCount`, `setupUrl` and `setupUrlExpiresAt` are withheld from partners. ArdaNova
+   accepts both shapes (ArdaNova PR #29, merge `03f622fc`; AZOA PR #30 `df98c555`). The unit-rail payout
+   account stays first-party only: a tenant write is refused with 403 `account_holder_required`, which is
+   expected, not retried; the member is handed to AZOA setup.
+2. **"No account" answer.** For a member with no AZOA account AZOA answers HTTP 404 with a **null code**
+   and a message beginning `TENANT_NOT_FOUND: …`. ArdaNova now lifts that message prefix into a code on
+   its side. AZOA should send the code in its own response field so ArdaNova can stop parsing message text;
+   until then the prefix is the contract.
+3. **New refusal codes** ArdaNova must map and treat as terminal (no blind retry): `account_holder_required`
+   (the actor is not the account holder; setup is first-party) and `counsel_approval_required` (gate GC5: a
+   securities-like, token, share, ICO-like or crowdfunding sale is refused on a broker binding without
+   counsel approval on record; applies to the commerce API).
+4. **No Stripe key in ArdaNova**, as above. Partner-brought sellers are payees that start `invited` and must
+   accept in their own AZOA session; goods-seller invitations come from AZOA.
+
+**Standing rule.** Each AZOA phase exit updates the ArdaNova mirror track
+(`conductor/tracks/gated-commerce-and-azoa-settlement/plan.md`, section "AZOA commerce track rev 5") and
+runs ArdaNova's affected flows end to end; this contract is amended in step.
