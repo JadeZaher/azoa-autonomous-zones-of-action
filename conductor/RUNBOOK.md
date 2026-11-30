@@ -541,7 +541,9 @@ key; stand-in for the broker claim row until 0a-ii), `__AccountWebhookSecret`, `
 `…Previous` (`whsec_…`), and `Commerce__Stripe__ApiBaseUrl` (must be `https://api.stripe.com`). Empty = commerce off for
 that environment. **A wrong-shaped value disables commerce but does not stop the API** (decision M2, security review of
 PR #36: the live unit rail shares the process). Every commerce call then refuses `Misconfigured`, and one critical log
-line `Commerce is DISABLED: misconfigured node slots` names the slot path (never the value). Fix the slot and redeploy.
+line `Commerce is DISABLED: misconfigured node slots` names the slot path (never the value). One bad slot in either
+environment (e.g. only `live`) disables commerce in **both** test and live, fail-closed by design. Fix the slot and
+redeploy.
 
 **Create the key** (Dashboard, restricted): the spec §8.1 list (Checkout Sessions, PaymentIntents, Charges and Refunds,
 Transfers, Disputes + Files write, Account Links write; Balance, Balance Transactions, Events, Payouts read; Tax
@@ -557,7 +559,8 @@ the old key in the Dashboard. If the old key is believed leaked, revoke first an
 **Roll a webhook secret:** roll in the Dashboard (both signatures valid for up to 7 days) -> put the new secret in
 `…WebhookSecret` and the old one in `…WebhookSecretPrevious` -> deploy -> clear `…Previous` after the overlap.
 
-**Node goods circuit open** (log `Commerce node goods circuit OPEN`): Stripe rejected the commerce key (401/403).
+**Node goods circuit open** (log `Commerce node goods circuit OPEN`): Stripe rejected the commerce key (401 on a
+platform-scope check). A single partner's connected account refusing calls (403 `account_invalid`) does not open it.
 Commerce calls stop (refunds park in `awaiting_credentials`). Check the key in the Dashboard (revoked? restore access),
 fix the slot, deploy. The circuit re-probes the key on demand after 60 s, backing off to 15 min, and closes as soon as
 the key verifies; the daily health probe also re-checks.

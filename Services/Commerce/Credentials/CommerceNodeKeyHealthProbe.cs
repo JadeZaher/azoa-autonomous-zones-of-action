@@ -22,8 +22,8 @@ public sealed class CommerceNodeKeyHealthProbe(
         if (settings is null || slots is null || string.IsNullOrEmpty(slots.RestrictedKey)) return new(environment, false, null, null);
 
         using var scope = scopes.CreateScope();
-        var resolution = await scope.ServiceProvider.GetRequiredService<ICommerceCredentialResolver>()
-            .ResolveNodeAsync(environment, CommerceNodeCommand.KeyHealthProbe, ct);
+        var resolution = await scope.ServiceProvider.GetRequiredService<CommerceCredentialResolver>()
+            .ResolveNodeForHealthProbeAsync(environment, ct);
 
         bool? nextMatches = null;
         if (!string.IsNullOrEmpty(slots.RestrictedKeyNext))

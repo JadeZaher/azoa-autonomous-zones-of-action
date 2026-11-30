@@ -12,9 +12,6 @@ public sealed class CommerceStripeNodeOptions
 
     public string ApiBaseUrl { get; set; } = CommerceStripeNodeOptionsRules.StripeApiBaseUrl;
 
-    /// <summary>Test-only: permits a non-Stripe <see cref="ApiBaseUrl"/> (the fake Stripe).</summary>
-    public bool AllowNonStripeApiBaseUrl { get; set; }
-
     public int RequestTimeoutSeconds { get; set; } = 30;
 
     /// <summary>How long a successful account check is trusted before the key is probed again.</summary>
@@ -84,16 +81,26 @@ public static class CommerceKeyPrefix
         && key.Length > ("rk_" + environment + "_").Length;
 }
 
+/// <summary>
+/// Test-only switches. Not part of <see cref="CommerceStripeNodeOptions"/>, so no configuration key can reach them; only a
+/// test registering an instance before <c>AddCommerceCredentials</c> can (AGENTS.md §node-config).
+/// </summary>
+public sealed class CommerceStripeTestOverrides
+{
+    /// <summary>Permits a non-Stripe <see cref="CommerceStripeNodeOptions.ApiBaseUrl"/> (the fake Stripe).</summary>
+    public bool AllowNonStripeApiBaseUrl { get; init; }
+}
+
 /// <summary>Shape rules for the slots. Messages carry config paths only, never values.</summary>
 public static class CommerceStripeNodeOptionsRules
 {
     public const string StripeApiBaseUrl = "https://api.stripe.com";
 
-    public static IReadOnlyList<string> Failures(CommerceStripeNodeOptions options)
+    public static IReadOnlyList<string> Failures(CommerceStripeNodeOptions options, bool allowNonStripeApiBaseUrl)
     {
         var failures = new List<string>();
-        if (!options.AllowNonStripeApiBaseUrl && !string.Equals(options.ApiBaseUrl?.TrimEnd('/'), StripeApiBaseUrl, StringComparison.Ordinal))
-            failures.Add($"{CommerceStripeNodeOptions.SectionName}:ApiBaseUrl must be {StripeApiBaseUrl} (AllowNonStripeApiBaseUrl is for tests only).");
+        if (!allowNonStripeApiBaseUrl && !string.Equals(options.ApiBaseUrl?.TrimEnd('/'), StripeApiBaseUrl, StringComparison.Ordinal))
+            failures.Add($"{CommerceStripeNodeOptions.SectionName}:ApiBaseUrl must be {StripeApiBaseUrl} (no configuration key overrides this).");
         Check(CommerceEnvironments.Test, options.Test, failures);
         Check(CommerceEnvironments.Live, options.Live, failures);
         return failures;
@@ -136,11 +143,14 @@ public sealed class CommerceStripeConfiguration
 {
     private readonly IOptionsMonitor<CommerceStripeNodeOptions> _monitor;
     private readonly ILogger<CommerceStripeConfiguration> _logger;
+    private readonly bool _allowNonStripeApiBaseUrl;
     private readonly Lock _gate = new();
     private string _lastLogged = string.Empty;
 
-    public CommerceStripeConfiguration(IOptionsMonitor<CommerceStripeNodeOptions> monitor, ILogger<CommerceStripeConfiguration> logger)
+    public CommerceStripeConfiguration(IOptionsMonitor<CommerceStripeNodeOptions> monitor, ILogger<CommerceStripeConfiguration> logger,
+        CommerceStripeTestOverrides overrides)
     {
+        _allowNonStripeApiBaseUrl = overrides.AllowNonStripeApiBaseUrl;
         _monitor = monitor;
         _logger = logger;
         _ = Current;
@@ -173,7 +183,7 @@ public sealed class CommerceStripeConfiguration
         try
         {
             var options = _monitor.CurrentValue;
-            return (options, CommerceStripeNodeOptionsRules.Failures(options));
+            return (options, CommerceStripeNodeOptionsRules.Failures(options, _allowNonStripeApiBaseUrl));
         }
         catch (Exception exception) when (exception is InvalidOperationException or FormatException or OptionsValidationException)
         {

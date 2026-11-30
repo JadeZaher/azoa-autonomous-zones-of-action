@@ -58,6 +58,31 @@ public sealed class CommerceNodeConfigBootTests
     }
 
     [Fact]
+    public async Task No_configuration_key_can_unpin_the_stripe_base_url_in_production()
+    {
+        var settings = Valid();
+        settings["Commerce:Stripe:ApiBaseUrl"] = "https://attacker.example";
+        settings["Commerce:Stripe:AllowNonStripeApiBaseUrl"] = "true";
+        settings["Commerce__Stripe__AllowNonStripeApiBaseUrl"] = "true";
+        using var host = new HostBuilder()
+            .UseEnvironment(Environments.Production)
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(settings))
+            .ConfigureServices((context, services) =>
+            {
+                services.AddScoped<ICommerceBindingReader, NoBindings>();
+                services.AddCommerceCredentials(context.Configuration, runHealthWorker: false);
+            })
+            .Build();
+        await host.StartAsync();
+
+        var resolution = await host.Services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>()
+            .ResolveNodeAsync("test", CommerceNodeCommand.BalanceCheck);
+
+        resolution.Refusal!.Code.Should().Be(CommerceCredentialRefusalCode.Misconfigured);
+        await host.StopAsync();
+    }
+
+    [Fact]
     public async Task Broker_webhook_secrets_are_per_environment_current_then_previous_and_empty_when_unconfigured()
     {
         var settings = Valid();

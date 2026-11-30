@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using AZOA.WebAPI.Providers.Fiat;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
@@ -13,9 +14,12 @@ namespace AZOA.WebAPI.Services.Commerce.Credentials;
 /// </summary>
 public sealed class CommerceNodeKeyBreaker(
     CommerceStripeConfiguration configuration,
+    ICommerceStripeAccountProbe probe,
     TimeProvider clock,
     ILogger<CommerceNodeKeyBreaker> logger)
 {
+    private readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _confirmations = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastConfirmedValid = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CircuitState> _open = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentQueue<DateTimeOffset>> _signatureFailures = new(StringComparer.Ordinal);
     private long _signatureBurstAlerts;
@@ -25,10 +29,38 @@ public sealed class CommerceNodeKeyBreaker(
     /// <summary>Signature-burst alerts raised since start (metric).</summary>
     public long SignatureBurstAlerts => Interlocked.Read(ref _signatureBurstAlerts);
 
-    /// <summary>Stripe answered 401/403 (not a permission error) to the broker key. Own-keys contexts trip the partner breaker (Phase 3b).</summary>
-    public void ReportAuthFailure(CommerceStripeContext context)
+    /// <summary>
+    /// A gateway response said 401 with the broker key. That alone never opens the circuit (a connected-account call can fail
+    /// for one partner): one platform-scope <c>GET /v1/account</c> confirms it, single-flight per environment and at most once
+    /// per cooldown after a passing probe. True only when that probe is itself rejected, which opens the circuit.
+    /// </summary>
+    internal async Task<bool> ConfirmBrokerRejectionAsync(string environment, StripeCredentials platformCredentials)
     {
-        if (context.Mode == CommerceModes.Broker) ReportBrokerAuthFailure(context.Environment);
+        if (IsOpen(environment)) return true;
+        var cooldown = TimeSpan.FromSeconds(Math.Max(1, configuration.Current?.CircuitProbeCooldownSeconds ?? 60));
+        if (_lastConfirmedValid.TryGetValue(environment, out var at) && clock.GetUtcNow() - at < cooldown) return false;
+        var confirmation = _confirmations.GetOrAdd(environment, _ => new Lazy<Task<bool>>(() => ProbeAsync(environment, platformCredentials)));
+        return await confirmation.Value;
+    }
+
+    private async Task<bool> ProbeAsync(string environment, StripeCredentials platformCredentials)
+    {
+        try
+        {
+            var outcome = await probe.AccountOfAsync(platformCredentials, CancellationToken.None);
+            if (outcome.Outcome == CommerceAccountProbeOutcome.Rejected)
+            {
+                ReportBrokerAuthFailure(environment);
+                return true;
+            }
+
+            _lastConfirmedValid[environment] = clock.GetUtcNow();
+            return false;
+        }
+        finally
+        {
+            _confirmations.TryRemove(environment, out _);
+        }
     }
 
     internal void ReportBrokerAuthFailure(string environment)

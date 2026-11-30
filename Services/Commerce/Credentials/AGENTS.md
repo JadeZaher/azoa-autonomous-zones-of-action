@@ -9,17 +9,27 @@ reads `Fiat:*`/`FiatOptions`: the unit rail keeps its own key.
 
 ## Before `AddCommerceCredentials` is registered in production (security review of PR #36)
 All eight must hold; the join slice (s8) checks them off:
-1. **H1** a signature burst never opens the money circuit; an open circuit recovers by a bounded on-demand probe (done here).
+1. **H1** a signature burst never opens the money circuit; an observed 401/403 never opens it directly (one single-flight
+   platform probe must confirm); an open circuit recovers by a bounded on-demand probe (done here).
 2. **H2** tails re-read their parent row; kind must fit the parent table (done here).
-3. **One gateway wrapper** is the only consumer of `CommerceStripeContext.GatewayCredentials()` and calls
-   `ObserveResponse` after every Stripe response (§gateway-wrapper; wrapper not built in this slice).
+3. **One gateway wrapper** is the only consumer of `CommerceStripeContext.GatewayCredentials()` (§gateway-wrapper; not
+   built in this slice). It must: check `context.Permits(operation)` before every call and confine tail calls to the
+   payment/transfer `context.Parent` names; pass the expected connected account (`Stripe-Account`) for every call made on a
+   connected account; call `ObserveResponseAsync(status, error.code, account)` after every response; compare `livemode`
+   with `context.Environment` on every 2xx; and treat a missing account on an object type that should carry one as a
+   refusal, not a pass.
 4. **Webhook slice**: an empty `BrokerWebhookSecrets` list means *reject the delivery*, never "skip verification".
 5. **Callers authorise the principal against `subProductId`** before calling the resolver: it has no caller identity
    and will resolve any binding it is pointed at.
 6. **Hardened architecture test** (namespace scope, unit-rail members, config pieces, global usings) is green (done here).
 7. **M2**: malformed config disables commerce without stopping the host (done here, §node-config).
 8. **Key permissions + base URL**: the restricted key has the RUNBOOK §10 permissions including Account: read;
-   `ApiBaseUrl` is `https://api.stripe.com` (validated; `AllowNonStripeApiBaseUrl` is test-only).
+   `ApiBaseUrl` is `https://api.stripe.com` (validated; only a test-registered `CommerceStripeTestOverrides` instance can
+   relax it, no configuration key can).
+
+Accepted residual risk (§architecture): the text scan cannot follow a call from commerce code into a non-commerce helper
+that itself calls the unit rail's `CredentialsFor`/`CredentialsForCreate`. Planned control: make those `FiatOptions`
+members `internal` to the unit rail (join slice s8 or later; `Providers/Fiat` is not changed here).
 
 ## §resolve — order of checks (`CommerceCredentialResolver`)
 1. Binding row from the caller's durable row (`ResolveForRowAsync`, `ResolveForTailAsync`) or the single active binding
@@ -48,11 +58,44 @@ debt or set-off-undo on an old order or charge":
 | Debt | `commerce_refund`, `payout_instruction` (reversal shortfall) |
 | SetOffUndo | `commerce_ledger_event` |
 
+## §operations — what a context may do (`CommerceStripeContext.Permits`, `CommerceStripeOperations`)
+Every context carries its `Purpose` (NewWork, Row, Tail, Node) and, for tails, `TailKind` and `Parent` (immutable).
+
+| Purpose / kind | Permitted operations |
+|---|---|
+| NewWork | CreateCheckoutSession, CreatePaymentIntent, CreateConnectedAccount, CreateAccountLink, RetrieveObject |
+| Row | CapturePayment, CancelPayment, CreateTransfer, UpdateConnectedAccount, CreateAccountLink, RetrieveObject |
+| Tail Refund | CreateRefund, RetrieveObject (on the parent's payment) |
+| Tail Dispute | SubmitDisputeEvidence, UploadDisputeFile, RetrieveObject |
+| Tail TransferReversal | ReverseTransfer, RetrieveObject |
+| Tail Debt, SetOffUndo | RetrieveObject |
+| Node | RetrieveObject, ListEvents, RetrieveBalance, ListBalanceTransactions, CreatePayout (`broker.withdraw`) |
+
 ## §gateway-wrapper
-Later slices build exactly one commerce gateway wrapper. It alone calls `GatewayCredentials()`, and after every Stripe
-response calls `context.ObserveResponse(status, responseAccountId, permissionError)`: 401/403 trips the breaker and
-`Forget(bindingId)`s the cached account check; a 403 permission error (`CommerceStripeErrors.IsPermissionError(body)`)
-refuses without tripping; a 2xx naming another account refuses. Other commerce code passes contexts, never credentials.
+Later slices build exactly one commerce gateway wrapper. It alone calls `GatewayCredentials()`; its duties are item 3 of
+the pre-production list. `ObserveResponseAsync(status, errorCode, responseAccountId)`:
+- 403 `account_invalid` -> `ConnectedAccountRejected` for this call, binding's cached check forgotten; circuit untouched.
+- other 403 -> `KeyLacksPermission`; circuit untouched.
+- 401 on a broker context -> binding's cached check forgotten, then `ConfirmBrokerRejectionAsync`: one platform-scope
+  `GET /v1/account` per environment (single-flight; skipped for `CircuitProbeCooldownSeconds` after a passing probe). Only
+  a rejected probe opens the circuit (`CredentialsRejected`); otherwise the caller gets `ConnectedAccountRejected`.
+  401 on own-keys -> `CredentialsRejected` (partner breaker, Phase 3b).
+- 2xx naming another account -> `AccountMismatch`.
+
+## §stripe-errors — classification source
+Status and the structured `error.code` only; the message is never read (`CommerceStripeErrors.Classify`). Verified
+2026-11-30 against Stripe docs:
+- https://docs.stripe.com/api/errors: 401 "No valid API key provided"; 403 "The API key doesn't have permissions to
+  perform the request". Documented `error.type` values are `api_error`, `card_error`, `idempotency_error`,
+  `invalid_request_error`; there is **no** distinct type or code for a missing restricted-key permission, so a 403 is
+  classified by status.
+- https://docs.stripe.com/changelog/2016-10-19/insufficient-permissions-throw-403-error: insufficient permissions return
+  403 (previously 401).
+- https://docs.stripe.com/error-codes `account_invalid`: "The API key can't access the Account specified in the
+  Stripe-Account header or the request path ... returned with an HTTP 403 status code ... when the account doesn't exist,
+  isn't connected to your platform, or no longer grants your platform access".
+So: 401 = key rejected (candidate for the circuit, after the platform probe); 403 + `account_invalid` = connected-account
+access; any other 403 = missing permission.
 
 ## §cache
 `CommerceAccountCheckCache` caches only "this tuple passed the account check": key = (binding id, environment, pinned
@@ -76,6 +119,9 @@ method, overrides `ToString`, and throws on JSON serialisation. Refusals, logs a
 states, never values.
 
 ## §node-config — malformed config disables commerce, never the host (decision M2)
+One malformed slot in **either** environment (for example only `live`) disables commerce in **both**: fail-closed by
+design, so a half-valid config never runs. `AllowNonStripeApiBaseUrl` lives on `CommerceStripeTestOverrides`, a type the
+configuration binder never sees; production config cannot unpin the base URL.
 The unit rail shares the process, so commerce config never stops boot. `CommerceStripeConfiguration.Current` returns
 null when any rule fails (`CommerceStripeNodeOptionsRules`: key prefix per slot, `sk_` refused, `whsec_`, `acct_`, a key
 needs a broker account, `ApiBaseUrl` = Stripe unless `AllowNonStripeApiBaseUrl`) or binding throws; it never throws.
@@ -86,8 +132,10 @@ failure set, at startup (`CommerceStripeConfigurationAtStartup`) and on config c
 `CommerceNodeKeyBreaker` (in-memory, per environment) opens **only** when Stripe rejects the broker key (401/403, not a
 permission error). Signature-failure bursts on the broker endpoints raise a critical log and the
 `SignatureBurstAlerts` metric only: anyone can send badly signed requests, so a burst must not stop money (review H1).
-Recovery: after `CircuitProbeCooldownSeconds` (60) one resolve may probe the key; success closes the circuit, rejection
-doubles the wait up to `CircuitProbeMaxBackoffSeconds` (900). The daily health probe also re-checks. After a restart
+Gateway-observed 401s open it only via the confirming platform probe (§gateway-wrapper). Recovery: after
+`CircuitProbeCooldownSeconds` (60) one resolve may probe the key; success closes the circuit, rejection doubles the wait
+up to `CircuitProbeMaxBackoffSeconds` (900). The daily health probe also re-checks through the internal
+`ResolveNodeForHealthProbeAsync`; the public interface has no way to force a probe. After a restart
 the circuit starts closed; the first rejected call re-opens it. Own-keys trips the partner breaker (Phase 3b).
 
 ## §health-probe
@@ -109,7 +157,7 @@ production `global using`. Banned outside this directory: `StripeCredentials`, t
 types, unit-rail members `CredentialsFor`, `CredentialsForCreate`, `ForEnvironment`, and `SecretKey`, `RestrictedKey`;
 literals matching `Commerce:Stripe`, `Commerce__Stripe` or starting `Fiat:`; `"Commerce"` and `"Stripe"` config-piece
 literals in one file. The gateway adapter may take `StripeCredentials` and read `SecretKey`, not construct one. A
-planted bypass for each case turns the test red.
+planted bypass for each case turns the test red. Residual risk and planned control: see the pre-production list.
 
 ## Registration
 `services.AddCommerceCredentials(configuration)` (the join slice calls it from `Program.cs`). Requires `ISurrealExecutor`

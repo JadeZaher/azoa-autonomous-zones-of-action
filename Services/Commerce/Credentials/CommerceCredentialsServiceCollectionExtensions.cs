@@ -11,6 +11,7 @@ public static class CommerceCredentialsServiceCollectionExtensions
     public static IServiceCollection AddCommerceCredentials(this IServiceCollection services, IConfiguration configuration, bool runHealthWorker = true)
     {
         services.AddOptions<CommerceStripeNodeOptions>().Bind(configuration.GetSection(CommerceStripeNodeOptions.SectionName));
+        services.TryAddSingleton(new CommerceStripeTestOverrides());
         services.TryAddSingleton<CommerceStripeConfiguration>();
         services.AddHostedService<CommerceStripeConfigurationAtStartup>();
         services.TryAddSingleton(TimeProvider.System);
@@ -23,7 +24,8 @@ public static class CommerceCredentialsServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommerceKeySource, BrokerNodeConfigKeySource>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommerceKeySource, OwnKeysUnavailableKeySource>());
         services.TryAddScoped<ICommerceBindingReader, SurrealCommerceBindingReader>();
-        services.TryAddScoped<ICommerceCredentialResolver, CommerceCredentialResolver>();
+        services.TryAddScoped<CommerceCredentialResolver>();
+        services.TryAddScoped<ICommerceCredentialResolver>(provider => provider.GetRequiredService<CommerceCredentialResolver>());
         services.TryAddSingleton<CommerceNodeKeyHealthProbe>();
         if (runHealthWorker) services.AddHostedService<CommerceNodeKeyHealthWorker>();
         return services;

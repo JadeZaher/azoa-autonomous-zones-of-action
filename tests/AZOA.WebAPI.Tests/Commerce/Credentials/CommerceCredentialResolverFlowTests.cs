@@ -166,9 +166,10 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         RefusedWith(await resolver.ResolveForRowAsync(Row(b4, redirected)), CommerceCredentialRefusalCode.KeyRefInvalid);
 
         var production = new ServiceCollection().AddLogging();
+        production.AddSingleton(new CommerceStripeTestOverrides { AllowNonStripeApiBaseUrl = true });
         production.AddCommerceCredentials(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Commerce:Stripe:ApiBaseUrl"] = "https://fake-stripe.test", ["Commerce:Stripe:AllowNonStripeApiBaseUrl"] = "true",
+            ["Commerce:Stripe:ApiBaseUrl"] = "https://fake-stripe.test",
             ["Commerce:Stripe:test:RestrictedKey"] = BrokerKey, ["Commerce:Stripe:test:BrokerAccountId"] = BrokerAccount,
         }).Build(), runHealthWorker: false);
         production.AddScoped(_ => seam.Executor!);
@@ -266,22 +267,110 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
     }
 
     [RealSurrealFact]
-    public async Task Gateway_responses_reported_through_the_context_trip_or_spare_the_circuit_correctly()
+    public async Task A_partners_connected_account_refusing_a_call_does_not_stop_commerce_for_anyone_else()
+    {
+        var partner = Sub();
+        var bystander = Sub();
+        await seam.AddBindingAsync(partner, "broker", BrokerAccount, "active");
+        await seam.AddBindingAsync(bystander, "broker", BrokerAccount, "active");
+        await using var services = seam.Services();
+        var resolver = ResolverOf(services);
+        var breaker = services.GetRequiredService<CommerceNodeKeyBreaker>();
+        var context = Resolved(await resolver.ResolveForNewWorkAsync(partner, "test"));
+
+        // Transfer to a disconnected payee: Stripe answers 403 account_invalid; then a 401 the platform probe does not confirm.
+        (await context.ObserveResponseAsync(403, "account_invalid", null))!.Code.Should().Be(CommerceCredentialRefusalCode.ConnectedAccountRejected);
+        (await context.ObserveResponseAsync(401, null, null))!.Code.Should().Be(CommerceCredentialRefusalCode.ConnectedAccountRejected);
+
+        breaker.IsOpen("test").Should().BeFalse("the platform key still verifies");
+        Resolved(await resolver.ResolveForNewWorkAsync(bystander, "test"));
+        (await context.ObserveResponseAsync(200, null, BrokerAccount)).Should().BeNull();
+        (await context.ObserveResponseAsync(200, null, "acct_someone_else"))!.Code.Should().Be(CommerceCredentialRefusalCode.AccountMismatch);
+    }
+
+    [RealSurrealFact]
+    public async Task A_missing_permission_classified_by_status_and_code_refuses_without_opening_the_circuit()
     {
         var sub = Sub();
         await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
         await using var services = seam.Services();
+        var context = Resolved(await ResolverOf(services).ResolveForNewWorkAsync(sub, "test"));
+        var probes = seam.Stripe.AccountProbes;
+
+        (await context.ObserveResponseAsync(403, null, null))!.Code.Should().Be(CommerceCredentialRefusalCode.KeyLacksPermission);
+        (await context.ObserveResponseAsync(403, "some_other_code", null))!.Code.Should().Be(CommerceCredentialRefusalCode.KeyLacksPermission);
+
+        services.GetRequiredService<CommerceNodeKeyBreaker>().IsOpen("test").Should().BeFalse();
+        seam.Stripe.AccountProbes.Should().Be(probes, "a permission error is not a key question");
+    }
+
+    [RealSurrealFact]
+    public async Task An_observed_401_opens_the_circuit_only_when_the_platform_probe_is_rejected_too()
+    {
+        var sub = Sub();
+        await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
+        const string revokable = "rk_test_revokable_SENTINEL_0007";
+        seam.Stripe.AccountByKey[revokable] = BrokerAccount;
+        await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKey"] = revokable });
         var resolver = ResolverOf(services);
-        var breaker = services.GetRequiredService<CommerceNodeKeyBreaker>();
         var context = Resolved(await resolver.ResolveForNewWorkAsync(sub, "test"));
 
-        context.ObserveResponse(200, BrokerAccount).Should().BeNull();
-        context.ObserveResponse(200, "acct_someone_else")!.Code.Should().Be(CommerceCredentialRefusalCode.AccountMismatch);
-        context.ObserveResponse(403, null, permissionError: true)!.Code.Should().Be(CommerceCredentialRefusalCode.KeyLacksPermission);
-        breaker.IsOpen("test").Should().BeFalse("a missing permission is not a revoked key");
-        context.ObserveResponse(401, null)!.Code.Should().Be(CommerceCredentialRefusalCode.CredentialsRejected);
-        breaker.IsOpen("test").Should().BeTrue();
+        seam.Stripe.AccountByKey.TryRemove(revokable, out _); // the key is revoked in the Dashboard
+        (await context.ObserveResponseAsync(401, null, null))!.Code.Should().Be(CommerceCredentialRefusalCode.CredentialsRejected);
+
+        services.GetRequiredService<CommerceNodeKeyBreaker>().IsOpen("test").Should().BeTrue();
         RefusedWith(await resolver.ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.CircuitOpen);
+    }
+
+    [RealSurrealFact]
+    public async Task Many_concurrent_observed_401s_send_exactly_one_platform_probe()
+    {
+        var sub = Sub();
+        await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
+        const string busyKey = "rk_test_busy_SENTINEL_0008";
+        seam.Stripe.AccountByKey[busyKey] = BrokerAccount;
+        await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKey"] = busyKey });
+        var context = Resolved(await ResolverOf(services).ResolveForNewWorkAsync(sub, "test"));
+        var probes = seam.Stripe.ProbesWith(busyKey);
+        seam.Stripe.ProbeDelay = TimeSpan.FromMilliseconds(200);
+
+        var refusals = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => Task.Run(() => context.ObserveResponseAsync(401, null, null))));
+        seam.Stripe.ProbeDelay = TimeSpan.Zero;
+
+        seam.Stripe.ProbesWith(busyKey).Should().Be(probes + 1, "observed errors cannot be used to hammer Stripe");
+        refusals.Should().OnlyContain(refusal => refusal!.Code == CommerceCredentialRefusalCode.ConnectedAccountRejected);
+    }
+
+    [RealSurrealFact]
+    public async Task A_context_permits_only_the_operations_of_its_purpose()
+    {
+        var sub = Sub();
+        var draining = await seam.AddBindingAsync(sub, "broker", BrokerAccount, "draining");
+        var order = await seam.AddOrderAsync(draining, sub);
+        var activeSub = Sub();
+        await seam.AddBindingAsync(activeSub, "broker", BrokerAccount, "active");
+        await using var services = seam.Services();
+        var resolver = ResolverOf(services);
+
+        var refund = Resolved(await resolver.ResolveForTailAsync(Row(draining, sub), Order(order), CommerceTailKind.Refund));
+        (refund.Purpose, refund.TailKind, refund.Parent).Should().Be((CommerceCredentialPurpose.Tail, CommerceTailKind.Refund, Order(order)));
+        refund.Permits(CommerceStripeOperation.CreateRefund).Should().BeTrue();
+        refund.Permits(CommerceStripeOperation.CreateCheckoutSession).Should().BeFalse("a refund context must not open a sale");
+        refund.Permits(CommerceStripeOperation.CreateTransfer).Should().BeFalse();
+
+        var sale = Resolved(await resolver.ResolveForNewWorkAsync(activeSub, "test"));
+        sale.Permits(CommerceStripeOperation.CreateCheckoutSession).Should().BeTrue();
+        sale.Permits(CommerceStripeOperation.CreateRefund).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_public_resolver_offers_no_way_to_force_a_probe()
+    {
+        Enum.GetNames<CommerceNodeCommand>().Should().NotContain("KeyHealthProbe");
+        typeof(ICommerceCredentialResolver).GetMethods()
+            .SelectMany(method => method.GetParameters())
+            .Should().NotContain(parameter => parameter.ParameterType == typeof(bool), "no public flag may bypass the cache or the circuit");
+        typeof(CommerceCredentialResolver).GetMethod("ResolveNodeForHealthProbeAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!.IsAssembly.Should().BeTrue();
     }
 
     [RealSurrealFact]

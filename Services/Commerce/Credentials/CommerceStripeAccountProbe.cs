@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 // GET /v1/account: which account a key belongs to; see Services/Commerce/Credentials/AGENTS.md §account-check.
 
-using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using AZOA.WebAPI.Providers.Fiat;
@@ -39,11 +38,12 @@ public sealed class CommerceStripeAccountProbe(IHttpClientFactory httpClientFact
             request.Headers.TryAddWithoutValidation("Stripe-Version", StripeGateway.ApiVersion);
             var client = httpClientFactory.CreateClient(StripeGateway.HttpClientName);
             using var response = await client.SendAsync(request, timeout.Token);
-            if (response.StatusCode == HttpStatusCode.Forbidden
-                && CommerceStripeErrors.IsPermissionError(await response.Content.ReadAsStringAsync(timeout.Token)))
-                return new(CommerceAccountProbeOutcome.PermissionDenied);
-            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return new(CommerceAccountProbeOutcome.Rejected);
+            switch (CommerceStripeErrors.Classify((int)response.StatusCode, null))
+            {
+                case CommerceStripeErrorKind.KeyRejected: return new(CommerceAccountProbeOutcome.Rejected);
+                case CommerceStripeErrorKind.PermissionDenied or CommerceStripeErrorKind.ConnectedAccountRejected: return new(CommerceAccountProbeOutcome.PermissionDenied);
+            }
+
             if (!response.IsSuccessStatusCode) return new(CommerceAccountProbeOutcome.Unavailable);
             using var body = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(timeout.Token));
             return body.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
@@ -57,23 +57,42 @@ public sealed class CommerceStripeAccountProbe(IHttpClientFactory httpClientFact
     }
 }
 
-/// <summary>Classifies Stripe error bodies without logging them.</summary>
+public enum CommerceStripeErrorKind
+{
+    None,
+    KeyRejected,
+    PermissionDenied,
+    ConnectedAccountRejected,
+}
+
+/// <summary>Classifies Stripe errors by HTTP status and structured <c>error.code</c>; the message is never read (AGENTS.md §stripe-errors).</summary>
 public static class CommerceStripeErrors
 {
-    /// <summary>A restricted key missing a permission answers 403 with a message about permissions; that is not a revoked key.</summary>
-    public static bool IsPermissionError(string? body)
+    /// <summary><c>error.code</c> Stripe returns with 403 when the key cannot access the account in <c>Stripe-Account</c> or the path.</summary>
+    public const string AccountInvalidCode = "account_invalid";
+
+    /// <summary>401 = no valid key; 403 + <c>account_invalid</c> = connected-account access; any other 403 = missing permission.</summary>
+    public static CommerceStripeErrorKind Classify(int statusCode, string? errorCode) => statusCode switch
     {
-        if (string.IsNullOrEmpty(body)) return false;
+        401 => CommerceStripeErrorKind.KeyRejected,
+        403 when errorCode == AccountInvalidCode => CommerceStripeErrorKind.ConnectedAccountRejected,
+        403 => CommerceStripeErrorKind.PermissionDenied,
+        _ => CommerceStripeErrorKind.None,
+    };
+
+    /// <summary>The structured <c>error.code</c> of a Stripe error body, or null.</summary>
+    public static string? ErrorCode(string? body)
+    {
+        if (string.IsNullOrEmpty(body)) return null;
         try
         {
             using var document = JsonDocument.Parse(body);
-            return document.RootElement.TryGetProperty("error", out var error)
-                && error.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
-                && message.GetString()!.Contains("permission", StringComparison.OrdinalIgnoreCase);
+            return document.RootElement.TryGetProperty("error", out var error) && error.TryGetProperty("code", out var code)
+                && code.ValueKind == JsonValueKind.String ? code.GetString() : null;
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
 }

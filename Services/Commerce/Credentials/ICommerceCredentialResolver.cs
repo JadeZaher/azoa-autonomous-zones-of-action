@@ -69,6 +69,5 @@ public enum CommerceNodeCommand
     StaleCursorSweep,
     BrokerWithdraw,
     BalanceCheck,
-    KeyHealthProbe,
     OperatorReplay,
 }

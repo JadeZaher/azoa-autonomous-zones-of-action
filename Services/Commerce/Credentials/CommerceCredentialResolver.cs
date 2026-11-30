@@ -39,7 +39,7 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         _configuration = configuration;
     }
 
-    private enum Purpose { NewWork, Row, Tail }
+    private sealed record Shape(CommerceCredentialPurpose Purpose, CommerceTailKind? Kind = null, CommerceParentRow? Parent = null);
 
     public async Task<CommerceCredentialResolution> ResolveForNewWorkAsync(string subProductId, string environment, CancellationToken ct = default)
     {
@@ -52,11 +52,11 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         var key = CommerceBindingId.KeyOf(binding.Id);
         return key is null
             ? Refused(CommerceCredentialRefusalCode.BindingNotFound, "The active binding row has no usable id.")
-            : await ResolveBindingAsync(binding, key, new CommerceBindingRow(binding.Id, subProductId, environment), Purpose.NewWork, ct);
+            : await ResolveBindingAsync(binding, key, new CommerceBindingRow(binding.Id, subProductId, environment), new Shape(CommerceCredentialPurpose.NewWork), ct);
     }
 
     public Task<CommerceCredentialResolution> ResolveForRowAsync(CommerceBindingRow row, CancellationToken ct = default) =>
-        LoadAndResolveAsync(row, Purpose.Row, ct);
+        LoadAndResolveAsync(row, new Shape(CommerceCredentialPurpose.Row), ct);
 
     public async Task<CommerceCredentialResolution> ResolveForTailAsync(CommerceBindingRow tail, CommerceParentRow parent, CommerceTailKind kind, CancellationToken ct = default)
     {
@@ -72,13 +72,22 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         if (CommerceBindingId.KeyOf(stored.BindingId) is not { } parentBinding || parentBinding != CommerceBindingId.KeyOf(tail.BindingId)
             || stored.SubProductId != tail.SubProductId || stored.Environment != tail.Environment)
             return Refused(CommerceCredentialRefusalCode.TailParentMismatch, "A tail row must carry its parent's binding, sub-product and environment.");
-        return await LoadAndResolveAsync(tail, Purpose.Tail, ct);
+        return await LoadAndResolveAsync(tail, new Shape(CommerceCredentialPurpose.Tail, kind, parent), ct);
     }
 
-    public async Task<CommerceCredentialResolution> ResolveNodeAsync(string environment, CommerceNodeCommand command, CancellationToken ct = default)
+    public Task<CommerceCredentialResolution> ResolveNodeAsync(string environment, CommerceNodeCommand command, CancellationToken ct = default) =>
+        Enum.IsDefined(command)
+            ? NodeAsync(environment, forceProbe: false, ct)
+            : Task.FromResult(Refused(CommerceCredentialRefusalCode.InvalidRequest, "A known node command is required."));
+
+    /// <summary>Health probe only (<see cref="CommerceNodeKeyHealthProbe"/>): a fresh account check that bypasses the cache and the circuit gate.</summary>
+    internal Task<CommerceCredentialResolution> ResolveNodeForHealthProbeAsync(string environment, CancellationToken ct) =>
+        NodeAsync(environment, forceProbe: true, ct);
+
+    private async Task<CommerceCredentialResolution> NodeAsync(string environment, bool forceProbe, CancellationToken ct)
     {
-        if (!IsEnvironment(environment) || !Enum.IsDefined(command))
-            return Refused(CommerceCredentialRefusalCode.InvalidRequest, "A known node command and an environment (test|live) are required.");
+        if (!IsEnvironment(environment))
+            return Refused(CommerceCredentialRefusalCode.InvalidRequest, "An environment (test|live) is required.");
         if (_configuration.Current is not { } options)
             return Refused(CommerceCredentialRefusalCode.Misconfigured, "Commerce node configuration is invalid; commerce is disabled.");
         var account = _brokerAccounts.BrokerAccountId(environment);
@@ -88,7 +97,7 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         if (string.IsNullOrEmpty(slots.RestrictedKey))
             return Refused(CommerceCredentialRefusalCode.KeyNotConfigured, $"{CommerceStripeNodeOptions.SectionName}:{environment}:RestrictedKey is not configured.");
         return await VerifiedContextAsync(options, CommerceStripeContext.NodeBindingId, CommerceModes.Broker, account, environment, slots.RestrictedKey,
-            forceProbe: command == CommerceNodeCommand.KeyHealthProbe, ct);
+            new Shape(CommerceCredentialPurpose.Node), forceProbe, ct);
     }
 
     public IReadOnlyList<string> BrokerWebhookSecrets(string environment, CommerceBrokerEndpoint endpoint)
@@ -103,7 +112,7 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         return new[] { current, previous }.Where(secret => secret.StartsWith("whsec_", StringComparison.Ordinal)).ToArray();
     }
 
-    private async Task<CommerceCredentialResolution> LoadAndResolveAsync(CommerceBindingRow row, Purpose purpose, CancellationToken ct)
+    private async Task<CommerceCredentialResolution> LoadAndResolveAsync(CommerceBindingRow row, Shape shape, CancellationToken ct)
     {
         var key = CommerceBindingId.KeyOf(row.BindingId);
         if (key is null || string.IsNullOrWhiteSpace(row.SubProductId) || !IsEnvironment(row.Environment))
@@ -111,15 +120,15 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         var binding = await _bindings.GetAsync(key, ct);
         return binding is null
             ? Refused(CommerceCredentialRefusalCode.BindingNotFound, "The row's credential binding does not exist.")
-            : await ResolveBindingAsync(binding, key, row, purpose, ct);
+            : await ResolveBindingAsync(binding, key, row, shape, ct);
     }
 
     private async Task<CommerceCredentialResolution> ResolveBindingAsync(
-        CommerceCredentialBinding binding, string key, CommerceBindingRow row, Purpose purpose, CancellationToken ct)
+        CommerceCredentialBinding binding, string key, CommerceBindingRow row, Shape shape, CancellationToken ct)
     {
         if (binding.SubProductId != row.SubProductId || binding.Environment != row.Environment)
             return Refused(CommerceCredentialRefusalCode.BindingMismatch, "The binding does not belong to the row's sub-product and environment.");
-        if (StateGate(binding.State, purpose) is { } stateRefusal) return CommerceCredentialResolution.Refused(stateRefusal);
+        if (StateGate(binding.State, shape.Purpose) is { } stateRefusal) return CommerceCredentialResolution.Refused(stateRefusal);
         if (binding.Compromised)
             return Refused(CommerceCredentialRefusalCode.KeyCompromised, "The binding's key is marked compromised; refunds wait for new keys (O35a).");
         if (_configuration.Current is not { } options)
@@ -146,11 +155,11 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         if (lookup.Refusal is { } keyRefusal) return CommerceCredentialResolution.Refused(keyRefusal);
 
         return await VerifiedContextAsync(options, CommerceBindingId.Canonical(key), binding.Mode, binding.StripeAccountId, binding.Environment, lookup.Key!,
-            forceProbe: false, ct);
+            shape, forceProbe: false, ct);
     }
 
     private async Task<CommerceCredentialResolution> VerifiedContextAsync(CommerceStripeNodeOptions settings,
-        string bindingId, string mode, string pinnedAccount, string environment, string key, bool forceProbe, CancellationToken ct)
+        string bindingId, string mode, string pinnedAccount, string environment, string key, Shape shape, bool forceProbe, CancellationToken ct)
     {
         // Environment-prefix guard, on every resolve: a test key never serves a live binding, and sk_ never serves anything.
         if (!CommerceKeyPrefix.Matches(key, environment))
@@ -192,14 +201,15 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
             if (mode == CommerceModes.Broker) _breaker.Close(environment);
         }
 
-        return CommerceCredentialResolution.Of(new CommerceStripeContext(bindingId, mode, pinnedAccount, environment, credentials, _breaker, _accountChecks));
+        return CommerceCredentialResolution.Of(new CommerceStripeContext(bindingId, mode, pinnedAccount, environment, credentials,
+            shape.Purpose, shape.Kind, shape.Parent, _breaker, _accountChecks));
     }
 
     // State gating (§8.0, §8.9): active serves everything; draining/retiring serve tail rows only; the rest refuse.
-    private static CommerceCredentialRefusal? StateGate(string state, Purpose purpose) => (state, purpose) switch
+    private static CommerceCredentialRefusal? StateGate(string state, CommerceCredentialPurpose purpose) => (state, purpose) switch
     {
         ("active", _) => null,
-        ("draining" or "retiring", Purpose.Tail) => null,
+        ("draining" or "retiring", CommerceCredentialPurpose.Tail) => null,
         ("draining" or "retiring", _) => new(CommerceCredentialRefusalCode.BindingNotActive,
             "The binding is draining; it takes no new orders, sessions, lots or payees."),
         ("revoked", _) => new(CommerceCredentialRefusalCode.BindingRevoked, "The binding is revoked."),

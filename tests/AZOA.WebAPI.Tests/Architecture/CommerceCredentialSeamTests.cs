@@ -110,9 +110,9 @@ public sealed partial class CommerceCredentialSeamTests
     [GeneratedRegex(@"\bglobal\s+using\b[^;]*;")]
     private static partial Regex GlobalUsing();
 
-    [GeneratedRegex(@"\b(StripeCredentials|CommerceStripeNodeOptions|CommerceStripeEnvironmentSlots|CommerceStripeConfiguration|FiatOptions|ICommerceKeySource|BrokerNodeConfigKeySource|CommerceKeyLookup|CredentialsFor|CredentialsForCreate|ForEnvironment|SecretKey|RestrictedKey|RestrictedKeyNext)\b")]
+    [GeneratedRegex(@"\b(StripeCredentials|CommerceStripeNodeOptions|CommerceStripeEnvironmentSlots|CommerceStripeConfiguration|CommerceStripeTestOverrides|FiatOptions|ICommerceKeySource|BrokerNodeConfigKeySource|CommerceKeyLookup|CredentialsFor|CredentialsForCreate|ForEnvironment|SecretKey|RestrictedKey|RestrictedKeyNext)\b")]
     private static partial Regex CredentialTokens();
 
-    [GeneratedRegex(@"\bnew\s+StripeCredentials\b|\b(CommerceStripeNodeOptions|CommerceStripeEnvironmentSlots|CommerceStripeConfiguration|FiatOptions|ICommerceKeySource|BrokerNodeConfigKeySource|CommerceKeyLookup|CredentialsFor|CredentialsForCreate|ForEnvironment|RestrictedKey|RestrictedKeyNext)\b")]
+    [GeneratedRegex(@"\bnew\s+StripeCredentials\b|\b(CommerceStripeNodeOptions|CommerceStripeEnvironmentSlots|CommerceStripeConfiguration|CommerceStripeTestOverrides|FiatOptions|ICommerceKeySource|BrokerNodeConfigKeySource|CommerceKeyLookup|CredentialsFor|CredentialsForCreate|ForEnvironment|RestrictedKey|RestrictedKeyNext)\b")]
     private static partial Regex AdapterTokens();
 }

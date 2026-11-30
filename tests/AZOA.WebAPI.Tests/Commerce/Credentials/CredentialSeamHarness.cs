@@ -78,7 +78,6 @@ public sealed class CredentialSeamHarness : IAsyncLifetime
         var settings = new Dictionary<string, string?>
         {
             ["Commerce:Stripe:ApiBaseUrl"] = FakeStripeHandler.BaseUrl,
-            ["Commerce:Stripe:AllowNonStripeApiBaseUrl"] = "true",
             ["Commerce:Stripe:test:RestrictedKey"] = BrokerKey,
             ["Commerce:Stripe:test:BrokerAccountId"] = BrokerAccount,
         };
@@ -86,6 +85,7 @@ public sealed class CredentialSeamHarness : IAsyncLifetime
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection().AddLogging(builder => { if (logs is not null) builder.AddProvider(logs); });
         if (clock is not null) services.AddSingleton(clock);
+        services.AddSingleton(new CommerceStripeTestOverrides { AllowNonStripeApiBaseUrl = true });
         services.AddCommerceCredentials(configuration, runHealthWorker: false);
         services.UseCommerceKeySource(OwnKeys);
         services.AddSingleton<IHttpClientFactory>(Stripe);
@@ -166,6 +166,9 @@ public sealed class MultiAccountStripe : DelegatingHandler, IHttpClientFactory
 
     public int ProbesWith(string key) => Requests.Count(request => request.Path == "/v1/account" && request.Key == key);
 
+    /// <summary>Delay before answering <c>GET /v1/account</c>, so concurrent probes overlap.</summary>
+    public TimeSpan ProbeDelay { get; set; }
+
     public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -173,6 +176,7 @@ public sealed class MultiAccountStripe : DelegatingHandler, IHttpClientFactory
         var key = request.Headers.Authorization?.Parameter ?? string.Empty;
         Requests.Enqueue((request.RequestUri!.AbsolutePath, key));
         if (request.RequestUri.AbsolutePath != "/v1/account") return await base.SendAsync(request, cancellationToken);
+        if (ProbeDelay > TimeSpan.Zero) await Task.Delay(ProbeDelay, cancellationToken);
         if (KeysLackingAccountRead.ContainsKey(key))
             return new HttpResponseMessage(HttpStatusCode.Forbidden)
             {

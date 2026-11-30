@@ -7,7 +7,38 @@ using AZOA.WebAPI.Providers.Fiat;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
-/// <summary>One resolved binding: account, environment, mode and the key. Only the resolver constructs it.</summary>
+/// <summary>Why a context was resolved; fixes which Stripe operations it permits.</summary>
+public enum CommerceCredentialPurpose
+{
+    NewWork,
+    Row,
+    Tail,
+    Node,
+}
+
+/// <summary>Stripe operations the commerce gateway wrapper performs; each is checked with <see cref="CommerceStripeContext.Permits"/>.</summary>
+public enum CommerceStripeOperation
+{
+    RetrieveObject,
+    CreateCheckoutSession,
+    CreatePaymentIntent,
+    CreateConnectedAccount,
+    UpdateConnectedAccount,
+    CreateAccountLink,
+    CapturePayment,
+    CancelPayment,
+    CreateTransfer,
+    CreateRefund,
+    SubmitDisputeEvidence,
+    UploadDisputeFile,
+    ReverseTransfer,
+    ListEvents,
+    RetrieveBalance,
+    ListBalanceTransactions,
+    CreatePayout,
+}
+
+/// <summary>One resolved binding: account, environment, mode, purpose and the key. Immutable; only the resolver constructs it.</summary>
 [JsonConverter(typeof(CommerceStripeContextRefusesSerialization))]
 public sealed class CommerceStripeContext
 {
@@ -19,6 +50,7 @@ public sealed class CommerceStripeContext
     private readonly CommerceAccountCheckCache _accountChecks;
 
     internal CommerceStripeContext(string bindingId, string mode, string stripeAccountId, string environment, StripeCredentials credentials,
+        CommerceCredentialPurpose purpose, CommerceTailKind? tailKind, CommerceParentRow? parent,
         CommerceNodeKeyBreaker breaker, CommerceAccountCheckCache accountChecks)
     {
         _breaker = breaker;
@@ -27,8 +59,22 @@ public sealed class CommerceStripeContext
         Mode = mode;
         StripeAccountId = stripeAccountId;
         Environment = environment;
+        Purpose = purpose;
+        TailKind = tailKind;
+        Parent = parent;
         _credentials = credentials;
     }
+
+    public CommerceCredentialPurpose Purpose { get; }
+
+    /// <summary>Tail contexts only: the tail kind.</summary>
+    public CommerceTailKind? TailKind { get; }
+
+    /// <summary>Tail contexts only: the re-read parent; the wrapper confines calls to the payment/transfer it names.</summary>
+    public CommerceParentRow? Parent { get; }
+
+    /// <summary>Whether this context may perform <paramref name="operation"/> (table: AGENTS.md §operations).</summary>
+    public bool Permits(CommerceStripeOperation operation) => CommerceStripeOperations.Permitted(Purpose, TailKind).Contains(operation);
 
     public string BindingId { get; }
 
@@ -50,25 +96,74 @@ public sealed class CommerceStripeContext
                 "The Stripe response belongs to a different account than the binding pins.");
 
     /// <summary>
-    /// The one call the gateway wrapper makes after every Stripe response: 401/403 (not a permission error) trips the breaker and
-    /// forgets this binding's account check; a 403 permission error refuses without tripping; a 2xx naming another account refuses.
-    /// Pass <paramref name="responseAccountId"/> when the response names an account (<c>account</c>, <c>Stripe-Account</c>).
+    /// The one call the gateway wrapper makes after every Stripe response. A 401/403 never opens the node circuit by itself:
+    /// a 401 on a broker context is confirmed by one single-flight platform probe, and only a rejected probe opens it. Errors the
+    /// probe does not confirm, and 403 <c>account_invalid</c>, come back as <c>ConnectedAccountRejected</c> for this call only.
+    /// Classification uses status and <c>error.code</c>, never the message (AGENTS.md §stripe-errors).
     /// </summary>
-    public CommerceCredentialRefusal? ObserveResponse(int statusCode, string? responseAccountId, bool permissionError = false)
+    public async Task<CommerceCredentialRefusal?> ObserveResponseAsync(int statusCode, string? errorCode, string? responseAccountId)
     {
-        if (statusCode == 403 && permissionError)
-            return new(CommerceCredentialRefusalCode.KeyLacksPermission, "The key lacks a Stripe permission this call needs (RUNBOOK §commerce-keys).");
-        if (statusCode is 401 or 403)
+        switch (CommerceStripeErrors.Classify(statusCode, errorCode))
         {
-            _breaker.ReportAuthFailure(this);
-            _accountChecks.Forget(BindingId);
-            return new(CommerceCredentialRefusalCode.CredentialsRejected, "Stripe rejected the binding's key.");
+            case CommerceStripeErrorKind.PermissionDenied:
+                return new(CommerceCredentialRefusalCode.KeyLacksPermission, "The key lacks a Stripe permission this call needs (RUNBOOK §commerce-keys).");
+            case CommerceStripeErrorKind.ConnectedAccountRejected:
+                _accountChecks.Forget(BindingId);
+                return ConnectedAccountRejected();
+            case CommerceStripeErrorKind.KeyRejected:
+                _accountChecks.Forget(BindingId);
+                if (Mode != CommerceModes.Broker)
+                    return new(CommerceCredentialRefusalCode.CredentialsRejected, "Stripe rejected the binding's key.");
+                // The probe is platform scope (no Stripe-Account header), so it tests the key, not the connected account.
+                return await _breaker.ConfirmBrokerRejectionAsync(Environment, _credentials)
+                    ? new(CommerceCredentialRefusalCode.CredentialsRejected, "Stripe rejected the broker key.")
+                    : ConnectedAccountRejected();
         }
 
         return statusCode is >= 200 and < 300 && responseAccountId is not null ? CheckResponseAccount(responseAccountId) : null;
     }
 
-    public override string ToString() => $"CommerceStripeContext({BindingId}, {Mode}, {StripeAccountId}, {Environment})";
+    private static CommerceCredentialRefusal ConnectedAccountRejected() =>
+        new(CommerceCredentialRefusalCode.ConnectedAccountRejected, "Stripe refused this call for the account it targets; the platform key is unaffected.");
+
+    public override string ToString() => $"CommerceStripeContext({BindingId}, {Mode}, {StripeAccountId}, {Environment}, {Purpose})";
+}
+
+/// <summary>Operation table per purpose and tail kind (AGENTS.md §operations).</summary>
+public static class CommerceStripeOperations
+{
+    private static readonly IReadOnlySet<CommerceStripeOperation> NewWork = Set(
+        CommerceStripeOperation.CreateCheckoutSession, CommerceStripeOperation.CreatePaymentIntent, CommerceStripeOperation.CreateConnectedAccount,
+        CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject);
+
+    private static readonly IReadOnlySet<CommerceStripeOperation> Row = Set(
+        CommerceStripeOperation.CapturePayment, CommerceStripeOperation.CancelPayment, CommerceStripeOperation.CreateTransfer,
+        CommerceStripeOperation.UpdateConnectedAccount, CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject);
+
+    private static readonly IReadOnlySet<CommerceStripeOperation> Node = Set(
+        CommerceStripeOperation.RetrieveObject, CommerceStripeOperation.ListEvents, CommerceStripeOperation.RetrieveBalance,
+        CommerceStripeOperation.ListBalanceTransactions, CommerceStripeOperation.CreatePayout);
+
+    private static readonly IReadOnlyDictionary<CommerceTailKind, IReadOnlySet<CommerceStripeOperation>> Tail =
+        new Dictionary<CommerceTailKind, IReadOnlySet<CommerceStripeOperation>>
+        {
+            [CommerceTailKind.Refund] = Set(CommerceStripeOperation.CreateRefund, CommerceStripeOperation.RetrieveObject),
+            [CommerceTailKind.Dispute] = Set(CommerceStripeOperation.SubmitDisputeEvidence, CommerceStripeOperation.UploadDisputeFile, CommerceStripeOperation.RetrieveObject),
+            [CommerceTailKind.TransferReversal] = Set(CommerceStripeOperation.ReverseTransfer, CommerceStripeOperation.RetrieveObject),
+            [CommerceTailKind.Debt] = Set(CommerceStripeOperation.RetrieveObject),
+            [CommerceTailKind.SetOffUndo] = Set(CommerceStripeOperation.RetrieveObject),
+        };
+
+    public static IReadOnlySet<CommerceStripeOperation> Permitted(CommerceCredentialPurpose purpose, CommerceTailKind? kind) => purpose switch
+    {
+        CommerceCredentialPurpose.NewWork => NewWork,
+        CommerceCredentialPurpose.Row => Row,
+        CommerceCredentialPurpose.Node => Node,
+        CommerceCredentialPurpose.Tail when kind is { } tailKind && Tail.TryGetValue(tailKind, out var operations) => operations,
+        _ => new HashSet<CommerceStripeOperation>(),
+    };
+
+    private static HashSet<CommerceStripeOperation> Set(params CommerceStripeOperation[] operations) => [.. operations];
 }
 
 /// <summary>Either a context or a refusal; never both.</summary>
@@ -109,6 +204,7 @@ public enum CommerceCredentialRefusalCode
 {
     InvalidRequest,
     Misconfigured,
+    ConnectedAccountRejected,
     TailKindNotAllowed,
     KeyLacksPermission,
     BindingNotFound,
