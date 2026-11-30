@@ -282,3 +282,34 @@ request just won the attach, so the URL never left the node and nothing can have
 a second read there only added a Stripe call per checkout and a spurious 503. The oasis-sleek frontend's
 `isDefiniteRefusal` (`frontend/src/lib/persisted-request-key.ts`) already treats every 5xx as "keep
 the saved key and retry", so this needs no frontend change to stop being unsafe.
+
+## §connected-account-shape — Stripe-managed risk, no legacy `type` (verified 2026-11-29)
+
+The Escherbridge platform account uses Stripe-managed risk. Verified against its test mode on 2026-11-29: `POST /v1/accounts`
+with `type=express`, or with `controller[losses][payments]=application` (platform as losses collector), is refused with
+400 "You tried to create an Accounts v1 connected account using the legacy `type` field with your platform as the losses
+collector. Use Accounts v2, remove `type`, and set `losses_collector` to `stripe`...". Accepted, and what
+`StripeConnectedAccountShape` sends: `capabilities[transfers][requested]=true`, `controller[stripe_dashboard][type]=express`,
+`controller[requirement_collection]=stripe`, `controller[losses][payments]=stripe`, `controller[fees][payer]=application`,
+plus `settings[payouts][schedule][interval]=manual` (the manual schedule applied; fees payer `account` was also accepted).
+Such an account reads back `type: "none"`, `controller.type: "application"`.
+
+Consequences: nothing downstream may key on the account `type` (the person still sees the Express dashboard, but
+`StripeConnectedAccount.AccountType` is informational); readiness stays `payouts_enabled`. The gateway stays on the v1
+form-encoded API; Accounts v2 and the Stripe SDK are deliberately not adopted. A claim whose create was sent in the old
+shape before this change and is replayed after it gets Stripe's `idempotency_error` (same key, new parameters), which maps to
+busy and resolves through the operator exit in `Services/Fiat/OffRamp/AGENTS.md` §account-recovery.
+
+Refusals: `StripeConnectGateway` logs Stripe's error `type`, `code` and a scrubbed, 300-character `message`
+(`StripeErrorDetail`, key-shaped tokens redacted) beside the correlation id; the person still sees only the fixed message.
+
+## §brand-stamp — every create names its owner (`eb_brand`)
+
+Three brands share one Stripe account and this node's webhook endpoint hears all of them. Every create this node sends
+carries metadata `eb_brand=azoa`, `eb_kind` (checkout, connected_account, transfer, transfer_reversal, bank_payout, refund)
+and `eb_ref` (the node's own row: intent id, payout claim, payout id). Checkout also stamps the PaymentIntent through
+`payment_intent_data[metadata]` so the charge, refund and dispute events inherit it. The stamp is applied in exactly one
+place, `StripeBrandStamp.Apply`, called from both gateways' `SendAsync`; a POST path with no rule throws, so a new create
+cannot ship unstamped (`StripeBrandAndAccountShapeTests`). `account_links`, `expire` and account updates create nothing and
+are listed as exempt. The stamp is a hint for ownership, never the authority: see `Services/Fiat/AGENTS.md`
+§shared-account-ownership.

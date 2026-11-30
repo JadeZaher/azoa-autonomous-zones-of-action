@@ -96,8 +96,9 @@ alternative is a second send under a claim whose first outcome the node cannot s
 ## §account — one payout account per person, and no cached "ready"
 
 Onboarding happens at the **first cash-out** — the one moment paperwork is expected — not at
-sign-up. Stripe Connect Express carries the identity and (for entities) the business verification,
-which is what covers KYB at the payout boundary.
+sign-up. The connected account shows the Express dashboard and Stripe carries the identity and (for entities) the business verification,
+which is what covers KYB at the payout boundary. The account is opened under Stripe-managed risk with no legacy `type`
+(`Providers/Fiat/AGENTS.md` §connected-account-shape); nothing here keys on the account type, readiness is `payouts_enabled`.
 
 It rides the hosted-session seam rather than a table of its own: the admission key is derived
 (`{userId:N}:payout-account`), the provider session id IS the connected account, and the redirect
@@ -263,7 +264,7 @@ only; it never starts the collection compensation saga or flags the recipient.
 ## Bank payout lifecycle
 
 A Connect transfer funds the recipient's Stripe balance; it does not prove a bank
-payout occurred. New Express accounts use manual payout schedules. Before funding
+payout occurred. New connected accounts use manual payout schedules. Before funding
 an account, the service configures and verifies its manual schedule; before a bank
 payout it verifies the schedule again. This prevents combining automatic payouts
 with this service's explicit payout requests.

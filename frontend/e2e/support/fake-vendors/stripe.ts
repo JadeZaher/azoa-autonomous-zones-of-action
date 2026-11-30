@@ -52,6 +52,9 @@ export async function startStripe(environment: E2eEnvironment): Promise<Server> 
         const match = /^metadata\[(.+)\]$/.exec(name)
         if (match) metadata[match[1]] = value
       })
+      // The node stamps every create with its brand (Providers/Fiat/AGENTS.md section brand-stamp); an unstamped create is a regression.
+      if (metadata.eb_brand !== 'azoa' || form.get('payment_intent_data[metadata][eb_brand]') !== 'azoa')
+        return respond(400, { error: { type: 'invalid_request_error', message: 'checkout create is missing the eb_brand stamp' } })
       const id = `cs_e2e_${randomUUID().replace(/-/g, '')}`
       const session: StripeCheckoutSessionRecord = {
         id,

@@ -118,6 +118,11 @@ public class HttpFlowWebApplicationFactory : AZOATestWebApplicationFactory
         ["Fiat:Checkout:DefaultSuccessUrl"] = $"{AppOrigin}/wallets",
         ["Fiat:Checkout:DefaultCancelUrl"] = $"{AppOrigin}/wallets",
 
+        // Payout-account onboarding (the connected-account flow); cash-outs themselves stay unexercised here.
+        ["Fiat:OffRamp:Enabled"] = "true",
+        ["Fiat:OffRamp:OnboardingReturnUrl"] = $"{AppOrigin}/payout/return",
+        ["Fiat:OffRamp:OnboardingRefreshUrl"] = $"{AppOrigin}/payout/refresh",
+
         // Onboarding a tenant spends operator "financial" permits; keep the limiter in the
         // pipeline without letting a test class's own setup trip it.
         ["RateLimiting:Financial:PermitLimit"] = "500",

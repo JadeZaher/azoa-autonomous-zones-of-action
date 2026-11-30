@@ -107,6 +107,12 @@ public sealed partial class FakeStripeHandler
             case ["transfers", var id, "reversals"] when get:
                 return WithTransfer(id, transfer => ListPage(incoming, _reversals.Where(r => r.TransferId == transfer.Id).Reverse(),
                     r => r.Id, ReversalJson, $"/v1/transfers/{transfer.Id}/reversals"));
+            case ["accounts"] when post: return CreateAccount(incoming);
+            case ["accounts"] when get: return ListAccounts(incoming);
+            case ["accounts", var id] when get: return WithAccount(id, account => Ok(AccountJson(account)));
+            case ["accounts", var id] when post: return WithAccount(id, account => UpdateAccount(incoming, account));
+            case ["account_links"] when post: return CreateAccountLink(incoming);
+            case ["charges", var id] when get: return ReadCharge(id);
             case ["balance"] when get: return Ok(BalanceJson());
             case ["events"] when get: return ListEvents(incoming);
             case ["events", var id] when get:

@@ -18,6 +18,7 @@ namespace AZOA.WebAPI.Services.Fiat.Reversal;
 /// <param name="Livemode">Whether the charge belongs to the provider's live mode.</param>
 /// <param name="IntentId">The node's own funding intent, from the charge's provider metadata.</param>
 /// <param name="SubjectUserId">The payer, from the charge's provider metadata.</param>
+/// <param name="Brand">The charge's <c>eb_brand</c> stamp, or null when it carries none (see <see cref="StripeBrandStamp"/>).</param>
 public sealed record ChargeReversalFacts(
     string ChargeId,
     string? PaymentIntentId,
@@ -28,7 +29,8 @@ public sealed record ChargeReversalFacts(
     bool Disputed,
     bool Livemode,
     Guid? IntentId,
-    Guid? SubjectUserId);
+    Guid? SubjectUserId,
+    string? Brand = null);
 
 /// <summary>The server-fetched facts about one dispute.</summary>
 /// <param name="DisputeId">Provider dispute id.</param>
@@ -108,6 +110,9 @@ public interface IReversalFactSource
 /// </summary>
 public sealed class StripeReversalFactSource : IReversalFactSource
 {
+    /// <summary>Result code for a read Stripe answered <c>resource_missing</c>: the object is another account's or gone, never a transient fault.</summary>
+    public const string ResourceMissingCode = "STRIPE_RESOURCE_MISSING";
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<StripeReversalFactSource> _logger;
 
@@ -240,9 +245,14 @@ public sealed class StripeReversalFactSource : IReversalFactSource
 
             if (!response.IsSuccessStatusCode)
             {
+                var refusal = StripeErrorDetail.Read(body);
                 _logger.LogError(
-                    "Stripe refused an attempt to {AttemptedAction} ({Status}). correlationId={CorrelationId}",
-                    attemptedAction, (int)response.StatusCode, correlationId);
+                    "Stripe refused an attempt to {AttemptedAction} ({Status}, type={StripeErrorType}, code={StripeErrorCode}). correlationId={CorrelationId}",
+                    attemptedAction, (int)response.StatusCode, refusal.Type, refusal.Code, correlationId);
+
+                // resource_missing is an answer (foreign-or-gone), not an outage: callers decide on it, never retry it blindly.
+                if ((int)response.StatusCode == 404 && refusal.Code == "resource_missing")
+                    return AZOAResult<T>.FailureWithCode("The payment provider holds no such object.", ResourceMissingCode);
 
                 return (int)response.StatusCode is 429 or >= 500
                     ? FiatConsumerErrors.RailBusy<T>(correlationId)
@@ -302,7 +312,8 @@ public sealed class StripeReversalFactSource : IReversalFactSource
                 Disputed: ReadBool(root, "disputed"),
                 Livemode: ReadBool(root, "livemode"),
                 IntentId: ParseCompactGuid(ReadMetadata(root, "azoa_intent_id")),
-                SubjectUserId: ParseCompactGuid(ReadMetadata(root, "azoa_user_id")));
+                SubjectUserId: ParseCompactGuid(ReadMetadata(root, "azoa_user_id")),
+                Brand: ReadMetadata(root, StripeBrandStamp.BrandKey));
         }
         catch (JsonException)
         {

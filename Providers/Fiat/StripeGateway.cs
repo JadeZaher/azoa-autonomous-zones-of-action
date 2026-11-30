@@ -247,6 +247,9 @@ public sealed class StripeGateway : IStripeGateway, IStripeRefundGateway
         // carries the real Stripe text; the text itself never crosses the boundary.
         var correlationId = Guid.NewGuid().ToString("N");
 
+        // Every create carries the brand stamp; one chokepoint so no call can skip it (StripeBrandStamp).
+        form = StripeBrandStamp.Apply(method, path, form);
+
         try
         {
             using var message = new HttpRequestMessage(method, credentials.ApiBaseUrl.TrimEnd('/') + path);

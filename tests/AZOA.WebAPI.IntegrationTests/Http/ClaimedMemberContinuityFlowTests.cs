@@ -71,6 +71,9 @@ public sealed class ClaimedMemberContinuityFlowTests(ClaimedContinuityWebApplica
 
         var checkout = await ReadOkAsync<FiatCheckoutIntent>(await BeginCheckoutAsync(tenant, member.UserId, CheckoutKey));
         var openIntent = await ReadOkAsync<FiatCheckoutIntent>(await tenant.Custody.GetAsync(IntentRoute(member.UserId, checkout.IntentId)));
+        // This node's own checkout names its owner, so a shared Stripe account's other brands never mistake it (and it them).
+        Flow.Stripe.SessionFor(checkout.IntentId.ToString("N")).Metadata.Should()
+            .Contain("eb_brand", "azoa").And.Contain("eb_kind", "checkout").And.ContainKey("eb_ref");
         await ShouldBeAdmittedExchangeAsync(await ExchangePreviewAsync(tenant, member.UserId, "exchange-with-grant"), tenant, member.UserId);
         await ReadOkAsync<JsonElement>(await tenant.Custody.GetAsync($"api/fiat/payouts/{member.UserId}/availability"));
         var refund = await ReadOkAsync<AllocationResult>(await RefundPreviewAsync(tenant, member.UserId));
