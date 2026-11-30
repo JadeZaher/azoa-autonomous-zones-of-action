@@ -45,6 +45,7 @@ export {
   toConsentRevocationView,
   toCashOutQuoteView,
   toPayoutDestinationView,
+  toPayoutReadinessView,
   toCashOutView,
   toBalanceView,
   toSellableView,

@@ -24,6 +24,18 @@ public sealed class CashOutStartRequest
     public long AmountMinorUnits { get; set; }
 }
 
+/// <summary>What a tenant may learn about a person's payout account: whether to route them to first-party setup.</summary>
+public sealed record PayoutAccountReadiness(bool Available, bool AccountOpened, bool ReadyToReceive, string StatusMessage)
+{
+    /// <summary>Partner-safe projection; the sentence is chosen from the state only, never the holder's text (which separates under-check from needs-attention).</summary>
+    public static PayoutAccountReadiness From(PayoutAccountStatus status) => new(
+        status.Available, status.AccountOpened, status.ReadyToReceive,
+        !status.Available ? "Cashing out is not available on this node."
+        : status.ReadyToReceive ? "The payout account is ready to receive money."
+        : status.AccountOpened ? "The payout account is not ready to receive money yet."
+        : "No payout account has been set up yet.");
+}
+
 /// <summary>
 /// The "cash out" surface: set up where a person's money should go, see what they can take out,
 /// and take it out.
@@ -81,17 +93,27 @@ public sealed class FiatPayoutController : ControllerBase
         return Ok(result);
     }
 
-    /// <summary>Where this person's money goes, and whether it is ready to receive any.</summary>
+    /// <summary>
+    /// Where this person's money goes and whether it is ready: the full status for the holder,
+    /// only <see cref="PayoutAccountReadiness"/> for a tenant (F-R5-1; sdk/azoa-wallet/src/money/AGENTS.md §payout-readiness).
+    /// </summary>
     [HttpGet("{userId:guid}/account")]
-    public async Task<ActionResult<AZOAResult<PayoutAccountStatus>>> Account(Guid userId)
+    [ProducesResponseType(typeof(AZOAResult<PayoutAccountStatus>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AZOAResult<PayoutAccountReadiness>), StatusCodes.Status200OK)]
+    public async Task<ActionResult> Account(Guid userId)
     {
         var authorised = await AuthoriseAsync<PayoutAccountStatus>(userId);
         if (authorised.Refusal is not null)
-            return authorised.Refusal;
+            return authorised.Refusal.Result!;
 
         var result = await _accounts.GetStatusAsync(userId, HttpContext.RequestAborted);
         if (result.IsError)
-            return Map(result);
+            return Map(result).Result!;
+
+        // A tenant's consent covers routing the person to setup, not reading their payout record.
+        if (authorised.TenantId is not null)
+            return Ok(AZOAResult<PayoutAccountReadiness>.Success(
+                PayoutAccountReadiness.From(result.Result!), "Success"));
 
         return Ok(result);
     }

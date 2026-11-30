@@ -37,6 +37,18 @@ check the contract runs (subject/tenant ids plus provider account ids and `missi
 `toRefusalServerResult(result)` narrows a same-key 409's `result` (a projection, or the void's `revealed`
 shape) for `MoneyRefusal.serverResult`, and returns null for anything else (§refusals, M1).
 
+## §payout-readiness
+
+`GET /api/fiat/payouts/{userId}/account` answers by caller (F-R5-1, spec §7.3b). The account holder
+(first-party login, the direct transport) gets the full `PayoutDestinationView`. A tenant acting under the
+person's consent gets only `PayoutReadinessView` `{available, accountOpened, readyToReceive, statusMessage}`: enough to tell
+"rail off" from "no account" and route the person to first-party setup. `statusMessage` is a generic
+sentence the node picks from that state (never the holder text, which separates "being checked" from
+"needs attention"). Withheld: `detailsSubmitted`, `outstandingRequirementCount`, `setupUrl`,
+`setupUrlExpiresAt`. A tenant `POST` stays 403 `account_holder_required` (F-H8).
+Host BFFs reading this as a tenant narrow with `toPayoutReadinessView` and must not read the removed fields.
+Wire change for live partners: the partner must stop reading them before the node deploys.
+
 ## §intake
 
 **Narrowed once, where a transport's answer enters (LOW-2, final gate).** The direct transport narrows every

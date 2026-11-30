@@ -72,6 +72,15 @@ export type CashOutQuoteView = CashOutQuote;
 /** Where the person's cash-outs go and whether it can receive money. */
 export type PayoutDestinationView = PayoutAccountStatus;
 
+/** What a tenant (partner) caller gets from `GET .../account`: readiness only (F-R5-1); the holder gets `PayoutDestinationView`. */
+export interface PayoutReadinessView {
+  available: boolean;
+  accountOpened: boolean;
+  readyToReceive: boolean;
+  /** Generic sentence chosen from the state; never requirement, bank or identity detail. */
+  statusMessage: string;
+}
+
 /** One cash-out as the person sees it (already free of chain words and provider ids). */
 export type CashOutView = NodeCashOutView;
 
