@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The unit suite's in-memory Stripe: hosted behind StripeVendor for the connected-account and charge paths. See Http/AGENTS.md section stripe-fake. -->
+    <Compile Include="..\AZOA.WebAPI.Tests\Fiat\FakeStripe\*.cs" Exclude="..\AZOA.WebAPI.Tests\Fiat\FakeStripe\*Tests.cs" LinkBase="Http\Infrastructure\FakeStripe" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\..\AZOA.WebAPI.csproj" />
     <!-- SurrealForge SurrealDB client (from nuget.org). The integration harness

@@ -51,7 +51,8 @@ public sealed class FailedBankPayoutRecovery(FiatOptions options, IFiatPayoutLed
             if (clock.GetUtcNow() - row.RecoveryStartedAt < TimeSpan.FromHours(23)
                 && row.ProviderTransferReversalId is null)
             {
-                var reversed = await gateway.ReverseTransferAsync(credentials, row.ProviderTransferId!,
+                var reversed = await gateway.ReverseTransferAsync(
+                    options.CredentialsForCreate(options.ActiveEnvironment, row.RecoveryStartedAt!.Value), row.ProviderTransferId!,
                     row.RecoveryReversalAmount, row.Id, $"azoa-payout-reversal-{row.Id}-{row.RecoveryReversalAttempt}", ct);
                 if (reversed.IsError && reversed.Code == FiatPayoutErrors.AwaitingFundsCode)
                 {

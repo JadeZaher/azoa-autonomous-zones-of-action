@@ -200,6 +200,19 @@ public sealed class FiatOptions
     public FiatEnvironmentOptions ForEnvironment(RailEnvironment environment) =>
         environment.Kind == RailEnvironmentKind.Live ? Live : Test;
 
+    /// <summary>
+    /// First instant (UTC) from which creates carry the brand stamp and the managed-risk account shape. Unset = stamping OFF, so
+    /// deploying the code changes no request bytes until the operator sets it to a time after the deploy.
+    /// </summary>
+    public DateTimeOffset? BrandStampingStartedAt { get; set; }
+
+    /// <summary>Credentials for a create whose durable row first attempted it at <paramref name="firstAttemptAt"/>, never "now".</summary>
+    public StripeCredentials CredentialsForCreate(RailEnvironment environment, DateTimeOffset firstAttemptAt)
+        => CredentialsFor(environment) with
+        {
+            StampBrand = BrandStampingStartedAt is { } cutoff && firstAttemptAt >= cutoff,
+        };
+
     /// <summary>Credentials for one environment; blank secret ⇒ the gateway refuses.</summary>
     public StripeCredentials CredentialsFor(RailEnvironment environment) => new(
         ApiBaseUrl,
@@ -660,7 +673,7 @@ public sealed partial class FiatRailProvider : IValueRailProvider, IFiatOnRampRa
         if (expiresAt - now < StripeMinimumCheckoutLifetime)
             return await CloseLapsedClaimAsync(scope, store, session, sessionId, now, ct);
         var created = await _gateway.CreateCheckoutSessionAsync(
-            _options.CredentialsFor(_environment),
+            _options.CredentialsForCreate(_environment, session.CreationStartedAt ?? now),
             new StripeCheckoutSessionRequest
             {
                 IntentId = session.Id,

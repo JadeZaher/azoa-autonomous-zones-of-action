@@ -90,6 +90,8 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         // The body is a TRIGGER. How much came back is re-read from the provider: a
         // body-supplied figure would decide how many units this node takes OUT of an account.
         var read = await _facts.GetChargeAsync(credentials, context.ChargeId!, ct);
+        if (read.Code == StripeReversalFactSource.ResourceMissingCode)
+            return RetryMissingObject(context, context.ChargeId);
         if (read.IsError || read.Result is null)
         {
             _logger.LogWarning(
@@ -123,6 +125,8 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         var lot = await ResolveLotAsync(charge.ChargeId, charge.PaymentIntentId, ct);
         if (lot.IsError)
             return FiatEventOutcome.Failed;
+        if (lot.Result is null && StripeBrandStamp.Classify(charge.Brand) == StripeObjectBrand.Foreign)
+            return IgnoreForeign(context, charge.Brand);
 
         return await UpsertAsync(
             context,
@@ -158,6 +162,8 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         // The dispute is looked up FROM the payment rather than taken from the body: a dispute
         // object carries its own metadata, so the body cannot prove which payment it belongs to.
         var read = await _facts.GetDisputeForPaymentAsync(credentials, context.PaymentIntentId!, ct);
+        if (read.Code == StripeReversalFactSource.ResourceMissingCode)
+            return RetryMissingObject(context, context.PaymentIntentId);
         if (read.IsError || read.Result is null)
         {
             _logger.LogWarning(
@@ -181,6 +187,18 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         if (lot.IsError)
             return FiatEventOutcome.Failed;
 
+        // A dispute object carries no brand stamp of its own; the charge it is against does.
+        if (lot.Result is null)
+        {
+            var charge = await _facts.GetChargeAsync(credentials, dispute.ChargeId, ct);
+            if (charge.Code == StripeReversalFactSource.ResourceMissingCode)
+                return RetryMissingObject(context, dispute.ChargeId);
+            if (charge.IsError || charge.Result is null)
+                return FiatEventOutcome.Failed;   // a lookup error is retryable, never "foreign"
+            if (StripeBrandStamp.Classify(charge.Result.Brand) == StripeObjectBrand.Foreign)
+                return IgnoreForeign(context, charge.Result.Brand);
+        }
+
         var reinstated = string.Equals(
             context.EventType, FiatReversalEventTypes.DisputeFundsReinstated, StringComparison.Ordinal);
 
@@ -200,6 +218,30 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
             reinstated: reinstated,
             lot: lot.Result,
             ct: ct);
+    }
+
+    // ── Shared-account ownership (Services/Fiat/AGENTS.md section shared-account-ownership) ──
+
+    /// <summary>
+    /// <c>resource_missing</c> on a re-fetch. Other brands' charges are readable on the shared account, so this fires only when this
+    /// node's credentials point at the wrong account or mode: exactly when its own refunds would vanish. It is retried (Stripe's
+    /// redelivery schedule bounds it), never ignored.
+    /// </summary>
+    private FiatEventOutcome RetryMissingObject(FiatEventContext context, string? objectId)
+    {
+        _logger.LogWarning(
+            "Stripe holds no object {ObjectId} for a {EventType} delivery (resource_missing); the credentials may point at the wrong account or mode. The delivery stays retryable.",
+            objectId ?? "unknown", context.EventType);
+        return FiatEventOutcome.Failed;
+    }
+
+    /// <summary>Acknowledges an object another brand (or nobody) owns: no reversal row, only a countable log line.</summary>
+    private FiatEventOutcome IgnoreForeign(FiatEventContext context, string? brand)
+    {
+        _logger.LogInformation(
+            "Ignored a {EventType} delivery for a Stripe object this node does not own (brand={Brand}); nothing was recorded.",
+            context.EventType, string.IsNullOrWhiteSpace(brand) ? "unknown" : brand.Trim()[..Math.Min(brand.Trim().Length, 32)]);
+        return FiatEventOutcome.Ignored;
     }
 
     // ── The one durable write ─────────────────────────────────────────────────
@@ -491,13 +533,16 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
 
     /// <summary>The issuance a reversal unwinds, found through this node's own durable records.</summary>
     private async Task<AZOAResult<OnRampLot?>> ResolveLotAsync(
-        string chargeId, string? paymentIntentId, CancellationToken ct)
+        string? chargeId, string? paymentIntentId, CancellationToken ct)
     {
-        var byCharge = await _lots.GetByChargeAsync(chargeId, ct);
-        if (byCharge.IsError)
-            return byCharge;
-        if (byCharge.Result is not null)
-            return byCharge;
+        if (!string.IsNullOrWhiteSpace(chargeId))
+        {
+            var byCharge = await _lots.GetByChargeAsync(chargeId, ct);
+            if (byCharge.IsError)
+                return byCharge;
+            if (byCharge.Result is not null)
+                return byCharge;
+        }
 
         // The first delivery of a payment does not always carry a charge id, so a lot can exist
         // with only the payment recorded on it.

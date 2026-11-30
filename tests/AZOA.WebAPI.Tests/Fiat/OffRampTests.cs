@@ -872,11 +872,11 @@ public partial class OffRampTests
             connect.Setup(c => c.ConfigureManualPayoutsAsync(
                     It.IsAny<StripeCredentials>(), ConnectedAccountId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<StripeConnectedAccount>.Success(new StripeConnectedAccount
-                { AccountId = ConnectedAccountId, PayoutSchedule = "manual", PayoutsEnabled = true }));
+                { AccountId = ConnectedAccountId, PayoutSchedule = "manual", PayoutsEnabled = true, TransfersActive = true }));
             connect.Setup(c => c.GetConnectedAccountAsync(
                     It.IsAny<StripeCredentials>(), ConnectedAccountId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<StripeConnectedAccount>.Success(new StripeConnectedAccount
-                { AccountId = ConnectedAccountId, PayoutSchedule = "manual", PayoutsEnabled = true }));
+                { AccountId = ConnectedAccountId, PayoutSchedule = "manual", PayoutsEnabled = true, TransfersActive = true }));
             connect.Setup(c => c.CreateBankPayoutAsync(
                     It.IsAny<StripeCredentials>(), It.IsAny<StripeTransferRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((StripeCredentials _, StripeTransferRequest request, CancellationToken __) =>

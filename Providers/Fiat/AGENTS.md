@@ -282,3 +282,55 @@ request just won the attach, so the URL never left the node and nothing can have
 a second read there only added a Stripe call per checkout and a spurious 503. The oasis-sleek frontend's
 `isDefiniteRefusal` (`frontend/src/lib/persisted-request-key.ts`) already treats every 5xx as "keep
 the saved key and retry", so this needs no frontend change to stop being unsafe.
+
+## §connected-account-shape — Stripe-managed risk, no legacy `type` (verified 2026-11-29)
+
+The Escherbridge platform account uses Stripe-managed risk. Verified against its test mode on 2026-11-29: `POST /v1/accounts`
+with `type=express`, or with `controller[losses][payments]=application` (platform as losses collector), is refused with
+400 "You tried to create an Accounts v1 connected account using the legacy `type` field with your platform as the losses
+collector. Use Accounts v2, remove `type`, and set `losses_collector` to `stripe`...". Accepted, and what
+`StripeConnectedAccountShape` sends: `capabilities[transfers][requested]=true`, `controller[stripe_dashboard][type]=express`,
+`controller[requirement_collection]=stripe`, `controller[losses][payments]=stripe`, `controller[fees][payer]=application`,
+plus `settings[payouts][schedule][interval]=manual` (the manual schedule applied; fees payer `account` was also accepted).
+Such an account reads back `type: "none"`, `controller.type: "application"`.
+
+Consequences: nothing downstream may key on the account `type` (the person still sees the Express dashboard, but
+`StripeConnectedAccount.AccountType` is informational); readiness stays `payouts_enabled`. The gateway stays on the v1
+form-encoded API; Accounts v2 and the Stripe SDK are deliberately not adopted. The new shape is adopted per claim by the
+stamping cutoff below, so an in-flight old-shape create replays its original bytes.
+
+Refusals: `StripeConnectGateway` logs Stripe's error `type`, `code`, `param` and `decline_code` beside the correlation id
+(`StripeErrorDetail`). Never the free-text `message`: it can echo emails and bank details. The person still sees only the
+fixed message.
+
+## §stamping-cutoff — a replay sends the bytes of its first attempt
+
+Stamping changes the request body of every create (and the account create changes shape), while idempotency keys stay the
+same. A create whose response was lost before a deploy and replayed after it would therefore get Stripe's
+`idempotency_error` (mapped to busy), retry until Stripe prunes the key (~24 h), and could then create a second transfer or
+payout. §expiry-pin's rule applies: a replay sends the exact bytes of the first attempt.
+
+**Rule.** `Fiat:BrandStampingStartedAt` (an instant; unset = stamping OFF and the old account shape). Each create asks
+`FiatOptions.CredentialsForCreate(environment, firstAttemptAt)` once, with the durable row's own first-attempt time, never
+"now": stamp (and, for accounts, the managed-risk shape) only if `firstAttemptAt >= BrandStampingStartedAt`. The decision rides
+on `StripeCredentials.StampBrand` into the one chokepoint, `StripeBrandStamp.Apply`. First-attempt times used:
+checkout and account = `hosted_session.creation_started_at`; bank payout = `fiat_payout.bank_payout_started_at`; funding-transfer
+reversal = `recovery_started_at`; on-ramp refund = `refund_started_at` (each cleared when the key's attempt counter bumps, so a
+new key is a new first attempt); the funding transfer = the creation time of its idempotency pay claim.
+
+**Deploy step.** Deploy the code first (it changes no request bytes while the setting is unset), then set
+`Fiat:BrandStampingStartedAt` to an instant after the deploy finished. Until then new payout accounts still use the legacy
+shape, which Stripe refuses on this platform; so set it promptly. Never move it earlier once set.
+The value is set once, to an instant after the deploy that introduced stamping finished, and is never moved earlier afterwards;
+moving it earlier re-exposes replays that were in flight at that deploy. (No runtime check: a value earlier than process start is normal on every restart.)
+
+## §brand-stamp — every create names its owner (`eb_brand`)
+
+Three brands share one Stripe account and this node's webhook endpoint hears all of them. Every create this node sends
+carries metadata `eb_brand=azoa`, `eb_kind` (checkout, connected_account, transfer, transfer_reversal, bank_payout, refund)
+and `eb_ref` (the node's own row: intent id, payout claim, payout id). Checkout also stamps the PaymentIntent through
+`payment_intent_data[metadata]` so the charge, refund and dispute events inherit it. The stamp is applied in exactly one
+place, `StripeBrandStamp.Apply`, called from both gateways' `SendAsync`; a POST path with no rule throws, so a new create
+cannot ship unstamped (`StripeBrandAndAccountShapeTests`). `account_links`, `expire` and account updates create nothing and
+are listed as exempt. The stamp is a hint for ownership, never the authority: see `Services/Fiat/AGENTS.md`
+§shared-account-ownership.

@@ -670,8 +670,10 @@ public sealed partial class OffRampService : IOffRamp
             }
         }
 
+        // The pay claim's own creation time is this send's first attempt (a replay finds the same claim row).
         var transfer = await _connect.CreatePayoutTransferAsync(
-            _fiat.CredentialsFor(_fiat.ActiveEnvironment),
+            _fiat.CredentialsForCreate(_fiat.ActiveEnvironment,
+                new DateTimeOffset(DateTime.SpecifyKind(claim.Record.CreatedAt, DateTimeKind.Utc))),
             new StripeTransferRequest
             {
                 PayoutId = row.Id,

@@ -33,6 +33,18 @@ public sealed class StripeConnectedAccount
     public int OutstandingRequirementCount { get; init; }
 
     public string? PayoutSchedule { get; init; }
+
+    /// <summary>Stripe's legacy account <c>type</c>; <c>none</c> for the managed-risk shape. Never a gate.</summary>
+    public string? AccountType { get; init; }
+
+    /// <summary>Who controls the account (<c>controller.type</c>, e.g. <c>application</c>). Never a gate.</summary>
+    public string? ControllerType { get; init; }
+
+    /// <summary>Whether the <c>transfers</c> capability is <c>active</c>: required, with <see cref="PayoutsEnabled"/>, to send a transfer (see <see cref="ReadyForFunding"/>).</summary>
+    public bool TransfersActive { get; init; }
+
+    /// <summary>Whether money may be moved to this account: transfers active AND payouts enabled, so a funded balance can always leave by bank payout.</summary>
+    public bool ReadyForFunding => TransfersActive && PayoutsEnabled;
 }
 
 /// <summary>The one-time hosted onboarding link a person is sent to.</summary>
@@ -134,6 +146,39 @@ public sealed class StripeBankPayout
 }
 
 /// <summary>
+/// The form fields that open a connected account under Stripe-managed risk: Stripe covers losses and collects
+/// requirements, the platform pays fees, the person sees the Express dashboard. Stripe refuses the legacy
+/// <c>type</c> field for this platform. See <c>Providers/Fiat/AGENTS.md</c> section connected-account-shape.
+/// </summary>
+public static class StripeConnectedAccountShape
+{
+    public const string DashboardType = "express";
+    public const string RequirementCollector = "stripe";
+    public const string LossesPayer = "stripe";
+    public const string FeesPayer = "application";
+    public const string ManualPayoutInterval = "manual";
+
+    /// <summary>The shape every account create sent before the stamping cutoff; replayed byte-for-byte by claims first attempted then.</summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> PreCutoffFields { get; } =
+    [
+        new("type", "express"),
+        new("settings[payouts][schedule][interval]", ManualPayoutInterval),
+        new("capabilities[transfers][requested]", "true"),
+    ];
+
+    /// <summary>The shape's fixed fields. Transfers is the only capability: card_payments would add a payments review.</summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> Fields { get; } =
+    [
+        new("capabilities[transfers][requested]", "true"),
+        new("controller[stripe_dashboard][type]", DashboardType),
+        new("controller[requirement_collection]", RequirementCollector),
+        new("controller[losses][payments]", LossesPayer),
+        new("controller[fees][payer]", FeesPayer),
+        new("settings[payouts][schedule][interval]", ManualPayoutInterval),
+    ];
+}
+
+/// <summary>
 /// The Stripe Connect surface for accounts, onboarding, funding transfers and bank payouts. See
 /// <c>Services/Fiat/OffRamp/AGENTS.md</c>.
 /// </summary>
@@ -142,7 +187,7 @@ public interface IStripeConnectGateway
     /// <summary>Reverses a fixed amount of a funding transfer with a durable idempotency key.</summary>
     Task<AZOAResult<StripeTransferReversal>> ReverseTransferAsync(StripeCredentials credentials,
         string transferId, long amount, string payoutId, string idempotencyKey, CancellationToken ct = default);
-    /// <summary>Creates an Express connected account. Idempotent on the request key.</summary>
+    /// <summary>Creates a Stripe-managed-risk connected account (<see cref="StripeConnectedAccountShape"/>). Idempotent on the request key.</summary>
     Task<AZOAResult<StripeConnectedAccount>> CreateConnectedAccountAsync(
         StripeCredentials credentials, StripeConnectedAccountRequest request, CancellationToken ct = default);
 
@@ -211,9 +256,6 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
             new[] { new KeyValuePair<string, string>("amount", amount.ToString(CultureInfo.InvariantCulture)),
                 new KeyValuePair<string, string>("metadata[azoa_intent_id]", payoutId) },
             idempotencyKey, "reverse a failed payout's funding", StripeTransferReversal.Parse, ct);
-    /// <summary>The account type this node creates. Express carries the provider's own onboarding.</summary>
-    public const string AccountType = "express";
-
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<StripeConnectGateway> _logger;
 
@@ -229,14 +271,12 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var form = new List<KeyValuePair<string, string>>
+        // From the stamping cutoff: no legacy `type`, Stripe-managed risk (Providers/Fiat/AGENTS.md section connected-account-shape).
+        // A claim first attempted before it replays its original bytes (section stamping-cutoff).
+        var form = new List<KeyValuePair<string, string>>(
+            credentials.StampBrand ? StripeConnectedAccountShape.Fields : StripeConnectedAccountShape.PreCutoffFields)
         {
-            new("type", AccountType),
-            new("settings[payouts][schedule][interval]", "manual"),
             new("country", string.IsNullOrWhiteSpace(request.Country) ? "US" : request.Country.Trim().ToUpperInvariant()),
-            // Transfers is the only capability requested. Asking for card_payments as well would
-            // put this node's users through a payments review they have no reason to pass.
-            new("capabilities[transfers][requested]", "true"),
             new("metadata[azoa_user_id]", request.SubjectUserId),
         };
         if (!string.IsNullOrWhiteSpace(request.ClaimId))
@@ -478,6 +518,9 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
         // the real Stripe text; the text itself never crosses the boundary.
         var correlationId = Guid.NewGuid().ToString("N");
 
+        // Every create carries the brand stamp; one chokepoint so no call can skip it (StripeBrandStamp).
+        form = StripeBrandStamp.Apply(method, path, form, credentials.StampBrand);
+
         try
         {
             using var message = new HttpRequestMessage(method, credentials.ApiBaseUrl.TrimEnd('/') + path);
@@ -508,9 +551,11 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
                     return AZOAResult<T>.FailureWithCode(
                         "The payment provider is still making these funds available.", FiatPayoutErrors.AwaitingFundsCode);
 
+                // Stripe's machine fields only (type, code, param, decline_code): never the free-text message or the body.
+                var refusal = StripeErrorDetail.Read(body);
                 _logger.LogError(
-                    "Stripe refused an attempt to {AttemptedAction} ({Status}). correlationId={CorrelationId}",
-                    attemptedAction, (int)response.StatusCode, correlationId);
+                    "Stripe refused an attempt to {AttemptedAction} ({Status}, type={StripeErrorType}, code={StripeErrorCode}, param={StripeErrorParam}, decline_code={StripeDeclineCode}). correlationId={CorrelationId}",
+                    attemptedAction, (int)response.StatusCode, refusal.Type, refusal.Code, refusal.Param, refusal.DeclineCode, correlationId);
 
                 // 429 and 5xx are the rail being busy. A 409 or an idempotency_error means another
                 // request under the same key is (or was) in flight, so the outcome is UNKNOWN, never a
@@ -569,6 +614,12 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
                     && settings.TryGetProperty("payouts", out var payouts)
                     && payouts.TryGetProperty("schedule", out var schedule)
                         ? ReadString(schedule, "interval") : null,
+                AccountType = ReadString(root.Value, "type"),
+                ControllerType = root.Value.TryGetProperty("controller", out var controller)
+                    && controller.ValueKind == JsonValueKind.Object ? ReadString(controller, "type") : null,
+                TransfersActive = root.Value.TryGetProperty("capabilities", out var capabilities)
+                    && capabilities.ValueKind == JsonValueKind.Object
+                    && ReadString(capabilities, "transfers") == "active",
                 PayoutsEnabled = ReadBool(root.Value, "payouts_enabled"),
                 ChargesEnabled = ReadBool(root.Value, "charges_enabled"),
                 DetailsSubmitted = ReadBool(root.Value, "details_submitted"),

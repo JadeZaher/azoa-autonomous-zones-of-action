@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using AZOA.WebAPI.Tests.Fiat.FakeStripe;
 
 namespace AZOA.WebAPI.IntegrationTests.Http.Infrastructure;
 
@@ -62,6 +63,9 @@ public sealed class StripeVendor
 
     public string SecretKey { get; }
     public string WebhookSecret { get; }
+
+    /// <summary>The unit suite's FakeStripe, answering everything but Checkout Sessions (accounts, charges, refunds, transfers).</summary>
+    public FakeStripeHandler Fake { get; } = new();
 
     public StripeCheckoutSessionState SessionFor(string clientReferenceId)
         => _sessions.Values.Single(session => session.ClientReferenceId == clientReferenceId);
@@ -127,7 +131,23 @@ public sealed class StripeVendor
         if (request.Method == HttpMethod.Get && request.Path.StartsWith(sessionsPath + "/", StringComparison.Ordinal)
             && _sessions.TryGetValue(Uri.UnescapeDataString(request.Path[(sessionsPath.Length + 1)..]), out var found))
             return VendorEdge.Json(HttpStatusCode.OK, found.ToJson().ToJsonString());
+        if (!request.Path.StartsWith(sessionsPath, StringComparison.Ordinal))
+            return ForwardToFake(request);
         return VendorEdge.Json(HttpStatusCode.NotFound, """{"error":{"type":"invalid_request_error","code":"resource_missing"}}""");
+    }
+
+    /// <summary>Replays the request at FakeStripe, which wants an <c>sk_</c> bearer and the Stripe headers the node sent.</summary>
+    private HttpResponseMessage ForwardToFake(VendorRequest request)
+    {
+        using var forwarded = new HttpRequestMessage(request.Method, request.Uri);
+        forwarded.Headers.TryAddWithoutValidation("Authorization", "Bearer sk_flow_forwarded");
+        foreach (var name in new[] { "Idempotency-Key", "Stripe-Account", "Stripe-Version" })
+            if (request.Headers.TryGetValue(name, out var value))
+                forwarded.Headers.TryAddWithoutValidation(name, value);
+        if (request.Method != HttpMethod.Get)
+            forwarded.Content = new StringContent(request.Body, System.Text.Encoding.UTF8, "application/x-www-form-urlencoded");
+        using var invoker = new HttpMessageInvoker(Fake, disposeHandler: false);
+        return invoker.SendAsync(forwarded, CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private HttpResponseMessage Create(VendorRequest request)

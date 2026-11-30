@@ -117,6 +117,13 @@ public class HttpFlowWebApplicationFactory : AZOATestWebApplicationFactory
         ["Fiat:Checkout:AllowedReturnOrigins:0"] = AppOrigin,
         ["Fiat:Checkout:DefaultSuccessUrl"] = $"{AppOrigin}/wallets",
         ["Fiat:Checkout:DefaultCancelUrl"] = $"{AppOrigin}/wallets",
+        // Stamping and the managed-risk account shape apply to every row first attempted after this instant.
+        ["Fiat:BrandStampingStartedAt"] = "2020-01-01T00:00:00Z",
+
+        // Payout-account onboarding (the connected-account flow); cash-outs themselves stay unexercised here.
+        ["Fiat:OffRamp:Enabled"] = "true",
+        ["Fiat:OffRamp:OnboardingReturnUrl"] = $"{AppOrigin}/payout/return",
+        ["Fiat:OffRamp:OnboardingRefreshUrl"] = $"{AppOrigin}/payout/refresh",
 
         // Onboarding a tenant spends operator "financial" permits; keep the limiter in the
         // pipeline without letting a test class's own setup trip it.

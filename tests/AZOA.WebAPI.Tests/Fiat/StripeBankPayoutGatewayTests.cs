@@ -33,7 +33,7 @@ public sealed class StripeBankPayoutGatewayTests
         gateway.Setup(x => x.GetConnectedAccountAsync(
                 It.Is<StripeCredentials>(c => c.SecretKey == options.Live.SecretKey), "acct_owner", It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<StripeConnectedAccount>.Success(StripeConnectGateway.ParseConnectedAccount(
-                """{"id":"acct_owner","payouts_enabled":true,"details_submitted":true}""")!));
+                """{"id":"acct_owner","payouts_enabled":true,"details_submitted":true,"capabilities":{"transfers":"active"}}""")!));
         var service = new PayoutAccountService(options, new OffRampOptions
         {
             Enabled = true, OnboardingReturnUrl = "https://example.test/return",

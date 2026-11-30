@@ -42,3 +42,34 @@ on the new row. A payment event (`completed` / `async_payment_succeeded`) that f
 `appsettings.Production.json` emits, because it means money may have landed under a key the node told
 the client to release (`Providers/Fiat/AGENTS.md` §same-key-replay-codes). The settlement handler still
 credits a confirmed payment; the log is what makes the contradiction visible.
+
+## §shared-account-ownership — other brands' money events are acknowledged and ignored
+
+The Stripe account is shared with two other brands (`eb_brand=aevani`, `eb_brand=glitxz`; this node stamps `azoa`, see
+`Providers/Fiat/AGENTS.md` §brand-stamp). The webhook endpoint is subscribed to every event and is not changed, so the node
+decides ownership per event, in this order:
+
+1. **Own row wins.** If this node holds a durable row for the object (an on-ramp lot by charge or payment, a payout, a
+   transfer, a connected account) it is ours, whatever its metadata says.
+2. **Foreign stamp.** No row, and the re-fetched charge carries `eb_brand` with a value other than `azoa`: foreign. The
+   delivery is acknowledged 2xx, nothing is written to `fiat_reversal` or any money table, and one Information log line
+   (`Ignored a ... delivery for a Stripe object this node does not own (brand=...)`) is the only note. The stamp is read from
+   the re-fetched charge, never from the event body ("the body is not an authority").
+3. **No row, no stamp.** Unchanged: it may be this node's own object from before stamping, so a refund still lands
+   `Unmatched` for the operator.
+4. **A lookup error is an error.** A failed re-fetch is `Failed` (5xx, Stripe retries), never "foreign". That includes
+   `resource_missing`: other brands' charges are readable on the shared account, so it can only mean this node's credentials
+   point at the wrong account or mode, exactly when its own refunds would vanish. It stays retryable and is logged at Warning
+   with the object id.
+
+Applies to `FiatReversalEventHandler` (refunds and disputes; a dispute is classified through its charge, which is what
+carries the stamp) and, unchanged, to `TenantPayoutTopUpReversalHandler`. Payout and transfer
+handlers already key on this node's own payout row and ignore anything without one. The check is deliberately local to the
+reversal handlers rather than an interface: the marketplace-commerce track plans `IStripeObjectOwnership` (is this a
+goods-owned object), a different question; when it lands it composes before this check.
+
+**The inbox.** `fiat_event` rows hold ids and a payload digest, never the body, so a foreign event leaves one `Ignored` row
+with ids (no money, no payload). It is kept because the row is what answers Stripe's redelivery without re-running handlers;
+dropping foreign rows before admission would need a row lookup per delivery for no money benefit. Revisit if the volume from
+the other brands becomes a cost: the cheap cut is to skip admission for events whose body names a foreign `eb_brand` on a
+non-money object.

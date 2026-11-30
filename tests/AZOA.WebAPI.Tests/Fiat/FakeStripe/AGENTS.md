@@ -35,7 +35,14 @@ named client may also use `ConfigurePrimaryHttpMessageHandler(() => stripe)`).
   (`pi_`, `cs_`, `ch_`, `txn_`, `re_`, `tr_`, `trr_`, `evt_`).
 - **Drivers**: `ConfirmPaymentIntent`, `CompleteCheckoutSession(paid)`, `SetBalance`, `EnforceBalance`
   (`balance_insufficient` on transfers), `FeeMinorUnits`.
-- Not modelled: connected accounts, account links, bank payouts, disputes, webhooks delivery/signing (build
+- **Connect** (`FakeStripeHandler.Connect.cs`): `POST /v1/accounts` refuses the legacy `type` field and any shape
+  whose losses collector is not `stripe`, with the message real Stripe returned on the Escherbridge platform in test
+  mode (2026-11-29, `LegacyAccountShapeRefusal`); the accepted shape answers `type: "none"`, `controller.type:
+  "application"`. Also account read/update/list, `POST /v1/account_links`, `GET /v1/charges/{id}`.
+  `CompleteAccountOnboarding` flips an account to transfers-active / payouts-enabled; `LastEventBody(type)` is a
+  deliverable webhook body.
+- Disputes: `OpenDispute(paymentIntentId)` emits `charge.dispute.created`; `GET /v1/disputes?payment_intent=` lists them.
+- Not modelled: bank payouts, webhooks delivery/signing (build
   signed bodies with `StripeWebhookSignature`). Unmodelled paths answer 404 so a missing endpoint is loud.
 - Requests are serialised under one lock, so there is no real concurrency inside the fake; use
   `HoldIdempotencyKeyInFlight` to exercise the in-flight 409.

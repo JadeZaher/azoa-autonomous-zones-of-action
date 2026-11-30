@@ -163,7 +163,8 @@ public sealed class OnRampRecovery(IOnRampLotLedger lots, IIdempotencyStore idem
         }
         var refunded = (row.ProviderRefundId ?? providerRefundId) is { } refundId
             ? await refunds.GetRefundAsync(credentials, refundId, ct)
-            : await refunds.CreateRefundAsync(credentials, session.PaymentIntentId!, row.FiatMinorUnits,
+            : await refunds.CreateRefundAsync(
+                options.CredentialsForCreate(options.ActiveEnvironment, row.RefundStartedAt!.Value), session.PaymentIntentId!, row.FiatMinorUnits,
                 intent, $"azoa-on-ramp-refund-{intent}-{row.RefundAttempt}", ct);
         if (refunded.IsError || refunded.Result is not { } refund)
             return AZOAResult<OnRampLot>.Failure("The refund is awaiting a confirmed provider outcome.");
