@@ -38,15 +38,15 @@ restricted keys for Phase 3b tests (not a blocker: the fake Stripe fixture cover
 | 4 | Affiliates | 6 |
 | 5 | Storefront API, partner hosts, SDK | 6 |
 | 6 | Glitxz single-bidder auctions | 16 |
-| 7 | POD + royalties | 4 |
+| 7 | Glitxz resale royalties; attribution seam check (POD removed, O30) | 2 |
 | 8 | Glitxz migration to Escherbridge | 5 |
 | 9 | Real money: gates, broker review, drill; own-keys GC0/GC1'/GC5' and a second drill on a tenant account | 6 |
-| **Total** | | **117** |
+| **Total** | | **115** |
 
 History: rev 2 was 90; the first rev 3 commit said 87, then 91. The rev 3 review showed Phase 0a at 20-24 days
 once the coexistence fix, the single send formula and the store-layer guard are counted; it is now 22 across
 0a-i and 0a-ii. Phase 3 gains 1 for set-off reversal (O24) and the refund advance (O26).
-Rev 4 (O27): +1 in 0a-i (the seam), +13 for Phase 3b, +1 in Phase 9 = 117. The 13 is revision 2's BYO design
+Rev 4 (O27): +1 in 0a-i (the seam), +13 for Phase 3b, +1 in Phase 9 = 117; then O30 takes POD out of Phase 7 (4 -> 2) = **115**. The 13 is revision 2's BYO design
 sized again against rev 3: KEK + protector 2; registration, pin, uniqueness, rotation 2.5; tenant endpoints and
 routing 2; circuit breaker + idle-key probe 1; per-account send check and reconciliation 2; per-tenant payees
 and uniqueness change 1; mode switch with drain and pinned tail 1.5; sentinel and isolation property test 1.
@@ -177,8 +177,18 @@ As revision 2. Partition: P5.
 As revision 2; holds carry the `GLITXZ` suffix and goods metadata, captured holds post to Glitxz's
 sub-balance, Tax Calculation API with AZOA-managed tax transactions. Partition: P6.
 
-## Phase 7 — POD + royalties · ~4 days
-As revision 2. Partition: P7.
+## Phase 7 — Glitxz resale royalties · ~2 days
+O30: Shopify handles print on demand. **Removed:** the POD order path and the artist + platform POD split
+(revision 2 Phase 7, ~2 days). **Deferred:** product -> work -> artist attribution, to follow-on
+`commerce-work-attribution`; trigger: the first product whose revenue must be attributed to an artist.
+**Seam (lands in Phase 0a-i/1 with the models, no extra days):** nullable `work_id` and `attributed_payee_id`
+on catalog items and order lines, frozen at order time and read by no allocation; `royalty` party already in
+the enum.
+Tasks: Glitxz-only `royalty` allocation on a later lot of the same work (lot -> `CommerceWork` -> artist
+payee); architecture test that no allocation code reads the attribution columns.
+Flow tests: resale credits the artist royalty; a non-Glitxz partner gets no royalty; an order line with
+attribution set allocates exactly as one without it.
+Review: security + `/code-review high`. Gate: PASS. Partition: P7.
 
 ## Phase 8 — Glitxz migration to Escherbridge · ~5 days
 New lots on Escherbridge; legacy lots finish on the legacy path; artists re-onboard (Express/embedded
@@ -191,7 +201,8 @@ and `docs/FIAT-RAIL.md` (shared account, four endpoints, ownership interface). R
 
 ## Open questions for the owner
 
-Decided 2026-11-28: O20-O26. Decided 2026-11-29: O27 (two credential modes, both in this track). Open, each
+Decided 2026-11-28: O20-O26. Decided 2026-11-29: O27 (two credential modes, both in this track), O28 (partners = sub-products), O29
+(seller model), O30 (POD to Shopify; attribution deferred). Open, each
 changes the design and cannot be decided from the files:
 
 | # | Question | Recommended default | Cost of reversing |
@@ -205,6 +216,7 @@ changes the design and cannot be decided from the files:
 - ~~Bring your own Stripe account (`commerce-byo-stripe-account`)~~: now own-keys mode, Phase 3b (O27).
 - Stripe App authentication for own-keys (`commerce-stripe-app-auth`): only if GC0 says no or a tenant refuses
   to paste keys.
+- Print on demand (Shopify, O30); product -> work -> artist attribution (`commerce-work-attribution`).
 - Group bids, notary record, POD owner share, memberships, delegated admin beyond the seam (spec §18).
 - Custody, non-USD, non-card payment methods, tax computation/filing, clawback invoices, embedded Checkout,
   buyer KYC, extended/incremental authorisation, Stripe funds segregation (private preview).

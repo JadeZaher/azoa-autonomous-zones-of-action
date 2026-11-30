@@ -15,7 +15,7 @@ supersedes_doc: byo-stripe-account.md
 
 AZOA takes card payments for goods for the node operator's first-party products, splits each order between
 sellers/artists, the product (the tenant) and affiliates, handles refunds and disputes, and pays out. First
-two tenants: **Aevani** (multi-seller goods store) and **Glitxz** (timed art auctions; print-on-demand).
+two tenants: **Aevani** (multi-seller goods store) and **Glitxz** (timed art auctions; print on demand is handled by Shopify, outside this track — O30).
 
 **Revision 3 (D57):** there is **one Stripe platform account, Escherbridge, LLC's**, owned by the node
 operator. It takes every card payment for Aevani and Glitxz and pays their sellers, artists and affiliates as
@@ -35,6 +35,14 @@ every command resolves its credentials from that row through one seam (§8.0), n
 own-keys design parked in [`byo-stripe-account.md`](byo-stripe-account.md) (now superseded) is folded back in
 as §8.5-§8.8, reconciled with revision 3. **§20 is the by-mode matrix**: per section, what differs by mode and
 what is identical. The follow-on track `commerce-byo-stripe-account` is withdrawn.
+
+**Vocabulary (O28).** Escherbridge is the organisation that owns this AZOA node and its Stripe platform
+account. An **AZOA partner** is an integrating platform (Aevani, Glitxz, others); in this spec a partner is a
+**sub-product** — the `CommerceSubProduct` holon and the `sub_product_id` on every money row. "Tenant" in
+earlier text, and in rev 4 sections written before O28, means the same thing; it is not a separate concept.
+Code names stay `SubProduct`; prose from O28 on says "partner". A partner's **sellers** are **payees**; each
+payee has one **connected account** per Stripe platform account it is paid on (§7.3, §7.3a). The identity
+tenant (`tenant_membership`, `sub_product_state.identity_tenant_id`) is a different thing and keeps its name.
 
 **Stripe facts.** Each Stripe behaviour this revision relies on is marked "verified 2026-11-29 (URL)" or
 "unverified". Revision 3's "checked 2026-11-28" marks stand as written and were not re-checked.
@@ -79,7 +87,10 @@ Decided 2026-11-29:
 
 | # | Decision | Where it lands |
 |---|---|---|
-| **O27** | "i want everything to be able to leverage the escherbridge account on their behalf or use stripe keys": every tenant chooses **broker mode** (AZOA acts on its behalf on the Escherbridge account; Escherbridge MoR; node sub-balance) or **own-keys mode** (the tenant's own restricted keys and webhook secrets; tenant MoR), per environment, recorded on its credential binding row. Both modes are in this track. **Supersedes the deferral in D57 / O20** (own account as a follow-on); the rest of D57 stands — first-party products default to broker mode. Recorded as **D58** | §1, §8.0, §8.5-§8.8, §20 |
+| **O27** | "i want everything to be able to leverage the escherbridge account on their behalf or use stripe keys": every tenant chooses **broker mode** (AZOA acts on its behalf on the Escherbridge account; Escherbridge MoR; node sub-balance) or **own-keys mode** (the tenant's own restricted keys and webhook secrets; tenant MoR), per environment, recorded on its credential binding row. Both modes are in this track. **Supersedes the deferral in D57 / O20** (own account as a follow-on); the rest of D57 stands — first-party products default to broker mode. Recorded as **D58** | §1, §8.0, §8.5-§8.9, §20 |
+| **O28** | "escherbridge is the org owning the azoa node ... all the platforms that integrate are to be treated as azoa partners": **Escherbridge** is the organisation that owns this AZOA node and its Stripe platform account. Every integrating platform (Aevani, Glitxz, later others) is an **AZOA partner**. *Partner* is the owner-facing name for the existing **sub-product** (`CommerceSubProduct`, `sub_product_id`); no new concept | §1 vocabulary, §7.1 |
+| **O29** | "we are setting them up as sellers ... in the case of glitxz we are helping set up many artists as sellers as we onboard": a partner's own sellers (Glitxz's artists, Aevani's vendors) are **payees**, each with its own connected account, onboarded with the partner's and Escherbridge's help; the partner itself is a seller only when it is a separate legal entity (assumption, §7.3a) | §7.3a |
+| **O30** | "shopify will handle print on demand but certain products will be tied to certain work and certain artists or not it depends we can stitch that in later if needed": **print on demand leaves this track** (Shopify handles it); linking a product to a work and an artist is **deferred**. A nullable attribution seam exists now so it can be added without a migration | §9 (order line), §12.5, plan Phase 7 |
 
 Node operator: **Escherbridge** (delegation-track decision).
 
@@ -406,6 +417,29 @@ breaker (§8.8).
   account" only. The cause of an account-level hold, holds caused by another sub-product, and the payee
   holon's `PeerHolonIds` (which sub-products the seller sells on) are operator-only.
 
+### 7.3a Seller model (O29)
+
+Two kinds of seller, one mechanism (`commerce_payee` + `commerce_connected_account`, §7.3):
+
+| Seller | Broker mode | Own-keys mode |
+|---|---|---|
+| **A partner's own sellers** (Glitxz artists, Aevani vendors; many per partner) | one `commerce_payee` per (partner, seller), kind `seller`; the connected account is under **Escherbridge's** platform and shared across partners (§7.3) | kind `seller`; the connected account is under the **partner's** platform account, separate from any account the same person has under Escherbridge |
+| **The partner itself** | **not a payee** when the partner is a division of Escherbridge (O23: Aevani, Glitxz). Its share is the `platform` allocation party and the rounding residual, which stay on its sub-balance — that money is already Escherbridge's, so a transfer to a connected account would move Escherbridge's money to itself. If Q1 ever allows a separate entity in broker mode, that partner gets a payee of kind `partner` with its own connected account, and its share is transferred | **not a payee**: the partner *is* the platform account, so its share stays in its own balance |
+
+**Assisted onboarding.** Escherbridge and the partner may create the seller's payee and connected account,
+prefill what the partner already knows, and send invitations in bulk (many artists for Glitxz), but the Account
+Link goes only to the seller (§7.3) and the seller completes Stripe's identity steps and Identomat KYB/KYC
+themselves. Partner staff with `owner` may add payees (§10); nobody but the seller can submit the seller's
+identity or bank details.
+
+**Assumption (stated, not an owner question).** O29 can be read as "every partner always has its own
+connected account in addition to its sellers' accounts". The reading above is the one consistent with
+revision 3, where the partner's share is the `platform` party on its sub-balance and partners are Escherbridge
+divisions (O23). Both readings use the same tables (`commerce_payee.kind` already distinguishes kinds), so
+they do not lead to different data models; the other reading only routes the `platform` party to a `partner`
+payee. Reversal cost: low — add the payee kind and change allocation for that partner's new orders; no
+migration.
+
 ### 7.4 Freezes
 
 A tenant is **frozen** (no sends, no refunds beyond its sub-balance, Checkout still allowed only if the
@@ -721,7 +755,8 @@ All money rows: `tenant_id`, `environment`, `*_minor` with `ASSERT >= 0` and upp
 | `commerce_catalog_item` | tenant_id, environment, product_ref, payee_id, unit_minor, tax_code | unique (tenant_id, environment, product_ref) |
 | `commerce_connected_account` | environment, stripe_account_id, subject (person/entity), identity_status, capability_status, payable_after, hold | unique (environment, stripe_account_id); unique (environment, subject) |
 | `commerce_payee` | tenant_id, environment, kind, connected_account_id, status | unique (tenant_id, environment, kind, connected_account_id) |
-| `commerce_order` / `_line` | as revision 2 (request_key + hash, pinned policy, buyer-only delivered) | as revision 2 |
+| `commerce_order` / `_line` | as revision 2 (request_key + hash, pinned policy, buyer-only delivered); *rev 4 (O30)*: `_line` gains nullable `work_id` and `attributed_payee_id`, frozen at order time from the catalog item, **stored but read by no allocation** | as revision 2 |
+| `commerce_catalog_item` attribution (rev 4, O30) | nullable `work_id`, `attributed_payee_id` on the catalog item / `CommerceCatalogItem` holon | unset for every item until the attribution follow-on |
 | `commerce_payment_claim`, `commerce_payment` | as revision 2 plus `balance_transaction_id`, `available_on`, `fee_minor` | unique (environment, stripe_payment_intent_id) |
 | `commerce_allocation` | party (`payee|platform|affiliate|tax|processor_fee|royalty`) | sum == captured |
 | `commerce_earning`, `commerce_ledger_event` | as revision 2 (earning- and payee-scope uniqueness, hash chain) | |
@@ -951,7 +986,23 @@ fingerprint flagging (detection, not prevention). Additions: each hold carries t
 and goods metadata; a captured hold posts `charge_pending` to Glitxz's sub-balance; held (uncaptured)
 amounts are not in any sub-balance.
 
-POD (artist + platform, O13) and Glitxz-only royalties as revision 2.
+~~POD (artist + platform, O13) and Glitxz-only royalties as revision 2.~~ *Rev 4 (O30):*
+
+### 12.5 Print on demand and attribution
+
+- **Print on demand is out of this track.** Shopify handles POD; this track does not design the Shopify
+  integration, take POD payments, or compute a POD split. Removed: revision 2 §12.5's "POD orders take the
+  goods path with an artist + platform split". O13 (no owner share) still holds wherever POD lives.
+- **Product-to-work-to-artist attribution is deferred.** Some products will be tied to a work and an artist,
+  some not. Trigger to revisit: **the first product whose revenue must be attributed to an artist** (follow-on
+  `commerce-work-attribution`).
+- **Seam that exists now, so attribution needs no migration:** nullable `work_id` and `attributed_payee_id`
+  on catalog items and order lines (§9), frozen into the line at order time like the price; the `royalty`
+  allocation party already exists in the enum. Nothing reads them today (architecture test: no allocation
+  code references them). The follow-on adds the allocation rule and a policy field; old lines with nulls stay
+  unattributed.
+- **Kept:** Glitxz-only resale royalties on auction lots. They do not depend on POD: a lot already references
+  its `CommerceWork` (§7.1), and the artist is that work's payee.
 
 ## 13. Migration
 
@@ -1059,6 +1110,7 @@ buyer KYC, extended/incremental authorisation and overcapture.
 | Track | Contents | Trigger |
 |---|---|---|
 | ~~`commerce-byo-stripe-account`~~ | **Withdrawn by O27 (rev 4)**: its contents are own-keys mode in this track (§8.5-§8.9, plan Phase 3b) | — |
+| `commerce-work-attribution` (O30) | product -> work -> artist attribution and its allocation rule, using the §12.5 seam | first product whose revenue must be attributed to an artist |
 | `commerce-stripe-app-auth` | Stripe App with restricted-key authentication as the own-keys credential source (§8.6 fallback) | GC0 answer is no, or a tenant refuses to paste keys |
 | `commerce-group-bids` | group bids, cover window | single-bidder auctions live 30 days |
 | `commerce-notary-record` | signed ownership record | securities counsel opinion |
@@ -1089,7 +1141,7 @@ B4 two keys, B5/B6 rotation and revocation §8.6; A1 global account uniqueness �
 | Reconciliation (§9.11) | every balance transaction maps to one owner; equality; node circuit | AZOA transactions must match; foreign expected; one-sided check; tenant circuit | daily + before each part |
 | Refund advance (O26) | yes, capped | none; refund waits | refund against available |
 | Cross-product set-off (O22) | between broker sub-products, behind switch | never | — |
-| Payees (§7.3) | one connected account per person under Escherbridge, shared across sub-products | connected accounts of the tenant's account, per tenant | AZOA identity/AML per subject, eligibility rules, Account Links only to the payee |
+| Payees / sellers (§7.3, §7.3a) | one connected account per seller under Escherbridge, shared across partners; a division partner is not a payee | connected accounts of the partner's account, per partner; the partner is the platform, not a payee | AZOA identity/AML per subject, eligibility rules, assisted onboarding, Account Links only to the seller |
 | Webhooks (§8.3/§8.7) | owner creates two commerce endpoints on the one account (beside the unit endpoint); attribution by own row | tenant creates two endpoints per binding; attribution by endpoint -> binding, then own row | no `webhook_write` on any commerce key; verify, wrong-mode ignore, inbox, re-fetch, I9, I16, reconciler, replay |
 | Object ownership (I16) | metadata stamping as hints + own row; unit-rail coexistence via `IStripeObjectOwnership` | account pin + own row; no unit rail | own row is the authority |
 | Trust tier, freezes (§7.2, §7.4) | protect other tenants on one balance; node circuit | protect the tenant's payees and AZOA exposure; tenant circuit | same table and frozen state |

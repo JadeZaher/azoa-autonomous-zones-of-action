@@ -10,7 +10,8 @@
   "decisions": [
     "D56 supersedes D45",
     "D57 supersedes D56/O2 for first-party products",
-    "D58 (O27) supersedes D57/O20 deferral: broker mode or own-keys mode per tenant per environment, both in this track; D57 broker default for first-party products stands"
+    "D58 (O27) supersedes D57/O20 deferral: broker mode or own-keys mode per tenant per environment, both in this track; D57 broker default for first-party products stands",
+    "O28-O30 (2026-11-29): partner = sub-product; seller model; POD to Shopify, work/artist attribution deferred with nullable seam"
   ],
   "depends_on_external": [
     "feat/oidc-provider (IStepUpGuard, tenant_membership, JCS/SHA3-256 vectors) - blocks 0b and live Phase 3",
@@ -308,7 +309,7 @@
       "7": {
         "owns": [
           "Services/Commerce/Allocation/Royalty/",
-          "tests/AZOA.WebAPI.Tests/Commerce/Pod/"
+          "tests/AZOA.WebAPI.Tests/Commerce/Royalty/"
         ],
         "confidence": "planned"
       },
@@ -352,7 +353,8 @@
     "commerce-pod-owner-share",
     "commerce-memberships",
     "commerce-delegated-admin",
-    "commerce-stripe-app-auth"
+    "commerce-stripe-app-auth",
+    "commerce-work-attribution"
   ],
-  "estimate_days": 117
+  "estimate_days": 115
 }
