@@ -5,14 +5,15 @@
   "status": "pending",
   "created_at": "2026-11-28",
   "updated_at": "2026-11-30",
-  "branch": "docs/commerce-track-rev5",
+  "branch": "docs/commerce-track-rev5-1",
   "base_commit": "fcfce4ec",
   "decisions": [
     "D56 supersedes D45",
     "D57 supersedes D56/O2 for first-party products",
     "D58 (O27) supersedes D57/O20 deferral: broker mode or own-keys mode per tenant per environment, both in this track; D57 broker default for first-party products stands",
     "O28-O30 (2026-11-29): partner = sub-product; seller model; POD to Shopify, work/artist attribution deferred with nullable seam",
-    "D59 (O31-O38, 2026-11-30): separate entity must use own-keys, all current partners (Aevani, Glitxz, ArdaNova, AZOA) broker; no Stripe key on Aevani/Glitxz; ArdaNova partner from 0a-i; own-keys invoiced, no Connect requirement; awaiting_credentials auto-resume; Stripe-managed losses; partner-brought sellers are commerce payees (unit-rail per-person account and F-H8 403 untouched); brand stamping live 2026-11-30T12:55:37Z"
+    "D59 (O31-O38, 2026-11-30): separate entity must use own-keys, all current partners (Aevani, Glitxz, ArdaNova, AZOA) broker; no Stripe key on Aevani/Glitxz; ArdaNova partner from 0a-i; own-keys invoiced, no Connect requirement; awaiting_credentials auto-resume; Stripe-managed losses; partner-brought sellers are commerce payees (unit-rail per-person account and F-H8 403 untouched); brand stamping live 2026-11-30T12:55:37Z",
+    "Rev 5.1 (2026-11-30, critic review of rev 5: FIX BEFORE WAVE 2; C1, C2, H1-H4, M1-M4, L1-L2 applied): s1 is directory-only and s8 owns the namespace rename; s7 gated on ArdaNova AN-1; payees stay invited until the seller accepts; distinct ledger kind reversal_shortfall; payee unique (binding_id, subject, kind); gate GC5 covers securities-like sales on broker bindings; O35a proposed (Q4), awaiting owner confirmation"
   ],
   "depends_on_external": [
     "feat/oidc-provider (IStepUpGuard, tenant_membership, JCS/SHA3-256 vectors) - blocks 0b and live Phase 3",
@@ -22,212 +23,80 @@
     "Owner/legal: set-off clause in Aevani Vendor Agreement and Glitxz artist terms before O22 switch",
     "Owner/counsel: written confirmation brands are divisions of Escherbridge, LLC; broker review (GC5)",
     "Stripe support + counsel: third-party operation of a tenant account with tenant-created restricted keys (GC0) - blocks own-keys live only",
-    "ArdaNova (Escherbridge/Ardanova, ardanova-client + BFF): AN-1 before F-R5-1 deploys; AN-2 with 0b; AN-3 with 5 (spec 21)"
+    {
+      "gate": "AN-1",
+      "repo": "Escherbridge/Ardanova (ardanova-client + BFF)",
+      "what": "AzoaCashOutClient.DestinationAsync and its wire type accept the tenant readiness projection {available, accountOpened, readyToReceive, statusMessage} (spec 21)",
+      "blocks": "P0a-i-s7 (F-R5-1) must not merge until AN-1 is deployed",
+      "evidence_required": "deploy evidence for AN-1 recorded in the plan review ledger before s7 merges",
+      "status": "open"
+    },
+    "ArdaNova (Escherbridge/Ardanova): AN-2 with 0b; AN-3 with 5 (spec 21)"
   ],
   "partitions": {
     "computed_at": "2026-11-30T00:00:00Z",
-    "computed_at_commit": "df9a15c2",
+    "computed_at_commit": "7eeb8ab5",
     "confidence": "verified",
-    "verification": "0a-i only: existing owns checked with git ls-files at df9a15c2; every future path absent there and owned by one 0a-i slice; s1 blast radius from git grep of the moved type names. Files touched by s1 and a later slice (FiatReversalEventHandler.cs, FakeStripe/, Program.cs) are serialized by depends_on. Later-phase slices stay 'planned'.",
+    "verification": "0a-i only (rev 5.1 recompute at 7eeb8ab5; no non-conductor file differs from df9a15c2): existing owns checked with git ls-files; every future path absent and owned by one 0a-i slice. s1 is a directory-only move of five files (namespace unchanged). s8's consumer list is git grep -w of every public type declared in the five moved files (FiatCreationVerdict, FiatHostedCreation, StripeRefundList, StripeRefund, IStripeRefundGateway, StripeConnectedAccount, StripeAccountLink, StripeConnectedAccountRequest, StripeAccountLinkRequest, StripeTransferRequest, StripeTransfer, StripeTransferList, StripeTransferReversal, StripeClaimedAccount, StripeClaimedAccountList, StripeBankPayout, StripeConnectedAccountShape, IStripeConnectGateway, StripeConnectGateway, FiatPayoutErrors, StripeCheckoutSessionRequest, StripeCheckoutSession, IStripeGateway, StripeGateway, StripeCredentials, StripeSignatureVerdict, StripeWebhookSignature, FiatConsumerErrors) across *.cs: 53 files = the five moved + 48 consumers. No two slices of one wave own the same path (checked by script); cross-wave overlaps are serialized by depends_on. Later-phase slices stay 'planned'.",
     "slices": [
       {
         "id": "P0a-i-s1",
         "phase": "0a-i",
-        "task": "Move StripeGateway, StripeConnectGateway, StripeTransferReversal, IStripeRefundGateway, FiatHostedCreation (+ StripeCredentials) to Providers/Stripe; pure rename",
+        "task": "Move StripeGateway, StripeConnectGateway, StripeTransferReversal, IStripeRefundGateway, FiatHostedCreation (with StripeCredentials, declared in StripeGateway.cs) from Providers/Fiat to Providers/Stripe. DIRECTORY-ONLY: namespace stays AZOA.WebAPI.Providers.Fiat; edits nothing outside these files and Providers/Stripe/AGENTS.md. The namespace rename and using additions are s8's.",
         "owns": [
           {
-            "path": "Providers/Stripe/",
+            "path": "Providers/Stripe/StripeGateway.cs",
             "status": "future",
-            "note": "excluding Commerce/ (s2) and Ownership/ (s5)"
+            "note": "moved from Providers/Fiat/StripeGateway.cs; namespace unchanged"
+          },
+          {
+            "path": "Providers/Stripe/StripeConnectGateway.cs",
+            "status": "future",
+            "note": "moved from Providers/Fiat/StripeConnectGateway.cs; namespace unchanged"
+          },
+          {
+            "path": "Providers/Stripe/StripeTransferReversal.cs",
+            "status": "future",
+            "note": "moved from Providers/Fiat/StripeTransferReversal.cs; namespace unchanged"
+          },
+          {
+            "path": "Providers/Stripe/IStripeRefundGateway.cs",
+            "status": "future",
+            "note": "moved from Providers/Fiat/IStripeRefundGateway.cs; namespace unchanged"
+          },
+          {
+            "path": "Providers/Stripe/FiatHostedCreation.cs",
+            "status": "future",
+            "note": "moved from Providers/Fiat/FiatHostedCreation.cs; namespace unchanged"
           },
           {
             "path": "Providers/Fiat/StripeGateway.cs",
-            "status": "exists"
+            "status": "exists",
+            "note": "move source; removed by s1"
           },
           {
             "path": "Providers/Fiat/StripeConnectGateway.cs",
-            "status": "exists"
+            "status": "exists",
+            "note": "move source; removed by s1"
           },
           {
             "path": "Providers/Fiat/StripeTransferReversal.cs",
-            "status": "exists"
+            "status": "exists",
+            "note": "move source; removed by s1"
           },
           {
             "path": "Providers/Fiat/IStripeRefundGateway.cs",
-            "status": "exists"
+            "status": "exists",
+            "note": "move source; removed by s1"
           },
           {
             "path": "Providers/Fiat/FiatHostedCreation.cs",
-            "status": "exists"
-          },
-          {
-            "path": "Providers/Fiat/AGENTS.md",
-            "status": "exists"
-          },
-          {
-            "path": "Program.cs",
             "status": "exists",
-            "note": "using/namespace lines only"
+            "note": "move source; removed by s1"
           },
           {
-            "path": "Providers/Fiat/FiatRailProvider.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/OffRamp/OffRampRegistration.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/OffRamp/OffRampService.Resolution.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/OffRamp/PayoutAccountService.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/OffRamp/TenantPayoutTopUp.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/OnRamp/OnRampRecovery.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/Reversal/FiatReversalEventHandler.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "Services/Fiat/Reversal/StripeReversalFactSource.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/BankPayoutProcessorTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/CheckoutCreationFenceTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FailedBankPayoutRecoveryTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutHarness.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutIntentLostCasTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutSameKeyReplayTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutVoidTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/OffRampTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/OnRampRecoveryTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/OnRampSagaTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutAccountCreationFenceTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutReversalReconciliationTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/RailTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/ReversalTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/StampingCutoffAndReadinessTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeBankPayoutGatewayTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeBrandAndAccountShapeTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeRefundGatewayTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/TenantPayoutTopUpTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeCrashInjectionTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeEndpointTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.Routes.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
-          },
-          {
-            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeIdempotencyTests.cs",
-            "status": "exists",
-            "note": "using/namespace lines only"
+            "path": "Providers/Stripe/AGENTS.md",
+            "status": "future"
           }
         ],
         "reads": [
@@ -236,13 +105,13 @@
         "model": "sonnet",
         "depends_on": [],
         "tests": [
-          "existing Fiat suite passes unchanged (rename proof); no new tests"
+          "existing Fiat suite passes unchanged (move proof); no new tests"
         ]
       },
       {
         "id": "P0a-i-s3",
         "phase": "0a-i",
-        "task": "Commerce persistence models + emitted schemas (minimal set incl. credential binding, payee unique (binding_id, subject, kind), refund awaiting_credentials, Glitxz instruction states, tenant_funds, account_send_slot, stripe_foreign_object, webhook event, nullable attribution seam)",
+        "task": "Commerce persistence models + emitted schemas (minimal set incl. credential binding, payee unique (binding_id, subject, kind) as the only payee rule, catalog item_class, ledger kind reversal_shortfall, refund awaiting_credentials, Glitxz instruction states, tenant_funds, account_send_slot, stripe_foreign_object, webhook event, nullable attribution seam)",
         "owns": [
           {
             "path": "Persistence/SurrealDb/Models/Commerce/",
@@ -281,7 +150,7 @@
       {
         "id": "P0a-i-s7",
         "phase": "0a-i",
-        "task": "F-R5-1: tenant-consented GET /api/fiat/payouts/{userId}/account returns only the readiness projection; SDK note/types",
+        "task": "F-R5-1: tenant-consented GET /api/fiat/payouts/{userId}/account returns only {available, accountOpened, readyToReceive, statusMessage} (generic partner-safe sentence); withholds details-submitted, outstanding-requirement count, setup URL and expiry; SDK note/types",
         "owns": [
           {
             "path": "Controllers/FiatPayoutController.cs",
@@ -302,9 +171,15 @@
         "model": "sonnet",
         "depends_on": [],
         "tests": [
-          "HTTP: tenant-consented GET gets readiness only; first-party GET gets full status",
-          "HTTP: tenant POST still 403 account_holder_required"
-        ]
+          "HTTP: tenant-consented GET gets exactly {available, accountOpened, readyToReceive, statusMessage}; first-party GET gets full status",
+          "HTTP: tenant POST still 403 account_holder_required",
+          "e2e (right after s7 deploys): ArdaNova cash-out and payout-setup flow against the deployed build"
+        ],
+        "gate": {
+          "external": "AN-1",
+          "rule": "must not merge until ArdaNova AN-1 is deployed, with the deploy evidence recorded",
+          "e2e": "ArdaNova cash-out e2e check runs right after s7 deploys, not only at the join"
+        }
       },
       {
         "id": "P0a-i-s2",
@@ -445,7 +320,7 @@
       {
         "id": "P0a-i-s10",
         "phase": "0a-i",
-        "task": "Payees (O37): payee per (binding, subject), Stripe-managed connected account, Account Link only to the seller's first-party session, Aevani readiness rule",
+        "task": "Payees (O37): payee unique (binding_id, subject, kind), Stripe-managed connected account, Account Link only to the seller's first-party session, payee stays invited until the seller accepts that partner relationship in a first-party session (no transfer, no allocation while invited; no attach to an existing connected account without acceptance), Aevani readiness rule",
         "owns": [
           {
             "path": "Services/Commerce/Payees/",
@@ -468,13 +343,15 @@
         ],
         "tests": [
           "HTTP: partner invite response has no Account Link URL; seller session gets it",
-          "table test: US / transfers active / currently_due empty / no disabled_reason"
+          "table test: US / transfers active / currently_due empty / no disabled_reason",
+          "an invited payee receives no allocation and no transfer",
+          "a partner-created payee aimed at a seller's existing connected account stays invited until the seller accepts in a first-party session; acceptance by a tenant or API-key caller is refused"
         ]
       },
       {
         "id": "P0a-i-s9",
         "phase": "0a-i",
-        "task": "Minimal registration (Aevani + ArdaNova broker bindings), orders + Checkout, allocation, ledger + sub-balance, reader, release worker (blocked by open refund), batch of one (Glitxz state machine, find-first), node formula with ceiling, full refund (refused reversal -> seller debt)",
+        "task": "Minimal registration (Aevani + ArdaNova broker bindings), orders + Checkout, allocation, ledger + sub-balance, reader, release worker (blocked by open refund), batch of one (Glitxz state machine, find-first), node formula with ceiling, full refund (refused reversal -> reversal_shortfall + seller debt, hold only in the causing sub-product); non-goods item_class refused on broker bindings (GC5)",
         "owns": [
           {
             "path": "Controllers/CommerceController.cs",
@@ -526,19 +403,280 @@
           "no binding -> Checkout refused",
           "crash after transfer create -> one transfer; timeout stays sending until find-first",
           "release refused while a refund is open",
-          "refund after payout with refused reversal posts seller debt",
-          "ceiling unset -> send refused"
+          "refund after payout with refused reversal posts reversal_shortfall and seller debt",
+          "ceiling unset -> send refused",
+          "order line with item_class other than goods on a broker binding refused counsel_approval_required (GC5)"
         ]
       },
       {
         "id": "P0a-i-s8",
         "phase": "0a-i",
-        "task": "JOIN: DI registration, inventories, rail-separation architecture test, Services/Commerce/AGENTS.md, single sweep, /security-review + /code-review high, self-merge, then e2e QA lane incl. ArdaNova flows",
+        "task": "JOIN: namespace rename AZOA.WebAPI.Providers.Fiat -> AZOA.WebAPI.Providers.Stripe for the five moved files and using additions in all 48 consumer files; DI registration, inventories, rail-separation architecture test, Services/Commerce/AGENTS.md, single sweep, /security-review + /code-review high, self-merge, then e2e QA lane incl. ArdaNova flows",
         "owns": [
           {
             "path": "Program.cs",
             "status": "exists",
-            "note": "registrations; after s1"
+            "note": "using lines + registrations; after s1"
+          },
+          {
+            "path": "Providers/Stripe/StripeGateway.cs",
+            "status": "future",
+            "note": "namespace line only; after s1"
+          },
+          {
+            "path": "Providers/Stripe/StripeConnectGateway.cs",
+            "status": "future",
+            "note": "namespace line only; after s1"
+          },
+          {
+            "path": "Providers/Stripe/StripeTransferReversal.cs",
+            "status": "future",
+            "note": "namespace line only; after s1"
+          },
+          {
+            "path": "Providers/Stripe/IStripeRefundGateway.cs",
+            "status": "future",
+            "note": "namespace line only; after s1"
+          },
+          {
+            "path": "Providers/Stripe/FiatHostedCreation.cs",
+            "status": "future",
+            "note": "namespace line only; after s1"
+          },
+          {
+            "path": "Controllers/FiatCheckoutController.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Controllers/FiatPayoutController.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Controllers/StripeWebhookController.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Providers/Fiat/FiatRailProvider.SessionVerdict.cs",
+            "status": "exists",
+            "note": "same namespace today: ADD using AZOA.WebAPI.Providers.Stripe (M1); after s1"
+          },
+          {
+            "path": "Providers/Fiat/FiatRailProvider.Void.cs",
+            "status": "exists",
+            "note": "same namespace today: ADD using AZOA.WebAPI.Providers.Stripe (M1); after s1"
+          },
+          {
+            "path": "Providers/Fiat/FiatRailProvider.cs",
+            "status": "exists",
+            "note": "same namespace today: ADD using AZOA.WebAPI.Providers.Stripe (M1); after s1"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/BankPayoutProcessor.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/FailedBankPayoutRecovery.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/OffRampRegistration.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/OffRampService.Resolution.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/OffRampService.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/PayoutAccountService.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/PayoutReversalEventHandler.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/TenantPayoutBalanceController.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/TenantPayoutFunding.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OffRamp/TenantPayoutTopUp.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OnRamp/OnRampRecovery.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/OnRamp/OnRampSettlementHandler.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/Reversal/FiatReversalEventHandler.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/Reversal/StripeReversalFactSource.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "Services/Fiat/StripeWebhookInbox.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Controllers/UnconfiguredRailRefusalTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/BankPayoutProcessorTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/CheckoutCreationFenceTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FailedBankPayoutRecoveryTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeClientExtensions.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeCrashInjectionTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeEndpointTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.Routes.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeIdempotencyTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutHarness.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutIntentLostCasTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutSameKeyReplayTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutVoidTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/OffRampTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/OnRampRecoveryTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/OnRampSagaTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutAccountCreationFenceTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/PayoutReversalReconciliationTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/RailTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/ReversalTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StampingCutoffAndReadinessTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeBankPayoutGatewayTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeBrandAndAccountShapeTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/StripeRefundGatewayTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
+          },
+          {
+            "path": "tests/AZOA.WebAPI.Tests/Fiat/TenantPayoutTopUpTests.cs",
+            "status": "exists",
+            "note": "ADD using AZOA.WebAPI.Providers.Stripe; keep the Providers.Fiat using where FiatRailProvider is still referenced"
           },
           {
             "path": "Services/Commerce/AGENTS.md",
@@ -564,6 +702,11 @@
           {
             "path": "appsettings.IntegrationTest.json",
             "status": "exists"
+          },
+          {
+            "path": "Providers/Stripe/Commerce/**, Services/Commerce/**, tests/AZOA.WebAPI.Tests/Commerce/**",
+            "status": "future",
+            "note": "using lines only, for new files written by earlier slices against the old namespace; the join is last, so serialized"
           }
         ],
         "reads": [
@@ -578,8 +721,60 @@
         "tests": [
           "architecture: Services/Commerce never references Providers/Fiat or Services/Fiat; no product-name literals",
           "leak sentinel across sinks",
-          "e2e QA: ArdaNova cash-out and payout-setup flow against the merged build"
-        ]
+          "e2e QA: ArdaNova cash-out and payout-setup flow against the merged build",
+          "every consumer file compiles after the rename; no remaining reference to the moved types through Providers.Fiat"
+        ],
+        "consumer_files": [
+          "Controllers/FiatCheckoutController.cs",
+          "Controllers/FiatPayoutController.cs",
+          "Controllers/StripeWebhookController.cs",
+          "Program.cs",
+          "Providers/Fiat/FiatRailProvider.SessionVerdict.cs",
+          "Providers/Fiat/FiatRailProvider.Void.cs",
+          "Providers/Fiat/FiatRailProvider.cs",
+          "Services/Fiat/OffRamp/BankPayoutProcessor.cs",
+          "Services/Fiat/OffRamp/FailedBankPayoutRecovery.cs",
+          "Services/Fiat/OffRamp/OffRampRegistration.cs",
+          "Services/Fiat/OffRamp/OffRampService.Resolution.cs",
+          "Services/Fiat/OffRamp/OffRampService.cs",
+          "Services/Fiat/OffRamp/PayoutAccountService.cs",
+          "Services/Fiat/OffRamp/PayoutReversalEventHandler.cs",
+          "Services/Fiat/OffRamp/TenantPayoutBalanceController.cs",
+          "Services/Fiat/OffRamp/TenantPayoutFunding.cs",
+          "Services/Fiat/OffRamp/TenantPayoutTopUp.cs",
+          "Services/Fiat/OnRamp/OnRampRecovery.cs",
+          "Services/Fiat/OnRamp/OnRampSettlementHandler.cs",
+          "Services/Fiat/Reversal/FiatReversalEventHandler.cs",
+          "Services/Fiat/Reversal/StripeReversalFactSource.cs",
+          "Services/Fiat/StripeWebhookInbox.cs",
+          "tests/AZOA.WebAPI.Tests/Controllers/UnconfiguredRailRefusalTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/BankPayoutProcessorTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/CheckoutCreationFenceTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FailedBankPayoutRecoveryTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeClientExtensions.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeCrashInjectionTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeEndpointTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.Routes.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeHandler.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FakeStripe/FakeStripeIdempotencyTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutHarness.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutIntentLostCasTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutSameKeyReplayTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/FiatCheckoutVoidTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/OffRampTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/OnRampRecoveryTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/OnRampSagaTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/PayoutAccountCreationFenceTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/PayoutReversalReconciliationTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/RailTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/ReversalTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/StampingCutoffAndReadinessTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/StripeBankPayoutGatewayTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/StripeBrandAndAccountShapeTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/StripeRefundGatewayTests.cs",
+          "tests/AZOA.WebAPI.Tests/Fiat/TenantPayoutTopUpTests.cs"
+        ],
+        "consumer_count": 48
       },
       {
         "id": "P0a-ii-s1",
@@ -628,8 +823,8 @@
     "shared_writes": [
       {
         "path": "Program.cs",
-        "owner": "P0a-i-s1 then P0a-i-s8",
-        "reason": "s1 edits using lines in wave 1; s8 owns all registrations at the join; each slice ships an Add* extension in its own dir"
+        "owner": "P0a-i-s8",
+        "reason": "s8 owns the using lines and all registrations (s1 is directory-only since rev 5.1); each slice ships an Add* extension in its own dir"
       },
       {
         "path": "conductor/RUNBOOK.md",
@@ -640,6 +835,11 @@
         "path": "tests/AZOA.WebAPI.Tests/Architecture/",
         "owner": "P0a-i-s8",
         "reason": "inventories; s4 adds only its named new file"
+      },
+      {
+        "path": "the 48 consumer files and the five moved files",
+        "owner": "P0a-i-s8",
+        "reason": "namespace rename and using additions happen once, at the join, so no earlier wave edits them"
       }
     ],
     "phases": {
@@ -735,16 +935,17 @@
     },
     "tripwires": [
       "Services/Commerce references Providers/Stripe/** only, never Providers/Fiat/** or Services/Fiat/**",
-      "Services/Fiat changes are limited to FiatReversalEventHandler (0a-i) and the liability publisher (Phase 3)",
+      "Services/Fiat changes are limited to FiatReversalEventHandler (0a-i, s5), s8's mechanical namespace rename (using lines only, no logic change) and the liability publisher (Phase 3)",
       "Services/Treasury may reference only published-total interfaces in Providers/Stripe/**",
-      "0a-i paths verified at df9a15c2; re-verify with git if code moved since (docs-only commits do not count)",
+      "0a-i paths verified at 7eeb8ab5 (no code differs from df9a15c2); re-verify with git if code moved since (docs-only commits do not count)",
       "No Commerce:Stripe:* config read or StripeCredentials construction under Services/Commerce outside Services/Commerce/Credentials/",
-      "PayoutAccountService admission key and OffRampService destination selection are NOT changed by this track (spec 7.3b)"
+      "PayoutAccountService admission key and OffRampService destination selection are NOT changed by this track (spec 7.3b)",
+      "Providers/Fiat and the moved files share namespace AZOA.WebAPI.Providers.Fiat until s8; new slices reference moved types through it and s8 flips them"
     ],
-    "waves_derived_note": "derived from depends_on: 1 = s1,s3,s7; 2 = s2,s4,s5; 3 = s6,s10; 4 = s9; join = s8",
+    "waves_derived_note": "derived from depends_on: 1 = s1,s3,s7; 2 = s2,s4,s5; 3 = s6,s10; 4 = s9; join = s8 (no path shared inside a wave, rev 5.1 check)",
     "integration_slice": "P0a-i-s8"
   },
-  "spec_revision": 5,
+  "spec_revision": 5.1,
   "follow_on_tracks": [
     "commerce-group-bids",
     "commerce-notary-record",
@@ -755,7 +956,15 @@
     "commerce-work-attribution"
   ],
   "estimate_days": 116,
-  "open_questions": [],
+  "open_questions": [
+    {
+      "id": "Q4",
+      "decision": "O35a (proposed, spec 2)",
+      "question": "Key-compromise rule for O35's automatic resume of awaiting_credentials refunds",
+      "default": "Before resuming ANY awaiting_credentials refund AZOA checks Stripe for an existing refund on that payment and reconciles. Key revocation records a reason, rotated or leaked, defaulting to leaked unless the operator states otherwise; for leaked, resume additionally needs operator acknowledgement of the reconciled list.",
+      "status": "awaiting owner confirmation; the spec does the default until then"
+    }
+  ],
   "closed_questions": {
     "Q1": "O31",
     "Q2": "O34",
