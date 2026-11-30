@@ -8,9 +8,10 @@ namespace AZOA.WebAPI.Providers.Stripe.Ownership;
 public interface IStripeObjectOwnership
 {
     /// <summary>
-    /// True when commerce holds a row that created any of <paramref name="stripeObjectIds"/> (charge, PaymentIntent, refund, ...)
-    /// in <paramref name="environment"/> (<c>test</c>/<c>live</c>). A read error is an error result, never <c>false</c>.
+    /// True when commerce holds a payment (or its pre-creation claim) for <paramref name="paymentIntentId"/> in
+    /// <paramref name="environment"/> (<c>test</c>/<c>live</c>) on <paramref name="stripeAccountId"/>. A null account means the
+    /// platform account the event arrived on. A read error is an error result, never <c>false</c>.
     /// </summary>
     Task<AZOAResult<bool>> IsGoodsOwnedAsync(
-        string environment, IReadOnlyCollection<string?> stripeObjectIds, CancellationToken ct = default);
+        string environment, string? stripeAccountId, string? paymentIntentId, CancellationToken ct = default);
 }

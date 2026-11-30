@@ -2,6 +2,8 @@
 // Unit rail and goods rail share one Stripe account; each acts only on objects it has a row for. See AGENTS.md here.
 
 using AZOA.WebAPI.Core;
+using AZOA.WebAPI.Models.Responses;
+using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Fiat;
 using AZOA.WebAPI.Providers.Stripe.Ownership;
 using AZOA.WebAPI.Sagas;
@@ -9,12 +11,11 @@ using AZOA.WebAPI.Services.Commerce.Ownership;
 using AZOA.WebAPI.Services.Fiat;
 using AZOA.WebAPI.Services.Fiat.OnRamp;
 using AZOA.WebAPI.Services.Fiat.Reversal;
-using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Tests.Fiat.FakeStripe;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using SurrealForge.Client.Query;
+using SurrealForge.Client;
 using static AZOA.WebAPI.Tests.Commerce.Coexistence.CoexistenceSurrealFixture;
 
 namespace AZOA.WebAPI.Tests.Commerce.Coexistence;
@@ -22,14 +23,23 @@ namespace AZOA.WebAPI.Tests.Commerce.Coexistence;
 // A namespace per test: FakeStripe numbers its ids from 1 each time, and ownership is matched by id.
 public sealed class RailCoexistenceTests : IAsyncLifetime
 {
+    private const string Payment = "commerce_payment";
+    private const string Claim = "commerce_payment_claim";
+    private const string UnitReversal = "fiat_reversal";
+    private const string BrokerAccount = "acct_node";
+
     private readonly CoexistenceSurrealFixture db = new();
 
-    public Task InitializeAsync() => db.InitializeAsync();
+    public async Task InitializeAsync()
+    {
+        await db.InitializeAsync();
+        if (Reachable)
+            (await db.CreateAsync("commerce_credential_binding", NewId(),
+                $"{{ sub_product_id: 'sp', environment: 'test', mode: 'broker', stripe_account_id: '{BrokerAccount}', state: 'active', "
+                + "hash: 'h', created_at: time::now(), updated_at: time::now() }")).Should().BeTrue();
+    }
 
     public Task DisposeAsync() => db.DisposeAsync();
-
-    private const string Payment = "commerce_payment";
-    private const string UnitReversal = "fiat_reversal";
 
     // ---- goods-owned objects: acknowledged, no unit-rail row, no commerce row touched ----
 
@@ -38,7 +48,7 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     {
         var stripe = new FakeStripeHandler();
         var (paymentIntent, charge) = await SettleAsync(stripe, "goods");
-        await SeedGoodsPaymentAsync(paymentIntent, charge);
+        await SeedGoodsPaymentAsync(paymentIntent);
         await RefundAsync(stripe, paymentIntent);
         var commerceBefore = await db.DumpAsync(Payment);
 
@@ -54,7 +64,7 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     {
         var stripe = new FakeStripeHandler();
         var (paymentIntent, charge) = await SettleAsync(stripe, "goods");
-        await SeedGoodsPaymentAsync(paymentIntent, charge);
+        await SeedGoodsPaymentAsync(paymentIntent);
         stripe.OpenDispute(paymentIntent);
 
         var outcome = await Handler(stripe, Goods()).ApplyAsync(Context(FiatReversalEventTypes.DisputeCreated, paymentIntent, charge));
@@ -64,14 +74,29 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     }
 
     [CoexistenceFact]
-    public async Task A_goods_payment_is_recognised_before_its_charge_id_is_recorded_by_its_payment_intent()
+    public async Task A_claim_without_a_payment_row_already_makes_the_object_goods_for_a_refund()
     {
         var stripe = new FakeStripeHandler();
         var (paymentIntent, charge) = await SettleAsync(stripe, "goods");
-        await SeedGoodsPaymentAsync(paymentIntent, chargeId: null);
+        await SeedClaimAsync(paymentIntent);
         await RefundAsync(stripe, paymentIntent);
 
         var outcome = await Handler(stripe, Goods()).ApplyAsync(Context(FiatReversalEventTypes.ChargeRefunded, paymentIntent, charge));
+
+        outcome.Should().Be(FiatEventOutcome.Ignored);
+        (await db.CountAsync(UnitReversal)).Should().Be(0);
+        (await db.CountAsync(Payment)).Should().Be(0);
+    }
+
+    [CoexistenceFact]
+    public async Task A_claim_without_a_payment_row_already_makes_the_object_goods_for_a_dispute()
+    {
+        var stripe = new FakeStripeHandler();
+        var (paymentIntent, charge) = await SettleAsync(stripe, "goods");
+        await SeedClaimAsync(paymentIntent);
+        stripe.OpenDispute(paymentIntent);
+
+        var outcome = await Handler(stripe, Goods()).ApplyAsync(Context(FiatReversalEventTypes.DisputeCreated, paymentIntent, charge));
 
         outcome.Should().Be(FiatEventOutcome.Ignored);
         (await db.CountAsync(UnitReversal)).Should().Be(0);
@@ -83,8 +108,8 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     public async Task A_dashboard_refund_on_an_unstamped_unit_charge_still_lands_unmatched_and_commerce_is_untouched()
     {
         var stripe = new FakeStripeHandler();
-        var (goodsIntent, goodsCharge) = await SettleAsync(stripe, "goods");
-        await SeedGoodsPaymentAsync(goodsIntent, goodsCharge);   // commerce has rows, none for this charge
+        var (goodsIntent, _) = await SettleAsync(stripe, "goods");
+        await SeedGoodsPaymentAsync(goodsIntent);   // commerce has rows, none for this charge
         var (unitIntent, unitCharge) = await SettleAsync(stripe, rail: null);
         await RefundAsync(stripe, unitIntent);
         var commerceBefore = await CommerceDumpAsync();
@@ -99,6 +124,20 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     }
 
     [CoexistenceFact]
+    public async Task A_commerce_row_for_the_same_id_on_another_stripe_account_does_not_make_a_unit_object_goods()
+    {
+        var stripe = new FakeStripeHandler();
+        var (paymentIntent, charge) = await SettleAsync(stripe, rail: null);
+        await SeedGoodsPaymentAsync(paymentIntent, account: "acct_partner");   // a partner's own-keys account, not the broker
+        await RefundAsync(stripe, paymentIntent);
+
+        var outcome = await Handler(stripe, Goods()).ApplyAsync(Context(FiatReversalEventTypes.ChargeRefunded, paymentIntent, charge));
+
+        outcome.Should().Be(FiatEventOutcome.Applied);
+        (await db.CountAsync(UnitReversal)).Should().Be(1);
+    }
+
+    [CoexistenceFact]
     public async Task A_legacy_unit_refund_behaves_the_same_with_or_without_the_goods_check_registered()
     {
         var stripe = new FakeStripeHandler();
@@ -106,12 +145,42 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
         var (withoutIntent, withoutCharge) = await SettleAsync(stripe, rail: null);
         await RefundAsync(stripe, withIntent);
         await RefundAsync(stripe, withoutIntent);
+        var before = await db.CountAsync(UnitReversal);
 
         var with = await Handler(stripe, Goods()).ApplyAsync(Context(FiatReversalEventTypes.ChargeRefunded, withIntent, withCharge));
         var without = await Handler(stripe, ownership: null).ApplyAsync(Context(FiatReversalEventTypes.ChargeRefunded, withoutIntent, withoutCharge));
 
         with.Should().Be(without).And.Be(FiatEventOutcome.Applied);
-        (await db.CountAsync(UnitReversal)).Should().BeGreaterThanOrEqualTo(2);
+        (await db.CountAsync(UnitReversal)).Should().Be(before + 2);
+        var statuses = await db.RunAsync($"SELECT VALUE status FROM {UnitReversal}");
+        statuses.Result.EnumerateArray().Select(status => status.GetString()).Should().Equal(FiatReversalStatuses.Unmatched, FiatReversalStatuses.Unmatched);
+    }
+
+    [CoexistenceFact]
+    public async Task A_unit_charge_with_its_own_lot_is_applied_by_the_unit_rail_and_the_goods_check_is_never_consulted()
+    {
+        var stripe = new FakeStripeHandler();
+        var (paymentIntent, charge) = await SettleAsync(stripe, rail: null);
+        await SeedGoodsPaymentAsync(paymentIntent);   // a conflicting commerce row must not matter: the own lot wins
+        await RefundAsync(stripe, paymentIntent);
+        var claimed = await new SurrealOnRampLotLedger(db.Executor).ClaimAsync(new OnRampLot
+        {
+            Id = OnRampLot.RecordIdFor(NewId()), IntentId = SurrealLink.ToLink(HostedSession.SchemaNameConst, NewId())!, SubjectUserId = SurrealLink.ToLink(User.SchemaNameConst, NewId())!, ChainType = "algorand", AssetId = "1",
+            QuantityBaseUnits = "1000", GrossQuantityBaseUnits = "1000", ConsumedBaseUnits = "0", FiatMinorUnits = 1000, CurrencyCode = "USD",
+            SourcePaymentIntentId = paymentIntent, SourceChargeId = charge, Status = OnRampLotStatuses.Issued,
+            IssuedAt = DateTimeOffset.UtcNow.AddDays(-1), CreatedAt = DateTimeOffset.UtcNow.AddDays(-1), UpdatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+        });
+        claimed.IsError.Should().BeFalse(claimed.Message);
+        var spy = new CountingOwnership(Goods());
+
+        var outcome = await Handler(stripe, spy).ApplyAsync(Context(FiatReversalEventTypes.ChargeRefunded, paymentIntent, charge));
+
+        outcome.Should().Be(FiatEventOutcome.Applied);
+        spy.Calls.Should().Be(0);
+        var row = await db.RunAsync($"SELECT status, lot_id FROM {UnitReversal} WHERE charge_id = '{charge}'");
+        row.Result.GetArrayLength().Should().Be(1);
+        row.Result[0].GetProperty("status").GetString().Should().NotBe(FiatReversalStatuses.Unmatched);
+        row.Result[0].GetProperty("lot_id").ValueKind.Should().NotBe(System.Text.Json.JsonValueKind.Null);
     }
 
     [CoexistenceFact]
@@ -154,7 +223,7 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     {
         var stripe = new FakeStripeHandler();
         var (paymentIntent, charge) = await SettleAsync(stripe, "goods");
-        await SeedGoodsPaymentAsync(paymentIntent, charge);
+        await SeedGoodsPaymentAsync(paymentIntent);
         await RefundAsync(stripe, paymentIntent);
         stripe.InjectFault(HttpMethod.Get, "/v1/charges", FakeStripeFault.ServerErrorBeforeApply);
         var before = await db.CountAsync(UnitReversal);
@@ -168,19 +237,37 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
     // ---- the commerce side of the question ----
 
     [CoexistenceFact]
-    public async Task Ownership_follows_commerce_rows_by_payment_intent_charge_claim_and_refund_within_one_environment()
+    public async Task Ownership_follows_commerce_payment_and_claim_rows_within_one_environment_and_account()
     {
-        var (paymentIntent, charge, claimIntent, refund) = ("pi_" + NewId(), "ch_" + NewId(), "pi_" + NewId(), "re_" + NewId());
-        await SeedGoodsPaymentAsync(paymentIntent, charge);
+        var (paymentIntent, claimIntent) = ("pi_" + NewId(), "pi_" + NewId());
+        await SeedGoodsPaymentAsync(paymentIntent);
         await SeedClaimAsync(claimIntent);
-        await SeedRefundAsync(refund);
         var ownership = new CommerceStripeObjectOwnership(db.Executor);
 
-        foreach (var owned in new[] { paymentIntent, charge, claimIntent, refund })
-            (await ownership.IsGoodsOwnedAsync("test", [owned])).Result.Should().BeTrue(owned);
-        (await ownership.IsGoodsOwnedAsync("test", ["pi_" + NewId(), null, " "])).Result.Should().BeFalse();
-        (await ownership.IsGoodsOwnedAsync("live", [paymentIntent])).Result.Should().BeFalse("a test-mode row owns nothing in live");
-        (await ownership.IsGoodsOwnedAsync("test", [])).Result.Should().BeFalse();
+        foreach (var owned in new[] { paymentIntent, claimIntent })
+        {
+            (await ownership.IsGoodsOwnedAsync("test", null, owned)).Result.Should().BeTrue($"{owned} on the broker account");
+            (await ownership.IsGoodsOwnedAsync("test", BrokerAccount, owned)).Result.Should().BeTrue(owned);
+            (await ownership.IsGoodsOwnedAsync("test", "acct_other", owned)).Result.Should().BeFalse("another account owns nothing here");
+            (await ownership.IsGoodsOwnedAsync("live", null, owned)).Result.Should().BeFalse("a test-mode row owns nothing in live");
+        }
+
+        (await ownership.IsGoodsOwnedAsync("test", null, "pi_" + NewId())).Result.Should().BeFalse();
+        (await ownership.IsGoodsOwnedAsync("test", null, null)).Result.Should().BeFalse();
+    }
+
+    [CoexistenceFact]
+    public async Task Every_ownership_lookup_is_served_by_its_unique_index()
+    {
+        foreach (var (statement, index) in new[]
+                 {
+                     (CommerceStripeObjectOwnership.PaymentStatement, "commerce_payment_intent"),
+                     (CommerceStripeObjectOwnership.ClaimStatement, "commerce_payment_claim_intent"),
+                 })
+        {
+            var plan = await db.RunAsync($"LET $_env = 'test'; LET $_acct = 'a'; LET $_pi = 'p'; {statement} EXPLAIN;");
+            plan.Result.GetRawText().Should().Contain("IndexScan").And.Contain(index).And.NotContain("TableScan", "an indexed lookup, not a table scan");
+        }
     }
 
     [CoexistenceFact]
@@ -199,6 +286,39 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
         row.Result.GetArrayLength().Should().Be(1);
         row.Result[0].GetProperty("hints").GetProperty("azoa_rail").GetString().Should().Be("goods", "the first sighting's hints are kept");
         (await db.CountAsync(Payment), await db.CountAsync("commerce_refund"), await db.CountAsync(UnitReversal)).Should().Be(before);
+    }
+
+    [CoexistenceFact]
+    public async Task Two_parallel_sightings_of_one_foreign_object_leave_one_row_with_count_two()
+    {
+        var recorder = new CommerceForeignObjectRecorder(db.Executor);
+        var (account, stripeId) = ("acct_" + NewId(), "ch_" + NewId());
+
+        var results = await Task.WhenAll(
+            Task.Run(() => recorder.RecordAsync("test", account, "charge", stripeId)),
+            Task.Run(() => recorder.RecordAsync("test", account, "charge", stripeId)));
+
+        results.Should().OnlyContain(result => !result.IsError, string.Join("; ", results.Select(result => result.Message)));
+        var row = await db.RunAsync($"SELECT count FROM stripe_foreign_object WHERE stripe_id = '{stripeId}'");
+        row.Result.GetArrayLength().Should().Be(1);
+        row.Result[0].GetProperty("count").GetInt64().Should().Be(2);
+    }
+
+    [CoexistenceFact]
+    public async Task Only_allow_listed_hint_keys_are_stored_and_values_are_capped()
+    {
+        var recorder = new CommerceForeignObjectRecorder(db.Executor);
+        var stripeId = "ch_" + NewId();
+
+        var recorded = await recorder.RecordAsync("test", "acct_x", "charge", stripeId, new Dictionary<string, string>
+        {
+            ["azoa_rail"] = "goods", ["eb_ref"] = new string('r', 500), ["receipt_email"] = "person@example.com", ["billing_name"] = "A Person",
+        });
+
+        recorded.IsError.Should().BeFalse(recorded.Message);
+        var hints = (await db.RunAsync($"SELECT VALUE hints FROM stripe_foreign_object WHERE stripe_id = '{stripeId}'")).Result[0];
+        hints.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("azoa_rail", "eb_ref");
+        hints.GetProperty("eb_ref").GetString()!.Length.Should().Be(CommerceForeignObjectRecorder.MaxHintValueLength);
     }
 
     // ---- harness ----
@@ -241,26 +361,29 @@ public sealed class RailCoexistenceTests : IAsyncLifetime
         await client.PostFormAsync("/v1/refunds", null, ("payment_intent", paymentIntent));
     }
 
-    private async Task SeedGoodsPaymentAsync(string paymentIntent, string? chargeId) =>
+    private async Task SeedGoodsPaymentAsync(string paymentIntent, string account = BrokerAccount) =>
         (await db.CreateAsync(Payment, NewId(),
             $"{{ order_id: type::record('commerce_order', '{NewId()}'), sub_product_id: 'sp', environment: 'test', "
-            + $"binding_id: type::record('commerce_credential_binding', '{NewId()}'), stripe_account_id: 'acct_node', "
-            + $"stripe_payment_intent_id: '{paymentIntent}', {(chargeId is null ? string.Empty : $"stripe_charge_id: '{chargeId}', ")}"
-            + "amount_minor: 1000, fee_minor: 0, created_at: time::now() }")).Should().BeTrue();
+            + $"binding_id: type::record('commerce_credential_binding', '{NewId()}'), stripe_account_id: '{account}', "
+            + $"stripe_payment_intent_id: '{paymentIntent}', amount_minor: 1000, fee_minor: 0, created_at: time::now() }}")).Should().BeTrue();
 
     private async Task SeedClaimAsync(string paymentIntent) =>
-        (await db.CreateAsync("commerce_payment_claim", NewId(),
+        (await db.CreateAsync(Claim, NewId(),
             $"{{ order_id: type::record('commerce_order', '{NewId()}'), sub_product_id: 'sp', environment: 'test', "
-            + $"binding_id: type::record('commerce_credential_binding', '{NewId()}'), stripe_account_id: 'acct_node', creation_token: 't', "
+            + $"binding_id: type::record('commerce_credential_binding', '{NewId()}'), stripe_account_id: '{BrokerAccount}', creation_token: 't', "
             + $"stripe_payment_intent_id: '{paymentIntent}', created_at: time::now() }}")).Should().BeTrue();
 
-    private async Task SeedRefundAsync(string refundId) =>
-        (await db.CreateAsync("commerce_refund", NewId(),
-            $"{{ order_id: type::record('commerce_order', '{NewId()}'), payment_id: type::record('{Payment}', '{NewId()}'), sub_product_id: 'sp', "
-            + $"environment: 'test', binding_id: type::record('commerce_credential_binding', '{NewId()}'), stripe_account_id: 'acct_node', "
-            + $"request_key: 'k{NewId()}', creation_token: 't', amount_minor: 100, stripe_refund_id: '{refundId}', created_at: time::now() }}")).Should().BeTrue();
-
     private async Task<string> CommerceDumpAsync() =>
-        await db.DumpAsync(Payment) + await db.DumpAsync("commerce_refund") + await db.DumpAsync("commerce_payment_claim")
-        + await db.DumpAsync("stripe_foreign_object");
+        await db.DumpAsync(Payment) + await db.DumpAsync("commerce_refund") + await db.DumpAsync(Claim) + await db.DumpAsync("stripe_foreign_object");
+
+    private sealed class CountingOwnership(IStripeObjectOwnership inner) : IStripeObjectOwnership
+    {
+        public int Calls { get; private set; }
+
+        public Task<AZOAResult<bool>> IsGoodsOwnedAsync(string environment, string? stripeAccountId, string? paymentIntentId, CancellationToken ct = default)
+        {
+            Calls++;
+            return inner.IsGoodsOwnedAsync(environment, stripeAccountId, paymentIntentId, ct);
+        }
+    }
 }

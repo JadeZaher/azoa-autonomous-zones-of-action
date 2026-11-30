@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
+using SurrealForge.Client.Idempotency;   // SurrealTransientConflict (retryable 3.x txn conflicts)
 using SurrealForge.Client.Query;
 
 namespace AZOA.WebAPI.Services.Commerce.Ownership;
@@ -16,6 +17,14 @@ public sealed class CommerceForeignObjectRecorder
         "UPSERT type::record('stripe_foreign_object', $_key) SET environment = $_env, stripe_account_id = $_acct, "
         + "object_type = $_type, stripe_id = $_sid, hints = hints ?? $_hints, first_seen = first_seen ?? time::now(), "
         + "count = (count ?? 0) + 1 RETURN AFTER";
+
+    /// <summary>The only hint keys stored (routing hints and the stamp); every other key, such as payload fields, is dropped.</summary>
+    public static readonly IReadOnlySet<string> AllowedHintKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "azoa_rail", "azoa_tenant", "transfer_group", "eb_brand", "eb_kind", "eb_ref",
+    };
+
+    public const int MaxHintValueLength = 64;
 
     private readonly ISurrealExecutor _executor;
 
@@ -35,8 +44,9 @@ public sealed class CommerceForeignObjectRecorder
             var query = SurrealQuery.Of(UpsertStatement)
                 .WithParam("_key", key).WithParam("_env", environment).WithParam("_acct", stripeAccountId)
                 .WithParam("_type", objectType).WithParam("_sid", stripeId)
-                .WithParam("_hints", hints?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? new Dictionary<string, string>());
-            var rows = await _executor.QueryAsync<StripeForeignObject>(query, ct);
+                .WithParam("_hints", SanitizeHints(hints));
+            // Concurrent first sightings can surface a retryable write conflict; the retry lands on the existing row.
+            var rows = await SurrealTransientConflict.RetryOnConflictAsync(() => _executor.QueryAsync<StripeForeignObject>(query, ct), ct);
             var row = rows?.FirstOrDefault();
             return row is null
                 ? AZOAResult<long>.Failure("The foreign-object record was not returned.")
@@ -47,4 +57,9 @@ public sealed class CommerceForeignObjectRecorder
             return new AZOAResult<long>().CaptureException(ex, $"Foreign-object record failed: {ex.Message}");
         }
     }
+
+    private static Dictionary<string, string> SanitizeHints(IReadOnlyDictionary<string, string>? hints)
+        => (hints ?? new Dictionary<string, string>())
+            .Where(pair => AllowedHintKeys.Contains(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Trim()[..Math.Min(pair.Value.Trim().Length, MaxHintValueLength)]);
 }

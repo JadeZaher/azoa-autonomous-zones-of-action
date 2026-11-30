@@ -37,6 +37,11 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
     private readonly TimeProvider _clock;
     private readonly IStripeObjectOwnership? _goodsOwnership;
 
+    // Rides the existing "SurrealForge" meter registration (OpenTelemetryExtensions.AddMeter); alert on a sustained non-zero rate.
+    private static readonly System.Diagnostics.Metrics.Counter<long> OwnershipReadFailures =
+        new System.Diagnostics.Metrics.Meter(AZOA.WebAPI.Observability.OpenTelemetryExtensions.SurrealInstrumentationName)
+            .CreateCounter<long>("azoa.fiat.goods_ownership_read_failures", description: "Reversal deliveries retried because goods ownership could not be read");
+
     public FiatReversalEventHandler(
         FiatOptions fiat,
         ReversalOptions options,
@@ -132,7 +137,7 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         if (lot.Result is null)
         {
             // Goods-owned (commerce row) composes BEFORE the foreign-stamp check; see Services/Fiat/AGENTS.md section shared-account-ownership.
-            var goods = await IgnoreIfGoodsOwnedAsync(context, isLive, [charge.ChargeId, charge.PaymentIntentId], ct);
+            var goods = await IgnoreIfGoodsOwnedAsync(context, isLive, charge.PaymentIntentId, ct);
             if (goods is not null)
                 return goods.Value;
             if (StripeBrandStamp.Classify(charge.Brand) == StripeObjectBrand.Foreign)
@@ -201,7 +206,7 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         // A dispute object carries no brand stamp of its own; the charge it is against does.
         if (lot.Result is null)
         {
-            var goods = await IgnoreIfGoodsOwnedAsync(context, isLive, [dispute.ChargeId, context.PaymentIntentId], ct);
+            var goods = await IgnoreIfGoodsOwnedAsync(context, isLive, context.PaymentIntentId, ct);
             if (goods is not null)
                 return goods.Value;
 
@@ -255,16 +260,18 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
     /// retryable, never "not goods". Null means "not goods-owned, carry on". Only asked when this node has no row of its own.
     /// </summary>
     private async Task<FiatEventOutcome?> IgnoreIfGoodsOwnedAsync(
-        FiatEventContext context, bool isLive, IReadOnlyCollection<string?> objectIds, CancellationToken ct)
+        FiatEventContext context, bool isLive, string? paymentIntentId, CancellationToken ct)
     {
         if (_goodsOwnership is null)
             return null;
 
         var owned = await _goodsOwnership.IsGoodsOwnedAsync(
-            isLive ? RailEnvironmentNames.Live : RailEnvironmentNames.Test, objectIds, ct);
+            isLive ? RailEnvironmentNames.Live : RailEnvironmentNames.Test, context.ProviderAccountId, paymentIntentId, ct);
         if (owned.IsError)
         {
+            OwnershipReadFailures.Add(1);
             _logger.LogWarning(
+                new EventId(4101, "GoodsOwnershipReadFailed"),
                 "Goods ownership of the object behind a {EventType} delivery could not be read; the delivery is retryable and nothing was recorded.",
                 context.EventType);
             return FiatEventOutcome.Failed;
