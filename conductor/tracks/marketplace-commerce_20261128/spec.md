@@ -1526,6 +1526,17 @@ phase changes"), and (2) ArdaNova's affected flows (funding checkout, cash-out a
 5 any goods flow) are run end to end against the phase's build by the phase's QA lane. A phase without both is
 not done.
 
+### 21.5 Owed by the AZOA side (ArdaNova findings, 2026-11-30)
+
+Recorded from the ArdaNova side on 2026-11-30; AZOA has not yet answered any of these.
+
+- (a) "No custodial account" is HTTP 404 with a null code and the identifier only in the message text (`TENANT_NOT_FOUND: ...`). AZOA should send the code in its own field.
+- (b) The `azoa-sdk` money gate (`deriveAccountGate`) labels any account without identity/KYC as "unavailable" even when no reason is given, so a partner must wrap it. AZOA should return a setup state when not ready and no unavailable reason.
+- (c) The node has no treasury balance read (only `POST api/projects/treasury/resolve`), so no partner can reconcile its books against the node.
+- (d) The ArdaNova tenant has not completed business verification, so `POST /api/fiat/price-schedule` answers 403 `KYB_REQUIRED` and ArdaNova's on-ramp has no registered price.
+- (e) Whether the release-mandate route exists is being checked by an ArdaNova slice with a hard date of 2026-12-23.
+- (f) ArdaNova will launch as a Colorado limited cooperative association and keeps an investor member class (owner decisions 2026-11-30). This bears on which legal entity the AZOA tenant should be verified as.
+
 ## 22. Revision 5 assumptions and findings
 
 Assumptions (stated, not owner questions; each with default and reversal cost):
