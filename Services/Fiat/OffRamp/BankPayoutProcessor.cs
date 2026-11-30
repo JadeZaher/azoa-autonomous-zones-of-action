@@ -57,7 +57,8 @@ public sealed class BankPayoutProcessor(
             row = saved.Result!;
         }
 
-        var created = await gateway.CreateBankPayoutAsync(credentials, new StripeTransferRequest
+        var created = await gateway.CreateBankPayoutAsync(
+            options.CredentialsForCreate(options.ActiveEnvironment, row.BankPayoutStartedAt!.Value), new StripeTransferRequest
         {
             PayoutId = row.Id, SubjectUserId = SurrealLink.FromLink(row.SubjectUserId)!,
             ConnectedAccountId = row.ConnectedAccountId!, AmountMinorUnits = row.AmountMinorUnits,

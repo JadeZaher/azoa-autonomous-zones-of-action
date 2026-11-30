@@ -41,7 +41,8 @@ named client may also use `ConfigurePrimaryHttpMessageHandler(() => stripe)`).
   "application"`. Also account read/update/list, `POST /v1/account_links`, `GET /v1/charges/{id}`.
   `CompleteAccountOnboarding` flips an account to transfers-active / payouts-enabled; `LastEventBody(type)` is a
   deliverable webhook body.
-- Not modelled: bank payouts, disputes, webhooks delivery/signing (build
+- Disputes: `OpenDispute(paymentIntentId)` emits `charge.dispute.created`; `GET /v1/disputes?payment_intent=` lists them.
+- Not modelled: bank payouts, webhooks delivery/signing (build
   signed bodies with `StripeWebhookSignature`). Unmodelled paths answer 404 so a missing endpoint is loud.
 - Requests are serialised under one lock, so there is no real concurrency inside the fake; use
   `HoldIdempotencyKeyInFlight` to exercise the in-flight 409.

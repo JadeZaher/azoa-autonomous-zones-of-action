@@ -24,7 +24,7 @@ public sealed class StripeBrandAndAccountShapeTests
         var stripe = new FakeStripeHandler();
         var connect = new StripeConnectGateway(stripe.HttpClientFactory, NullLogger<StripeConnectGateway>.Instance);
 
-        var created = await connect.CreateConnectedAccountAsync(stripe.Credentials, AccountRequest("key-1"));
+        var created = await connect.CreateConnectedAccountAsync(Stamping(stripe), AccountRequest("key-1"));
 
         created.IsError.Should().BeFalse(created.Message);
         var sent = stripe.CallsTo(HttpMethod.Post, "/v1/accounts").Single();
@@ -62,7 +62,7 @@ public sealed class StripeBrandAndAccountShapeTests
         var stripe = new FakeStripeHandler();
         var checkout = new StripeGateway(stripe.HttpClientFactory, NullLogger<StripeGateway>.Instance);
         var connect = new StripeConnectGateway(stripe.HttpClientFactory, NullLogger<StripeConnectGateway>.Instance);
-        var credentials = stripe.Credentials;
+        var credentials = Stamping(stripe);
         using var client = stripe.CreateClient();
 
         var session = await checkout.CreateCheckoutSessionAsync(credentials, FakeStripeSamples.Checkout("stamp-checkout"));
@@ -101,7 +101,7 @@ public sealed class StripeBrandAndAccountShapeTests
         var checkout = new StripeGateway(stripe.HttpClientFactory, NullLogger<StripeGateway>.Instance);
         using var client = stripe.CreateClient();
 
-        var session = await checkout.CreateCheckoutSessionAsync(stripe.Credentials, FakeStripeSamples.Checkout("own-checkout"));
+        var session = await checkout.CreateCheckoutSessionAsync(Stamping(stripe), FakeStripeSamples.Checkout("own-checkout"));
         stripe.CompleteCheckoutSession(session.Result!.SessionId);
 
         var intentId = stripe.CallsTo(HttpMethod.Post, "/v1/checkout/sessions").Single().FormValue("client_reference_id");
@@ -114,23 +114,24 @@ public sealed class StripeBrandAndAccountShapeTests
     }
 
     [Fact]
-    public async Task A_refused_account_create_logs_Stripe_type_code_and_message_but_never_a_key_or_the_body()
+    public async Task A_refused_account_create_logs_Stripes_machine_fields_but_never_its_free_text_or_a_key()
     {
-        const string body = """{"error":{"type":"invalid_request_error","code":"parameter_invalid_empty","message":"Bad request using sk_test_SECRETKEY123 on acct.","param":"country","doc_url":"https://stripe.test/secret-body-marker"}}""";
+        const string body = """{"error":{"type":"invalid_request_error","code":"parameter_invalid_empty","param":"country","decline_code":"none_given","message":"Bad request for jane@example.test using sk_test_SECRETKEY123 and bank 000123456789","doc_url":"https://stripe.test/secret-body-marker"}}""";
         using var client = new HttpClient(new FixedResponse(HttpStatusCode.BadRequest, body));
-        var factory = new SingleClientFactory(client);
         var logger = new CapturingLogger();
-        var connect = new StripeConnectGateway(factory, logger);
+        var connect = new StripeConnectGateway(new SingleClientFactory(client), logger);
 
         var result = await connect.CreateConnectedAccountAsync(
-            new StripeCredentials("https://api.stripe.test", "sk_test_fixture", TimeSpan.FromSeconds(5)), AccountRequest("log-key"));
+            new StripeCredentials("https://api.stripe.test", "sk_test_fixture", TimeSpan.FromSeconds(5), StampBrand: true), AccountRequest("log-key"));
 
         result.IsError.Should().BeTrue();
         var line = logger.Lines.Should().ContainSingle(entry => entry.Contains("refused an attempt to open a payout account")).Which;
-        line.Should().Contain("invalid_request_error").And.Contain("parameter_invalid_empty").And.Contain("Bad request using");
-        line.Should().NotContain("sk_test_SECRETKEY123").And.NotContain("secret-body-marker").And.NotContain("sk_test_fixture");
-        result.Message.Should().NotContain("Bad request", "the person never sees Stripe's text");
+        line.Should().Contain("invalid_request_error").And.Contain("parameter_invalid_empty").And.Contain("country").And.Contain("none_given");
+        line.Should().NotContain("jane@example.test").And.NotContain("000123456789").And.NotContain("SECRETKEY123")
+            .And.NotContain("secret-body-marker").And.NotContain("sk_test_fixture");
     }
+
+    private static StripeCredentials Stamping(FakeStripeHandler stripe) => stripe.Credentials with { StampBrand = true };
 
     private static StripeConnectedAccountRequest AccountRequest(string key) => new()
     {

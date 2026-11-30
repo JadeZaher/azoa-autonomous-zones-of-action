@@ -9,7 +9,11 @@ using AZOA.WebAPI.Models.Responses;
 namespace AZOA.WebAPI.Providers.Fiat;
 
 /// <summary>Bound credentials for one Stripe environment; never logged, never projected.</summary>
-public readonly record struct StripeCredentials(string ApiBaseUrl, string SecretKey, TimeSpan Timeout);
+/// <summary>
+/// One Stripe call's endpoint, key and timeout. <paramref name="StampBrand"/> is the per-create stamping decision, made once per
+/// durable row from its first-attempt time (<see cref="FiatOptions.CredentialsForCreate"/>) so a replay sends its first bytes.
+/// </summary>
+public readonly record struct StripeCredentials(string ApiBaseUrl, string SecretKey, TimeSpan Timeout, bool StampBrand = false);
 
 /// <summary>Everything a Checkout session needs; carries identity and routing, never a unit quantity.</summary>
 public sealed class StripeCheckoutSessionRequest
@@ -248,7 +252,7 @@ public sealed class StripeGateway : IStripeGateway, IStripeRefundGateway
         var correlationId = Guid.NewGuid().ToString("N");
 
         // Every create carries the brand stamp; one chokepoint so no call can skip it (StripeBrandStamp).
-        form = StripeBrandStamp.Apply(method, path, form);
+        form = StripeBrandStamp.Apply(method, path, form, credentials.StampBrand);
 
         try
         {

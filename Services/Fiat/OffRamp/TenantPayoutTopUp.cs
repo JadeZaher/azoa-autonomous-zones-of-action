@@ -222,8 +222,6 @@ public sealed class TenantPayoutTopUpReversalHandler(
         if (intentId is null && !string.IsNullOrWhiteSpace(context.ChargeId))
         {
             var charge = await facts.GetChargeAsync(credentials, context.ChargeId, ct);
-            if (charge.Code == StripeReversalFactSource.ResourceMissingCode)
-                return false;   // another brand's or gone: never a top-up of this node's, and not a fault to retry
             if (charge.IsError || charge.Result is null)
                 return null;
             intentId = charge.Result.IntentId;

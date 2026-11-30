@@ -91,7 +91,7 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         // body-supplied figure would decide how many units this node takes OUT of an account.
         var read = await _facts.GetChargeAsync(credentials, context.ChargeId!, ct);
         if (read.Code == StripeReversalFactSource.ResourceMissingCode)
-            return await IgnoreIfNotOursAsync(context, context.ChargeId!, context.PaymentIntentId, brand: null, ct);
+            return RetryMissingObject(context, context.ChargeId);
         if (read.IsError || read.Result is null)
         {
             _logger.LogWarning(
@@ -163,7 +163,7 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         // object carries its own metadata, so the body cannot prove which payment it belongs to.
         var read = await _facts.GetDisputeForPaymentAsync(credentials, context.PaymentIntentId!, ct);
         if (read.Code == StripeReversalFactSource.ResourceMissingCode)
-            return await IgnoreIfNotOursAsync(context, context.ChargeId, context.PaymentIntentId, brand: null, ct);
+            return RetryMissingObject(context, context.PaymentIntentId);
         if (read.IsError || read.Result is null)
         {
             _logger.LogWarning(
@@ -192,7 +192,7 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
         {
             var charge = await _facts.GetChargeAsync(credentials, dispute.ChargeId, ct);
             if (charge.Code == StripeReversalFactSource.ResourceMissingCode)
-                return IgnoreForeign(context, brand: null);
+                return RetryMissingObject(context, dispute.ChargeId);
             if (charge.IsError || charge.Result is null)
                 return FiatEventOutcome.Failed;   // a lookup error is retryable, never "foreign"
             if (StripeBrandStamp.Classify(charge.Result.Brand) == StripeObjectBrand.Foreign)
@@ -223,19 +223,16 @@ public sealed class FiatReversalEventHandler : IFiatEventHandler
     // ── Shared-account ownership (Services/Fiat/AGENTS.md section shared-account-ownership) ──
 
     /// <summary>
-    /// The object could not be re-read as <c>resource_missing</c>: ours only if this node holds a row for it.
-    /// With no row it is another brand's or gone, and nothing is written.
+    /// <c>resource_missing</c> on a re-fetch. Other brands' charges are readable on the shared account, so this fires only when this
+    /// node's credentials point at the wrong account or mode: exactly when its own refunds would vanish. It is retried (Stripe's
+    /// redelivery schedule bounds it), never ignored.
     /// </summary>
-    private async Task<FiatEventOutcome> IgnoreIfNotOursAsync(
-        FiatEventContext context, string? chargeId, string? paymentIntentId, string? brand, CancellationToken ct)
+    private FiatEventOutcome RetryMissingObject(FiatEventContext context, string? objectId)
     {
-        var held = string.IsNullOrWhiteSpace(chargeId) && string.IsNullOrWhiteSpace(paymentIntentId)
-            ? new AZOAResult<OnRampLot?> { Result = null, Message = "Not found." }
-            : await ResolveLotAsync(chargeId, paymentIntentId, ct);
-        if (held.IsError || held.Result is not null)
-            return FiatEventOutcome.Failed;   // a row exists, so the missing object is a fault to retry; or the row read failed
-
-        return IgnoreForeign(context, brand);
+        _logger.LogWarning(
+            "Stripe holds no object {ObjectId} for a {EventType} delivery (resource_missing); the credentials may point at the wrong account or mode. The delivery stays retryable.",
+            objectId ?? "unknown", context.EventType);
+        return FiatEventOutcome.Failed;
     }
 
     /// <summary>Acknowledges an object another brand (or nobody) owns: no reversal row, only a countable log line.</summary>

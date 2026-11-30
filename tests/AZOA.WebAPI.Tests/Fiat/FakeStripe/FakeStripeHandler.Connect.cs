@@ -32,6 +32,55 @@ public sealed partial class FakeStripeHandler
         }
     }
 
+    /// <summary>Sets the two readiness facts independently (a real account can report either without the other).</summary>
+    public void SetAccountCapabilities(string accountId, bool transfersActive, bool payoutsEnabled)
+    {
+        lock (_gate)
+        {
+            var account = _accounts.FirstOrDefault(a => a.Id == accountId) ?? throw new InvalidOperationException("No such account.");
+            account.DetailsSubmitted = true;
+            account.TransfersActive = transfersActive;
+            account.PayoutsEnabled = payoutsEnabled;
+        }
+    }
+
+    /// <summary>The payer disputes a settled payment: emits <c>charge.dispute.created</c> with the dispute as its object.</summary>
+    public void OpenDispute(string paymentIntentId)
+    {
+        lock (_gate)
+        {
+            var intent = FindIntent(paymentIntentId) ?? throw new InvalidOperationException("No such payment intent.");
+            var dispute = new Dispute { Id = NextId("dp"), PaymentIntentId = intent.Id, ChargeId = intent.ChargeId!, Amount = intent.AmountReceived, Currency = intent.Currency };
+            _disputes.Add(dispute);
+            AddEvent("charge.dispute.created", DisputeJson(dispute));
+        }
+    }
+
+    private readonly List<Dispute> _disputes = new();
+
+    private Reply ListDisputes(Incoming incoming)
+    {
+        var paymentIntent = incoming.Param("payment_intent");
+        return ListPage(incoming, _disputes.Where(d => paymentIntent is null || d.PaymentIntentId == paymentIntent).Reverse(),
+            d => d.Id, DisputeJson, "/v1/disputes");
+    }
+
+    private static Dictionary<string, object?> DisputeJson(Dispute dispute) => new()
+    {
+        ["id"] = dispute.Id, ["object"] = "dispute", ["charge"] = dispute.ChargeId, ["payment_intent"] = dispute.PaymentIntentId,
+        ["amount"] = dispute.Amount, ["currency"] = dispute.Currency, ["status"] = "needs_response", ["livemode"] = false,
+        ["balance_transactions"] = Array.Empty<object>(), ["metadata"] = new Dictionary<string, string>(),
+    };
+
+    private sealed class Dispute
+    {
+        public string Id { get; init; } = "";
+        public string PaymentIntentId { get; init; } = "";
+        public string ChargeId { get; init; } = "";
+        public long Amount { get; init; }
+        public string Currency { get; init; } = "";
+    }
+
     /// <summary>The newest event of <paramref name="eventType"/> as the JSON body Stripe would deliver to a webhook.</summary>
     public string LastEventBody(string eventType)
     {

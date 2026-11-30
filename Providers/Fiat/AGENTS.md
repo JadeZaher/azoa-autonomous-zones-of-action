@@ -296,12 +296,31 @@ Such an account reads back `type: "none"`, `controller.type: "application"`.
 
 Consequences: nothing downstream may key on the account `type` (the person still sees the Express dashboard, but
 `StripeConnectedAccount.AccountType` is informational); readiness stays `payouts_enabled`. The gateway stays on the v1
-form-encoded API; Accounts v2 and the Stripe SDK are deliberately not adopted. A claim whose create was sent in the old
-shape before this change and is replayed after it gets Stripe's `idempotency_error` (same key, new parameters), which maps to
-busy and resolves through the operator exit in `Services/Fiat/OffRamp/AGENTS.md` §account-recovery.
+form-encoded API; Accounts v2 and the Stripe SDK are deliberately not adopted. The new shape is adopted per claim by the
+stamping cutoff below, so an in-flight old-shape create replays its original bytes.
 
-Refusals: `StripeConnectGateway` logs Stripe's error `type`, `code` and a scrubbed, 300-character `message`
-(`StripeErrorDetail`, key-shaped tokens redacted) beside the correlation id; the person still sees only the fixed message.
+Refusals: `StripeConnectGateway` logs Stripe's error `type`, `code`, `param` and `decline_code` beside the correlation id
+(`StripeErrorDetail`). Never the free-text `message`: it can echo emails and bank details. The person still sees only the
+fixed message.
+
+## §stamping-cutoff — a replay sends the bytes of its first attempt
+
+Stamping changes the request body of every create (and the account create changes shape), while idempotency keys stay the
+same. A create whose response was lost before a deploy and replayed after it would therefore get Stripe's
+`idempotency_error` (mapped to busy), retry until Stripe prunes the key (~24 h), and could then create a second transfer or
+payout. §expiry-pin's rule applies: a replay sends the exact bytes of the first attempt.
+
+**Rule.** `Fiat:BrandStampingStartedAt` (an instant; unset = stamping OFF and the old account shape). Each create asks
+`FiatOptions.CredentialsForCreate(environment, firstAttemptAt)` once, with the durable row's own first-attempt time, never
+"now": stamp (and, for accounts, the managed-risk shape) only if `firstAttemptAt >= BrandStampingStartedAt`. The decision rides
+on `StripeCredentials.StampBrand` into the one chokepoint, `StripeBrandStamp.Apply`. First-attempt times used:
+checkout and account = `hosted_session.creation_started_at`; bank payout = `fiat_payout.bank_payout_started_at`; funding-transfer
+reversal = `recovery_started_at`; on-ramp refund = `refund_started_at` (each cleared when the key's attempt counter bumps, so a
+new key is a new first attempt); the funding transfer = the creation time of its idempotency pay claim.
+
+**Deploy step.** Deploy the code first (it changes no request bytes while the setting is unset), then set
+`Fiat:BrandStampingStartedAt` to an instant after the deploy finished. Until then new payout accounts still use the legacy
+shape, which Stripe refuses on this platform; so set it promptly. Never move it earlier once set.
 
 ## §brand-stamp — every create names its owner (`eb_brand`)
 

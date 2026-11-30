@@ -271,7 +271,8 @@ public sealed class PayoutAccountService : IPayoutAccountService
             return AZOAResult<string>.FailureWithCode(
                 account.Message, account.Code ?? FiatPayoutErrors.PayoutBusyCode);
 
-        if (!account.Result.PayoutsEnabled)
+        // A transfer needs the transfers capability; bank payouts are gated on payouts_enabled in BankPayoutProcessor.
+        if (!account.Result.TransfersActive)
         {
             // Logged with the provider's own reason; the person is told a sentence they can act
             // on. "capability_disabled_requirements.past_due" helps nobody outside this log line.
@@ -415,7 +416,7 @@ public sealed class PayoutAccountService : IPayoutAccountService
         var session = turn.Session!;
         var sessionId = Guid.ParseExact(session.Id, "N");
         var created = await _connect.CreateConnectedAccountAsync(
-            _fiat.CredentialsFor(_fiat.ActiveEnvironment),
+            _fiat.CredentialsForCreate(_fiat.ActiveEnvironment, session.CreationStartedAt ?? now),
             new StripeConnectedAccountRequest
             {
                 SubjectUserId = subjectUserId.ToString("N"),
@@ -482,7 +483,7 @@ public sealed class PayoutAccountService : IPayoutAccountService
     private PayoutAccountStatus Describe(
         StripeConnectedAccount account, string? setupUrl, DateTimeOffset? expiresAt)
     {
-        var message = account.PayoutsEnabled
+        var message = account.TransfersActive
             ? ReadyMessage
             : account.DetailsSubmitted
                 ? (account.OutstandingRequirementCount > 0 ? BlockedMessage : PendingMessage)
@@ -491,11 +492,11 @@ public sealed class PayoutAccountService : IPayoutAccountService
         return new PayoutAccountStatus(
             Available: true,
             AccountOpened: true,
-            ReadyToReceive: account.PayoutsEnabled,
+            ReadyToReceive: account.TransfersActive,
             DetailsSubmitted: account.DetailsSubmitted,
             OutstandingRequirementCount: account.OutstandingRequirementCount,
-            SetupUrl: account.PayoutsEnabled ? null : setupUrl,
-            SetupUrlExpiresAt: account.PayoutsEnabled ? null : expiresAt,
+            SetupUrl: account.TransfersActive ? null : setupUrl,
+            SetupUrlExpiresAt: account.TransfersActive ? null : expiresAt,
             StatusMessage: message);
     }
 

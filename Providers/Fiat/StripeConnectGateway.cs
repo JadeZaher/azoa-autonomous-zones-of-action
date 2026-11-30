@@ -40,7 +40,7 @@ public sealed class StripeConnectedAccount
     /// <summary>Who controls the account (<c>controller.type</c>, e.g. <c>application</c>). Never a gate.</summary>
     public string? ControllerType { get; init; }
 
-    /// <summary>Whether the <c>transfers</c> capability is <c>active</c>. Informational; readiness is <see cref="PayoutsEnabled"/>.</summary>
+    /// <summary>Whether the <c>transfers</c> capability is <c>active</c>: the gate for sending a transfer (bank payouts use <see cref="PayoutsEnabled"/>).</summary>
     public bool TransfersActive { get; init; }
 }
 
@@ -155,6 +155,14 @@ public static class StripeConnectedAccountShape
     public const string FeesPayer = "application";
     public const string ManualPayoutInterval = "manual";
 
+    /// <summary>The shape every account create sent before the stamping cutoff; replayed byte-for-byte by claims first attempted then.</summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> PreCutoffFields { get; } =
+    [
+        new("type", "express"),
+        new("settings[payouts][schedule][interval]", ManualPayoutInterval),
+        new("capabilities[transfers][requested]", "true"),
+    ];
+
     /// <summary>The shape's fixed fields. Transfers is the only capability: card_payments would add a payments review.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> Fields { get; } =
     [
@@ -260,8 +268,10 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // No legacy `type`: the platform uses Stripe-managed risk (Providers/Fiat/AGENTS.md section connected-account-shape).
-        var form = new List<KeyValuePair<string, string>>(StripeConnectedAccountShape.Fields)
+        // From the stamping cutoff: no legacy `type`, Stripe-managed risk (Providers/Fiat/AGENTS.md section connected-account-shape).
+        // A claim first attempted before it replays its original bytes (section stamping-cutoff).
+        var form = new List<KeyValuePair<string, string>>(
+            credentials.StampBrand ? StripeConnectedAccountShape.Fields : StripeConnectedAccountShape.PreCutoffFields)
         {
             new("country", string.IsNullOrWhiteSpace(request.Country) ? "US" : request.Country.Trim().ToUpperInvariant()),
             new("metadata[azoa_user_id]", request.SubjectUserId),
@@ -506,7 +516,7 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
         var correlationId = Guid.NewGuid().ToString("N");
 
         // Every create carries the brand stamp; one chokepoint so no call can skip it (StripeBrandStamp).
-        form = StripeBrandStamp.Apply(method, path, form);
+        form = StripeBrandStamp.Apply(method, path, form, credentials.StampBrand);
 
         try
         {
@@ -538,11 +548,11 @@ public sealed class StripeConnectGateway : IStripeConnectGateway
                     return AZOAResult<T>.FailureWithCode(
                         "The payment provider is still making these funds available.", FiatPayoutErrors.AwaitingFundsCode);
 
-                // Stripe's own type, code and (scrubbed, truncated) message: enough to diagnose a refusal, never a key or the body.
+                // Stripe's machine fields only (type, code, param, decline_code): never the free-text message or the body.
                 var refusal = StripeErrorDetail.Read(body);
                 _logger.LogError(
-                    "Stripe refused an attempt to {AttemptedAction} ({Status}, type={StripeErrorType}, code={StripeErrorCode}, message={StripeErrorMessage}). correlationId={CorrelationId}",
-                    attemptedAction, (int)response.StatusCode, refusal.Type, refusal.Code, refusal.Message, correlationId);
+                    "Stripe refused an attempt to {AttemptedAction} ({Status}, type={StripeErrorType}, code={StripeErrorCode}, param={StripeErrorParam}, decline_code={StripeDeclineCode}). correlationId={CorrelationId}",
+                    attemptedAction, (int)response.StatusCode, refusal.Type, refusal.Code, refusal.Param, refusal.DeclineCode, correlationId);
 
                 // 429 and 5xx are the rail being busy. A 409 or an idempotency_error means another
                 // request under the same key is (or was) in flight, so the outcome is UNKNOWN, never a

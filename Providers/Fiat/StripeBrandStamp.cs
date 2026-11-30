@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace AZOA.WebAPI.Providers.Fiat;
 
@@ -63,11 +62,11 @@ public static class StripeBrandStamp
     ];
 
     /// <summary>
-    /// The form a request is sent with: a POST create gets the stamp, a GET and an exempt POST pass through, and any
-    /// other POST path throws so a new create cannot ship unstamped.
+    /// The form a request is sent with: a POST create gets the stamp when <paramref name="stamp"/> (the row's cutoff decision),
+    /// a GET and an exempt POST pass through, and any other POST path throws so a new create cannot ship without a rule.
     /// </summary>
     public static IReadOnlyCollection<KeyValuePair<string, string>>? Apply(
-        HttpMethod method, string path, IReadOnlyCollection<KeyValuePair<string, string>>? form)
+        HttpMethod method, string path, IReadOnlyCollection<KeyValuePair<string, string>>? form, bool stamp)
     {
         if (method != HttpMethod.Post)
             return form;
@@ -79,6 +78,9 @@ public static class StripeBrandStamp
         var rule = CreateRules.Where(candidate => Matches(candidate.Segments, segments)).Select(candidate => candidate.Rule).FirstOrDefault()
             ?? throw new InvalidOperationException(
                 $"POST {path} has no brand-stamp rule; add it to StripeBrandStamp.CreateRules or ExemptPosts.");
+
+        if (!stamp)
+            return form;
 
         var stamped = new List<KeyValuePair<string, string>>(form ?? []);
         var reference = stamped.FirstOrDefault(pair => pair.Key == rule.ReferenceField).Value;
@@ -112,19 +114,18 @@ public static class StripeBrandStamp
             && pattern.Zip(segments).All(pair => pair.First == "{id}" || pair.First == pair.Second);
 }
 
-/// <summary>Stripe's error <c>type</c>, <c>code</c> and a scrubbed, truncated <c>message</c>; never keys, never the body.</summary>
-public readonly record struct StripeErrorDetail(string Type, string Code, string Message)
+/// <summary>Stripe's error <c>type</c>, <c>code</c>, <c>param</c> and <c>decline_code</c>: machine fields only, never the free-text message (it can echo emails and bank details) or the body.</summary>
+public readonly record struct StripeErrorDetail(string Type, string Code, string Param, string DeclineCode)
 {
-    private const int MaxMessageLength = 300;
+    private const int MaxFieldLength = 64;
 
-    private static readonly Regex KeyLike = new(@"\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_]+", RegexOptions.Compiled);
-
-    /// <summary>Reads the three fields; each is <c>none</c> when absent or when the body is not a Stripe error.</summary>
+    /// <summary>Reads the four fields; each is <c>none</c> when absent or when the body is not a Stripe error.</summary>
     public static StripeErrorDetail Read(string? body)
     {
         const string none = "none";
+        var absent = new StripeErrorDetail(none, none, none, none);
         if (string.IsNullOrWhiteSpace(body))
-            return new(none, none, none);
+            return absent;
 
         try
         {
@@ -132,27 +133,20 @@ public readonly record struct StripeErrorDetail(string Type, string Code, string
             if (document.RootElement.ValueKind != JsonValueKind.Object
                 || !document.RootElement.TryGetProperty("error", out var error)
                 || error.ValueKind != JsonValueKind.Object)
-                return new(none, none, none);
+                return absent;
 
-            var message = Text(error, "message");
-            if (message is not null)
-            {
-                message = KeyLike.Replace(message, "[redacted]").ReplaceLineEndings(" ");
-                if (message.Length > MaxMessageLength)
-                    message = message[..MaxMessageLength];
-            }
-
-            return new(Text(error, "type") ?? none, Text(error, "code") ?? none, message ?? none);
+            return new(Text(error, "type") ?? none, Text(error, "code") ?? none,
+                Text(error, "param") ?? none, Text(error, "decline_code") ?? none);
         }
         catch (JsonException)
         {
-            return new(none, none, none);
+            return absent;
         }
     }
 
     private static string? Text(JsonElement element, string name)
         => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(value.GetString())
-                ? value.GetString()
+                ? value.GetString()![..Math.Min(value.GetString()!.Length, MaxFieldLength)].ReplaceLineEndings(" ")
                 : null;
 }

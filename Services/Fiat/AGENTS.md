@@ -57,11 +57,13 @@ decides ownership per event, in this order:
    the re-fetched charge, never from the event body ("the body is not an authority").
 3. **No row, no stamp.** Unchanged: it may be this node's own object from before stamping, so a refund still lands
    `Unmatched` for the operator.
-4. **A lookup error is an error.** A failed re-fetch is `Failed` (5xx, Stripe retries), never "foreign". Only
-   `resource_missing` is an answer: with no row it is another account's object or gone, so it is `Ignored`.
+4. **A lookup error is an error.** A failed re-fetch is `Failed` (5xx, Stripe retries), never "foreign". That includes
+   `resource_missing`: other brands' charges are readable on the shared account, so it can only mean this node's credentials
+   point at the wrong account or mode, exactly when its own refunds would vanish. It stays retryable and is logged at Warning
+   with the object id.
 
 Applies to `FiatReversalEventHandler` (refunds and disputes; a dispute is classified through its charge, which is what
-carries the stamp) and to `TenantPayoutTopUpReversalHandler` (`resource_missing` means "not a top-up"). Payout and transfer
+carries the stamp) and, unchanged, to `TenantPayoutTopUpReversalHandler`. Payout and transfer
 handlers already key on this node's own payout row and ignore anything without one. The check is deliberately local to the
 reversal handlers rather than an interface: the marketplace-commerce track plans `IStripeObjectOwnership` (is this a
 goods-owned object), a different question; when it lands it composes before this check.

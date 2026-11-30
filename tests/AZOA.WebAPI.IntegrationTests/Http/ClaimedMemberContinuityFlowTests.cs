@@ -74,6 +74,9 @@ public sealed class ClaimedMemberContinuityFlowTests(ClaimedContinuityWebApplica
         // This node's own checkout names its owner, so a shared Stripe account's other brands never mistake it (and it them).
         Flow.Stripe.SessionFor(checkout.IntentId.ToString("N")).Metadata.Should()
             .Contain("eb_brand", "azoa").And.Contain("eb_kind", "checkout").And.ContainKey("eb_ref");
+        // The payment the session creates inherits the stamp, so its charge, refund and dispute events carry it too.
+        var create = Flow.Edge.Received.First(request => request.Path == "/v1/checkout/sessions" && request.Method == HttpMethod.Post);
+        System.Net.WebUtility.UrlDecode(create.Body).Should().Contain("payment_intent_data[metadata][eb_brand]=azoa");
         await ShouldBeAdmittedExchangeAsync(await ExchangePreviewAsync(tenant, member.UserId, "exchange-with-grant"), tenant, member.UserId);
         await ReadOkAsync<JsonElement>(await tenant.Custody.GetAsync($"api/fiat/payouts/{member.UserId}/availability"));
         var refund = await ReadOkAsync<AllocationResult>(await RefundPreviewAsync(tenant, member.UserId));

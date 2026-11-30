@@ -76,15 +76,54 @@ public sealed class StripeSharedAccountFlowTests(HttpFlowWebApplicationFactory f
     }
 
     [Fact]
-    public async Task A_refund_on_a_charge_Stripe_no_longer_holds_is_acknowledged_without_a_reversal()
+    public async Task A_refund_on_a_charge_Stripe_does_not_hold_is_retried_never_dropped()
     {
-        // resource_missing on the re-fetch: another account's object or gone, never ours and never worth a retry.
+        // resource_missing on a shared account means these credentials point at the wrong account or mode: this node's own refunds
+        // would look exactly like this, so the delivery stays retryable.
         var gone = RefundEvent("ch_flow_gone_" + Guid.NewGuid().ToString("N"), "pi_flow_gone_" + Guid.NewGuid().ToString("N"));
 
         using var delivery = await PostStripeWebhookAsync(gone.Body);
 
-        await ShouldReturnAsync(delivery, HttpStatusCode.Accepted);
+        await ShouldReturnAsync(delivery, HttpStatusCode.InternalServerError);
+        (await InboxAsync(gone.Body)).Status.Should().Be(FiatEventStatuses.Failed);
         (await ReversalsAsync(gone.ChargeId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refund_on_a_charge_stamped_azoa_with_no_row_still_lands_unmatched()
+    {
+        // Pins the direction of the stamp comparison: an own stamp is never "foreign", with or without a row.
+        var charge = await RefundedChargeAsync(("metadata[eb_brand]", "azoa"));
+
+        using var delivery = await PostStripeWebhookAsync(charge.EventBody);
+
+        await ShouldReturnAsync(delivery, HttpStatusCode.OK);
+        (await ReversalsAsync(charge.ChargeId)).Should().ContainSingle().Which.Status.Should().Be(FiatReversalStatuses.Unmatched);
+    }
+
+    [Fact]
+    public async Task A_dispute_on_another_brands_charge_is_acknowledged_and_opens_no_reversal()
+    {
+        var charge = await DisputedChargeAsync(("metadata[eb_brand]", "aevani"));
+
+        using var delivery = await PostStripeWebhookAsync(charge.EventBody);
+
+        await ShouldReturnAsync(delivery, HttpStatusCode.Accepted);
+        (await ReversalsAsync(charge.ChargeId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_dispute_on_this_nodes_own_charge_is_recorded_as_before()
+    {
+        var charge = await DisputedChargeAsync(("metadata[eb_brand]", "azoa"));
+        await SeedIssuedLotAsync(charge);
+
+        using var delivery = await PostStripeWebhookAsync(charge.EventBody);
+
+        await ShouldReturnAsync(delivery, HttpStatusCode.OK);
+        var reversal = (await ReversalsAsync(charge.ChargeId)).Should().ContainSingle().Which;
+        reversal.Kind.Should().Be(FiatReversalKinds.Dispute);
+        reversal.Status.Should().NotBe(FiatReversalStatuses.Unmatched);
     }
 
     /// <summary>A settled 2,500 charge (stamped as given) refunded by 1,200, plus the webhook body Stripe would send for it.</summary>
@@ -98,6 +137,19 @@ public sealed class StripeSharedAccountFlowTests(HttpFlowWebApplicationFactory f
         var chargeId = paymentIntent.GetProperty("latest_charge").GetString()!;
         await stripe.PostFormAsync("/v1/refunds", null, ("payment_intent", paymentIntentId), ("amount", "1200"));
         return new RefundedCharge(chargeId, paymentIntentId, Flow.Stripe.Fake.LastEventBody("charge.refunded"));
+    }
+
+    /// <summary>A settled 2,500 charge (stamped as given) with a dispute opened on it, plus the webhook body for the dispute.</summary>
+    private async Task<RefundedCharge> DisputedChargeAsync(params (string Name, string Value)[] metadata)
+    {
+        using var stripe = Flow.Stripe.Fake.CreateClient();
+        var form = new List<(string Name, string Value)> { ("amount", "2500"), ("currency", "usd"), ("confirm", "true") };
+        form.AddRange(metadata);
+        var (_, paymentIntent) = await stripe.PostFormAsync("/v1/payment_intents", null, form.ToArray());
+        var paymentIntentId = paymentIntent.GetProperty("id").GetString()!;
+        Flow.Stripe.Fake.OpenDispute(paymentIntentId);
+        return new RefundedCharge(paymentIntent.GetProperty("latest_charge").GetString()!, paymentIntentId,
+            Flow.Stripe.Fake.LastEventBody("charge.dispute.created"));
     }
 
     private static (string ChargeId, string Body) RefundEvent(string chargeId, string paymentIntentId)

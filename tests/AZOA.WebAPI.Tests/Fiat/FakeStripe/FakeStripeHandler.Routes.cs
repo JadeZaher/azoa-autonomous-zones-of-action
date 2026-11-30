@@ -113,6 +113,7 @@ public sealed partial class FakeStripeHandler
             case ["accounts", var id] when post: return WithAccount(id, account => UpdateAccount(incoming, account));
             case ["account_links"] when post: return CreateAccountLink(incoming);
             case ["charges", var id] when get: return ReadCharge(id);
+            case ["disputes"] when get: return ListDisputes(incoming);
             case ["balance"] when get: return Ok(BalanceJson());
             case ["events"] when get: return ListEvents(incoming);
             case ["events", var id] when get:
