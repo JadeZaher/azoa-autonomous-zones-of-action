@@ -1,0 +1,68 @@
+graph LR
+    %% Slice: commerce
+    %% GENERATED FILE -- do not edit. Source: SurrealDB schema attribute scan.
+    %% Regenerate with: dotnet run --project packages/SurrealForge.Schema -- flowcharts
+
+    %% Nodes in this slice
+    account_send_slot["account_send_slot: Node"]:::nodeClass
+    commerce_allocation["commerce_allocation: Node"]:::nodeClass
+    commerce_catalog_item["commerce_catalog_item: Node"]:::nodeClass
+    commerce_connected_account["commerce_connected_account: Node"]:::nodeClass
+    commerce_credential_binding["commerce_credential_binding: Node"]:::nodeClass
+    commerce_earning["commerce_earning: Node"]:::nodeClass
+    commerce_ledger_event["commerce_ledger_event: Node"]:::nodeClass
+    commerce_order["commerce_order: Node"]:::nodeClass
+    commerce_order_line["commerce_order_line: Node"]:::nodeClass
+    commerce_payee["commerce_payee: Node"]:::nodeClass
+    commerce_payment["commerce_payment: Node"]:::nodeClass
+    commerce_payment_claim["commerce_payment_claim: Node"]:::nodeClass
+    commerce_policy["commerce_policy: Node"]:::nodeClass
+    commerce_refund["commerce_refund: Node"]:::nodeClass
+    commerce_webhook_event["commerce_webhook_event: Node"]:::nodeClass
+    payout_batch["payout_batch: Node"]:::nodeClass
+    payout_batch_part["payout_batch_part: Node"]:::nodeClass
+    payout_instruction["payout_instruction: Node"]:::nodeClass
+    stripe_foreign_object["stripe_foreign_object: Node"]:::nodeClass
+    sub_product_state["sub_product_state: Node"]:::nodeClass
+    tenant_funds["tenant_funds: Node"]:::nodeClass
+    tenant_funds_event["tenant_funds_event: Node"]:::nodeClass
+
+    %% Edges (outbound from this slice)
+    commerce_allocation -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_allocation -- "order_id [N:1]" --> commerce_order
+    commerce_allocation -- "order_line_id [N:0..1]" --> commerce_order_line
+    commerce_allocation -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_catalog_item -- "attributed_payee_id [N:0..1]" --> commerce_payee
+    commerce_catalog_item -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_earning -- "allocation_id [N:1]" --> commerce_allocation
+    commerce_earning -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_earning -- "order_id [N:1]" --> commerce_order
+    commerce_earning -- "payee_id [N:1]" --> commerce_payee
+    commerce_ledger_event -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_ledger_event -- "earning_id [N:0..1]" --> commerce_earning
+    commerce_ledger_event -- "order_id [N:0..1]" --> commerce_order
+    commerce_ledger_event -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_order -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_order_line -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_order_line -- "order_id [N:1]" --> commerce_order
+    commerce_order_line -- "attributed_payee_id [N:0..1]" --> commerce_payee
+    commerce_order_line -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_payee -- "connected_account_id [N:0..1]" --> commerce_connected_account
+    commerce_payee -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_payment -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_payment -- "order_id [N:1]" --> commerce_order
+    commerce_payment_claim -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_payment_claim -- "order_id [N:1]" --> commerce_order
+    commerce_refund -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_refund -- "order_id [N:1]" --> commerce_order
+    commerce_refund -- "payment_id [N:1]" --> commerce_payment
+    commerce_webhook_event -- "binding_id [N:0..1]" --> commerce_credential_binding
+    payout_batch -- "binding_id [N:1]" --> commerce_credential_binding
+    payout_batch_part -- "batch_id [N:1]" --> payout_batch
+    payout_instruction -- "binding_id [N:1]" --> commerce_credential_binding
+    payout_instruction -- "payee_id [N:1]" --> commerce_payee
+    payout_instruction -- "part_id [N:1]" --> payout_batch_part
+    tenant_funds -- "binding_id [N:1]" --> commerce_credential_binding
+    tenant_funds_event -- "binding_id [N:1]" --> commerce_credential_binding
+
+    classDef nodeClass fill:#f9f9f9,stroke:#333,stroke-width:2px,rx:10px,ry:10px;

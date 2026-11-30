@@ -8,6 +8,7 @@ graph LR
     %%   action: action, action_access_request, action_dependency, action_edge, action_emit_receipt, action_local_receipt, action_node, action_node_execution, action_recovery_audit, action_run, action_signing_authorization, executes, forked_from, local_entity_mutation_lock
     %%   action_templates: action_node_template, action_template
     %%   bridge: action_webhook_event, bridge_tx, consent_webhook_event, consumed_vaa_ledger, idempotency_key_store, node_fee_atomic_group, node_fee_settlement, operation_log, saga_steps, webhook_event_retry_audit, webhook_registration, webhook_registration_audit
+    %%   commerce: account_send_slot, commerce_allocation, commerce_catalog_item, commerce_connected_account, commerce_credential_binding, commerce_earning, commerce_ledger_event, commerce_order, commerce_order_line, commerce_payee, commerce_payment, commerce_payment_claim, commerce_policy, commerce_refund, commerce_webhook_event, payout_batch, payout_batch_part, payout_instruction, stripe_foreign_object, sub_product_state, tenant_funds, tenant_funds_event
     %%   dapp_composition: dapp_series, dapp_series_action, ecosystem, ecosystem_node
     %%   deployment: deployment_artifact, deployment_operation, deployment_recovery_audit, deployment_recovery_audit_entry, native_preparation, native_quote
     %%   ethereum_custody: ethereum_preparation, ethereum_signer_checkpoint
@@ -18,6 +19,7 @@ graph LR
     %% 
     %% Enums:
     %%   account_document.document_type: monthly_statement, payout_ledger_report, ownership_certificate, kyc_consent_attestation, tax_activity_summary
+    %%   account_send_slot.environment: test, live
     %%   action.run_access: Open, InviteOnly  (ActionDefinition.ActionRunAccessKind)
     %%   action.status: Draft, Active, Completed, Failed, Archived  (ActionDefinition.ActionStatusKind)
     %%   action_access_request.status: Pending, Approved, Rejected, Withdrawn  (ActionAccessRequest.ActionAccessRequestStatusKind)
@@ -30,6 +32,33 @@ graph LR
     %%   action_webhook_event.status: Pending, Delivered, DeadLettered  (ActionWebhookEvent.DeliveryStatus)
     %%   bridge_tx.mode: Trusted, Wormhole  (BridgeTx.ModeKind)
     %%   bridge_tx.status: Initiated, Locking, Locked, AwaitingVAA, VAAReady, Redeeming, Completed, Failed, Refunded, Reversing  (BridgeTx.StatusKind)
+    %%   commerce_allocation.environment: test, live
+    %%   commerce_allocation.party: payee, platform, affiliate, tax, processor_fee, royalty
+    %%   commerce_catalog_item.environment: test, live
+    %%   commerce_connected_account.capability_status: inactive, active, restricted
+    %%   commerce_connected_account.environment: test, live
+    %%   commerce_connected_account.identity_status: pending, approved, rejected
+    %%   commerce_credential_binding.environment: test, live
+    %%   commerce_credential_binding.mode: broker, own_keys
+    %%   commerce_credential_binding.state: pending_verification, active, draining, retiring, revoked
+    %%   commerce_earning.environment: test, live
+    %%   commerce_earning.status: accrued, held, releasable, instructed, paid, reversed
+    %%   commerce_ledger_event.environment: test, live
+    %%   commerce_ledger_event.kind: accrued, held, released, instructed, transferred, transfer_reversed, refund_debit, debt_opened, debt_settled, debt_written_off, reversal_shortfall, operator_adjust
+    %%   commerce_order.environment: test, live
+    %%   commerce_order.status: open, paid, delivered, completed, canceled, refunded
+    %%   commerce_order_line.environment: test, live
+    %%   commerce_payee.environment: test, live
+    %%   commerce_payee.kind: seller, partner, affiliate
+    %%   commerce_payee.status: invited, active, held, suspended, offboarded
+    %%   commerce_payment.environment: test, live
+    %%   commerce_payment.status: paid, partially_refunded, refunded, disputed
+    %%   commerce_payment_claim.environment: test, live
+    %%   commerce_payment_claim.status: claimed, created, abandoned
+    %%   commerce_refund.environment: test, live
+    %%   commerce_refund.status: requested, awaiting_funds, awaiting_credentials, pending, succeeded, failed, canceled
+    %%   commerce_webhook_event.environment: test, live
+    %%   commerce_webhook_event.status: received, processed, ignored_wrong_mode, quarantined_foreign, failed
     %%   commercial_invoice.status: draft, open, paid, void, expired
     %%   commercial_payment_request.status: draft, open, paid, void, expired
     %%   consent_audit.action: Granted, Revoked, Expired, TenantSignAllowed, TenantSignDenied
@@ -85,6 +114,11 @@ graph LR
     %%   operation_log.status: Pending, Unknown, Failed, Completed, AwaitingSignature, PendingConfirmation, Minted, Burned, Exchanged, Swapped, Transferred, Deployed, Called, NeedsOperator  (OperationLog.StatusKind)
     %%   ownership_receipt.holder_class: CONTRIBUTOR, INVESTOR, FOUNDER, MEMBER
     %%   ownership_receipt.verification_status: verified, recorded_pending_chain, sandbox_simulated
+    %%   payout_batch.environment: test, live
+    %%   payout_batch.status: draft, approved, sending, complete, canceled
+    %%   payout_batch_part.status: held, approved, sending, sent, canceled
+    %%   payout_instruction.environment: test, live
+    %%   payout_instruction.status: pending, failed, sending, paid, voided
     %%   platform_reserve_ledger.network: Devnet, Testnet, Mainnet
     %%   platform_token.network: Devnet, Testnet, Mainnet
     %%   platform_token.status: Pending, Active
@@ -95,6 +129,13 @@ graph LR
     %%   step_up_approval.status: pending, approved, rejected, expired, consumed
     %%   step_up_device.state: active, removal_pending, removed
     %%   step_up_webhook_delivery.state: pending, delivered, failed
+    %%   stripe_foreign_object.environment: test, live
+    %%   sub_product_state.circuit: closed, open, half_open
+    %%   sub_product_state.state: registered, configuring, verifying, test, live, frozen, offboarding, offboarded
+    %%   tenant_funds.environment: test, live
+    %%   tenant_funds_event.environment: test, live
+    %%   tenant_funds_event.kind: charge_pending, charge_available, dispute_reinstated, dispute_fee_returned, reversal_in, refund_failed_return, setoff_credit, setoff_reversal_credit, processor_fee, refund, refund_advance, dispute_withdrawn, dispute_fee, transfer_out, setoff_debit, setoff_reversal_debit, connect_reserve, connect_collection, reversal_shortfall, tax_liability, tax_liability_tenant, refund_advance_repaid, reserve_hold, reserve_release, rounding_residue, operator_adjust
+    %%   tenant_funds_event.source_type: card
     %%   tenant_membership.status: active, left, ended_by_site
     %%   tenant_payout_credit.state: Pending, Available
     %%   tenant_payout_debit.state: Reserved, Finalized, Released
@@ -149,6 +190,31 @@ graph LR
         webhook_event_retry_audit["webhook_event_retry_audit: Node"]:::nodeClass
         webhook_registration["webhook_registration: Node"]:::nodeClass
         webhook_registration_audit["webhook_registration_audit: Node"]:::nodeClass
+    end
+
+    subgraph slice_commerce ["commerce"]
+        account_send_slot["account_send_slot: Node"]:::nodeClass
+        commerce_allocation["commerce_allocation: Node"]:::nodeClass
+        commerce_catalog_item["commerce_catalog_item: Node"]:::nodeClass
+        commerce_connected_account["commerce_connected_account: Node"]:::nodeClass
+        commerce_credential_binding["commerce_credential_binding: Node"]:::nodeClass
+        commerce_earning["commerce_earning: Node"]:::nodeClass
+        commerce_ledger_event["commerce_ledger_event: Node"]:::nodeClass
+        commerce_order["commerce_order: Node"]:::nodeClass
+        commerce_order_line["commerce_order_line: Node"]:::nodeClass
+        commerce_payee["commerce_payee: Node"]:::nodeClass
+        commerce_payment["commerce_payment: Node"]:::nodeClass
+        commerce_payment_claim["commerce_payment_claim: Node"]:::nodeClass
+        commerce_policy["commerce_policy: Node"]:::nodeClass
+        commerce_refund["commerce_refund: Node"]:::nodeClass
+        commerce_webhook_event["commerce_webhook_event: Node"]:::nodeClass
+        payout_batch["payout_batch: Node"]:::nodeClass
+        payout_batch_part["payout_batch_part: Node"]:::nodeClass
+        payout_instruction["payout_instruction: Node"]:::nodeClass
+        stripe_foreign_object["stripe_foreign_object: Node"]:::nodeClass
+        sub_product_state["sub_product_state: Node"]:::nodeClass
+        tenant_funds["tenant_funds: Node"]:::nodeClass
+        tenant_funds_event["tenant_funds_event: Node"]:::nodeClass
     end
 
     subgraph slice_dapp_composition ["dapp_composition"]
@@ -338,6 +404,35 @@ graph LR
     admin_bootstrap_state -- "user_id [N:1]" --> user
     api_key -- "user_id [N:1]" --> user
     bridge_tx -- "user_id [N:1]" --> user
+    commerce_allocation -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_allocation -- "order_id [N:1]" --> commerce_order
+    commerce_allocation -- "order_line_id [N:0..1]" --> commerce_order_line
+    commerce_allocation -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_catalog_item -- "attributed_payee_id [N:0..1]" --> commerce_payee
+    commerce_catalog_item -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_earning -- "allocation_id [N:1]" --> commerce_allocation
+    commerce_earning -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_earning -- "order_id [N:1]" --> commerce_order
+    commerce_earning -- "payee_id [N:1]" --> commerce_payee
+    commerce_ledger_event -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_ledger_event -- "earning_id [N:0..1]" --> commerce_earning
+    commerce_ledger_event -- "order_id [N:0..1]" --> commerce_order
+    commerce_ledger_event -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_order -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_order_line -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_order_line -- "order_id [N:1]" --> commerce_order
+    commerce_order_line -- "attributed_payee_id [N:0..1]" --> commerce_payee
+    commerce_order_line -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_payee -- "connected_account_id [N:0..1]" --> commerce_connected_account
+    commerce_payee -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_payment -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_payment -- "order_id [N:1]" --> commerce_order
+    commerce_payment_claim -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_payment_claim -- "order_id [N:1]" --> commerce_order
+    commerce_refund -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_refund -- "order_id [N:1]" --> commerce_order
+    commerce_refund -- "payment_id [N:1]" --> commerce_payment
+    commerce_webhook_event -- "binding_id [N:0..1]" --> commerce_credential_binding
     consent_audit -- "user_id [N:0..1]" --> user
     consent_audit -- "tenant_id [N:1]" --> user
     consent_grant -- "grantor_user_id [N:1]" --> user
@@ -414,11 +509,18 @@ graph LR
     operation_log -- "initiator_user_id [N:0..1]" --> user
     operation_log -- "user_id [N:0..1]" --> user
     operation_log -- "wallet_id [N:0..1]" --> wallet
+    payout_batch -- "binding_id [N:1]" --> commerce_credential_binding
+    payout_batch_part -- "batch_id [N:1]" --> payout_batch
+    payout_instruction -- "binding_id [N:1]" --> commerce_credential_binding
+    payout_instruction -- "payee_id [N:1]" --> commerce_payee
+    payout_instruction -- "part_id [N:1]" --> payout_batch_part
     person_operation_claim -- "tenant_id [N:0..1]" --> user
     platform_reserve_ledger -- "tenant_id [N:0..1]" --> user
     platform_token -- "genesis_user_id [N:1]" --> user
     project_treasury_ledger -- "closed_by_user_id [N:0..1]" --> user
     project_treasury_ledger -- "tenant_id [N:1]" --> user
+    tenant_funds -- "binding_id [N:1]" --> commerce_credential_binding
+    tenant_funds_event -- "binding_id [N:1]" --> commerce_credential_binding
     tenant_kyc_provider_selection -- "tenant_id [N:1]" --> user
     tenant_kyc_provider_selection -- "updated_by_user_id [N:1]" --> user
     tenant_payout_credit -- "tenant_id [N:1]" --> user
