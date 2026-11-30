@@ -2,7 +2,6 @@
 // Daily broker key health probe (§8.1); see Services/Commerce/Credentials/AGENTS.md §health-probe.
 
 using AZOA.WebAPI.Providers.Fiat;
-using Microsoft.Extensions.Options;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
@@ -13,29 +12,26 @@ public sealed record CommerceKeyHealth(string Environment, bool Configured, Comm
 public sealed class CommerceNodeKeyHealthProbe(
     IServiceScopeFactory scopes,
     ICommerceStripeAccountProbe probe,
-    CommerceAccountCheckCache accountChecks,
-    CommerceNodeKeyBreaker breaker,
     ICommerceBrokerAccountSource brokerAccounts,
-    IOptionsMonitor<CommerceStripeNodeOptions> options)
+    CommerceStripeConfiguration configuration)
 {
     public async Task<CommerceKeyHealth> ProbeAsync(string environment, CancellationToken ct)
     {
-        var slots = options.CurrentValue.For(environment);
-        if (slots is null || string.IsNullOrEmpty(slots.RestrictedKey)) return new(environment, false, null, null);
+        var settings = configuration.Current;
+        var slots = settings?.For(environment);
+        if (settings is null || slots is null || string.IsNullOrEmpty(slots.RestrictedKey)) return new(environment, false, null, null);
 
-        accountChecks.Forget(CommerceStripeContext.NodeBindingId);
         using var scope = scopes.CreateScope();
         var resolution = await scope.ServiceProvider.GetRequiredService<ICommerceCredentialResolver>()
             .ResolveNodeAsync(environment, CommerceNodeCommand.KeyHealthProbe, ct);
-        if (resolution.Resolved) breaker.Close(environment);
 
         bool? nextMatches = null;
         if (!string.IsNullOrEmpty(slots.RestrictedKeyNext))
         {
-            var settings = options.CurrentValue;
-            var next = await probe.AccountOfAsync(new StripeCredentials(settings.ApiBaseUrl, slots.RestrictedKeyNext, settings.EffectiveTimeout), ct);
+            // Prefix first: a wrong-environment rotation key is never sent to Stripe.
             nextMatches = CommerceKeyPrefix.Matches(slots.RestrictedKeyNext, environment)
-                && next.Outcome == CommerceAccountProbeOutcome.Account
+                && await probe.AccountOfAsync(new StripeCredentials(settings.ApiBaseUrl, slots.RestrictedKeyNext, settings.EffectiveTimeout), ct) is
+                    { Outcome: CommerceAccountProbeOutcome.Account } next
                 && next.AccountId == brokerAccounts.BrokerAccountId(environment);
         }
 

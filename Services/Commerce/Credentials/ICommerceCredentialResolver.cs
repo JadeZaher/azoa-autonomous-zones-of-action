@@ -12,8 +12,11 @@ public interface ICommerceCredentialResolver
     /// <summary>A call on a durable row created under its binding (capture, transfer, re-fetch); <c>active</c> only.</summary>
     Task<CommerceCredentialResolution> ResolveForRowAsync(CommerceBindingRow row, CancellationToken ct = default);
 
-    /// <summary>A tail row (§8.0): <c>active</c>, <c>draining</c> or <c>retiring</c>, and only when its parent carries the same binding.</summary>
-    Task<CommerceCredentialResolution> ResolveForTailAsync(CommerceBindingRow tail, string? parentBindingId, CommerceTailKind kind, CancellationToken ct = default);
+    /// <summary>
+    /// A tail row (§8.0): <c>active</c>, <c>draining</c> or <c>retiring</c>. The resolver re-reads <paramref name="parent"/> from the
+    /// database; it must exist, carry the tail's binding, sub-product and environment, and be a table <paramref name="kind"/> permits.
+    /// </summary>
+    Task<CommerceCredentialResolution> ResolveForTailAsync(CommerceBindingRow tail, CommerceParentRow parent, CommerceTailKind kind, CancellationToken ct = default);
 
     /// <summary>The node (broker) account context, for the node commands listed in §8.0 only.</summary>
     Task<CommerceCredentialResolution> ResolveNodeAsync(string environment, CommerceNodeCommand command, CancellationToken ct = default);
@@ -31,6 +34,22 @@ public enum CommerceBrokerEndpoint
 
 /// <summary>What a durable commerce row says about its binding; read from the row, never from ambient state.</summary>
 public sealed record CommerceBindingRow(string BindingId, string SubProductId, string Environment);
+
+/// <summary>The parent a tail row was created from, named by table and record id; never trusted, always re-read.</summary>
+public sealed record CommerceParentRow(string Table, string RecordId);
+
+/// <summary>Which parent tables each tail kind may hang from (AGENTS.md §tail-parents).</summary>
+public static class CommerceTailParents
+{
+    public static readonly IReadOnlyDictionary<CommerceTailKind, IReadOnlySet<string>> Allowed = new Dictionary<CommerceTailKind, IReadOnlySet<string>>
+    {
+        [CommerceTailKind.Refund] = new HashSet<string>(StringComparer.Ordinal) { "commerce_payment", "commerce_order" },
+        [CommerceTailKind.Dispute] = new HashSet<string>(StringComparer.Ordinal) { "commerce_payment", "commerce_order" },
+        [CommerceTailKind.TransferReversal] = new HashSet<string>(StringComparer.Ordinal) { "payout_instruction" },
+        [CommerceTailKind.Debt] = new HashSet<string>(StringComparer.Ordinal) { "commerce_refund", "payout_instruction" },
+        [CommerceTailKind.SetOffUndo] = new HashSet<string>(StringComparer.Ordinal) { "commerce_ledger_event" },
+    };
+}
 
 /// <summary>Tail operations that may still resolve on a draining or retiring binding (§8.0, §8.9 step 4).</summary>
 public enum CommerceTailKind

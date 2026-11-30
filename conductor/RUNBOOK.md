@@ -538,11 +538,16 @@ Spec §8.1, §8.3; code `Services/Commerce/Credentials/AGENTS.md`. Commerce neve
 **Slots** (Railway variables, per environment `test|live`): `Commerce__Stripe__{env}__RestrictedKey` (must start
 `rk_{env}_`; `sk_` refuses boot), `__RestrictedKeyNext` (rotation only), `__BrokerAccountId` (`acct_…`, required with a
 key; stand-in for the broker claim row until 0a-ii), `__AccountWebhookSecret`, `__ConnectWebhookSecret` and their
-`…Previous` (`whsec_…`). Empty = commerce off for that environment. A wrong-shaped value stops the API at boot; the
-message names the slot, never the value.
+`…Previous` (`whsec_…`), and `Commerce__Stripe__ApiBaseUrl` (must be `https://api.stripe.com`). Empty = commerce off for
+that environment. **A wrong-shaped value disables commerce but does not stop the API** (decision M2, security review of
+PR #36: the live unit rail shares the process). Every commerce call then refuses `Misconfigured`, and one critical log
+line `Commerce is DISABLED: misconfigured node slots` names the slot path (never the value). Fix the slot and redeploy.
 
-**Create the key** (Dashboard, restricted): the §8.1 permission list; no `webhook_write`, no Billing; never tag it as an
-agent key. The connected-account create permission is unverified: prove it in test mode first.
+**Create the key** (Dashboard, restricted): the spec §8.1 list (Checkout Sessions, PaymentIntents, Charges and Refunds,
+Transfers, Disputes + Files write, Account Links write; Balance, Balance Transactions, Events, Payouts read; Tax
+calculations write) **plus Account: read**, which the seam's account check (`GET /v1/account`) needs. Without it every
+resolve refuses `KeyLacksPermission` (the circuit stays closed). No `webhook_write`, no Billing; never tag it as an agent
+key. The connected-account create permission is unverified: prove it in test mode first.
 
 **Rotate the restricted key:** create the new key -> set it as `RestrictedKeyNext` -> deploy -> the daily health probe
 (or a restart) must report `nextMatches=true` -> move it to `RestrictedKey`, clear `RestrictedKeyNext` -> deploy -> revoke
@@ -552,9 +557,13 @@ the old key in the Dashboard. If the old key is believed leaked, revoke first an
 **Roll a webhook secret:** roll in the Dashboard (both signatures valid for up to 7 days) -> put the new secret in
 `…WebhookSecret` and the old one in `…WebhookSecretPrevious` -> deploy -> clear `…Previous` after the overlap.
 
-**Node goods circuit open** (log `Commerce node goods circuit OPEN`): Stripe rejected the commerce key (401/403) or
-webhook signatures failed in a burst. Commerce calls stop (refunds park in `awaiting_credentials`). Check the key in
-the Dashboard (revoked? idle-limited? restore access), fix the slot, deploy; the next passing health probe closes it.
+**Node goods circuit open** (log `Commerce node goods circuit OPEN`): Stripe rejected the commerce key (401/403).
+Commerce calls stop (refunds park in `awaiting_credentials`). Check the key in the Dashboard (revoked? restore access),
+fix the slot, deploy. The circuit re-probes the key on demand after 60 s, backing off to 15 min, and closes as soon as
+the key verifies; the daily health probe also re-checks.
+
+**Signature-failure burst** (log `Commerce webhook signature-failure burst`): alert only; money keeps flowing. Usually a
+rolled secret not yet in config, or forged traffic. Check `…WebhookSecret[Previous]` against the Dashboard.
 
 **Endpoint topology** (record here, operator task; not readable from the repo): the Escherbridge account should have
 three endpoints: the unit endpoint (all events), the commerce account endpoint and the commerce Connect endpoint

@@ -18,6 +18,7 @@ public enum CommerceAccountProbeOutcome
 {
     Account,
     Rejected,
+    PermissionDenied,
     Unavailable,
 }
 
@@ -38,6 +39,9 @@ public sealed class CommerceStripeAccountProbe(IHttpClientFactory httpClientFact
             request.Headers.TryAddWithoutValidation("Stripe-Version", StripeGateway.ApiVersion);
             var client = httpClientFactory.CreateClient(StripeGateway.HttpClientName);
             using var response = await client.SendAsync(request, timeout.Token);
+            if (response.StatusCode == HttpStatusCode.Forbidden
+                && CommerceStripeErrors.IsPermissionError(await response.Content.ReadAsStringAsync(timeout.Token)))
+                return new(CommerceAccountProbeOutcome.PermissionDenied);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return new(CommerceAccountProbeOutcome.Rejected);
             if (!response.IsSuccessStatusCode) return new(CommerceAccountProbeOutcome.Unavailable);
@@ -49,6 +53,27 @@ public sealed class CommerceStripeAccountProbe(IHttpClientFactory httpClientFact
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested)
         {
             return new(CommerceAccountProbeOutcome.Unavailable);
+        }
+    }
+}
+
+/// <summary>Classifies Stripe error bodies without logging them.</summary>
+public static class CommerceStripeErrors
+{
+    /// <summary>A restricted key missing a permission answers 403 with a message about permissions; that is not a revoked key.</summary>
+    public static bool IsPermissionError(string? body)
+    {
+        if (string.IsNullOrEmpty(body)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("error", out var error)
+                && error.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
+                && message.GetString()!.Contains("permission", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 }

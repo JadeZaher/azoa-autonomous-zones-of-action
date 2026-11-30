@@ -8,6 +8,7 @@ using AZOA.WebAPI.Tests.Commerce.Persistence;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using static AZOA.WebAPI.Tests.Commerce.Credentials.CredentialSeamHarness;
 
@@ -18,6 +19,11 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
     private static string Sub() => "sp_" + Guid.NewGuid().ToString("N")[..10];
 
     private static CommerceBindingRow Row(string key, string sub, string environment = "test") => new("commerce_credential_binding:" + key, sub, environment);
+
+    private static CommerceParentRow Order(string key) => new("commerce_order", key);
+
+    private static ICommerceCredentialResolver ResolverOf(ServiceProvider services) =>
+        services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
 
     private static CommerceStripeContext Resolved(CommerceCredentialResolution resolution)
     {
@@ -41,8 +47,7 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         var partnerBinding = await seam.AddBindingAsync(partner, "own_keys", PartnerAccount, "active");
         seam.OwnKeys.KeyByBinding[partnerBinding] = PartnerKey;
         await using var services = seam.Services();
-        using var scope = services.CreateScope();
-        var resolver = scope.ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var resolver = ResolverOf(services);
 
         var broker = Resolved(await resolver.ResolveForNewWorkAsync(aevani, "test"));
         var second = Resolved(await resolver.ResolveForNewWorkAsync(partner, "test"));
@@ -68,36 +73,58 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         var binding = await seam.AddBindingAsync(sub, "own_keys", "acct_not_the_key_owner", "active");
         seam.OwnKeys.KeyByBinding[binding] = PartnerKey;
         await using var services = seam.Services();
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
-        RefusedWith(await resolver.ResolveForRowAsync(Row(binding, sub)), CommerceCredentialRefusalCode.AccountMismatch);
+        RefusedWith(await ResolverOf(services).ResolveForRowAsync(Row(binding, sub)), CommerceCredentialRefusalCode.AccountMismatch);
 
-        // Broker side: the node key answers for a different account than the configured broker pin.
         var brokerSub = Sub();
         await seam.AddBindingAsync(brokerSub, "broker", "acct_configured_pin", "active");
         await using var misPinned = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:BrokerAccountId"] = "acct_configured_pin" });
-        var brokerResolver = misPinned.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var brokerResolver = ResolverOf(misPinned);
         RefusedWith(await brokerResolver.ResolveForNewWorkAsync(brokerSub, "test"), CommerceCredentialRefusalCode.AccountMismatch);
         RefusedWith(await brokerResolver.ResolveNodeAsync("test", CommerceNodeCommand.EventsReconciliation), CommerceCredentialRefusalCode.AccountMismatch);
     }
 
     [RealSurrealFact]
-    public async Task A_draining_binding_refuses_new_sales_but_resolves_a_refund_whose_parent_carries_it()
+    public async Task A_draining_binding_refuses_new_sales_but_resolves_a_refund_on_an_order_it_carries()
     {
         var sub = Sub();
         var draining = await seam.AddBindingAsync(sub, "broker", BrokerAccount, "draining");
         var successor = await seam.AddBindingAsync(sub, "broker", BrokerAccount, "pending_verification");
+        var oldOrder = await seam.AddOrderAsync(draining, sub);
         await using var services = seam.Services();
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var resolver = ResolverOf(services);
         var tail = Row(draining, sub);
 
         RefusedWith(await resolver.ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.BindingNotFound);
         RefusedWith(await resolver.ResolveForRowAsync(tail), CommerceCredentialRefusalCode.BindingNotActive);
-        Resolved(await resolver.ResolveForTailAsync(tail, "commerce_credential_binding:" + draining, CommerceTailKind.Refund))
+        Resolved(await resolver.ResolveForTailAsync(tail, Order(oldOrder), CommerceTailKind.Refund))
             .BindingId.Should().Be("commerce_credential_binding:" + draining);
-        RefusedWith(await resolver.ResolveForTailAsync(tail, "commerce_credential_binding:" + successor, CommerceTailKind.Refund), CommerceCredentialRefusalCode.TailParentMismatch);
-        RefusedWith(await resolver.ResolveForTailAsync(tail, null, CommerceTailKind.Dispute), CommerceCredentialRefusalCode.TailParentMissing);
+        Resolved(await resolver.ResolveForTailAsync(tail, Order("commerce_order:" + oldOrder), CommerceTailKind.Dispute));
         RefusedWith(await resolver.ResolveForRowAsync(Row(successor, sub)), CommerceCredentialRefusalCode.BindingNotActive);
         RefusedWith(await resolver.ResolveForRowAsync(Row(draining, "sp_someone_else")), CommerceCredentialRefusalCode.BindingMismatch);
+    }
+
+    public static TheoryData<string> TailBypasses => new() { "missing_parent", "parent_on_other_binding", "parent_of_other_sub_product", "kind_not_allowed_for_parent", "unknown_parent_table" };
+
+    [RealSurrealTheory]
+    [MemberData(nameof(TailBypasses))]
+    public async Task A_tail_whose_parent_does_not_hold_up_on_re_read_is_refused(string bypass)
+    {
+        var sub = Sub();
+        var draining = await seam.AddBindingAsync(sub, "broker", BrokerAccount, "draining");
+        var other = await seam.AddBindingAsync(Sub(), "broker", BrokerAccount, "draining");
+        var tail = Row(draining, sub);
+        var (parent, kind, expected) = bypass switch
+        {
+            // The review's bypass: no real parent, the caller just names its own binding as the parent.
+            "missing_parent" => (Order(draining), CommerceTailKind.Refund, CommerceCredentialRefusalCode.TailParentMissing),
+            "parent_on_other_binding" => (Order(await seam.AddOrderAsync(other, sub)), CommerceTailKind.Refund, CommerceCredentialRefusalCode.TailParentMismatch),
+            "parent_of_other_sub_product" => (Order(await seam.AddOrderAsync(draining, "sp_other")), CommerceTailKind.Refund, CommerceCredentialRefusalCode.TailParentMismatch),
+            "kind_not_allowed_for_parent" => (Order(await seam.AddOrderAsync(draining, sub)), CommerceTailKind.TransferReversal, CommerceCredentialRefusalCode.TailKindNotAllowed),
+            _ => (new CommerceParentRow("commerce_credential_binding", draining), CommerceTailKind.Refund, CommerceCredentialRefusalCode.TailKindNotAllowed),
+        };
+        await using var services = seam.Services();
+
+        RefusedWith(await ResolverOf(services).ResolveForTailAsync(tail, parent, kind), expected);
     }
 
     [RealSurrealFact]
@@ -105,44 +132,48 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
     {
         var sub = Sub();
         var revoked = await seam.AddBindingAsync(sub, "broker", BrokerAccount, "revoked");
-        var leaked = await seam.AddBindingAsync(Sub(), "broker", BrokerAccount, "draining", compromised: true);
+        var revokedOrder = await seam.AddOrderAsync(revoked, sub);
+        var leakedSub = Sub();
+        var leaked = await seam.AddBindingAsync(leakedSub, "broker", BrokerAccount, "draining", compromised: true);
+        var leakedOrder = await seam.AddOrderAsync(leaked, leakedSub);
         await using var services = seam.Services();
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var resolver = ResolverOf(services);
 
         RefusedWith(await resolver.ResolveForRowAsync(Row(revoked, sub)), CommerceCredentialRefusalCode.BindingRevoked);
-        RefusedWith(await resolver.ResolveForTailAsync(Row(revoked, sub), "commerce_credential_binding:" + revoked, CommerceTailKind.Refund), CommerceCredentialRefusalCode.BindingRevoked);
-        var parked = await resolver.ResolveForTailAsync(new("commerce_credential_binding:" + leaked, (await SubOf(leaked))!, "test"),
-            "commerce_credential_binding:" + leaked, CommerceTailKind.Refund);
+        RefusedWith(await resolver.ResolveForTailAsync(Row(revoked, sub), Order(revokedOrder), CommerceTailKind.Refund), CommerceCredentialRefusalCode.BindingRevoked);
+        var parked = await resolver.ResolveForTailAsync(Row(leaked, leakedSub), Order(leakedOrder), CommerceTailKind.Refund);
         RefusedWith(parked, CommerceCredentialRefusalCode.KeyCompromised);
         parked.Refusal!.AwaitsCredentials.Should().BeTrue("a refund on a compromised key parks in awaiting_credentials");
     }
 
     [RealSurrealFact]
-    public async Task Pins_follow_the_mode_and_own_keys_is_refused_until_its_key_store_exists()
+    public async Task Pins_follow_the_mode_key_refs_are_confined_and_own_keys_is_refused_until_its_key_store_exists()
     {
         var brokerElsewhere = Sub();
         var ownOnBroker = Sub();
         var ownWithoutStore = Sub();
+        var redirected = Sub();
         var b1 = await seam.AddBindingAsync(brokerElsewhere, "broker", PartnerAccount, "active");
         var b2 = await seam.AddBindingAsync(ownOnBroker, "own_keys", BrokerAccount, "active");
         var b3 = await seam.AddBindingAsync(ownWithoutStore, "own_keys", "acct_partner_three", "active");
+        var b4 = await seam.AddBindingAsync(redirected, "broker", BrokerAccount, "active", keyRefs: "{ money: 'Fiat:Live:SecretKey' }");
         seam.OwnKeys.KeyByBinding[b2] = BrokerKey;
         await using var services = seam.Services();
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var resolver = ResolverOf(services);
 
         RefusedWith(await resolver.ResolveForRowAsync(Row(b1, brokerElsewhere)), CommerceCredentialRefusalCode.BrokerPinMismatch);
         RefusedWith(await resolver.ResolveForRowAsync(Row(b2, ownOnBroker)), CommerceCredentialRefusalCode.OwnKeysPinsBrokerAccount);
+        RefusedWith(await resolver.ResolveForRowAsync(Row(b4, redirected)), CommerceCredentialRefusalCode.KeyRefInvalid);
 
-        // Production registration (no test source): own-keys is a known mode with no key store yet.
-        var services0a = new ServiceCollection().AddLogging();
-        services0a.AddCommerceCredentials(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        var production = new ServiceCollection().AddLogging();
+        production.AddCommerceCredentials(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["Commerce:Stripe:ApiBaseUrl"] = "https://fake-stripe.test", ["Commerce:Stripe:AllowNonStripeApiBaseUrl"] = "true",
             ["Commerce:Stripe:test:RestrictedKey"] = BrokerKey, ["Commerce:Stripe:test:BrokerAccountId"] = BrokerAccount,
         }).Build(), runHealthWorker: false);
-        services0a.AddScoped(_ => seam.Executor!);
-        await using var production = services0a.BuildServiceProvider();
-        RefusedWith(await production.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>()
-            .ResolveForRowAsync(Row(b3, ownWithoutStore)), CommerceCredentialRefusalCode.OwnKeysUnavailable);
+        production.AddScoped(_ => seam.Executor!);
+        await using var productionServices = production.BuildServiceProvider();
+        RefusedWith(await ResolverOf(productionServices).ResolveForRowAsync(Row(b3, ownWithoutStore)), CommerceCredentialRefusalCode.OwnKeysUnavailable);
     }
 
     [RealSurrealFact]
@@ -157,7 +188,7 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         seam.OwnKeys.KeyByBinding[firstBinding] = sharedKey;
         seam.OwnKeys.KeyByBinding[secondBinding] = sharedKey; // same key, different pin: must not ride the first binding's check
         await using var services = seam.Services();
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var resolver = ResolverOf(services);
 
         Resolved(await resolver.ResolveForRowAsync(Row(firstBinding, first)));
         var probes = seam.Stripe.AccountProbes;
@@ -165,7 +196,6 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         seam.Stripe.AccountProbes.Should().Be(probes, "the account check is cached for the same binding and key");
         RefusedWith(await resolver.ResolveForRowAsync(Row(secondBinding, second)), CommerceCredentialRefusalCode.AccountMismatch);
 
-        // Rotating the first binding's key to one Stripe does not know invalidates the cached check.
         seam.OwnKeys.KeyByBinding[firstBinding] = "rk_test_rotated_SENTINEL_unknown";
         RefusedWith(await resolver.ResolveForRowAsync(Row(firstBinding, first)), CommerceCredentialRefusalCode.CredentialsRejected);
     }
@@ -177,34 +207,109 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         var live = await seam.AddBindingAsync(sub, "own_keys", PartnerAccount, "active", environment: "live");
         seam.OwnKeys.KeyByBinding[live] = PartnerKey;
         await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:live:BrokerAccountId"] = "acct_escherbridge_live" });
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
         var probes = seam.Stripe.AccountProbes;
 
-        RefusedWith(await resolver.ResolveForRowAsync(Row(live, sub, "live")), CommerceCredentialRefusalCode.KeyEnvironmentMismatch);
+        RefusedWith(await ResolverOf(services).ResolveForRowAsync(Row(live, sub, "live")), CommerceCredentialRefusalCode.KeyEnvironmentMismatch);
         seam.Stripe.AccountProbes.Should().Be(probes, "a wrong-environment key is refused before it is ever sent");
     }
 
     [RealSurrealFact]
-    public async Task A_rejected_broker_key_opens_the_node_circuit_and_a_passing_health_probe_closes_it()
+    public async Task A_rejected_broker_key_opens_the_circuit_which_backs_off_and_closes_once_the_key_verifies_again()
     {
         var sub = Sub();
         await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
         const string revokedKey = "rk_test_revoked_SENTINEL_0003";
-        await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKey"] = revokedKey });
-        var resolver = services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>();
+        var clock = new ManualClock();
+        await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKey"] = revokedKey }, clock);
+        var resolver = ResolverOf(services);
+        var breaker = services.GetRequiredService<CommerceNodeKeyBreaker>();
 
         var rejected = await resolver.ResolveForNewWorkAsync(sub, "test");
         RefusedWith(rejected, CommerceCredentialRefusalCode.CredentialsRejected);
         rejected.Refusal!.AwaitsCredentials.Should().BeTrue();
-        var probes = seam.Stripe.AccountProbes;
+        breaker.IsOpen("test").Should().BeTrue("Stripe rejected the broker key");
+
+        var probes = seam.Stripe.ProbesWith(revokedKey);
         RefusedWith(await resolver.ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.CircuitOpen);
-        seam.Stripe.AccountProbes.Should().Be(probes, "an open circuit sends nothing (no retry storm)");
+        seam.Stripe.ProbesWith(revokedKey).Should().Be(probes, "inside the cooldown nothing is sent (no retry storm)");
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        RefusedWith(await resolver.ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.CredentialsRejected);
+        seam.Stripe.ProbesWith(revokedKey).Should().Be(probes + 1, "one recovery probe after the cooldown");
+        clock.Advance(TimeSpan.FromSeconds(61));
+        RefusedWith(await resolver.ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.CircuitOpen);
+        seam.Stripe.ProbesWith(revokedKey).Should().Be(probes + 1, "a still-rejected key backs off (120 s now)");
+        breaker.IsOpen("test").Should().BeTrue();
 
         seam.Stripe.AccountByKey[revokedKey] = BrokerAccount; // access restored in the Dashboard
-        var health = await services.GetRequiredService<CommerceNodeKeyHealthProbe>().ProbeAsync("test", default);
-        health.CurrentKeyRefusal.Should().BeNull();
+        clock.Advance(TimeSpan.FromSeconds(60));
         Resolved(await resolver.ResolveForNewWorkAsync(sub, "test"));
+        breaker.IsOpen("test").Should().BeFalse("a passing recovery probe closes the circuit within minutes, not a day");
         seam.Stripe.AccountByKey.TryRemove(revokedKey, out _);
+    }
+
+    [RealSurrealFact]
+    public async Task A_signature_burst_alerts_but_never_opens_the_money_circuit()
+    {
+        var sub = Sub();
+        await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
+        var logs = new CapturedLogs();
+        await using var services = seam.Services(logs: logs);
+        var breaker = services.GetRequiredService<CommerceNodeKeyBreaker>();
+
+        for (var attempt = 0; attempt < 50; attempt++) breaker.ReportSignatureFailure("test");
+
+        breaker.IsOpen("test").Should().BeFalse("forged webhooks must not stop sales");
+        breaker.SignatureBurstAlerts.Should().BeGreaterThan(0);
+        logs.Lines.Should().Contain(line => line.Level == LogLevel.Critical && line.Message.Contains("signature-failure burst"));
+        Resolved(await ResolverOf(services).ResolveForNewWorkAsync(sub, "test"));
+    }
+
+    [RealSurrealFact]
+    public async Task Gateway_responses_reported_through_the_context_trip_or_spare_the_circuit_correctly()
+    {
+        var sub = Sub();
+        await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
+        await using var services = seam.Services();
+        var resolver = ResolverOf(services);
+        var breaker = services.GetRequiredService<CommerceNodeKeyBreaker>();
+        var context = Resolved(await resolver.ResolveForNewWorkAsync(sub, "test"));
+
+        context.ObserveResponse(200, BrokerAccount).Should().BeNull();
+        context.ObserveResponse(200, "acct_someone_else")!.Code.Should().Be(CommerceCredentialRefusalCode.AccountMismatch);
+        context.ObserveResponse(403, null, permissionError: true)!.Code.Should().Be(CommerceCredentialRefusalCode.KeyLacksPermission);
+        breaker.IsOpen("test").Should().BeFalse("a missing permission is not a revoked key");
+        context.ObserveResponse(401, null)!.Code.Should().Be(CommerceCredentialRefusalCode.CredentialsRejected);
+        breaker.IsOpen("test").Should().BeTrue();
+        RefusedWith(await resolver.ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.CircuitOpen);
+    }
+
+    [RealSurrealFact]
+    public async Task A_key_without_account_read_is_refused_for_that_reason_and_does_not_open_the_circuit()
+    {
+        var sub = Sub();
+        await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
+        const string narrowKey = "rk_test_narrow_SENTINEL_0005";
+        seam.Stripe.KeysLackingAccountRead[narrowKey] = true;
+        await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKey"] = narrowKey });
+
+        RefusedWith(await ResolverOf(services).ResolveForNewWorkAsync(sub, "test"), CommerceCredentialRefusalCode.KeyLacksPermission);
+        services.GetRequiredService<CommerceNodeKeyBreaker>().IsOpen("test").Should().BeFalse();
+    }
+
+    [RealSurrealFact]
+    public async Task The_health_probe_rechecks_the_key_and_never_sends_a_wrong_environment_rotation_key()
+    {
+        const string wrongNext = "rk_live_next_SENTINEL_0006";
+        await using var services = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKeyNext"] = "rk_test_next_SENTINEL_ok" });
+        seam.Stripe.AccountByKey["rk_test_next_SENTINEL_ok"] = BrokerAccount;
+        var health = await services.GetRequiredService<CommerceNodeKeyHealthProbe>().ProbeAsync("test", default);
+        (health.CurrentKeyRefusal, health.NextKeyMatchesAccount).Should().Be((null, true));
+
+        // A wrong-environment Next key makes the whole config invalid, so commerce is disabled and nothing is sent.
+        await using var wrong = seam.Services(new Dictionary<string, string?> { ["Commerce:Stripe:test:RestrictedKeyNext"] = wrongNext });
+        (await wrong.GetRequiredService<CommerceNodeKeyHealthProbe>().ProbeAsync("test", default)).Configured.Should().BeFalse();
+        seam.Stripe.ProbesWith(wrongNext).Should().Be(0);
     }
 
     [RealSurrealFact]
@@ -213,13 +318,10 @@ public sealed class CommerceCredentialResolverFlowTests(CredentialSeamHarness se
         var sub = Sub();
         await seam.AddBindingAsync(sub, "broker", BrokerAccount, "active");
         await using var services = seam.Services();
-        var context = Resolved(await services.CreateScope().ServiceProvider.GetRequiredService<ICommerceCredentialResolver>().ResolveForNewWorkAsync(sub, "test"));
+        var context = Resolved(await ResolverOf(services).ResolveForNewWorkAsync(sub, "test"));
 
         context.ToString().Should().NotContain("SENTINEL");
         FluentActions.Invoking(() => JsonSerializer.Serialize(context)).Should().Throw<NotSupportedException>();
         FluentActions.Invoking(() => JsonSerializer.Serialize(new { context })).Should().Throw<NotSupportedException>();
     }
-
-    private async Task<string?> SubOf(string bindingKey) =>
-        (await new SurrealCommerceBindingReader(seam.Executor!).GetAsync(bindingKey, default))?.SubProductId;
 }

@@ -15,9 +15,14 @@ public sealed class CommerceStripeContext
     public const string NodeBindingId = "node";
 
     private readonly StripeCredentials _credentials;
+    private readonly CommerceNodeKeyBreaker _breaker;
+    private readonly CommerceAccountCheckCache _accountChecks;
 
-    internal CommerceStripeContext(string bindingId, string mode, string stripeAccountId, string environment, StripeCredentials credentials)
+    internal CommerceStripeContext(string bindingId, string mode, string stripeAccountId, string environment, StripeCredentials credentials,
+        CommerceNodeKeyBreaker breaker, CommerceAccountCheckCache accountChecks)
     {
+        _breaker = breaker;
+        _accountChecks = accountChecks;
         BindingId = bindingId;
         Mode = mode;
         StripeAccountId = stripeAccountId;
@@ -34,7 +39,7 @@ public sealed class CommerceStripeContext
 
     public string Environment { get; }
 
-    /// <summary>Credentials for one gateway call. A method, not a property, so no serializer or projection picks it up.</summary>
+    /// <summary>Credentials for one gateway call. Only the commerce gateway wrapper may call this (AGENTS.md §gateway-wrapper).</summary>
     public StripeCredentials GatewayCredentials() => _credentials;
 
     /// <summary>Per-response account pin (§8.0): a Stripe object from any other account is a refusal, never a warning.</summary>
@@ -43,6 +48,25 @@ public sealed class CommerceStripeContext
             ? null
             : new CommerceCredentialRefusal(CommerceCredentialRefusalCode.AccountMismatch,
                 "The Stripe response belongs to a different account than the binding pins.");
+
+    /// <summary>
+    /// The one call the gateway wrapper makes after every Stripe response: 401/403 (not a permission error) trips the breaker and
+    /// forgets this binding's account check; a 403 permission error refuses without tripping; a 2xx naming another account refuses.
+    /// Pass <paramref name="responseAccountId"/> when the response names an account (<c>account</c>, <c>Stripe-Account</c>).
+    /// </summary>
+    public CommerceCredentialRefusal? ObserveResponse(int statusCode, string? responseAccountId, bool permissionError = false)
+    {
+        if (statusCode == 403 && permissionError)
+            return new(CommerceCredentialRefusalCode.KeyLacksPermission, "The key lacks a Stripe permission this call needs (RUNBOOK §commerce-keys).");
+        if (statusCode is 401 or 403)
+        {
+            _breaker.ReportAuthFailure(this);
+            _accountChecks.Forget(BindingId);
+            return new(CommerceCredentialRefusalCode.CredentialsRejected, "Stripe rejected the binding's key.");
+        }
+
+        return statusCode is >= 200 and < 300 && responseAccountId is not null ? CheckResponseAccount(responseAccountId) : null;
+    }
 
     public override string ToString() => $"CommerceStripeContext({BindingId}, {Mode}, {StripeAccountId}, {Environment})";
 }
@@ -84,6 +108,9 @@ public sealed record CommerceCredentialRefusal(CommerceCredentialRefusalCode Cod
 public enum CommerceCredentialRefusalCode
 {
     InvalidRequest,
+    Misconfigured,
+    TailKindNotAllowed,
+    KeyLacksPermission,
     BindingNotFound,
     BindingMismatch,
     BindingNotActive,

@@ -1,26 +1,34 @@
 // SPDX-License-Identifier: UNLICENSED
-// Node config slots Commerce:Stripe:{test|live}:* and the boot check; see Services/Commerce/Credentials/AGENTS.md §node-config.
+// Node config slots Commerce:Stripe:{test|live}:* and their shape rules; see Services/Commerce/Credentials/AGENTS.md §node-config.
 
 using Microsoft.Extensions.Options;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
-/// <summary>The broker (Escherbridge) account's commerce slots. Read only by this directory.</summary>
+/// <summary>The broker (Escherbridge) account's commerce slots. Read only by this directory, through <see cref="CommerceStripeConfiguration"/>.</summary>
 public sealed class CommerceStripeNodeOptions
 {
     public const string SectionName = "Commerce:Stripe";
 
-    public string ApiBaseUrl { get; set; } = "https://api.stripe.com";
+    public string ApiBaseUrl { get; set; } = CommerceStripeNodeOptionsRules.StripeApiBaseUrl;
+
+    /// <summary>Test-only: permits a non-Stripe <see cref="ApiBaseUrl"/> (the fake Stripe).</summary>
+    public bool AllowNonStripeApiBaseUrl { get; set; }
 
     public int RequestTimeoutSeconds { get; set; } = 30;
 
     /// <summary>How long a successful account check is trusted before the key is probed again.</summary>
     public int AccountCheckCacheSeconds { get; set; } = 600;
 
-    /// <summary>Signature failures within <see cref="SignatureBurstWindowSeconds"/> that open the node circuit.</summary>
+    /// <summary>Signature failures within <see cref="SignatureBurstWindowSeconds"/> that raise an alert. They never open the circuit.</summary>
     public int SignatureBurstThreshold { get; set; } = 20;
 
     public int SignatureBurstWindowSeconds { get; set; } = 300;
+
+    /// <summary>First wait before an open circuit may re-probe the key; doubles per failed probe up to <see cref="CircuitProbeMaxBackoffSeconds"/>.</summary>
+    public int CircuitProbeCooldownSeconds { get; set; } = 60;
+
+    public int CircuitProbeMaxBackoffSeconds { get; set; } = 900;
 
     public CommerceStripeEnvironmentSlots Test { get; set; } = new();
 
@@ -65,7 +73,7 @@ public static class CommerceEnvironments
     public const string Live = "live";
 }
 
-/// <summary>Environment-prefix guard, used at boot and on every resolve.</summary>
+/// <summary>Environment-prefix guard, used on config load and on every resolve.</summary>
 public static class CommerceKeyPrefix
 {
     /// <summary>True only for <c>rk_{environment}_</c>; <c>sk_</c>, the other environment and anything else are false.</summary>
@@ -76,15 +84,19 @@ public static class CommerceKeyPrefix
         && key.Length > ("rk_" + environment + "_").Length;
 }
 
-/// <summary>Boot check (fail closed): a configured key or secret with the wrong shape stops the host. Messages carry paths only.</summary>
-public sealed class CommerceStripeNodeOptionsValidator : IValidateOptions<CommerceStripeNodeOptions>
+/// <summary>Shape rules for the slots. Messages carry config paths only, never values.</summary>
+public static class CommerceStripeNodeOptionsRules
 {
-    public ValidateOptionsResult Validate(string? name, CommerceStripeNodeOptions options)
+    public const string StripeApiBaseUrl = "https://api.stripe.com";
+
+    public static IReadOnlyList<string> Failures(CommerceStripeNodeOptions options)
     {
         var failures = new List<string>();
+        if (!options.AllowNonStripeApiBaseUrl && !string.Equals(options.ApiBaseUrl?.TrimEnd('/'), StripeApiBaseUrl, StringComparison.Ordinal))
+            failures.Add($"{CommerceStripeNodeOptions.SectionName}:ApiBaseUrl must be {StripeApiBaseUrl} (AllowNonStripeApiBaseUrl is for tests only).");
         Check(CommerceEnvironments.Test, options.Test, failures);
         Check(CommerceEnvironments.Live, options.Live, failures);
-        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+        return failures;
     }
 
     private static void Check(string environment, CommerceStripeEnvironmentSlots slots, List<string> failures)
@@ -113,5 +125,59 @@ public sealed class CommerceStripeNodeOptionsValidator : IValidateOptions<Commer
             failures.Add($"{path}:BrokerAccountId must be a Stripe account id (prefix acct_).");
         if (!string.IsNullOrEmpty(slots.RestrictedKey) && string.IsNullOrEmpty(slots.BrokerAccountId))
             failures.Add($"{path}:BrokerAccountId is required when {path}:RestrictedKey is set (the key's account pin).");
+    }
+}
+
+/// <summary>
+/// The validated node config. A malformed slot disables commerce (reads return null, resolves refuse <c>Misconfigured</c>)
+/// and logs one critical line per distinct failure set; it never stops the host (AGENTS.md §node-config).
+/// </summary>
+public sealed class CommerceStripeConfiguration
+{
+    private readonly IOptionsMonitor<CommerceStripeNodeOptions> _monitor;
+    private readonly ILogger<CommerceStripeConfiguration> _logger;
+    private readonly Lock _gate = new();
+    private string _lastLogged = string.Empty;
+
+    public CommerceStripeConfiguration(IOptionsMonitor<CommerceStripeNodeOptions> monitor, ILogger<CommerceStripeConfiguration> logger)
+    {
+        _monitor = monitor;
+        _logger = logger;
+        _ = Current;
+    }
+
+    /// <summary>Valid options, or null when commerce is disabled by misconfiguration. Never throws.</summary>
+    public CommerceStripeNodeOptions? Current
+    {
+        get
+        {
+            var (options, failures) = Evaluate();
+            if (failures.Count == 0) return options;
+            var summary = string.Join(" ", failures);
+            lock (_gate)
+            {
+                if (summary == _lastLogged) return null;
+                _lastLogged = summary;
+            }
+
+            _logger.LogCritical("Commerce is DISABLED: misconfigured node slots. {Failures}", summary);
+            return null;
+        }
+    }
+
+    /// <summary>Failures of the current config (paths only); empty when valid.</summary>
+    public IReadOnlyList<string> Failures() => Evaluate().Failures;
+
+    private (CommerceStripeNodeOptions? Options, IReadOnlyList<string> Failures) Evaluate()
+    {
+        try
+        {
+            var options = _monitor.CurrentValue;
+            return (options, CommerceStripeNodeOptionsRules.Failures(options));
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or FormatException or OptionsValidationException)
+        {
+            return (null, [$"{CommerceStripeNodeOptions.SectionName} could not be bound ({exception.GetType().Name})."]);
+        }
     }
 }

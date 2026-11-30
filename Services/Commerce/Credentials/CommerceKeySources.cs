@@ -3,7 +3,6 @@
 
 using System.Text.Json;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
-using Microsoft.Extensions.Options;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
@@ -37,7 +36,7 @@ public readonly struct CommerceKeyLookup
 }
 
 /// <summary>The broker account's node-config key. The slot path is built from the binding's environment, never taken from the row.</summary>
-public sealed class BrokerNodeConfigKeySource(IOptionsMonitor<CommerceStripeNodeOptions> options) : ICommerceKeySource
+public sealed class BrokerNodeConfigKeySource(CommerceStripeConfiguration configuration) : ICommerceKeySource
 {
     /// <summary>The only <c>key_refs.money</c> value a broker binding may carry.</summary>
     public const string MoneySlot = "RestrictedKey";
@@ -49,7 +48,9 @@ public sealed class BrokerNodeConfigKeySource(IOptionsMonitor<CommerceStripeNode
         if (!KeyRefsNameOnlyTheMoneySlot(binding.KeyRefs))
             return CommerceKeyLookup.Refused(CommerceCredentialRefusalCode.KeyRefInvalid,
                 $"A broker binding's key_refs may name only the {MoneySlot} slot.");
-        var slots = options.CurrentValue.For(binding.Environment);
+        if (configuration.Current is not { } options)
+            return CommerceKeyLookup.Refused(CommerceCredentialRefusalCode.Misconfigured, "Commerce node configuration is invalid; commerce is disabled.");
+        var slots = options.For(binding.Environment);
         if (slots is null || string.IsNullOrEmpty(slots.RestrictedKey))
             return CommerceKeyLookup.Refused(CommerceCredentialRefusalCode.KeyNotConfigured,
                 $"{CommerceStripeNodeOptions.SectionName}:{binding.Environment}:{MoneySlot} is not configured.");
@@ -92,8 +93,8 @@ public interface ICommerceBrokerAccountSource
 }
 
 /// <summary>0a-i: <c>Commerce:Stripe:{env}:BrokerAccountId</c>. Replaced by the <c>commerce_claim(kind=broker)</c> reader in 0a-ii.</summary>
-public sealed class NodeConfigBrokerAccountSource(IOptionsMonitor<CommerceStripeNodeOptions> options) : ICommerceBrokerAccountSource
+public sealed class NodeConfigBrokerAccountSource(CommerceStripeConfiguration configuration) : ICommerceBrokerAccountSource
 {
     public string? BrokerAccountId(string environment) =>
-        options.CurrentValue.For(environment)?.BrokerAccountId is { Length: > 0 } id ? id : null;
+        configuration.Current?.For(environment)?.BrokerAccountId is { Length: > 0 } id ? id : null;
 }

@@ -3,22 +3,41 @@
 
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
 using AZOA.WebAPI.Providers.Fiat;
-using Microsoft.Extensions.Options;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
 /// <summary>Default <see cref="ICommerceCredentialResolver"/>; one instance serves every binding of every mode.</summary>
-public sealed class CommerceCredentialResolver(
-    ICommerceBindingReader bindings,
-    IEnumerable<ICommerceKeySource> keySources,
-    ICommerceBrokerAccountSource brokerAccounts,
-    ICommerceStripeAccountProbe probe,
-    CommerceAccountCheckCache accountChecks,
-    CommerceNodeKeyBreaker breaker,
-    IOptionsMonitor<CommerceStripeNodeOptions> options) : ICommerceCredentialResolver
+public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
 {
-    private readonly IReadOnlyDictionary<string, ICommerceKeySource> _keySources =
-        keySources.GroupBy(source => source.Mode).ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
+    private readonly ICommerceBindingReader _bindings;
+    private readonly IReadOnlyDictionary<string, ICommerceKeySource> _keySources;
+    private readonly ICommerceBrokerAccountSource _brokerAccounts;
+    private readonly ICommerceStripeAccountProbe _probe;
+    private readonly CommerceAccountCheckCache _accountChecks;
+    private readonly CommerceNodeKeyBreaker _breaker;
+    private readonly CommerceStripeConfiguration _configuration;
+
+    public CommerceCredentialResolver(
+        ICommerceBindingReader bindings,
+        IEnumerable<ICommerceKeySource> keySources,
+        ICommerceBrokerAccountSource brokerAccounts,
+        ICommerceStripeAccountProbe probe,
+        CommerceAccountCheckCache accountChecks,
+        CommerceNodeKeyBreaker breaker,
+        CommerceStripeConfiguration configuration)
+    {
+        var sources = keySources.ToList();
+        var duplicated = sources.GroupBy(source => source.Mode).Where(group => group.Count() > 1).Select(group => group.Key).ToList();
+        if (duplicated.Count > 0)
+            throw new InvalidOperationException($"Two commerce key sources claim mode(s) {string.Join(", ", duplicated)}; use UseCommerceKeySource to replace one.");
+        _keySources = sources.ToDictionary(source => source.Mode, StringComparer.Ordinal);
+        _bindings = bindings;
+        _brokerAccounts = brokerAccounts;
+        _probe = probe;
+        _accountChecks = accountChecks;
+        _breaker = breaker;
+        _configuration = configuration;
+    }
 
     private enum Purpose { NewWork, Row, Tail }
 
@@ -26,7 +45,7 @@ public sealed class CommerceCredentialResolver(
     {
         if (string.IsNullOrWhiteSpace(subProductId) || !IsEnvironment(environment))
             return Refused(CommerceCredentialRefusalCode.InvalidRequest, "A sub-product and an environment (test|live) are required.");
-        var active = await bindings.FindActiveAsync(subProductId, environment, ct);
+        var active = await _bindings.FindActiveAsync(subProductId, environment, ct);
         if (active.Count != 1)
             return Refused(CommerceCredentialRefusalCode.BindingNotFound, "The sub-product has no active credential binding in this environment.");
         var binding = active[0];
@@ -39,36 +58,42 @@ public sealed class CommerceCredentialResolver(
     public Task<CommerceCredentialResolution> ResolveForRowAsync(CommerceBindingRow row, CancellationToken ct = default) =>
         LoadAndResolveAsync(row, Purpose.Row, ct);
 
-    public Task<CommerceCredentialResolution> ResolveForTailAsync(CommerceBindingRow tail, string? parentBindingId, CommerceTailKind kind, CancellationToken ct = default)
+    public async Task<CommerceCredentialResolution> ResolveForTailAsync(CommerceBindingRow tail, CommerceParentRow parent, CommerceTailKind kind, CancellationToken ct = default)
     {
-        // A tail row inherits its parent's binding; a missing parent is quarantined by the caller, never resolved.
-        var parentKey = CommerceBindingId.KeyOf(parentBindingId);
-        if (parentKey is null)
-            return Task.FromResult(Refused(CommerceCredentialRefusalCode.TailParentMissing, "The tail row's parent binding is unknown; quarantine it."));
-        if (parentKey != CommerceBindingId.KeyOf(tail.BindingId))
-            return Task.FromResult(Refused(CommerceCredentialRefusalCode.TailParentMismatch, "A tail row must carry its parent's binding."));
-        return LoadAndResolveAsync(tail, Purpose.Tail, ct);
+        // The parent is re-read, never trusted: a caller cannot turn new work into a "tail" by naming its own binding.
+        if (parent is null || !CommerceTailParents.Allowed.TryGetValue(kind, out var tables))
+            return Refused(CommerceCredentialRefusalCode.InvalidRequest, "A tail needs a known kind and its parent row.");
+        if (!tables.Contains(parent.Table))
+            return Refused(CommerceCredentialRefusalCode.TailKindNotAllowed, $"A {kind} tail cannot hang from a {parent.Table} row.");
+        var parentKey = RecordKey(parent.Table, parent.RecordId);
+        var stored = parentKey is null ? null : await _bindings.GetParentAsync(parent.Table, parentKey, ct);
+        if (stored is null)
+            return Refused(CommerceCredentialRefusalCode.TailParentMissing, "The tail row's parent does not exist; quarantine it.");
+        if (CommerceBindingId.KeyOf(stored.BindingId) is not { } parentBinding || parentBinding != CommerceBindingId.KeyOf(tail.BindingId)
+            || stored.SubProductId != tail.SubProductId || stored.Environment != tail.Environment)
+            return Refused(CommerceCredentialRefusalCode.TailParentMismatch, "A tail row must carry its parent's binding, sub-product and environment.");
+        return await LoadAndResolveAsync(tail, Purpose.Tail, ct);
     }
 
     public async Task<CommerceCredentialResolution> ResolveNodeAsync(string environment, CommerceNodeCommand command, CancellationToken ct = default)
     {
         if (!IsEnvironment(environment) || !Enum.IsDefined(command))
             return Refused(CommerceCredentialRefusalCode.InvalidRequest, "A known node command and an environment (test|live) are required.");
-        var account = brokerAccounts.BrokerAccountId(environment);
+        if (_configuration.Current is not { } options)
+            return Refused(CommerceCredentialRefusalCode.Misconfigured, "Commerce node configuration is invalid; commerce is disabled.");
+        var account = _brokerAccounts.BrokerAccountId(environment);
         if (account is null)
             return Refused(CommerceCredentialRefusalCode.BrokerAccountUnknown, "The broker account is not configured for this environment.");
-        var slots = options.CurrentValue.For(environment)!;
+        var slots = options.For(environment)!;
         if (string.IsNullOrEmpty(slots.RestrictedKey))
             return Refused(CommerceCredentialRefusalCode.KeyNotConfigured, $"{CommerceStripeNodeOptions.SectionName}:{environment}:RestrictedKey is not configured.");
-        // The health probe must still run while the circuit is open; it is how the circuit closes.
-        if (command != CommerceNodeCommand.KeyHealthProbe && breaker.IsOpen(environment))
-            return Refused(CommerceCredentialRefusalCode.CircuitOpen, "The commerce node circuit is open.");
-        return await VerifiedContextAsync(CommerceStripeContext.NodeBindingId, CommerceModes.Broker, account, environment, slots.RestrictedKey, ct);
+        return await VerifiedContextAsync(options, CommerceStripeContext.NodeBindingId, CommerceModes.Broker, account, environment, slots.RestrictedKey,
+            forceProbe: command == CommerceNodeCommand.KeyHealthProbe, ct);
     }
 
     public IReadOnlyList<string> BrokerWebhookSecrets(string environment, CommerceBrokerEndpoint endpoint)
     {
-        if (options.CurrentValue.For(environment) is not { } slots) return [];
+        if (_configuration.Current?.For(environment) is not { } slots) return [];
         var (current, previous) = endpoint switch
         {
             CommerceBrokerEndpoint.Account => (slots.AccountWebhookSecret, slots.AccountWebhookSecretPrevious),
@@ -83,7 +108,7 @@ public sealed class CommerceCredentialResolver(
         var key = CommerceBindingId.KeyOf(row.BindingId);
         if (key is null || string.IsNullOrWhiteSpace(row.SubProductId) || !IsEnvironment(row.Environment))
             return Refused(CommerceCredentialRefusalCode.InvalidRequest, "The row must name its binding, sub-product and environment (test|live).");
-        var binding = await bindings.GetAsync(key, ct);
+        var binding = await _bindings.GetAsync(key, ct);
         return binding is null
             ? Refused(CommerceCredentialRefusalCode.BindingNotFound, "The row's credential binding does not exist.")
             : await ResolveBindingAsync(binding, key, row, purpose, ct);
@@ -97,8 +122,10 @@ public sealed class CommerceCredentialResolver(
         if (StateGate(binding.State, purpose) is { } stateRefusal) return CommerceCredentialResolution.Refused(stateRefusal);
         if (binding.Compromised)
             return Refused(CommerceCredentialRefusalCode.KeyCompromised, "The binding's key is marked compromised; refunds wait for new keys (O35a).");
+        if (_configuration.Current is not { } options)
+            return Refused(CommerceCredentialRefusalCode.Misconfigured, "Commerce node configuration is invalid; commerce is disabled.");
 
-        var brokerAccount = brokerAccounts.BrokerAccountId(binding.Environment);
+        var brokerAccount = _brokerAccounts.BrokerAccountId(binding.Environment);
         if (brokerAccount is null)
             return Refused(CommerceCredentialRefusalCode.BrokerAccountUnknown, "The broker account is not configured for this environment.");
         switch (binding.Mode)
@@ -117,29 +144,43 @@ public sealed class CommerceCredentialResolver(
             return Refused(CommerceCredentialRefusalCode.OwnKeysUnavailable, "No key source is registered for this mode.");
         var lookup = source.MoneyKeyFor(binding);
         if (lookup.Refusal is { } keyRefusal) return CommerceCredentialResolution.Refused(keyRefusal);
-        if (binding.Mode == CommerceModes.Broker && breaker.IsOpen(binding.Environment))
-            return Refused(CommerceCredentialRefusalCode.CircuitOpen, "The commerce node circuit is open.");
 
-        return await VerifiedContextAsync(CommerceBindingId.Canonical(key), binding.Mode, binding.StripeAccountId, binding.Environment, lookup.Key!, ct);
+        return await VerifiedContextAsync(options, CommerceBindingId.Canonical(key), binding.Mode, binding.StripeAccountId, binding.Environment, lookup.Key!,
+            forceProbe: false, ct);
     }
 
-    private async Task<CommerceCredentialResolution> VerifiedContextAsync(
-        string bindingId, string mode, string pinnedAccount, string environment, string key, CancellationToken ct)
+    private async Task<CommerceCredentialResolution> VerifiedContextAsync(CommerceStripeNodeOptions settings,
+        string bindingId, string mode, string pinnedAccount, string environment, string key, bool forceProbe, CancellationToken ct)
     {
         // Environment-prefix guard, on every resolve: a test key never serves a live binding, and sk_ never serves anything.
         if (!CommerceKeyPrefix.Matches(key, environment))
             return Refused(CommerceCredentialRefusalCode.KeyEnvironmentMismatch, $"The key for this binding is not a restricted key for {environment} (rk_{environment}_).");
 
-        var settings = options.CurrentValue;
-        var credentials = new StripeCredentials(settings.ApiBaseUrl, key, settings.EffectiveTimeout);
-        if (!accountChecks.IsVerified(bindingId, environment, pinnedAccount, key))
+        // Open circuit: refuse, except one bounded recovery probe per cooldown (H1) or the health probe.
+        var recovering = false;
+        if (mode == CommerceModes.Broker && _breaker.IsOpen(environment))
         {
-            var probed = await probe.AccountOfAsync(credentials, ct);
+            if (!forceProbe && !_breaker.TryClaimRecoveryProbe(environment))
+                return Refused(CommerceCredentialRefusalCode.CircuitOpen, "The commerce node circuit is open.");
+            recovering = true;
+        }
+
+        var credentials = new StripeCredentials(settings.ApiBaseUrl, key, settings.EffectiveTimeout);
+        if (recovering || forceProbe || !_accountChecks.IsVerified(bindingId, environment, pinnedAccount, key))
+        {
+            var probed = await _probe.AccountOfAsync(credentials, ct);
             switch (probed.Outcome)
             {
                 case CommerceAccountProbeOutcome.Rejected:
-                    if (mode == CommerceModes.Broker) breaker.ReportBrokerAuthFailure(environment);
+                    if (mode == CommerceModes.Broker)
+                    {
+                        if (recovering) _breaker.RecordRecoveryFailure(environment);
+                        else _breaker.ReportBrokerAuthFailure(environment);
+                    }
+
                     return Refused(CommerceCredentialRefusalCode.CredentialsRejected, "Stripe rejected the binding's key.");
+                case CommerceAccountProbeOutcome.PermissionDenied:
+                    return Refused(CommerceCredentialRefusalCode.KeyLacksPermission, "The key lacks Account: read, needed for the account check (RUNBOOK §commerce-keys).");
                 case CommerceAccountProbeOutcome.Unavailable:
                     return Refused(CommerceCredentialRefusalCode.StripeUnavailable, "Stripe could not confirm the key's account; retry later.");
             }
@@ -147,10 +188,11 @@ public sealed class CommerceCredentialResolver(
             // The account check: the key must belong to the account the binding pins.
             if (!string.Equals(probed.AccountId, pinnedAccount, StringComparison.Ordinal))
                 return Refused(CommerceCredentialRefusalCode.AccountMismatch, "The key belongs to a different Stripe account than the binding pins.");
-            accountChecks.MarkVerified(bindingId, environment, pinnedAccount, key);
+            _accountChecks.MarkVerified(bindingId, environment, pinnedAccount, key);
+            if (mode == CommerceModes.Broker) _breaker.Close(environment);
         }
 
-        return CommerceCredentialResolution.Of(new CommerceStripeContext(bindingId, mode, pinnedAccount, environment, credentials));
+        return CommerceCredentialResolution.Of(new CommerceStripeContext(bindingId, mode, pinnedAccount, environment, credentials, _breaker, _accountChecks));
     }
 
     // State gating (§8.0, §8.9): active serves everything; draining/retiring serve tail rows only; the rest refuse.
@@ -163,6 +205,14 @@ public sealed class CommerceCredentialResolver(
         ("revoked", _) => new(CommerceCredentialRefusalCode.BindingRevoked, "The binding is revoked."),
         _ => new(CommerceCredentialRefusalCode.BindingNotActive, "The binding is not active."),
     };
+
+    private static string? RecordKey(string table, string? recordId)
+    {
+        if (string.IsNullOrWhiteSpace(recordId)) return null;
+        var key = recordId.StartsWith(table + ":", StringComparison.Ordinal) ? recordId[(table.Length + 1)..] : recordId;
+        key = key.Trim('⟨', '⟩', '`');
+        return key.Length == 0 || key.Contains(':') ? null : key;
+    }
 
     private static bool IsEnvironment(string? environment) => environment is CommerceEnvironments.Test or CommerceEnvironments.Live;
 
