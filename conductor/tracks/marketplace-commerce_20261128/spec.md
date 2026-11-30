@@ -160,7 +160,7 @@ foreign objects on a shared account), not the fixture.
   re-opened as a new incarnation with a new token.
 - **I2 Find-first reconciliation** before any create on a stale claim; found objects are adopted.
 - **I3 One reader.** Every payee balance and every **tenant sub-balance** comes from
-  `ICommerceBalanceReader`, filtered by `(tenant_id, environment, binding_id)` (rev 4 adds `binding_id`;
+  `ICommerceBalanceReader`, filtered by `(sub_product_id, environment, binding_id)` (rev 4 adds `binding_id`;
   §8.9).
 - **I4 Explicit event types**; credits name the row they undo.
 - **I5 Reserved vs nettable debt** (§9.7).
@@ -708,9 +708,9 @@ Routing (differences from §8.4 in bold):
    event's account (`event.account` for Connect, otherwise the endpoint's account) must equal the binding's
    pin, and for Connect events `event.account` must be a payee connected account of the same binding; else
    `rejected_cross_tenant`, 2xx, alert.
-4. Inbox unique `(environment, binding_id, stripe_event_id)` — *reconciled:* event ids are unique per Stripe
-   account, not globally, so the broker inbox key `(environment, stripe_event_id)` becomes `(environment,
-   stripe_account_id, stripe_event_id)` for both modes. Rate limit partitioned by `endpointId`.
+4. Inbox unique `(environment, stripe_account_id, stripe_event_id)` in both modes — *reconciled:* event ids
+   are unique per Stripe account, not globally, and two bindings on one account (old and new after a
+   switch) must dedupe the same way, so the key is the account, not the binding. Rate limit partitioned by `endpointId`.
 5. Re-fetch with the binding's money key; then **I16 as in broker mode** — find the AZOA row by
    `(stripe_account_id, Stripe id)`. No row -> `quarantined_foreign`. A partner's own non-AZOA use of its
    account (its other products, Dashboard charges) is expected and counted, not alarmed, unless the hints say
@@ -760,7 +760,8 @@ never an edit of the old one:
      the partner keeps both keys and both endpoints valid until AZOA marks the binding `revoked`, and a launch
      gate item (GC1') records the partner's acceptance. The first 401/403 on a `draining` or `retiring`
      binding alerts the partner `owner` and the node operator at once. If the partner revokes anyway, AZOA can
-     no longer refund or submit evidence for old orders: those refunds stop at `awaiting_credentials`, open
+     no longer refund or submit evidence for old orders: those refunds stop at `refund.status = awaiting_credentials` (a waiting state like `awaiting_funds`: the
+     refund is recorded, nothing is sent, and it resumes if valid keys are registered again on that binding), open
      disputes go unanswered and are likely lost, and the resulting loss and seller-debt bookings are the
      partner's (it holds the money and the account). AZOA does not fund them from the broker account.
    - **Tail seller debt is effectively unrecoverable in-ledger.** A draining binding takes no new orders, so a
@@ -802,7 +803,7 @@ All money rows (rev 4: column names follow §7.1, `sub_product_id`): `sub_produc
 | `affiliate_commission`, `affiliate_attribution` | as revision 2 | |
 | `commerce_refund`, `_allocation`, `commerce_dispute` | as revision 2 | |
 | `debt_reservation` | as revision 2 | |
-| `tenant_funds_event` | sub_product_id, environment, source_type, kind (`charge_pending|charge_available|refund|dispute_withdrawn|dispute_reinstated|fee|transfer_out|reversal_in|reserve_hold|reserve_release|operator_adjust`), amount_minor (signed), stripe_ref, prev_hash, hash | unique (sub_product_id, environment, kind, stripe_ref); hash chain per tenant |
+| `tenant_funds_event` | sub_product_id, environment, source_type, kind (full list: §9.11), amount_minor (signed), stripe_ref, prev_hash, hash | unique (sub_product_id, environment, kind, stripe_ref); hash chain per tenant |
 | `tenant_funds` | sub_product_id, environment, version | the I10 last lock; sends and refunds CAS here |
 | `payout_batch`, `payout_batch_part`, `payout_instruction` | as revision 2 (≤ 50 lines / 64 KiB per approved part) | |
 | ~~`node_send_slot`~~ | — | replaced by `account_send_slot` below (rev 4) |
