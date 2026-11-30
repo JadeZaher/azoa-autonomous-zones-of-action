@@ -17,6 +17,7 @@ public sealed partial class FakeStripeHandler
     private readonly List<TransferReversal> _reversals = new();
     private readonly List<StripeEvent> _events = new();
     private readonly Dictionary<string, (long Available, long Pending)> _balances = new();
+    private readonly Dictionary<(string Account, string Currency), long> _connectedBalances = new();
 
     public int PaymentIntentCount { get { lock (_gate) return _paymentIntents.Count; } }
     public int CheckoutSessionCount { get { lock (_gate) return _sessions.Count; } }
@@ -37,6 +38,41 @@ public sealed partial class FakeStripeHandler
     public long AvailableBalance(string currency)
     {
         lock (_gate) return _balances.TryGetValue(currency.ToLowerInvariant(), out var balance) ? balance.Available : 0;
+    }
+
+    /// <summary>When true a transfer reversal larger than the destination's own balance is refused (Stripe-managed-risk accounts).</summary>
+    public bool EnforceConnectedBalance { get; set; }
+
+    /// <summary>Sets a connected account's available balance, e.g. empty after the payee paid out.</summary>
+    public void SetConnectedBalance(string accountId, string currency, long available)
+    {
+        lock (_gate) _connectedBalances[(accountId, currency.ToLowerInvariant())] = available;
+    }
+
+    /// <summary>A connected account's available balance (0 when never touched).</summary>
+    public long ConnectedBalance(string accountId, string currency)
+    {
+        lock (_gate) return _connectedBalances.GetValueOrDefault((accountId, currency.ToLowerInvariant()));
+    }
+
+    /// <summary>
+    /// Shared-account mode: another brand's transfer drawn from the same platform balance as ours, carrying that brand's stamp.
+    /// Returns the transfer id.
+    /// </summary>
+    public string AddForeignTransfer(string destination, long amount, string currency, string brand)
+    {
+        lock (_gate)
+        {
+            var transfer = new Transfer
+            {
+                Id = NextId("tr"), Amount = amount, Currency = currency.ToLowerInvariant(), Destination = destination,
+                Metadata = new() { [StripeBrandStamp.BrandKey] = brand }, TransferGroup = brand + "-group", Created = Now(),
+            };
+            _transfers.Add(transfer);
+            Credit(transfer.Currency, -amount);
+            CreditConnected(destination, transfer.Currency, amount);
+            return transfer.Id;
+        }
     }
 
     /// <summary>Simulates the payer confirming a PaymentIntent: automatic capture succeeds, manual capture awaits capture.</summary>
@@ -421,6 +457,7 @@ public sealed partial class FakeStripeHandler
         };
         _transfers.Add(transfer);
         Credit(currency, -amount.Value);
+        CreditConnected(destination, currency, amount.Value);
         AddEvent("transfer.created", TransferJson(transfer));
         return Ok(TransferJson(transfer));
     }
@@ -445,7 +482,12 @@ public sealed partial class FakeStripeHandler
         if (amount > remaining)
             return Fail(400, "invalid_request_error", "Reversal amount is greater than transfer amount remaining.", null, "amount");
 
+        // Stripe-managed risk: the reversal pulls from the connected account, which may have nothing left.
+        if (EnforceConnectedBalance && ConnectedBalanceLocked(transfer.Destination, transfer.Currency) < amount)
+            return Fail(400, "invalid_request_error", "Insufficient funds in the connected account to reverse this transfer.", "balance_insufficient");
+
         transfer.AmountReversed += amount;
+        CreditConnected(transfer.Destination, transfer.Currency, -amount);
         var reversal = new TransferReversal
         {
             Id = NextId("trr"), TransferId = transfer.Id, Amount = amount, Currency = transfer.Currency,
@@ -490,6 +532,12 @@ public sealed partial class FakeStripeHandler
 
     private long AvailableBalanceLocked(string currency)
         => _balances.TryGetValue(currency, out var balance) ? balance.Available : 0;
+
+    private long ConnectedBalanceLocked(string account, string currency)
+        => _connectedBalances.GetValueOrDefault((account, currency));
+
+    private void CreditConnected(string account, string currency, long delta)
+        => _connectedBalances[(account, currency)] = ConnectedBalanceLocked(account, currency) + delta;
 
     private void Credit(string currency, long delta)
     {

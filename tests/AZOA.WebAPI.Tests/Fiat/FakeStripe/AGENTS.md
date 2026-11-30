@@ -46,3 +46,11 @@ named client may also use `ConfigurePrimaryHttpMessageHandler(() => stripe)`).
   signed bodies with `StripeWebhookSignature`). Unmodelled paths answer 404 so a missing endpoint is loud.
 - Requests are serialised under one lock, so there is no real concurrency inside the fake; use
   `HoldIdempotencyKeyInFlight` to exercise the in-flight 409.
+
+## Connected balances and shared-account mode (commerce s2)
+
+- Each connected account has its own balance: a transfer credits its destination, a reversal debits it. `SetConnectedBalance` /
+  `ConnectedBalance` drive and read it. With `EnforceConnectedBalance` a reversal larger than the destination's balance is
+  refused 400 `balance_insufficient` (Stripe-managed risk); the refusal applies nothing and is not stored under the key.
+- `AddForeignTransfer(destination, amount, currency, brand)` draws from the same platform balance with another brand's
+  `eb_brand` stamp, so one fake models the shared Stripe account holding the unit rail's, commerce's and a foreign brand's objects.
