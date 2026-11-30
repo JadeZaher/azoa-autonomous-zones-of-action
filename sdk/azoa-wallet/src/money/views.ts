@@ -15,6 +15,7 @@ import type {
   KycSessionView,
   MoneyResult,
   PayoutDestinationView,
+  PayoutReadinessView,
   RefusalServerResult,
   SaleQuoteView,
   SaleView,
@@ -117,6 +118,16 @@ export function toCashOutQuoteView(quote: CashOutQuoteView): CashOutQuoteView {
     maximumAmountMinorUnits: quote.maximumAmountMinorUnits,
     currencyCode: quote.currencyCode,
     statusMessage: quote.statusMessage,
+  };
+}
+
+/** Narrows a tenant-caller `GET .../account` answer to the four partner-visible fields; anything else the node sends is dropped. */
+export function toPayoutReadinessView(readiness: PayoutReadinessView): PayoutReadinessView {
+  return {
+    available: readiness.available === true,
+    accountOpened: readiness.accountOpened === true,
+    readyToReceive: readiness.readyToReceive === true,
+    statusMessage: readiness.statusMessage,
   };
 }
 
