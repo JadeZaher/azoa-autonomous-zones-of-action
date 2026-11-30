@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: UNLICENSED
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AZOA.WebAPI.Models.Responses;
 
 namespace AZOA.WebAPI.Providers.Fiat;
@@ -13,7 +16,28 @@ namespace AZOA.WebAPI.Providers.Fiat;
 /// One Stripe call's endpoint, key and timeout. <paramref name="StampBrand"/> is the per-create stamping decision, made once per
 /// durable row from its first-attempt time (<see cref="FiatOptions.CredentialsForCreate"/>) so a replay sends its first bytes.
 /// </summary>
-public readonly record struct StripeCredentials(string ApiBaseUrl, string SecretKey, TimeSpan Timeout, bool StampBrand = false);
+[DebuggerDisplay("StripeCredentials({ApiBaseUrl}, [redacted])")]
+public readonly record struct StripeCredentials(
+    string ApiBaseUrl,
+    [property: JsonIgnore, DebuggerBrowsable(DebuggerBrowsableState.Never)] string SecretKey,
+    TimeSpan Timeout,
+    bool StampBrand = false)
+{
+    // Redacted: the generated ToString/PrintMembers would print SecretKey. See Providers/Stripe/AGENTS.md.
+    public override string ToString()
+    {
+        var builder = new StringBuilder("StripeCredentials { ");
+        PrintMembers(builder);
+        return builder.Append(" }").ToString();
+    }
+
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("ApiBaseUrl = ").Append(ApiBaseUrl).Append(", SecretKey = [redacted], Timeout = ").Append(Timeout)
+            .Append(", StampBrand = ").Append(StampBrand);
+        return true;
+    }
+}
 
 /// <summary>Everything a Checkout session needs; carries identity and routing, never a unit quantity.</summary>
 public sealed class StripeCheckoutSessionRequest

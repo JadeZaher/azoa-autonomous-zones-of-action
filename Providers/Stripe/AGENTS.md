@@ -34,3 +34,9 @@ The namespace is intentionally still `AZOA.WebAPI.Providers.Fiat`. Renaming it t
 `FiatConsumerErrors` and `FiatPayoutErrors` are declared inside the gateway files and move with them.
 `StripeBrandStamp.cs` stays in `Providers/Fiat/`; the moved files will need `using AZOA.WebAPI.Providers.Fiat;`
 for it (and `FiatOptions`) after the rename.
+
+## §secrets
+
+Credential-carrying types never print or serialise their secret: `StripeCredentials` redacts `ToString`/`PrintMembers`,
+hides the key from the debugger and `[JsonIgnore]`s it (equality still includes it). Guarded by
+`StripeCredentialsRedactionTests` (`tests/AZOA.WebAPI.Tests/Fiat/`). New secret-bearing records must follow suit.
