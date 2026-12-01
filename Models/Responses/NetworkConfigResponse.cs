@@ -9,6 +9,9 @@ public class NetworkConfigResponse
     /// <summary>Default network name, lowercased ("devnet" | "testnet" | "mainnet").</summary>
     public string DefaultNetwork { get; set; } = string.Empty;
 
+    /// <summary>How this node executes chain calls: "simulated" (no network I/O, sim: results) or "live" (real providers).</summary>
+    public string BlockchainMode { get; set; } = "live";
+
     /// <summary>Per-network chain endpoint configuration, keyed by "devnet"/"testnet"/"mainnet".</summary>
     public Dictionary<string, NetworkChainsConfig> Networks { get; set; } = new();
 }

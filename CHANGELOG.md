@@ -22,6 +22,7 @@ registry, so the frontend consumes it as `file:../sdk/azoa-wallet`.
 
 ### Added
 
+- `GET /api/network` carries `blockchainMode` (`simulated` | `live`), the mode the node's chain-call path executes with. Additive; `/api/network` has no SDK type (see API_SYNC.md).
 - KYC/AML control plane with a versioned policy-provenance envelope, plus an
   `auth/oauth` external-identity surface (`ExternalAuthController`).
 - A third chain provider (**Ethereum**, EIP-2718 type-2 signing, `BigInteger`-only wei
