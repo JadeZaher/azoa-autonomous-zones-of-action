@@ -240,8 +240,16 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
     private const string SimulatedChainType = "Simulated";
 
     /// <summary>True when <c>Blockchain:Mode</c> is "Simulated" (case-insensitive).</summary>
-    private bool IsSimulatedMode =>
-        string.Equals(_config.Mode, SimulatedChainType, StringComparison.OrdinalIgnoreCase);
+    private bool IsSimulatedMode => IsSimulated(_config);
+
+    /// <summary>The one predicate the chain-call path and the public /api/network report both consult.</summary>
+    public static bool IsSimulated(BlockchainConfig config)
+        => string.Equals(config.Mode, SimulatedChainType, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Stable wire value of the executing mode: "simulated" or "live" (anything not Simulated routes to real providers).</summary>
+    public static string ExecutionModeName(IConfiguration configuration)
+        => IsSimulated(configuration.GetSection("Blockchain").Get<BlockchainConfig>() ?? new BlockchainConfig())
+            ? "simulated" : "live";
 
     /// <inheritdoc/>
     public IReadOnlyCollection<string> RegisteredRailIds { get; }

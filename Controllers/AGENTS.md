@@ -281,6 +281,10 @@ The anonymous `GET /api/network` publishes a configured node or indexer URL as s
 A URL with any path (keys hide there in every encoding) or a key-shaped host label (16+ characters, or 10+
 with a digit) is withheld (`null`), and the frontend keeps its own default endpoint.
 
+`blockchainMode` (`simulated` | `live`) reports how the node executes chain calls. It comes from
+`BlockchainProviderFactory.IsSimulated` -- the same predicate the chain-call path uses -- so it cannot drift
+from what actually runs. Any `Blockchain:Mode` other than `Simulated` routes to real providers, hence `live`.
+
 ## Legacy bridge value routes (round 4, audit-2 M8)
 
 `initiate`, `redeem` and `reverse` refuse tenant-delegated principals and require the

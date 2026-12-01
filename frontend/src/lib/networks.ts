@@ -143,6 +143,8 @@ export interface BackendNetworkChains {
 
 export interface NetworkConfigResponse {
   defaultNetwork: string
+  /** 'simulated' | 'live'; absent on older nodes. */
+  blockchainMode?: string
   networks: Partial<Record<NetworkEnv, BackendNetworkChains>>
 }
 

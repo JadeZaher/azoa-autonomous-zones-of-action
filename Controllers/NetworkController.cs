@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
+using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Blockchain.Base;
 
 namespace AZOA.WebAPI.Controllers;
@@ -35,6 +36,7 @@ public class NetworkController : ControllerBase
         var response = new NetworkConfigResponse
         {
             DefaultNetwork = defaultNetwork,
+            BlockchainMode = BlockchainProviderFactory.ExecutionModeName(_config),
             Networks = new Dictionary<string, NetworkChainsConfig>()
         };
 
