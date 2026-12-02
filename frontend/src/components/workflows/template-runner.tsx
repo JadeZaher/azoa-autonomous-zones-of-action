@@ -11,7 +11,8 @@ import { buildRunView, isFinished, plainStatus, rememberRun, type ExecutionSnaps
 import { ruleById } from './rules'
 import type { WorkflowTemplate } from './template-model'
 
-const POLL_MS = 1500
+const POLL_MS = 3000
+const MAX_BACKOFF_MS = 15000
 
 interface Manifest {
   hash: string
@@ -57,20 +58,33 @@ export function TemplateRunner({ template, userId, initialRunId, onBack }: Templ
     })
   }, [template.actionId, runId, manifest])
 
-  const refresh = useCallback(async (id: string) => {
+  /** One read of the run; 'limited' (HTTP 429) is not shown to the member, the poller just slows down. */
+  const refresh = useCallback(async (id: string): Promise<'live' | 'finished' | 'limited' | 'failed'> => {
     const result = await azoa.workflow.getExecutionState(id)
-    if (!alive.current) return
-    if (isOk(result)) setSnapshot({ status: result.value.status, nodeExecutions: result.value.nodeExecutions as ExecutionSnapshot['nodeExecutions'] })
-    else setError(result.error.message)
+    if (!alive.current) return 'finished'
+    if (isOk(result)) {
+      setSnapshot({ status: result.value.status, nodeExecutions: result.value.nodeExecutions as ExecutionSnapshot['nodeExecutions'] })
+      return isFinished(result.value.status) ? 'finished' : 'live'
+    }
+    if ((result.error as { status?: number }).status === 429) return 'limited'
+    setError(result.error.message)
+    return 'failed'
   }, [])
 
   useEffect(() => {
     if (!runId) return
-    const first = setTimeout(() => void refresh(runId), 0)
-    if (snapshot && isFinished(snapshot.status)) return () => clearTimeout(first)
-    const timer = setInterval(() => void refresh(runId), POLL_MS)
-    return () => { clearTimeout(first); clearInterval(timer) }
-  }, [runId, snapshot, refresh])
+    let stopped = false
+    let delay = POLL_MS
+    let timer: ReturnType<typeof setTimeout>
+    const tick = async () => {
+      const outcome = await refresh(runId)
+      if (stopped || outcome === 'finished') return
+      delay = outcome === 'limited' ? Math.min(delay * 2, MAX_BACKOFF_MS) : POLL_MS
+      timer = setTimeout(() => void tick(), delay)
+    }
+    timer = setTimeout(() => void tick(), 0)
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [runId, refresh])
 
   const run = async () => {
     if (!manifest || busy) return
