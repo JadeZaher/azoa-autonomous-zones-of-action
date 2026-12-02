@@ -141,7 +141,7 @@ public sealed class DevKitPairingService(
         if (!Available())
             return Unavailable<DevKitTokenView>();
         var invalid = Refuse<DevKitTokenView>("That sign-in cannot be completed.", DevKitCodes.InvalidGrant);
-        if (!DevKitCrypto.IsVerifier(verifier) || pairingId.Length != 32)
+        if (!DevKitCrypto.IsVerifier(verifier) || !DevKitCrypto.IsPairingId(pairingId))
             return invalid;
 
         var row = await store.GetAsync(pairingId, ct);
@@ -188,12 +188,26 @@ public sealed class DevKitPairingService(
         }
         catch (InvalidOperationException exception)
         {
-            // The pairing is already consumed, so the tool must start over; the message never carries the key.
-            logger.LogError(exception, "DevKit key mint failed for pairing {PairingId}.", row.Id);
+            // The pairing is already consumed, so the tool must start over. Fixed text and exception type only: store errors can echo values.
+            logger.LogError("DevKit key mint failed for pairing {PairingId}: {ExceptionType}.", row.Id, exception.GetType().Name);
+            await RemoveHalfCreatedKeyAsync(apiKey.Id, memberId, ct);
             return Refuse<DevKitTokenView>("Could not create the key. Start the sign-in again.", DevKitCodes.TemporarilyUnavailable);
         }
         logger.LogInformation("DevKit key {KeyId} minted for member {MemberId}.", apiKey.Id, memberId);
         return AZOAResult<DevKitTokenView>.Success(new DevKitTokenView(rawKey, apiKey.Id, apiKey.Scopes!, apiKey.ExpiresAt!.Value));
+    }
+
+    /// <summary>The key store creates the row and then writes its scopes; if the second step failed, no scopeless row may remain.</summary>
+    private async Task RemoveHalfCreatedKeyAsync(Guid keyId, Guid memberId, CancellationToken ct)
+    {
+        try
+        {
+            await apiKeys.DeleteAsync(keyId, memberId, ct);
+        }
+        catch (InvalidOperationException exception)
+        {
+            logger.LogError("DevKit could not remove a half-created key {KeyId}: {ExceptionType}.", keyId, exception.GetType().Name);
+        }
     }
 
     /// <summary>Key caller: who this key is.</summary>

@@ -78,18 +78,78 @@ public sealed class SurrealDevKitPairingStore(ISurrealExecutor executor) : IDevK
         }
     }
 
+    private const int CasRetries = 8;
+
     /// <inheritdoc/>
     public async Task<DevKitAttemptMarker> RecordAttemptAsync(string memberKey, DateTimeOffset now, TimeSpan window, int ceiling, CancellationToken ct = default)
     {
-        var marker = new DevkitCodeAttempt { Id = Guid.NewGuid().ToString("N"), MemberKey = memberKey, AttemptedAt = now };
-        (await executor.ExecuteAsync(SurrealWriter.Create(marker), ct)).EnsureAllOk();
-        var since = now - window;
-        var inWindow = await executor.QueryAsync<DevkitCodeAttempt>(SurrealQuery<DevkitCodeAttempt>.From()
-            .Where(row => row.MemberKey == memberKey && row.AttemptedAt > since).Limit(ceiling + 1), ct);
-        return new DevKitAttemptMarker(marker.Id, inWindow.Count);
+        var seconds = Math.Max(1L, (long)window.TotalSeconds);
+        var number = now.ToUnixTimeSeconds() / seconds;
+        var id = $"{memberKey}_{number}";
+        for (var attempt = 0; attempt < CasRetries; attempt++)
+        {
+            var counter = await executor.QuerySingleAsync<DevkitCodeAttempt>(SurrealQuery<DevkitCodeAttempt>.Key(id), ct);
+            if (counter is null)
+            {
+                var first = new DevkitCodeAttempt { Id = id, MemberKey = memberKey, WindowStart = DateTimeOffset.FromUnixTimeSeconds(number * seconds), Attempts = 1 };
+                if (await TryCreateCounterAsync(first, ct))
+                    return new DevKitAttemptMarker(id, 1);
+                continue;
+            }
+            // Over the ceiling: refuse without writing.
+            if (counter.Attempts >= ceiling)
+                return new DevKitAttemptMarker(id, ceiling + 1);
+            var observed = counter.Attempts;
+            // Optimistic compare-and-set increment: of parallel callers holding the same observed count, exactly one wins the slot.
+            if (await WonAsync(SurrealWriter.UpdateOnly<DevkitCodeAttempt>(id)
+                    .Where(row => row.Attempts == observed).Set(row => row.Attempts, observed + 1).Build(), ct))
+                return new DevKitAttemptMarker(id, (int)observed + 1);
+        }
+        // Sustained contention: fail closed.
+        return new DevKitAttemptMarker(id, ceiling + 1);
+    }
+
+    private async Task<bool> TryCreateCounterAsync(DevkitCodeAttempt counter, CancellationToken ct)
+    {
+        try
+        {
+            (await executor.ExecuteAsync(SurrealWriter.Create(counter), ct)).EnsureAllOk();
+            return true;
+        }
+        catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message)
+            || exception.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc/>
     public async Task ClearAttemptAsync(string memberKey, string attemptId, CancellationToken ct = default)
-        => (await executor.ExecuteAsync(SurrealWriter.DeleteOnly<DevkitCodeAttempt>(attemptId).Where(row => row.MemberKey == memberKey).Build(), ct)).EnsureAllOk();
+    {
+        for (var attempt = 0; attempt < CasRetries; attempt++)
+        {
+            var counter = await executor.QuerySingleAsync<DevkitCodeAttempt>(SurrealQuery<DevkitCodeAttempt>.Key(attemptId), ct);
+            if (counter is null || counter.MemberKey != memberKey || counter.Attempts <= 0)
+                return;
+            var observed = counter.Attempts;
+            if (await WonAsync(SurrealWriter.UpdateOnly<DevkitCodeAttempt>(attemptId)
+                    .Where(row => row.Attempts == observed).Set(row => row.Attempts, observed - 1).Build(), ct))
+                return;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> SweepAsync(DateTimeOffset now, TimeSpan grace, int batchSize, CancellationToken ct = default)
+    {
+        var cutoff = now - grace;
+        var limit = Math.Clamp(batchSize, 1, 1000);
+        var removed = 0;
+        foreach (var pairing in await executor.QueryAsync<DevkitPairing>(
+                     SurrealQuery<DevkitPairing>.From().Where(row => row.ExpiresAt < cutoff).Limit(limit), ct))
+            removed += await WonAsync(SurrealWriter.DeleteOnly<DevkitPairing>(pairing.Id).Where(row => row.ExpiresAt < cutoff).Build(), ct) ? 1 : 0;
+        foreach (var counter in await executor.QueryAsync<DevkitCodeAttempt>(
+                     SurrealQuery<DevkitCodeAttempt>.From().Where(row => row.WindowStart < cutoff).Limit(limit), ct))
+            removed += await WonAsync(SurrealWriter.DeleteOnly<DevkitCodeAttempt>(counter.Id).Where(row => row.WindowStart < cutoff).Build(), ct) ? 1 : 0;
+        return removed;
+    }
 }

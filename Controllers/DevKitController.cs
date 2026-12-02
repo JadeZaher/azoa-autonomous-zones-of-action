@@ -91,18 +91,13 @@ public sealed class DevKitController(DevKitPairingService service) : ControllerB
         _ => StatusCodes.Status503ServiceUnavailable,
     };
 
-    /// <summary>Coarse requester hint for the approval screen: masked address plus a short client string.</summary>
+    /// <summary>Coarse requester hint for the approval screen: the masked address only. Request text such as User-Agent never reaches the screen.</summary>
     private static string RequesterHint(HttpContext context)
-    {
-        var address = context.Connection.RemoteIpAddress;
-        var place = address switch
+        => context.Connection.RemoteIpAddress switch
         {
             null => "unknown address",
             { AddressFamily: AddressFamily.InterNetwork } v4 => string.Join('.', v4.GetAddressBytes().Take(3)) + ".x",
             { } other when other.IsIPv4MappedToIPv6 => string.Join('.', other.MapToIPv4().GetAddressBytes().Take(3)) + ".x",
             { } v6 => string.Join(':', v6.GetAddressBytes().Chunk(2).Take(3).Select(pair => Convert.ToHexString(pair).ToLowerInvariant())) + "::",
         };
-        var agent = new string(context.Request.Headers.UserAgent.ToString().Where(character => character is >= ' ' and <= '~').Take(40).ToArray()).Trim();
-        return agent.Length == 0 ? place : $"{place} / {agent}";
-    }
 }

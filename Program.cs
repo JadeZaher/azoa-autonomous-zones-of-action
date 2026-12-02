@@ -1221,6 +1221,7 @@ builder.Services.AddHttpClient(AZOA.WebAPI.Services.Webhooks.WebhookOptions.Http
     .ConfigurePrimaryHttpMessageHandler(AZOA.WebAPI.Core.Webhooks.WebhookHttpTransport.CreateHandler);
 builder.Services.AddHostedService<AZOA.WebAPI.Services.Webhooks.ConsentWebhookDeliveryWorker>();
 builder.Services.AddHostedService<AZOA.WebAPI.Services.Consent.ConsentExpiryWorker>();
+builder.Services.AddHostedService<AZOA.WebAPI.Services.DevKit.DevKitSweepWorker>();
 builder.Services.AddHttpClient(AZOA.WebAPI.Services.Webhooks.WebhookOptions.ActionHttpClientName)
     .ConfigurePrimaryHttpMessageHandler(AZOA.WebAPI.Core.Webhooks.WebhookHttpTransport.CreateHandler);
 builder.Services.AddHostedService<AZOA.WebAPI.Services.Webhooks.ActionWebhookDeliveryWorker>();
@@ -2089,6 +2090,9 @@ if (debugRequested && app.Environment.IsProduction())
 var forwardedHeadersOptions = ForwardedHeaderTrust.Build(builder.Configuration);
 if (forwardedHeadersOptions is not null)
     app.UseForwardedHeaders(forwardedHeadersOptions);
+else if (new AZOA.WebAPI.Services.DevKit.DevKitSettings(builder.Configuration).Enabled)
+    app.Logger.LogWarning(
+        "DevKit is enabled but forwarded-header handling is off: behind a proxy every client shares one address, so the per-address pairing limiter collapses to a single bucket.");
 
 // Must be the first error-handling middleware so it wraps the entire pipeline
 // and turns any unhandled throw into a structured (debug-aware) JSON error

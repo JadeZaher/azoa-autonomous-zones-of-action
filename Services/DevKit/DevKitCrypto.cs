@@ -13,6 +13,10 @@ public static class DevKitCrypto
     /// <summary>Public pairing id: 128 random bits, lowercase hex.</summary>
     public static string NewPairingId() => ByteEncoding.ToLowerHex(RandomNumberGenerator.GetBytes(16));
 
+    /// <summary>Exactly 32 lowercase hex characters.</summary>
+    public static bool IsPairingId(string? value)
+        => value is { Length: 32 } && value.All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+
     public static string NewUserCode()
         => string.Create(CodeLength, 0, static (span, _) =>
         {

@@ -267,6 +267,23 @@ public class DevKitPairingFlowTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task Refused_attempts_do_not_extend_the_lockout()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var host = NewHost();
+        using var guesser = await DeveloperAsync(host);
+        for (var guess = 0; guess < 5; guess++)
+            await guesser.GetAsync("api/devkit/pairings/lookup?code=AAAAAAAA");
+        for (var retry = 0; retry < 6; retry++)
+            (await guesser.GetAsync("api/devkit/pairings/lookup?code=AAAAAAAA")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        // The window is 10 minutes; the retries above wrote nothing, so the next window starts clean.
+        host.Clock.Advance(TimeSpan.FromMinutes(11));
+        var started = await StartAsync(host, NewTool());
+        (await guesser.GetAsync($"api/devkit/pairings/lookup?code={started.UserCode}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Concurrent_redeems_of_one_approved_pairing_mint_exactly_one_key()
     {
         Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");

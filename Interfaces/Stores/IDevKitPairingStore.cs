@@ -2,7 +2,7 @@ using AZOA.WebAPI.Persistence.SurrealDb.Models;
 
 namespace AZOA.WebAPI.Interfaces.Stores;
 
-/// <summary>One recorded code attempt and how many attempts the member has inside the window (this one included).</summary>
+/// <summary>The counter row an attempt used and the member count inside the window (ceiling + 1 when refused).</summary>
 public sealed record DevKitAttemptMarker(string Id, int CountInWindow);
 
 /// <summary>DevKit login pairings and the code-attempt markers; see <c>Services/DevKit/AGENTS.md</c>.</summary>
@@ -26,9 +26,12 @@ public interface IDevKitPairingStore
     /// <summary>Stamps the poll time unless the previous poll is newer than <paramref name="minimumInterval"/>; false means slow down.</summary>
     Task<bool> TryClaimPollAsync(string pairingId, DateTimeOffset now, TimeSpan minimumInterval, CancellationToken ct = default);
 
-    /// <summary>Inserts an attempt marker first, then counts the member's markers inside the window, so parallel guesses cannot share one slot.</summary>
+    /// <summary>Takes one slot from the member window counter by compare-and-set; at the ceiling it writes nothing and reports ceiling + 1, so retries neither extend a lockout nor grow the table.</summary>
     Task<DevKitAttemptMarker> RecordAttemptAsync(string memberKey, DateTimeOffset now, TimeSpan window, int ceiling, CancellationToken ct = default);
 
-    /// <summary>Removes a marker once its code turned out to be a real one.</summary>
+    /// <summary>Gives the slot back once its code turned out to be a real one.</summary>
     Task ClearAttemptAsync(string memberKey, string attemptId, CancellationToken ct = default);
+
+    /// <summary>Deletes up to <paramref name="batchSize"/> pairings past expiry plus <paramref name="grace"/> and as many stale attempt counters; returns the rows removed.</summary>
+    Task<int> SweepAsync(DateTimeOffset now, TimeSpan grace, int batchSize, CancellationToken ct = default);
 }
