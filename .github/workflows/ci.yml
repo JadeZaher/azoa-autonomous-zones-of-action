@@ -471,6 +471,26 @@ jobs:
       - name: Test
         run: npm test
 
+  # Split out of `frontend` so a known dependency advisory fails visibly on its own
+  # instead of stopping lint, typecheck, vitest and build from ever running.
+  frontend-audit:
+    name: Frontend dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20.x"
+
+      - name: Audit the full dependency tree (critical only)
+        run: npm audit --audit-level=critical
+
   frontend:
     name: Frontend audit + lint + typecheck + vitest + build
     runs-on: ubuntu-latest
@@ -520,9 +540,6 @@ jobs:
       # then restore a single `npm audit --audit-level=low`.
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=low
-
-      - name: Audit the full dependency tree (critical only)
-        run: npm audit --audit-level=critical
 
       - name: Lint
         run: npm run lint
