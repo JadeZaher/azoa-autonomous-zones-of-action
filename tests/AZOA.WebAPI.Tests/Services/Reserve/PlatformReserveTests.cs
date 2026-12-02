@@ -85,6 +85,33 @@ public class PlatformReserveTests
         (await provider.ValidateAddressAsync(account.Result.Address)).Result.Should().BeTrue();
     }
 
+    /// <summary>
+    /// A practice node: shipped base config + only the env-var overrides (Simulated added to
+    /// Reserve:Chains, a seed, NO pinned address) still resolves a simulated reserve.
+    /// </summary>
+    [Fact]
+    public async Task GetAccountAsync_for_the_Simulated_chain_resolves_on_a_practice_node_without_a_pinned_address()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddJsonFile("appsettings.json", optional: false)
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AZOA:WalletEncryptionKey"] = "test-encryption-key-for-unit-tests-min-32-chars!!",
+                ["Reserve:Chains:1"] = "Simulated",
+                [SimulatedPlatformKeyDerivation.ConfigPath] = "any-practice-node-seed",
+            }).Build();
+        var options = config.GetSection(ReserveOptions.SectionName).Get<ReserveOptions>()!;
+        var consent = new Mock<ITenantConsentGate>();
+        consent.Setup(gate => gate.EnsureAllowedAsync(It.IsAny<SigningContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<bool>.Success(true));
+        var custody = new KeyCustodyService(Mock.Of<IWalletStore>(), new WalletKeyService(config), config, consent.Object);
+        var reserve = new PlatformReserveService(custody, Mock.Of<IBlockchainProviderFactory>(), new InMemoryReserveLedgerStore(), options);
+
+        var account = await reserve.GetAccountAsync("Simulated");
+
+        account.IsError.Should().BeFalse(account.Message);
+        account.Result!.Address.Should().StartWith("sim:simulated:");
+    }
+
     [Fact]
     public async Task GetAccountAsync_fails_closed_when_the_chain_has_no_platform_key()
     {

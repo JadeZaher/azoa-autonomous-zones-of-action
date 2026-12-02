@@ -192,6 +192,23 @@ public sealed class RealValueReadinessHealthCheckTests
         return provider;
     }
 
+    [Fact]
+    public async Task EnabledRealValue_UnderPracticeCustody_IsNeverReady()
+    {
+        var values = CompleteRealValueConfiguration();
+        values["CustodialAccounts:CustodyMode"] = CustodyModeResolver.PracticeMode;
+        var check = new RealValueReadinessHealthCheck(
+            BuildConfiguration(values),
+            ReadyProviderFactory().Object,
+            ReadyKycProvider().Object,
+            HostEnvironment(Environments.Production));
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        result.Status.Should().Be(HealthStatus.Unhealthy);
+        result.Description.Should().Contain("never real-value custody");
+    }
+
     private static Dictionary<string, string?> CompleteRealValueConfiguration() => new()
     {
         ["Blockchain:Bridge:RealValueEnabled"] = "true",

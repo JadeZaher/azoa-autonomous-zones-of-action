@@ -93,6 +93,11 @@ public sealed class ReserveOptions
             return null;
 
         var candidate = chain?.Trim() ?? string.Empty;
+
+        // The Simulated platform key signs nothing real, so a swapped key costs nothing and needs no pin.
+        if (string.Equals(candidate, WalletKeyService.SimulatedChainType, StringComparison.OrdinalIgnoreCase))
+            return null;
+
         if (!string.IsNullOrEmpty(DeclaredAddressFor(candidate)))
             return null;
 

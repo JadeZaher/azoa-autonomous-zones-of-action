@@ -133,6 +133,13 @@ public sealed class RealValueReadinessHealthCheck : IHealthCheck
     private void AddCustodyFailures(List<string> failures)
     {
         var custody = CustodyModeResolver.Resolve(_configuration, _environment);
+        // Practice keys are throwaway: real value must never be declared ready on them.
+        if (custody.Mode == RecognisedCustodyMode.Practice)
+        {
+            failures.Add("CustodialAccounts:CustodyMode=Practice holds throwaway keys and is never real-value custody");
+            return;
+        }
+
         if (!custody.Available)
         {
             failures.Add(custody.UnavailableReason

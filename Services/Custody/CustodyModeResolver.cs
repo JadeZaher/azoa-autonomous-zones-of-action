@@ -17,7 +17,10 @@ public enum RecognisedCustodyMode
     PlatformManaged,
 
     /// <summary>Reserved for an external KMS/HSM adapter; none is registered yet.</summary>
-    KmsHsm
+    KmsHsm,
+
+    /// <summary>Throwaway custody for a live practice node: any host, but only on Blockchain:Mode=Simulated.</summary>
+    Practice
 }
 
 /// <summary>One custody answer plus the honest reason when it is negative.</summary>
@@ -51,6 +54,7 @@ public static class CustodyModeResolver
     public const string PlatformMode = "Platform";
     public const string NodeMode = "Node";
     public const string KmsHsmMode = "KmsHsm";
+    public const string PracticeMode = "Practice";
     public const string SimulatedBlockchainMode = "Simulated";
 
     public const string CustodyDisabledReason =
@@ -67,6 +71,9 @@ public static class CustodyModeResolver
 
     public const string PlatformCustodyInSimulatedModeReason =
         "Node key custody requires a live blockchain mode; Blockchain:Mode is Simulated.";
+
+    public const string PracticeCustodyOnLiveChainReason =
+        "Practice custody is available only while Blockchain:Mode is Simulated.";
 
     /// <summary>Names an unrecognised configured mode without echoing anything secret.</summary>
     public static string UnrecognisedModeReason(string configuredMode)
@@ -102,6 +109,7 @@ public static class CustodyModeResolver
                 development, simulated, encryptionKeyUsable),
             RecognisedCustodyMode.PlatformManaged => PlatformManagedReason(
                 simulated, encryptionKeyUsable),
+            RecognisedCustodyMode.Practice => PracticeReason(simulated, encryptionKeyUsable),
             RecognisedCustodyMode.KmsHsm => KmsHsmAdapterMissingReason,
             RecognisedCustodyMode.Disabled => CustodyDisabledReason,
             _ => UnrecognisedModeReason(configuredMode)
@@ -133,6 +141,15 @@ public static class CustodyModeResolver
         return simulated ? PlatformCustodyInSimulatedModeReason : null;
     }
 
+    // Any host, Simulated chain only: keys minted here control nothing on a real chain.
+    private static string? PracticeReason(bool simulated, bool encryptionKeyUsable)
+    {
+        if (!simulated)
+            return PracticeCustodyOnLiveChainReason;
+
+        return encryptionKeyUsable ? null : WalletEncryptionKeyUnusableReason;
+    }
+
     private static RecognisedCustodyMode Recognise(string configuredMode)
     {
         if (Matches(configuredMode, DisabledMode))
@@ -141,6 +158,8 @@ public static class CustodyModeResolver
             return RecognisedCustodyMode.DevelopmentOnly;
         if (Matches(configuredMode, PlatformMode) || Matches(configuredMode, NodeMode))
             return RecognisedCustodyMode.PlatformManaged;
+        if (Matches(configuredMode, PracticeMode))
+            return RecognisedCustodyMode.Practice;
         if (Matches(configuredMode, KmsHsmMode))
             return RecognisedCustodyMode.KmsHsm;
 

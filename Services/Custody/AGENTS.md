@@ -238,3 +238,20 @@ own Algorand keying, and simulated rows stay partitioned by chain.
 - **Gating.** The derivation registry stays static. A live node fails closed twice over: the shipped
   `Reserve:Chains` lists only Algorand, and no shipped config sets the seed. Wallet minting for the
   chain is gated on `Blockchain:Mode` separately (Managers/AGENTS.md §simulated-chain-wallets).
+
+## §practice-custody — ready wallets on a live Simulated node
+
+`CustodialAccounts:CustodyMode=Practice` (`RecognisedCustodyMode.Practice`) lets a NON-Development host
+that runs `Blockchain:Mode=Simulated` (the live practice node) mint wallets, which `DevelopmentOnly`
+(Development host only) and `Platform` (refuses Simulated) both refuse. It mirrors `Platform`: available
+only while the chain is Simulated, so on any live chain it fails closed with
+`PracticeCustodyOnLiveChainReason`; the `AZOA:WalletEncryptionKey` length floor still applies.
+
+- Never real value: `RealValueReadinessHealthCheck.AddCustodyFailures` reports a Practice node unhealthy
+  (on top of its `Blockchain:Mode must be Live` failure). A Production-environment host still refuses
+  Simulated at boot (`GuardAgainstSimulatedModeInProduction`), so use a non-Production environment name.
+- The Simulated reserve needs no pinned address: `ReserveOptions.RefuseUndeclaredReserveAddress` skips it
+  for that chain (the key signs nothing real). It still needs `Simulated` in `Reserve:Chains` and the seed.
+- Node env vars: `CustodialAccounts__CustodyMode=Practice`, `AZOA__Simulated__PlatformSeed=<any non-blank>`,
+  `Reserve__Chains__0=Algorand`, `Reserve__Chains__1=Simulated`, plus the existing
+  `AZOA__WalletEncryptionKey` and `Blockchain__Mode=Simulated`.

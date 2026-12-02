@@ -608,6 +608,34 @@ public class BootstrapWalletCustodyGateTests
         WalletKeyService.SimulatedPublicKeyHex(key).Should().Be(wallet.PublicKey);
     }
 
+    /// <summary>Practice custody on a non-Development host: the Simulated wallet mints and its key controls the address.</summary>
+    [Fact]
+    public async Task BootstrapWalletAsync_PracticeCustodyOnSimulatedProductionHost_MintsAWalletItsKeyControls()
+    {
+        var (manager, _, config) = NewSimulatedChainManager(CustodyModeResolver.PracticeMode, "Simulated", "Production");
+
+        var result = await manager.BootstrapWalletAsync(new WalletGenerateRequest { ChainType = "Simulated" }, Guid.NewGuid());
+
+        result.IsError.Should().BeFalse(result.Message);
+        var key = new WalletKeyService(config).DecryptPrivateKeyBytes(result.Result!.EncryptedPrivateKey!);
+        WalletKeyService.SimulatedAddressFor(key).Should().Be(result.Result.Address);
+    }
+
+    /// <summary>Practice custody on a live chain is refused with the caller-safe reason and mints nothing.</summary>
+    [Theory]
+    [InlineData("Algorand")]
+    [InlineData("Simulated")]
+    public async Task BootstrapWalletAsync_PracticeCustodyOnLiveChain_RefusesAndMintsNothing(string chain)
+    {
+        var (manager, store, _) = NewSimulatedChainManager(CustodyModeResolver.PracticeMode, "Live", "Production");
+
+        var result = await manager.BootstrapWalletAsync(new WalletGenerateRequest { ChainType = chain }, Guid.NewGuid());
+
+        result.IsError.Should().BeTrue();
+        result.Message.Should().Be($"{WalletManager.WalletCustodyUnavailable}{CustodyModeResolver.PracticeCustodyOnLiveChainReason}");
+        store.Verify(s => s.CreateIfAbsentAsync(It.IsAny<IWallet>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     /// <summary>A live node never mints a throwaway Simulated key, even with usable custody.</summary>
     [Fact]
     public async Task BootstrapWalletAsync_SimulatedChainOnLiveNode_RefusesAndMintsNothing()

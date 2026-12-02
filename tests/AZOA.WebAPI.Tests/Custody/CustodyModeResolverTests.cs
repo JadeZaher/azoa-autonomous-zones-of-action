@@ -45,6 +45,38 @@ public sealed class CustodyModeResolverTests
         decision.UnavailableReason.Should().BeNull();
     }
 
+    // Practice: any host environment on a Simulated chain; every live chain refuses with a reason.
+    [Theory]
+    [InlineData("Production", "Simulated", true)]
+    [InlineData("Staging", "Simulated", true)]
+    [InlineData("Development", "Simulated", true)]
+    [InlineData("Production", "Live", false)]
+    [InlineData("Development", "Live", false)]
+    [InlineData("Production", null, false)]
+    public void Practice_custody_is_available_only_on_a_simulated_chain(
+        string environmentName, string? blockchainMode, bool expectedAvailable)
+    {
+        var decision = CustodyModeResolver.Resolve(
+            Configuration(custodyMode: "practice", blockchainMode: blockchainMode),
+            EnvironmentNamed(environmentName));
+
+        decision.Mode.Should().Be(RecognisedCustodyMode.Practice);
+        decision.Available.Should().Be(expectedAvailable);
+        decision.UnavailableReason.Should().Be(
+            expectedAvailable ? null : CustodyModeResolver.PracticeCustodyOnLiveChainReason);
+    }
+
+    [Fact]
+    public void Practice_custody_without_a_usable_key_names_the_key()
+    {
+        var decision = CustodyModeResolver.Resolve(
+            Configuration(custodyMode: "Practice", blockchainMode: "Simulated", encryptionKey: TooShortEncryptionKey),
+            EnvironmentNamed(Environments.Production));
+
+        decision.Available.Should().BeFalse();
+        decision.UnavailableReason.Should().Be(CustodyModeResolver.WalletEncryptionKeyUnusableReason);
+    }
+
     [Fact]
     public void Non_development_custody_without_a_usable_key_names_the_key()
     {
