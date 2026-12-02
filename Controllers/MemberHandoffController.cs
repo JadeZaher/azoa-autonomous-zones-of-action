@@ -100,7 +100,7 @@ public sealed class MemberHandoffUserController(MemberHandoffService handoffs) :
     public Task<IActionResult> LinkDecline(Guid requestId, MemberLinkDecision decision, [FromServices] MemberLinkService links, CancellationToken ct)
         => LinkDecide(() => links.DeclineAsync(User, requestId, decision.ClaimToken, ct));
 
-    private async Task<IActionResult> LinkDecide(Func<Task<AZOAResult<MemberHandoffView>>> decide)
+    private async Task<IActionResult> LinkDecide<T>(Func<Task<AZOAResult<T>>> decide)
     {
         Response.Headers.CacheControl = "no-store";
         try
@@ -150,5 +150,30 @@ public sealed class MemberHandoffDeliveryController(MemberHandoffService handoff
         Response.Headers.CacheControl = "no-store";
         var delivery = await handoffs.DeliveryAsync(requestId, ct);
         return delivery is null ? NotFound() : Ok(new { isError = false, result = delivery });
+    }
+}
+
+/// <summary>Phase two of the existing-account link: the partner confirms with the code from the member's own browser return.</summary>
+[ApiController]
+[Route("api/tenant/custodial-accounts/{externalSubject}/link")]
+[Authorize(Policy = "TenantScope")]
+[EnableRateLimiting("financial")]
+[RequestSizeLimit(4096)]
+public sealed class TenantMemberLinkController(MemberLinkService links) : ControllerBase
+{
+    [HttpPost("confirm")]
+    public async Task<IActionResult> Confirm(string externalSubject, MemberLinkConfirm request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var result = await links.ConfirmAsync(User, externalSubject, request.Code, ct);
+            return !result.IsError ? Ok(result) : StatusCode(result.Code == AzoaErrorCodes.InvalidRequest ? 400 : 409, result);
+        }
+        catch (SurrealStatementException exception) when (exception.Message.Contains("HANDOFF_", StringComparison.Ordinal)
+            || exception.Message.Contains(SigningAuthorityFence.FailureMarker, StringComparison.Ordinal))
+        {
+            return Conflict(new { isError = true, code = MemberLinkService.LinkConflict, message = "The account or invitation changed. Begin a fresh handoff." });
+        }
     }
 }

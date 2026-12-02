@@ -72,7 +72,7 @@
     "action": "LinkSignIn",
     "class": "non-value",
     "scope": null,
-    "enforcement": "Member link: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by a per-handoff attempt cap, approve needs a login no older than five minutes and runs the link, grant and handoff compare-and-set in one transaction.",
+    "enforcement": "Member link, phase one: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by CAS attempt caps, approve needs a login no older than five minutes and writes only a PENDING link plus a one-time code digest; nothing resolves until the tenant confirms.",
     "policies": [
       "FirstPartyLogin",
       "anonymous"
@@ -84,7 +84,7 @@
     "action": "LinkApprove",
     "class": "non-value",
     "scope": null,
-    "enforcement": "Member link: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by a per-handoff attempt cap, approve needs a login no older than five minutes and runs the link, grant and handoff compare-and-set in one transaction.",
+    "enforcement": "Member link, phase one: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by CAS attempt caps, approve needs a login no older than five minutes and writes only a PENDING link plus a one-time code digest; nothing resolves until the tenant confirms.",
     "policies": [
       "FirstPartyLogin"
     ]
@@ -95,9 +95,20 @@
     "action": "LinkDecline",
     "class": "non-value",
     "scope": null,
-    "enforcement": "Member link: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by a per-handoff attempt cap, approve needs a login no older than five minutes and runs the link, grant and handoff compare-and-set in one transaction.",
+    "enforcement": "Member link, phase one: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by CAS attempt caps, approve needs a login no older than five minutes and writes only a PENDING link plus a one-time code digest; nothing resolves until the tenant confirms.",
     "policies": [
       "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/tenant/custodial-accounts/{externalsubject}/link/confirm",
+    "controller": "TenantMemberLinkController",
+    "action": "Confirm",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Member link, phase two: tenant key; the one-time code must match a pending link of exactly this tenant and subject; every approval guard is re-run and the link, grant and child retirement commit in one transaction.",
+    "policies": [
+      "TenantScope"
     ]
   }
 ]

@@ -363,7 +363,7 @@ table with a tag and a reason.
 | Services/Admin/SeedAdminHostedService.cs | 9 | legacy-only | seeds and verifies the legacy reserved operator |
 | Services/Auth/ActionableAuthorizationResultHandler.cs | 1 | legacy-only | legacy step-up response; node-admin denials are written by `NodeAdminDenial` first |
 | Services/Auth/ApiKeyAuthenticationHandler.cs | 1 | legacy-only | the reserved user can never authenticate with an API key |
-| Services/Auth/MemberLinkService.cs | 1 | legacy-only | the reserved operator user can never be linked to a tenant member |
+| Providers/Stores/Surreal/TenantMemberLinkReads.cs | 1 | legacy-only | the reserved operator user can never be linked to a tenant member |
 | Services/Kyc/KycProviderRegistry.cs | 1 | legacy-only | tenant exclusion |
 | Services/OperatorAttestation/OperatorAttestationService.cs | 1 | legacy-only | the reserved operator identity can never be an attestation subject |
 | Services/Reserve/PlatformReserveService.cs | 1 | legacy-only | reserve declaration authority from the non-operator-policy reserve route |

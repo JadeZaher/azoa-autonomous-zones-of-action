@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-type Step = 'sign-in' | 'review' | 'linked' | 'declined'
+type Step = 'sign-in' | 'review' | 'approved' | 'declined'
 
 /** Hosted link branch of the member handoff: sign in with an existing account, review the terms, approve or decline. */
 export function MemberLink({ descriptor, requestId, claimToken, scopeLabels, isSafeReturn, onBack }: {
@@ -25,6 +25,7 @@ export function MemberLink({ descriptor, requestId, claimToken, scopeLabels, isS
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [linkCode, setLinkCode] = useState('')
 
   useEffect(() => { heading.current?.focus() }, [step])
 
@@ -53,14 +54,15 @@ export function MemberLink({ descriptor, requestId, claimToken, scopeLabels, isS
         if (result.error.serverCode === 'REAUTH_REQUIRED') { setStep('sign-in'); setError(explain('REAUTH_REQUIRED')); return }
         setError(explain(result.error.serverCode)); return
       }
-      setStep(approve ? 'linked' : 'declined')
+      if (approve) setLinkCode((result.value as unknown as { linkCode: string }).linkCode)
+      setStep(approve ? 'approved' : 'declined')
     } catch { setError('The answer did not arrive. Try again.') }
     finally { setBusy(false) }
   }
 
   return <section className="space-y-6" aria-labelledby="member-link-heading">
     <h1 id="member-link-heading" ref={heading} tabIndex={-1} className="text-3xl font-bold outline-none">
-      {step === 'linked' ? 'Account linked' : step === 'declined' ? 'Nothing was changed' : 'Use your existing account'}
+      {step === 'approved' ? 'One more step' : step === 'declined' ? 'Invitation closed' : 'Use your existing account'}
     </h1>
     {error && <p role="alert">{error}</p>}
     {step === 'sign-in' && <form onSubmit={signIn} className="space-y-4">
@@ -75,25 +77,20 @@ export function MemberLink({ descriptor, requestId, claimToken, scopeLabels, isS
       </div>
     </form>}
     {step === 'review' && <>
-      <p>{descriptor.tenantName} asks to link to your account and use these permissions until {new Date(descriptor.grantExpiresAt).toLocaleDateString()}.</p>
+      <p>Link your AZOA account to {descriptor.tenantName} {descriptor.memberLabel ? <>member &ldquo;{descriptor.memberLabel}&rdquo;</> : 'a member account'}.</p>
+      <p>Once you finish on {descriptor.tenantName}, they will be able to move funds and sign for this account, including its existing wallets, with these permissions until {new Date(descriptor.grantExpiresAt).toLocaleDateString()}.</p>
       <ul className="list-disc pl-6">{descriptor.scopes.map(scope => <li key={scope}>{scopeLabels[scope] ?? scope}</li>)}</ul>
-      <p>You can withdraw this later. Declining changes nothing, and this invitation stays valid until {new Date(descriptor.expiresAt).toLocaleString()}.</p>
+      <p>If you do not recognise this member, decline. You can withdraw permission later. Declining closes this invitation and changes nothing else.</p>
       <div className="flex flex-wrap gap-3">
         <Button disabled={busy} onClick={() => void decide(true)}>{busy ? 'Linking…' : 'Approve and link'}</Button>
         <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>Decline</Button>
       </div>
     </>}
-    {step === 'linked' && <>
-      <p role="status">Your account is linked to {descriptor.tenantName}. Permission can be withdrawn at any time.</p>
-      {isSafeReturn(descriptor.returnUrl) && <a className="block underline" href={descriptor.returnUrl} rel="noreferrer">Return to platform</a>}
+    {step === 'approved' && <>
+      <p role="status">Approved. Return to {descriptor.tenantName} in this same browser to finish linking. The link starts only when you do; it expires in ten minutes.</p>
+      {isSafeReturn(descriptor.returnUrl) && <a className="block underline" href={returnWithCode(descriptor.returnUrl, linkCode)} rel="noreferrer">Return to platform</a>}
     </>}
-    {step === 'declined' && <>
-      <p role="status">You declined. Your account and the platform&apos;s record of you are unchanged, and no permission was given.</p>
-      <div className="flex flex-wrap gap-3">
-        <Button variant="outline" onClick={() => setStep('review')}>Review again</Button>
-        <Button variant="outline" onClick={onBack}>Create a new account instead</Button>
-      </div>
-    </>}
+    {step === 'declined' && <p role="status">You declined. Your account is unchanged and no permission was given. Ask the platform for a fresh invitation if you change your mind.</p>}
   </section>
 }
 
@@ -113,4 +110,8 @@ const REASONS: Record<string, string> = {
 
 function explain(code: string | undefined) {
   return (code && REASONS[code]) ?? 'This could not be completed. Try again, or ask your platform for a fresh link.'
+}
+
+function returnWithCode(url: string, code: string) {
+  return url + (url.includes('?') ? '&' : '?') + 'link_code=' + encodeURIComponent(code)
 }

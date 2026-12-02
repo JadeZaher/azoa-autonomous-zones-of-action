@@ -29,8 +29,16 @@ public static class TenantCustodialAuthorityFence
         var child = await executor.QuerySingleAsync<User>(SurrealQuery<User>.Key(userId.ToString("N")), ct);
         // A live link is the only member for its subject: a different id (e.g. the retired child) never resolves.
         if (await TenantMemberLinkReads.LiveBySubjectAsync(executor, tenant, external, ct) is { } linked)
-            return linked.UserId == userId && child is { IsActive: true, OwnerTenantId: null }
-                ? await CaptureLinkedAsync(executor, child, linked, external, authority, requiredScope, ct) : null;
+        {
+            if (linked.UserId != userId) return null;
+            // Fail closed on every operation: a person promoted or deactivated after linking stops resolving (the link is retired and audited).
+            if (!await TenantMemberLinkReads.IsEligiblePersonAsync(executor, child, ct))
+            {
+                await TenantMemberLinkReads.RetireIneligibleAsync(executor, linked, ct);
+                return null;
+            }
+            return await CaptureLinkedAsync(executor, child!, linked, external, authority, requiredScope, ct);
+        }
         return Classify(child, userId, external, tenant) switch
         {
             TenantCustodialKind.Custodial => await CaptureCustodialAsync(executor, child!, userId, external, authority, requiredScope, ct),
@@ -46,7 +54,7 @@ public static class TenantCustodialAuthorityFence
         if (userId == Guid.Empty || tenantId == Guid.Empty || string.IsNullOrWhiteSpace(externalUserId)) return null;
         var child = await executor.QuerySingleAsync<User>(SurrealQuery<User>.Key(userId.ToString("N")), ct);
         if (await TenantMemberLinkReads.LiveBySubjectAsync(executor, tenantId, externalUserId.Trim(), ct) is { } linked)
-            return linked.UserId == userId && child is { IsActive: true, OwnerTenantId: null } ? TenantCustodialKind.Linked : null;
+            return linked.UserId == userId && await TenantMemberLinkReads.IsEligiblePersonAsync(executor, child, ct) ? TenantCustodialKind.Linked : null;
         return Classify(child, userId, externalUserId.Trim(), tenantId);
     }
 
@@ -184,10 +192,11 @@ public static class TenantCustodialAuthorityFence
         return
         [
             SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<User>(witness.UserId.ToString("N"))
-                .Where(row => row.IsActive && row.OwnerTenantId == null && row.AuthNotBefore == witness.AuthNotBefore)
+                .Where(row => row.IsActive && row.OwnerTenantId == null && row.ExternalUserId == null && row.DappRole == TenantMemberLinkReads.RoleUser
+                    && row.AuthNotBefore == witness.AuthNotBefore)
                 .Set(row => row.IsActive, true).Build(), "tenant_linked_person", "_tenant_linked_person"),
             SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<TenantMemberLink>(linkId)
-                .Where(row => row.RetiredAt == null && row.TenantId == tenantRecord && row.UserId == personRecord && row.ExternalSubject == witness.ExternalUserId)
+                .Where(row => row.RetiredAt == null && row.ConfirmedAt != null && row.TenantId == tenantRecord && row.UserId == personRecord && row.ExternalSubject == witness.ExternalUserId)
                 .Set(row => row.RetireKey, "").Build(), "tenant_linked_row", "_tenant_linked_row"),
             SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<ConsentGrant>(SurrealRecordGuid.BareId(witness.GrantId))
                 .Where(row => row.Version == witness.GrantVersion && row.RevokedAt == null && row.GrantorUserId == person && row.TenantId == tenant

@@ -72,16 +72,19 @@ public sealed class ConsentLifecycleService(SigningAdmissionAuthorityFactory aut
             : AZOAResult<ConsentLifecycleReceipt>.Success(receipt);
     }
 
-    /// <summary>The existing person approves the handoff's terms and the link in one transaction; a stale login is refused.</summary>
-    public async Task<AZOAResult<ConsentLifecycleReceipt>> GrantLinkedHandoffAsync(ClaimsPrincipal principal,
-        ConsentLifecycleCommand command, AZOA.WebAPI.Persistence.SurrealDb.Models.MemberHandoff handoff,
-        Func<SigningCredentialWitness, IReadOnlyList<SurrealQuery>> linkStatements, CancellationToken ct)
+    /// <summary>The person's current owner-login credential for the link approval; a stale or foreign login is refused.</summary>
+    public async Task<SigningCredentialWitness?> CaptureOwnerLoginAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         var credential = await authorities.CaptureCredentialAsync(principal, ct);
-        if (credential.IsError || credential.Result is null || !HasCurrentOwnerLogin(principal, credential.Result))
-            return AZOAResult<ConsentLifecycleReceipt>.Failure("Sign in again with your account before approving.");
-        var receipt = await store.AdmitLinkedHandoffAsync(ConsentLifecycleIdentity.Normalize(command), credential.Result, handoff,
-            linkStatements(credential.Result), ct);
+        return credential.IsError || credential.Result is null || !HasCurrentOwnerLogin(principal, credential.Result) ? null : credential.Result;
+    }
+
+    /// <summary>Confirmation: grants the handoff's terms under the person's stored approval authority, in the transaction that makes the link live.</summary>
+    public async Task<AZOAResult<ConsentLifecycleReceipt>> GrantLinkedHandoffAsync(SigningCredentialWitness approvalAuthority,
+        ConsentLifecycleCommand command, AZOA.WebAPI.Persistence.SurrealDb.Models.MemberHandoff handoff,
+        IReadOnlyList<SurrealQuery> linkStatements, CancellationToken ct)
+    {
+        var receipt = await store.AdmitLinkedHandoffAsync(ConsentLifecycleIdentity.Normalize(command), approvalAuthority, handoff, linkStatements, ct);
         return receipt is null ? AZOAResult<ConsentLifecycleReceipt>.Failure("The handoff or account authority changed; retry the same request.")
             : AZOAResult<ConsentLifecycleReceipt>.Success(receipt);
     }

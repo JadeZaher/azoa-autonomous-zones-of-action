@@ -2,12 +2,12 @@
 -- Table: tenant_member_link_audit
 -- Aggregate: TenantMemberLinkAudit
 -- Guardrail: G6 SCHEMAFULL
--- Note: Append-only record of member link decisions: created, refused (reason code), declined, retired and failed sign-ins (which also feed the per-handoff attempt cap). Holds ids and codes only, never credentials. See Services/Auth/AGENTS.md §member-link.
+-- Note: Append-only record of member link decisions: pending approval, created (confirmed), refused (reason code), declined, retired and failed sign-ins (which also feed the per-handoff attempt cap). Holds ids and codes only, never credentials. See Services/Auth/AGENTS.md §member-link.
 -- ============================================================
 
 -- ── Enums ─────────────────────────────────────────────────
 
-DEFINE PARAM IF NOT EXISTS $tenant_member_link_audit_action VALUE ["created", "refused", "declined", "retired", "sign_in_failed"];
+DEFINE PARAM IF NOT EXISTS $tenant_member_link_audit_action VALUE ["pending", "created", "refused", "declined", "retired", "sign_in_failed"];
 
 DEFINE TABLE IF NOT EXISTS tenant_member_link_audit SCHEMAFULL;
 

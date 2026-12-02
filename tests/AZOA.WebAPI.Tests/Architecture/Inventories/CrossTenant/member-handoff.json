@@ -46,11 +46,6 @@
   },
   {
     "store": "SurrealTenantMemberLinkStore",
-    "method": "IsTenantOwnerAsync",
-    "tenantCheck": "Reads only the candidate person's own keys and children to refuse linking a tenant owner."
-  },
-  {
-    "store": "SurrealTenantMemberLinkStore",
     "method": "AuditAsync",
     "tenantCheck": "Append-only audit row carrying the tenant, subject, actor and reason code."
   },
@@ -66,7 +61,32 @@
   },
   {
     "store": "SurrealTenantMemberLinkStore",
-    "method": "FailedSignInsAsync",
-    "tenantCheck": "Counts audit rows of one handoff id."
+    "method": "IsEligiblePersonAsync",
+    "tenantCheck": "Reads only the candidate person's own row, keys and children."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "TryConsumeAttemptAsync",
+    "tenantCheck": "Counter keyed by handoff id or submitted-identifier digest; no tenant data."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "PendingAsync",
+    "tenantCheck": "Tenant-qualified: tenant id and external subject are both in the predicate; the code digest is checked by the caller."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "RecordWrongCodeAsync",
+    "tenantCheck": "Operates on the pending rows the tenant-qualified read returned, by compare-and-set."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "VoidPendingAsync",
+    "tenantCheck": "Tenant-qualified: tenant id and external subject are both in the predicate."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "ApprovePendingAsync",
+    "tenantCheck": "Under the person's own fresh credential; the handoff row proves tenant and subject (claim-token digest) and is consumed by compare-and-set in the same transaction."
   }
 ]

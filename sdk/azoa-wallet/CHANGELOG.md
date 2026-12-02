@@ -11,6 +11,13 @@
   computed by the node, which ignores an attestation outside a non-real-value posture, so `attestedInTestPosture`
   is the only flag a partner needs to show a "test verification" label.
 
+- Linking an existing node account to a tenant member (two phases): `signInForMemberLink`, `approveMemberLink`
+  (returns `MemberLinkApproved` with a one-time `linkCode`, shown only to the person), `declineMemberLink`, and the
+  tenant-side `confirmMemberLink(externalSubject, code)`. `MemberHandoffRequest.memberLabel` (optional, 80 characters)
+  and `MemberHandoffDescriptor.memberLabel` carry the label the person sees. Refusal codes: `LINK_CODE_INVALID`,
+  `CUSTODIAL_STATE_PRESENT`, `OPERATOR_NOT_LINKABLE`, `SUBJECT_ALREADY_LINKED`, `ACCOUNT_ALREADY_LINKED`,
+  `ACCOUNT_NOT_LINKABLE`, `HANDOFF_TOO_OLD`, `HANDOFF_ATTEMPTS_EXCEEDED`, `REAUTH_REQUIRED`.
+
 - `HoldLiabilityView` gains `version` and `definitionHash`, the two values a release-mandate offer must echo.
   Mandate offer/accept refusals carry a stable `code` (`serverCode` on the `SdkError`): `TERMS_CHANGED`,
   `HOLD_BUSY`, `HOLD_NOT_RELEASABLE`, `QUOTE_UNAVAILABLE`, `QUOTE_EXPIRED`, `AUTHORITY_MISSING`,

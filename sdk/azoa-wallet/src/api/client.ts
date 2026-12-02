@@ -226,14 +226,16 @@ export type TenantKycStatus =
   | "UnderReview";
 
 /** Secret-free tenant account projection returned to platforms such as ArdaNova. */
-export interface MemberHandoffRequest { deliveryEmail: string; returnUrl: string }
+export interface MemberHandoffRequest { deliveryEmail: string; returnUrl: string; /** Optional plain-text label (80 characters at most) shown to the person when they link an existing account. */ memberLabel?: string }
 export interface MemberHandoffReceipt {
   requestId: string; targetUserId: string; ownership: "custodial" | "claimed";
   status: "pending" | "approving" | "approved" | "declined"; expiresAt: string; delivery: "operator_stub";
 }
 export interface MemberHandoffDescriptor extends Omit<MemberHandoffReceipt, "delivery"> {
-  tenantId: string; tenantName: string; scopes: string[]; grantExpiresAt: string; returnUrl: string;
+  tenantId: string; tenantName: string; scopes: string[]; grantExpiresAt: string; returnUrl: string; memberLabel?: string | null;
 }
+/** Phase one of linking an existing account: the one-time code travels only in the person's own browser return (`link_code`). */
+export interface MemberLinkApproved { handoff: MemberHandoffDescriptor; linkCode: string; linkCodeExpiresAt: string }
 
 export interface TenantCustodialAccountStatus {
   ownership?: "custodial" | "claimed";
@@ -2392,11 +2394,18 @@ export class AzoaApiClient {
   async declineMemberHandoff(requestId: string): Promise<Result<MemberHandoffDescriptor, SdkError>> {
     return this.request("POST", `/api/user/handoffs/${encodeURIComponent(requestId)}/decline`, {});
   }
+  /**
+   * Phase two (tenant key). Call only from the signed-in session of the member whose id is `externalSubject`, with the
+   * `link_code` taken from that member's own browser return; the code is single-use and lives ten minutes.
+   */
+  async confirmMemberLink(externalSubject: string, code: string): Promise<Result<boolean, SdkError>> {
+    return this.request("POST", `/api/tenant/custodial-accounts/${encodeURIComponent(externalSubject)}/link/confirm`, { code });
+  }
   /** Link branch: fresh sign-in with an existing account; the claim token proves the handoff. */
   async signInForMemberLink(requestId: string, claimToken: string, email: string, password: string): Promise<Result<{ token: string }, SdkError>> {
     return this.request("POST", "/api/user/handoffs/link/sign-in", { requestId, claimToken, email, password }, false, undefined, true);
   }
-  async approveMemberLink(requestId: string, claimToken: string): Promise<Result<MemberHandoffDescriptor, SdkError>> {
+  async approveMemberLink(requestId: string, claimToken: string): Promise<Result<MemberLinkApproved, SdkError>> {
     return this.request("POST", `/api/user/handoffs/${encodeURIComponent(requestId)}/link/approve`, { claimToken });
   }
   async declineMemberLink(requestId: string, claimToken: string): Promise<Result<MemberHandoffDescriptor, SdkError>> {
