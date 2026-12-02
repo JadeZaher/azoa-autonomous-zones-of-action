@@ -37,10 +37,12 @@ describe('OverviewPage first-mile launchpad', () => {
 
     render(<OverviewPage />)
 
-    const quickstart = screen.getByRole('region', { name: 'First-mile quickstart' })
+    const quickstart = screen.getByRole('region', { name: 'Next steps' })
     expect(quickstart).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Verify identity/ })).toHaveAttribute('href', '/verify-identity')
-    expect(screen.getByRole('link', { name: /Documents & invoices/ })).toHaveAttribute('href', '/documents')
+    expect(screen.getByRole('link', { name: /Add funds/ })).toHaveAttribute('href', '/funds')
+    expect(screen.getByRole('link', { name: /Invoices/ })).toHaveAttribute('href', '/documents')
+    expect(screen.queryByRole('link', { name: /Business verification/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Open workflows/ })).toHaveAttribute('href', '/actions')
 
     expect(screen.getByText('dapp:user')).toBeInTheDocument()

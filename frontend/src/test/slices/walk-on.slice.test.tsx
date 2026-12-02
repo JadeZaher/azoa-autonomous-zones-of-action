@@ -160,7 +160,7 @@ describe('sign-up', () => {
 describe('navigation for a normal member', () => {
   it('lists nothing from the operator console or admin area', async () => {
     navigation.pathname = '/overview'
-    await renderSlice(<Sidebar />, { apis: [] })
+    await renderSlice(<DebugProvider><Sidebar /></DebugProvider>, { apis: [] })
 
     const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href') ?? '')
     expect(hrefs).toContain('/overview')

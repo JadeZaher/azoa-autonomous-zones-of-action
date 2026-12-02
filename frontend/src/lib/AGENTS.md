@@ -23,3 +23,7 @@ The module stays free of React/SDK imports to avoid a cycle when both the root l
 ## Public pages and the API origin
 
 Public HTML omits the API origin (`injectsRuntimeApi`), and the SDK singleton reads its origin once at import. A client-side `Link` from a public page into `/login` or `/register` would therefore keep the production fallback origin for the whole session. Public entry points into the app (`LandingNav`, the landing CTAs, `WorkflowFunnelGate`) use plain `<a>` so the app route loads fresh with the injected origin.
+
+## Canonical origin
+
+The API allows CORS only from `PUBLIC_ORIGIN`, so the app answers nowhere else: `proxy.ts` 308-redirects any request whose host (`x-forwarded-host`, else `host`) differs from `PUBLIC_ORIGIN`'s host to the same path and query there. Unset `PUBLIC_ORIGIN` disables it (local, compose). `/api/health` and `/health` (Railway's probes, `deploy/railway/template.json`) are exempt, and `_next` assets are outside the proxy matcher. Pure decision in `canonical-origin.ts`.

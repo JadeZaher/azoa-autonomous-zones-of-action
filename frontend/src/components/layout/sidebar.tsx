@@ -42,10 +42,12 @@ import {
   ReceiptText,
   ChevronDown,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { AzoaContext } from '@/lib/azoa-context'
+import { DebugSwitcher } from '@/components/debug-switcher'
 
 /** Navigation audience; see AGENTS.md §Audience. */
-type NavAudience = 'all' | 'operator'
+type NavAudience = 'all' | 'operator' | 'tenant-admin'
 
 interface NavItem {
   href: string
@@ -67,8 +69,10 @@ function isOperatorConsole(): boolean {
 }
 
 /** Whether the current console instance may see a nav entry with this resolved audience. */
-function isNavAudienceVisible(audience: NavAudience): boolean {
-  return audience === 'all' || isOperatorConsole()
+function isNavAudienceVisible(audience: NavAudience, isTenantAdministrator: boolean): boolean {
+  if (audience === 'all') return true
+  if (audience === 'tenant-admin') return isTenantAdministrator
+  return isOperatorConsole()
 }
 
 const navGroups: NavGroup[] = [
@@ -87,7 +91,7 @@ const navGroups: NavGroup[] = [
       { href: '/documents', label: 'Documents & invoices', icon: ReceiptText },
       { href: '/funds', label: 'Add funds', icon: PiggyBank },
       { href: '/cash-out', label: 'Cash out', icon: HandCoins },
-      { href: '/business-verification', label: 'Business verification', icon: BadgeCheck },
+      { href: '/business-verification', label: 'Business verification', icon: BadgeCheck, audience: 'tenant-admin' },
     ],
   },
   {
@@ -131,8 +135,8 @@ const advancedNavItems: NavItem[] = [
   { href: '/fungible-mint', label: 'Fungible Mint', icon: Coins },
   { href: '/user-nfts', label: 'User NFTs', icon: UserCircle },
   { href: '/holds', label: 'Hold recovery', icon: Clock },
-  { href: '/payout-balance', label: 'Payout balance', icon: Landmark },
-  { href: '/kyc', label: 'KYC Provider', icon: BadgeCheck },
+  { href: '/payout-balance', label: 'Payout balance', icon: Landmark, audience: 'tenant-admin' },
+  { href: '/kyc', label: 'KYC Provider', icon: BadgeCheck, audience: 'tenant-admin' },
   { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   // OI-84: raw holon queries are an internals surface, not a builder-facing tool.
   { href: '/holon-query', label: 'Holon Query', icon: Database, audience: 'operator' },
@@ -165,17 +169,19 @@ function NavItemLink({ item, pathname, onNavigate }: { item: NavItem; pathname: 
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
+  const member = useContext(AzoaContext)?.member
+  const isTenantAdministrator = member?.status === 'ready' && member.isTenantAdministrator
 
   // Resolve visible items per group first so a group hidden in full (every item's
   // resolved audience denied) renders neither its label nor a trailing separator.
   const visibleGroups = navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => isNavAudienceVisible(item.audience ?? group.audience)),
+      items: group.items.filter((item) => isNavAudienceVisible(item.audience ?? group.audience, isTenantAdministrator)),
     }))
     .filter((group) => group.items.length > 0)
 
-  const visibleAdvanced = advancedNavItems.filter((item) => isNavAudienceVisible(item.audience ?? 'all'))
+  const visibleAdvanced = advancedNavItems.filter((item) => isNavAudienceVisible(item.audience ?? 'all', isTenantAdministrator))
   const advancedOpen = visibleAdvanced.some((item) => item.href === pathname)
 
   return (
@@ -204,6 +210,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
               {visibleAdvanced.map((item) => (
                 <NavItemLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
               ))}
+              <div className="px-2 pt-2"><DebugSwitcher /></div>
             </div>
           </details>
         )}

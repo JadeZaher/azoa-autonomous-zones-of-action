@@ -14,7 +14,6 @@ import {
 import { LogOut, ShieldOff } from 'lucide-react'
 import { MobileSidebar } from './sidebar'
 import { NetworkSwitcher } from '@/components/network-switcher'
-import { DebugSwitcher } from '@/components/debug-switcher'
 
 interface HeaderProps {}
 
@@ -30,8 +29,6 @@ export function Header() {
       <MobileSidebar />
 
       <div className="flex-1" />
-
-      <DebugSwitcher />
 
       <NetworkSwitcher />
 

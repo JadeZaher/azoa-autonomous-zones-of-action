@@ -6,6 +6,8 @@ import { Sidebar } from '@/components/layout/sidebar'
 import { RideAlongView } from '@/components/money/ride-along-view'
 import DocumentsPage from '@/app/(dashboard)/documents/page'
 
+vi.mock('@/components/debug-switcher', () => ({ DebugSwitcher: () => null }))
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/documents',
 }))

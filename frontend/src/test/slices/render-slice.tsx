@@ -4,7 +4,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event'
 import type { HttpHandler } from 'msw'
 import { azoa } from '@/lib/azoa'
 import { AzoaAuthProvider, useAzoaAuth } from '@/lib/azoa-auth'
-import { sessionApi, type SessionApiWallet } from '../msw/handlers/session'
+import { sessionApi, type SessionApiMember, type SessionApiWallet } from '../msw/handlers/session'
 import type { SliceNetwork } from '../msw/network'
 import { currentNetwork } from './lifecycle'
 
@@ -54,6 +54,8 @@ export async function renderSlice(ui: ReactElement, options: SliceOptions): Prom
 export interface AuthSliceOptions extends SliceOptions {
   /** Wallets the provider's mount-time `/api/wallet` read returns for the signed-in owner. */
   wallets?: SessionApiWallet[]
+  /** Role and tenant facts the profile read returns; defaults to an ordinary member. */
+  member?: SessionApiMember
 }
 
 /**
@@ -63,7 +65,7 @@ export interface AuthSliceOptions extends SliceOptions {
  */
 export async function renderSliceWithAuth(ui: ReactElement, options: AuthSliceOptions): Promise<SliceHarness> {
   const userId = options.session === 'anonymous' ? null : (options.session?.userId ?? SLICE_TENANT_ID)
-  const apis = userId ? [...options.apis, sessionApi(userId, options.wallets)] : options.apis
+  const apis = userId ? [...options.apis, sessionApi(userId, options.wallets, options.member)] : options.apis
   let settled = false
   const harness = await renderSlice(
     <AzoaAuthProvider>

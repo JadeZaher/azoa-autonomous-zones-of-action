@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { AzoaContext } from '@/lib/azoa-context'
 import { Check, Copy, ArrowRight, ShieldCheck, ReceiptText, Workflow } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -20,38 +21,52 @@ function readDappRole(user: unknown): string {
   return 'dapp:user'
 }
 
-const QUICKSTART_STEPS = [
+interface NextStep {
+  step: string
+  title: string
+  description: string
+  icon: typeof ShieldCheck
+  primaryHref: string
+  primaryLabel: string
+  secondaryHref?: string
+  secondaryLabel?: string
+  /** Shown only to tenant administrators. */
+  organizationHref?: string
+  organizationLabel?: string
+}
+
+const NEXT_STEPS: readonly NextStep[] = [
   {
     step: '1',
-    title: 'Verify identity & business',
-    description: 'Complete Identomat person or KYB verification to unlock value movement and verified receipts.',
+    title: 'Verify your identity',
+    description: 'Confirm who you are to add money, withdraw and receive payouts.',
     icon: ShieldCheck,
     primaryHref: '/verify-identity',
     primaryLabel: 'Verify identity',
-    secondaryHref: '/business-verification',
-    secondaryLabel: 'Business verification',
+    organizationHref: '/business-verification',
+    organizationLabel: 'Business verification',
   },
   {
     step: '2',
-    title: 'Send invoices & ride-along links',
-    description: 'Issue a signed /ride link, invoice, or payment request that counterparties can verify and settle in one link.',
+    title: 'Add money or send an invoice',
+    description: 'Top up your balance, or create an invoice or payment link that someone else can pay.',
     icon: ReceiptText,
-    primaryHref: '/documents',
-    primaryLabel: 'Documents & invoices',
-    secondaryHref: '/funds',
-    secondaryLabel: 'Add funds',
+    primaryHref: '/funds',
+    primaryLabel: 'Add funds',
+    secondaryHref: '/documents',
+    secondaryLabel: 'Invoices',
   },
   {
     step: '3',
-    title: 'Build & run workflows',
-    description: 'Launch from a 1-click starter blueprint or AI brief with Decision Model plus Critic & Auditor checkpoints.',
+    title: 'Build a workflow',
+    description: 'Start from a ready-made template and run it.',
     icon: Workflow,
     primaryHref: '/actions',
     primaryLabel: 'Open workflows',
     secondaryHref: '/wallets',
     secondaryLabel: 'Wallets',
   },
-] as const
+]
 
 function ChainInfoCard({ chain }: { chain: string }) {
   const { info, loading, error } = useChainInfo(chain)
@@ -92,8 +107,10 @@ function ChainInfoCard({ chain }: { chain: string }) {
 
 export default function OverviewPage() {
   const { userId, isAuthenticated, user } = useAzoaAuth()
+  const member = useContext(AzoaContext)?.member
+  const isTenantAdministrator = member?.status === 'ready' && member.isTenantAdministrator
   const [copiedId, setCopiedId] = useState(false)
-  const dappRole = readDappRole(user)
+  const dappRole = member?.status === 'ready' ? member.dappRole : readDappRole(user)
 
   const copyUserId = async () => {
     if (!userId || typeof navigator === 'undefined' || !navigator.clipboard) return
@@ -106,15 +123,15 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-lg font-semibold tracking-tight">Overview</h1>
-        <p className="text-sm text-muted-foreground">Start a core workflow, inspect account access, and check network health</p>
+        <p className="text-sm text-muted-foreground">Your account is ready. Verify your identity first, then add money or build a workflow.</p>
       </div>
 
-      <section aria-label="First-mile quickstart" className="space-y-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          First-Mile Quickstart
-        </p>
+      <section aria-label="Next steps" className="space-y-3">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Next steps
+        </h2>
         <div className="grid gap-4 md:grid-cols-3">
-          {QUICKSTART_STEPS.map((item) => {
+          {NEXT_STEPS.map((item) => {
             const Icon = item.icon
             return (
               <Card key={item.step} className="flex flex-col justify-between">
@@ -127,13 +144,20 @@ export default function OverviewPage() {
                 <CardContent className="space-y-4 text-sm">
                   <p className="text-xs text-muted-foreground">{item.description}</p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link href={item.primaryHref} className={buttonVariants({ size: 'sm' })}>
+                    <Link href={item.primaryHref} className={buttonVariants({ size: 'sm', variant: item.step === '1' ? 'default' : 'outline' })}>
                       {item.primaryLabel}
                       <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     </Link>
-                    <Link href={item.secondaryHref} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-                      {item.secondaryLabel}
-                    </Link>
+                    {item.secondaryHref && (
+                      <Link href={item.secondaryHref} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                        {item.secondaryLabel}
+                      </Link>
+                    )}
+                    {item.organizationHref && isTenantAdministrator && (
+                      <Link href={item.organizationHref} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                        {item.organizationLabel}
+                      </Link>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -203,7 +227,7 @@ export default function OverviewPage() {
 
       <div>
         <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Chain Status
+          Network status
         </p>
         <div className="grid gap-4 md:grid-cols-2">
           <ChainInfoCard chain="algorand" />

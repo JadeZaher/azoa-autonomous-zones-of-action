@@ -50,9 +50,6 @@
       "chain": 1,
       "mint": 1
     },
-    "src/app/(dashboard)/overview/page.tsx": {
-      "chain": 1
-    },
     "src/app/(dashboard)/search/page.tsx": {
       "blockchain": 2,
       "chain": 1
