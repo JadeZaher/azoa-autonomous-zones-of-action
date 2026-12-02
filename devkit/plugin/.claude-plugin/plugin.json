@@ -1,7 +1,7 @@
 {
   "name": "azoa",
   "version": "0.1.0",
-  "description": "Build, validate, publish and test AZOA financial workflows by prompt, on an AZOA test network. Skills and prompts now; the login and run tools arrive with the AZOA MCP server.",
+  "description": "Build, validate, publish and test AZOA financial workflows by prompt, on an AZOA test network. Includes a local MCP server for sign-in, validate, publish and test runs.",
   "author": {
     "name": "Escherbridge"
   },

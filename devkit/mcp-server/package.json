@@ -1,0 +1,9 @@
+{
+  "name": "azoa-devkit-mcp-tests",
+  "private": true,
+  "type": "module",
+  "description": "Tests for the AZOA DevKit MCP server and CLI, which ship as plain ESM in devkit/plugin/server. See AGENTS.md.",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test \"test/*.test.mjs\"" },
+  "devDependencies": { "@modelcontextprotocol/sdk": "1.32.2" }
+}

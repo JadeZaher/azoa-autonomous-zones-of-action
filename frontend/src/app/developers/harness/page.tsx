@@ -22,12 +22,12 @@ export default function DevelopersHarnessPage() {
 
       <LegalSection kicker="02 — SIGN IN" title="Keys stay in your terminal.">
         <ol>
-          <li>Run <code>/azoa:login</code>. It tells you what to run in your own terminal and shows an 8-character code. Type that code on the <a href="/devkit-pair">Approve a coding tool</a> page, check the request, and approve it only if you just started it. The key lasts 14 days, works on the test network only, and you can revoke it on the <a href="/api-keys">API Keys</a> page.</li>
+          <li>Run <code>/azoa:login</code>. It prints a link and an 8-character code. Type that code on the <a href="/devkit-pair">Approve a coding tool</a> page, check the request, and approve it only if you just started it. The key lasts 14 days, works on the test network only, and you can revoke it on the <a href="/api-keys">API Keys</a> page.</li>
           <li>Run <code>/azoa:whoami</code> to see who is signed in and when the key expires.</li>
           <li>Run <code>/azoa:logout</code> when you are done.</li>
         </ol>
         <p>
-          The sign-in tools arrive with the AZOA MCP server, which is not released yet. Until then, create a key on the <a href="/developer-access">Developer access</a> page, keep it in your own terminal, and use the SDK as in the <a href="/developers">quickstart</a>. Never paste a key into a chat. If one slips out, revoke it on that page.
+          The key stays on your machine: the plugin&apos;s local server reads it itself, so your agent never sees it. If sign-in is unavailable, create a key on the <a href="/developer-access">Developer access</a> page and run <code>login --paste</code> in your own terminal. Never paste a key into a chat. If one slips out, revoke it on the API Keys page.
         </p>
       </LegalSection>
 

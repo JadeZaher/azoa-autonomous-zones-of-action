@@ -441,6 +441,12 @@ jobs:
       - name: Generator tests
         run: node --test scripts/build-devkit/lib.test.mjs
 
+      - name: MCP server tests
+        working-directory: devkit/mcp-server
+        run: |
+          npm ci
+          npm test
+
       # The single-source guarantee (devkit/AGENTS.md): regenerate, then any
       # difference means a source changed without its outputs being committed.
       - name: Regenerate and check for drift

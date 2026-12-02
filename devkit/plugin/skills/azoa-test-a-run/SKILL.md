@@ -35,6 +35,8 @@ await azoa.workflow.startWorkflow(actionId, {
 })
 ```
 
+With the plugin's tools, call `run_workflow` with `actionId`, `previewHash` (the hash from `preview_workflow`) and `agreed: true`, which you set only after the member has seen the preview and said yes. The tool saves the idempotency key itself and reuses it on a retry; pass a new `idempotencyKey` only to start a separate run.
+
 The reply is a durable run identity. It is **not** proof that the steps finished; read the run.
 
 ## 4. Read the run

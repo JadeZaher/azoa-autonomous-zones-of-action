@@ -32,9 +32,9 @@ The member's node is a **test network**: nothing on it has real value and accoun
 
 ## Logging in from a harness
 
-1. The member runs `/azoa:login` (plugin) in their own terminal session. The key is created and stored on their machine and is never shown to you.
+1. The member runs `/azoa:login`. It prints a link and an 8-character code; the member types the code on that page and approves. The key is created and stored on their machine and is never shown to you.
 2. `whoami` confirms who is signed in, what the key may do and when it expires.
-3. Until the AZOA MCP server ships with the plugin, the member creates an API key on the **Developer access** page and uses the SDK (`azoa-sdk`, `new AzoaClient({ apiUrl, apiKey })`).
+3. If the tools say "Not signed in", send the member to `/azoa:login`. If sign-in is unavailable, the member can create a key on the **Developer access** page and use the SDK (`azoa-sdk`, `new AzoaClient({ apiUrl, apiKey })`) in their own terminal.
 
 Never ask for a key, and never accept one pasted into chat. If a member pastes one, tell them to revoke it on the api-keys page.
 
