@@ -44,21 +44,27 @@ public sealed class MemberAuthoringRulesTests
     [Theory]
     [InlineData(ActionNodeType.HolonUpdate)]
     [InlineData(ActionNodeType.HolonInteract)]
+    [InlineData(ActionNodeType.HolonDelete)]
     [InlineData(ActionNodeType.WalletUpdate)]
     [InlineData(ActionNodeType.HolonPropagate)]
     [InlineData(ActionNodeType.LoanRepaymentRecord)]
-    public void A_shared_workflow_may_change_an_existing_object_only_when_an_earlier_step_created_it(ActionNodeType changing)
+    public void A_shared_workflow_cannot_contain_a_step_that_changes_an_existing_object_whatever_its_config_or_names(ActionNodeType changing)
     {
         var literal = Workflow(Node("Change", changing, $"{{\"id\":\"{Guid.NewGuid()}\"}}"));
-        var fromInput = Workflow(Node("Change", changing, "{\"id\":{\"$from\":\"input.target\"}}"));
-        var fromRead = Workflow(Node("Look", ActionNodeType.HolonGet, "{}"), Node("Change", changing, "{\"id\":{\"$from\":\"upstream.Look.id\"}}"));
-        var fromCreate = Workflow(Node("Make", ActionNodeType.HolonCreate, "{}"), Node("Change", changing, "{\"id\":{\"$from\":\"upstream.Make.id\"}}"));
+        var duplicateNames = Workflow(Node("Make", ActionNodeType.HolonCreate, "{}"), Node("make", ActionNodeType.HolonGet, "{}"),
+            Node("Change", changing, "{\"id\":{\"$from\":\"upstream.Make.id\"}}"));
+        var nonIdField = Workflow(Node("Make", ActionNodeType.HolonCreate, "{}"), Node("Change", changing, "{\"id\":{\"$from\":\"upstream.Make.owner\"}}"));
+        var runScope = Workflow(Node("Make", ActionNodeType.HolonCreate, "{}"), Node("Change", changing, "{\"id\":{\"$from\":\"run.Make.id\"}}"));
 
-        ActionNodeClassifications.FindUnboundTarget(literal)!.Value.Reason.Should().Contain("existing id");
-        ActionNodeClassifications.FindUnboundTarget(fromInput)!.Value.Reason.Should().Contain("outside this run");
-        ActionNodeClassifications.FindUnboundTarget(fromRead)!.Value.Reason.Should().Contain("does not create");
-        ActionNodeClassifications.FindUnboundTarget(fromCreate).Should().BeNull();
+        foreach (var graph in new[] { literal, duplicateNames, nonIdField, runScope })
+            ActionNodeClassifications.FindStepChangingExistingObject(graph)!.NodeType.Should().Be(changing);
     }
+
+    [Fact]
+    public void A_shared_workflow_of_creates_and_reads_is_allowed()
+        => ActionNodeClassifications.FindStepChangingExistingObject(Workflow(
+            Node("Make", ActionNodeType.HolonCreate, "{}"), Node("Look", ActionNodeType.HolonGet, "{}"), Node("Open", ActionNodeType.LoanOpen, "{}")))
+            .Should().BeNull();
 
     [Fact]
     public void The_runner_account_disclosure_lists_every_step_that_acts_on_the_runner_in_run_order()

@@ -22,6 +22,9 @@ public static class ActionRunCodes
     /// <summary>A non-owner start carried no reviewed hash.</summary>
     public const string ReviewRequired = "WORKFLOW_REVIEW_REQUIRED";
 
+    /// <summary>A non-developer's shared workflow contains a step that changes or deletes an existing object.</summary>
+    public const string SharedChangesExisting = "SHARED_WORKFLOW_CHANGES_EXISTING";
+
     /// <summary>A member (non-developer) asked for a public blueprint or step preset.</summary>
     public const string TemplatePublicNeedsDeveloper = "TEMPLATE_PUBLIC_REQUIRES_DEVELOPER";
 }

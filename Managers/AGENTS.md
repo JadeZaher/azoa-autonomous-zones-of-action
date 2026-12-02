@@ -1008,13 +1008,13 @@ resource requirements are unchanged.
   account-affecting step ("will create 2 records, delete 1 wallet entry") and a non-owner start needs the acknowledgement for them as
   for value moves, bound to the same hash. Hold-family steps are economic (disclosed as value-moving entries); loan steps are
   account-affecting.
-- **Shared workflows change only what the run created.** Publishing a PUBLIC workflow as a non-developer is refused when a step
-  that acts on an existing object by id (`HolonUpdate/Interact/Delete/MoveSubtree/Propagate/Compose`, `WalletUpdate/Delete/SetDefault`,
-  `ActionGraphBundleDeploy`, `GovernanceTally`, `LoanRepaymentRecord`, and any unclassified type) has a literal id in its config or a
-  `$from` that is not `upstream.X` / `run.X` of a step whose effect is "create". This binding check was cheap, so those steps stay
-  usable when bound to a run-created object (a loan repayment on the ledger an earlier `LoanOpen` made). A step bound to a read of an
-  existing object is refused, because the read could return the runner's own pre-existing id. Developers and system templates are
-  unchanged.
+- **Shared workflows change nothing that already exists.** Publishing a PUBLIC workflow as a non-developer is refused when it contains a
+  step that acts on an existing object by id (`HolonUpdate/Interact/Delete/MoveSubtree/Propagate/Compose`,
+  `WalletUpdate/Delete/SetDefault`, `ActionGraphBundleDeploy`, `GovernanceTally`, `LoanRepaymentRecord`, and any unclassified type).
+  Chosen over "allow it when the id is bound to a step that created it": a binding is matched by step NAME and path, and names can
+  repeat or collide with reserved scopes while an output field can carry a pre-existing id, so no check short of a new resolver
+  contract proves the target is run-created. Cost: a member cannot share a loan-repayment workflow; the eight system templates are
+  seeded, not published through the manager, so they are unaffected. Developers keep the power; a private workflow is unaffected.
 - **Edits after approval.** While a workflow is Active or awaiting approval, `UpdateAsync` refuses changes to name,
   description and visibility and the graph routes refuse edits; `unpublish` withdraws a pending request. Edit, then publish
   again (approval applies again where it applies).

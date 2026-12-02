@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AZOA.WebAPI.Models.Actions;
 using ActionDef = AZOA.WebAPI.Models.Actions.ActionDefinition;
 
@@ -113,65 +112,11 @@ public static class ActionNodeClassifications
     public static ActionNodeClassification For(ActionNodeType type) => Table.TryGetValue(type, out var found) ? found : Unclassified;
 
     /// <summary>
-    /// The first step that changes an existing object by id where the target is not provably an object an earlier step of the same
-    /// run created: a literal GUID anywhere in its config, or a <c>$from</c> that is not <c>upstream.X</c>/<c>run.X</c> of a step
-    /// whose effect is "create" (so never a literal id, a runner input, or a read of something that already exists).
-    /// Null when every such step is bound to run-created objects.
+    /// The first step that changes an existing object by id (see <see cref="ActionNodeClassification.ChangesExistingById"/>), or null.
+    /// A shared workflow by a non-developer may not contain one: a step name or a path into another step's output cannot prove the id
+    /// was created by this run (names can repeat or collide, outputs can carry pre-existing ids), so there is no binding exception.
     /// </summary>
-    public static (ActionNode Node, string Reason)? FindUnboundTarget(ActionDef action)
-    {
-        var creators = action.Nodes.Where(node => For(node.NodeType) is { Kind: ActionNodeEffectKind.AccountAffecting, Effect: "create" })
-            .Select(node => node.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var node in action.Nodes.OrderBy(item => item.ExecutionOrder))
-        {
-            if (!For(node.NodeType).ChangesExistingById) continue;
-            var reason = UnboundReason(node.Config, creators);
-            if (reason is not null) return (node, reason);
-        }
-        return null;
-    }
-
-    private static string? UnboundReason(string? config, HashSet<string> creators)
-    {
-        if (string.IsNullOrWhiteSpace(config)) return null;
-        try
-        {
-            using var document = JsonDocument.Parse(config);
-            return Walk(document.RootElement, creators);
-        }
-        catch (JsonException)
-        {
-            return "its settings could not be read";
-        }
-    }
-
-    private static string? Walk(JsonElement element, HashSet<string> creators)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.String when Guid.TryParse(element.GetString(), out _):
-                return "it names a specific existing id";
-            case JsonValueKind.Object:
-                foreach (var property in element.EnumerateObject())
-                {
-                    if (property.NameEquals("$from"))
-                    {
-                        var path = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() ?? "" : "";
-                        var parts = path.Split('.');
-                        var scoped = parts.Length >= 2 && parts[0] is "upstream" or "run";
-                        if (!(parts.Length >= 2 && (parts[0] is "upstream" or "run") && creators.Contains(parts[1])))
-                            return scoped ? "its target comes from a step that does not create it" : "its target comes from outside this run";
-                        continue;
-                    }
-                    if (Walk(property.Value, creators) is { } nested) return nested;
-                }
-                return null;
-            case JsonValueKind.Array:
-                foreach (var item in element.EnumerateArray())
-                    if (Walk(item, creators) is { } nested) return nested;
-                return null;
-            default:
-                return null;
-        }
-    }
+    public static ActionNode? FindStepChangingExistingObject(ActionDef action)
+        => action.Nodes.OrderBy(node => node.ExecutionOrder)
+            .FirstOrDefault(node => For(node.NodeType) is { Kind: ActionNodeEffectKind.AccountAffecting, Effect: not "create" });
 }

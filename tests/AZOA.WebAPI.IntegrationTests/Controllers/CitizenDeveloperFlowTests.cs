@@ -385,7 +385,50 @@ public class CitizenDeveloperFlowTests : IntegrationTestBase
         var publish = await client.PostAsync($"api/action/{created.Id}/publish", null);
 
         publish.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await publish.Content.ReadAsStringAsync()).Should().Contain("shared workflow cannot use 'WalletDelete'");
+        (await ErrorCodeAsync(publish)).Should().Be(ActionRunCodes.SharedChangesExisting);
+        (await publish.Content.ReadAsStringAsync()).Should().Contain("Shared workflows can create records but cannot change or delete existing ones yet.");
+    }
+
+    [Fact]
+    public async Task A_shared_update_bound_to_an_earlier_creator_is_refused_but_the_same_workflow_kept_private_publishes()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var member = await SeedUserAsync();
+        using var client = MemberOn(_factory, member.Id);
+        ActionCreateModel Bound(bool isPublic) => new()
+        {
+            Name = "Make then update", IsPublic = isPublic,
+            Nodes =
+            [
+                new ActionNodeCreateModel { Name = "Make", NodeType = ActionNodeType.HolonCreate, Config = JsonSerializer.Serialize(new { Name = "r", Description = "d", ProviderName = "SurrealDb" }), IsEntry = true },
+                new ActionNodeCreateModel { Name = "Change", NodeType = ActionNodeType.HolonUpdate, Config = "{\"HolonId\":{\"$from\":\"upstream.Make.result.id\"},\"Model\":{}}", IsTerminal = true },
+            ],
+            Edges = [new ActionEdgeCreateModel { SourceNodeId = 0, TargetNodeId = 1, EdgeType = ActionEdgeType.Control }],
+        };
+        var shared = (await ReadResultAsync<ActionDefinition>(await client.PostAsJsonAsync("api/action", Bound(true), JsonOptions)))!.Result!;
+        var priv = (await ReadResultAsync<ActionDefinition>(await client.PostAsJsonAsync("api/action", Bound(false), JsonOptions)))!.Result!;
+
+        var refused = await client.PostAsync($"api/action/{shared.Id}/publish", null);
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync());
+        (await ErrorCodeAsync(refused)).Should().Be(ActionRunCodes.SharedChangesExisting, await refused.Content.ReadAsStringAsync());
+
+        (await PublishAsync(client, priv.Id)).Status.Should().Be(ActionStatus.Active, "a private workflow is run only by its author");
+    }
+
+    [Fact]
+    public async Task Two_step_names_that_differ_only_by_case_are_refused_at_publish()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var member = await SeedUserAsync();
+        using var client = MemberOn(_factory, member.Id);
+        var model = Workflow("Case twins");
+        model.Nodes[1].Name = "gate";
+        var created = (await ReadResultAsync<ActionDefinition>(await client.PostAsJsonAsync("api/action", model, JsonOptions)))!.Result!;
+
+        var publish = await client.PostAsync($"api/action/{created.Id}/publish", null);
+
+        publish.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await publish.Content.ReadAsStringAsync()).Should().Contain("Duplicate node name");
     }
 
     [Fact]

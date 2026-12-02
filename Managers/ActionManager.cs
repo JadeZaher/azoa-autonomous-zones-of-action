@@ -487,15 +487,12 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (validationFailure is not null)
             return validationFailure;
 
-        // A public workflow run by others may change an existing object by id only when that id comes from a step of the same run that
-        // created it (never a literal id or a runner input); developers keep that power. Derived from ActionNodeClassifications.
-        if (action.IsPublic && ActionNodeClassifications.FindUnboundTarget(action) is { } unbound && !await IsDeveloperAsync(userId))
-            return new AZOAResult<ActionDefinition>
-            {
-                IsError = true,
-                Message = $"Publish failed - a shared workflow cannot use '{unbound.Node.NodeType}' ('{unbound.Node.Name}'): {unbound.Reason}. " +
-                          "It may only change things an earlier step of the same run created. Keep the workflow private or change that step."
-            };
+        // A public workflow run by others may not change an existing object by id (nothing proves the id was created by the run);
+        // developers keep that power. Derived from ActionNodeClassifications.
+        if (action.IsPublic && ActionNodeClassifications.FindStepChangingExistingObject(action) is { } changing && !await IsDeveloperAsync(userId))
+            return AZOAResult<ActionDefinition>.FailureWithCode(
+                $"Shared workflows can create records but cannot change or delete existing ones yet. Step '{changing.Name}' ({changing.NodeType}) does; " +
+                "remove it or keep the workflow private.", ActionRunCodes.SharedChangesExisting);
 
         if (await AdmitAsync<ActionDefinition>(userId, MemberCounterKinds.Publish, _runQuota.MaxPublishesPerMemberPerDay, PublishWindow,
                 $"You can publish up to {_runQuota.MaxPublishesPerMemberPerDay} workflows a day. Try again later.") is { } overAllowance)

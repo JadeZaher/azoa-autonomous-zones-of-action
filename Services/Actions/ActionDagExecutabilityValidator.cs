@@ -53,14 +53,14 @@ public sealed class ActionDagExecutabilityValidator : IActionDagExecutabilityVal
         // makes the validator (first-match) and the runtime resolver (last-writer-wins)
         // disagree on which node's output a binding resolves to. Reject up-front.
         var dupeNames = action.Nodes
-            .GroupBy(n => n.Name, StringComparer.Ordinal)
+            .GroupBy(n => n.Name, StringComparer.OrdinalIgnoreCase) // same casing rule as the $from resolver's scopes
             .Where(g => g.Count() > 1)
             .Select(g => g.Key)
             .ToList();
         if (dupeNames.Count > 0)
         {
             foreach (var name in dupeNames)
-                result.Errors.Add($"Duplicate node name '{name}': node names must be unique because " +
+                result.Errors.Add($"Duplicate node name '{name}': node names must be unique (ignoring capital letters) because " +
                                 "'$from' bindings address nodes by name.");
             result.IsValid = false;
             return result;
