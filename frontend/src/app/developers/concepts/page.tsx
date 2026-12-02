@@ -36,7 +36,7 @@ export default function DevelopersConceptsPage() {
 
       <LegalSection kicker="04 — SAFETY" title="Test network, preview, consent, retry.">
         <ul>
-          <li>The hosted node is a test network. Nothing on it has real value and accounts may be reset.</li>
+          <li>The hosted AZOA site is a test network. Nothing on it has real value and accounts may be reset.</li>
           <li>Before a start, read the preview of what the workflow will do and acknowledge it. Consent is tied to that exact published version.</li>
           <li>Send an idempotency key with every start and save it first. Retrying with the same key cannot start a second run.</li>
         </ul>

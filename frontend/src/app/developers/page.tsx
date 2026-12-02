@@ -37,7 +37,7 @@ export default function DevelopersQuickstartPage() {
     >
       <LegalSection kicker="01 — IN THE BUILDER" title="Start from a template.">
         <ol>
-          <li>Sign in to your node and open <strong>Actions</strong>.</li>
+          <li>Sign in to your AZOA site and open <strong>Actions</strong>.</li>
           <li>Pick <strong>Invoice and part payment</strong>. It opens an invoice, records a payment and reads what is still owed.</li>
           <li>Press <strong>Preview</strong>, read what it will do, then <strong>Start</strong>.</li>
           <li>Open the run and read each step&apos;s result.</li>

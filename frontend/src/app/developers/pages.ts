@@ -54,7 +54,7 @@ export const DEVELOPER_PAGES: readonly DeveloperPage[] = [
     label: 'API reference',
     title: 'API reference — AZOA',
     description:
-      'The routes for authoring, validating, publishing and running workflows, and where to find the full interactive reference on your own node.',
+      'The routes for authoring, validating, publishing and running workflows, and where to find the full interactive reference on your own server.',
     next: {
       label: 'Read the dApp developer guide',
       href: 'https://github.com/JadeZaher/azoa-autonomous-zones-of-action/blob/main/docs/DAPP-DEVELOPER-GUIDE.md',

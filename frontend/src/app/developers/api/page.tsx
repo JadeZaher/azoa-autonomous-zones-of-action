@@ -22,11 +22,11 @@ export default function DevelopersApiPage() {
       path="/developers/api"
       eyebrow="API"
       title="The routes behind it all."
-      lede="Every node serves its own interactive reference. These are the routes you will use most."
+      lede="Every AZOA server serves its own interactive reference. These are the routes you will use most."
     >
-      <LegalSection kicker="01 — FULL REFERENCE" title="Ask your node.">
+      <LegalSection kicker="01 — FULL REFERENCE" title="Ask your server.">
         <p>
-          Open <code>/swagger</code> on your node&apos;s API address for every route with its exact request and response. It always matches the version your node runs.
+          Open <code>/swagger</code> on your AZOA server&apos;s API address for every route with its exact request and response. It always matches the version that server runs.
         </p>
         <p>
           Send your API key in the <code>X-Api-Key</code> header. Authoring and publishing need the <code>dapp:develop</code> scope; starting a run needs <code>action:execute</code>.
