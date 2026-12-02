@@ -625,6 +625,9 @@ builder.Services.AddAuthorization(o =>
     // DappDevelop gates authoring writes; DappManage gates lifecycle writes. Both require the
     // caller's live dApp role; a scope alone never admits (child tokens: store-loaded role stamped by
     // DelegatedChildCredentialGate). See Helpers/AGENTS.md §Role-bound dApp policies.
+    // MemberAuthoring gates workflow/blueprint/step-preset authoring: any first-party signed-in member (ownership is enforced per
+    // row in ActionManager); a scoped API key or delegated token still needs the live developer role and scope, as DappDevelop does.
+    o.AddPolicy("MemberAuthoring", p => p.RequireAssertion(ctx => ctx.User.IsFirstPartyLogin() || ctx.User.HasDappDevelopAccess()));
     o.AddPolicy("DappDevelop", p => p.RequireAssertion(ctx => ctx.User.HasDappDevelopAccess()));
     o.AddPolicy("DappManage", p => p.RequireAssertion(ctx => ctx.User.HasDappManageAccess()));
     o.AddPolicy("DappRoleAssignment", p =>
@@ -786,6 +789,17 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromHours(1),
             QueueLimit = 0
         }));
+
+    // One developer-access request or status poll budget per member; the open-request and cooldown rules are in DeveloperAccessService.
+    options.AddPolicy("developer-access", httpContext =>
+        rlEnabled
+            ? RateLimitPartition.GetFixedWindowLimiter($"dev-access:{RateLimitPartitionKey.Resolve(httpContext)}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Clamp(builder.Configuration.GetValue("DeveloperAccess:RequestsPerHour", 10), 1, 100),
+                Window = TimeSpan.FromHours(1),
+                QueueLimit = 0
+            })
+            : RateLimitPartition.GetNoLimiter("disabled"));
 
     // Strict named policy for irreversible / value-moving endpoints.
     options.AddPolicy("financial", httpContext =>
@@ -1280,6 +1294,9 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKybService, AZOA.Web
 builder.Services.AddScoped<AZOA.WebAPI.Services.Kyb.IKybGate, AZOA.WebAPI.Services.Kyb.KybGate>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IOperatorVerificationAttestationStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealOperatorVerificationAttestationStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IDeveloperAccessStore,
+    AZOA.WebAPI.Providers.Stores.Surreal.SurrealDeveloperAccessStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.DeveloperAccess.DeveloperAccessService>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationService>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationReader>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());

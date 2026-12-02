@@ -5,9 +5,9 @@
     "action": "AddDependency",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; target owner-or-public; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; target owner-or-public; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -17,9 +17,9 @@
     "action": "AddEdge",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; Draft only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; Draft only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -29,9 +29,9 @@
     "action": "AddNode",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; Draft only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; Draft only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -52,9 +52,9 @@
     "action": "Create",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -64,9 +64,9 @@
     "action": "CreateNodeTemplate",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -76,9 +76,9 @@
     "action": "CreateTemplate",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -88,9 +88,9 @@
     "action": "DecideAccessRequest",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -100,9 +100,9 @@
     "action": "Delete",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -112,9 +112,9 @@
     "action": "DeleteNode",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; Draft only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; Draft only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -157,9 +157,9 @@
     "action": "InstantiateTemplate",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; template owner-or-public; node templates as author; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); template owner-or-public; node templates as author; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -169,9 +169,9 @@
     "action": "Invite",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -203,9 +203,9 @@
     "action": "Publish",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only, version CAS; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only, version CAS; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -238,9 +238,9 @@
     "action": "RemoveDependency",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -250,9 +250,9 @@
     "action": "RemoveEdge",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; Draft only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; Draft only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -273,9 +273,9 @@
     "action": "RevokeInvite",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -285,9 +285,9 @@
     "action": "SetRunAccess",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -319,9 +319,9 @@
     "action": "Unpublish",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -331,9 +331,9 @@
     "action": "Update",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy (dapp:develop scope or developer role); ownership in the manager; actor from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member) (dapp:develop scope or developer role); ownership in the manager; actor from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -343,9 +343,9 @@
     "action": "UpdateNode",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; Draft only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; Draft only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },
@@ -355,9 +355,9 @@
     "action": "Validate",
     "class": "non-value",
     "scope": null,
-    "enforcement": "DappDevelop policy; owner-only; actor/acting tenant from claims",
+    "enforcement": "MemberAuthoring policy (any signed-in member); owner-only; actor/acting tenant from claims",
     "policies": [
-      "DappDevelop",
+      "MemberAuthoring",
       "authenticated"
     ]
   },

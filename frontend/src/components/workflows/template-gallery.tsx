@@ -9,13 +9,15 @@ interface TemplateGalleryProps {
   templates: WorkflowTemplate[]
   facts: MemberFacts
   onUse: (template: WorkflowTemplate) => void
-  onStartFromScratch: () => void
+  /** Omit to hide the "Start from scratch" button (the community list sits under the system templates). */
+  onStartFromScratch?: () => void
+  label?: string
 }
 
 /** What a new member sees first: ready-made workflows to run, and a way to build one from nothing. */
-export function TemplateGallery({ templates, facts, onUse, onStartFromScratch }: TemplateGalleryProps) {
+export function TemplateGallery({ templates, facts, onUse, onStartFromScratch, label = 'Workflow templates' }: TemplateGalleryProps) {
   return (
-    <section aria-label="Workflow templates" className="flex flex-col gap-3">
+    <section aria-label={label} className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {templates.map((template) => {
           const unmet = unmetNeeds(template, facts)
@@ -24,9 +26,10 @@ export function TemplateGallery({ templates, facts, onUse, onStartFromScratch }:
             <article key={template.templateId} aria-label={template.name} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold">{template.name}</h3>
-                <Badge variant="outline">{template.complexity}</Badge>
+                <Badge variant="outline">{template.community ? 'Community' : template.complexity}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">{template.outcome}</p>
+              {template.community && <p className="text-xs text-muted-foreground">By {template.community.author}</p>}
               <p className="text-xs text-muted-foreground">
                 {template.nodes.length} steps
                 {template.needs.length > 0 ? ` · Needs: ${template.needs.map(needLabel).join(', ')}` : ' · Needs nothing else'}
@@ -42,18 +45,20 @@ export function TemplateGallery({ templates, facts, onUse, onStartFromScratch }:
                 size="sm"
                 className="mt-auto"
                 disabled={blocked}
-                aria-label={`Use template ${template.name}`}
+                aria-label={`${template.community ? 'Use workflow' : 'Use template'} ${template.name}`}
                 onClick={() => onUse(template)}
               >
-                Use template
+                {template.community ? 'Use workflow' : 'Use template'}
               </Button>
             </article>
           )
         })}
       </div>
-      <div>
-        <Button variant="outline" onClick={onStartFromScratch}>Start from scratch</Button>
-      </div>
+      {onStartFromScratch && (
+        <div>
+          <Button variant="outline" onClick={onStartFromScratch}>Start from scratch</Button>
+        </div>
+      )}
     </section>
   )
 }

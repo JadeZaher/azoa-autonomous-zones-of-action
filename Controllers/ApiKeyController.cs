@@ -95,6 +95,27 @@ public class ApiKeyController : ControllerBase
     }
 
     /// <summary>
+    /// Minting needs the developer role: the member's LIVE stored role, or the role claim on the login token.
+    /// The store is consulted because a role granted by developer-access approval is not on a token signed earlier.
+    /// </summary>
+    private async Task<DeveloperKeyAccess> ResolveDeveloperAccessAsync(Guid userId)
+    {
+        var stored = userId == Guid.Empty ? null : await _users.GetByIdAsync(userId, HttpContext.RequestAborted);
+        var storedRole = stored is { IsError: false, Result: { } member } ? member.DappRole : null;
+        var storedCanDevelop = AzoaDappRoles.CanDevelop(storedRole);
+        if (!storedCanDevelop && !User.HasDappDeveloperRole())
+            return new DeveloperKeyAccess(
+                StatusCode(StatusCodes.Status403Forbidden, AZOAResult<object>.FailureWithCode(
+                    "Creating API keys needs developer access. Request it from the Developer access page.",
+                    AZOA.WebAPI.Models.DeveloperAccess.DeveloperAccessCodes.Required)),
+                _ => false);
+        return new DeveloperKeyAccess(null, scope => User.CanSelfIssueApiKeyScope(scope)
+            || storedCanDevelop && AzoaScopes.IsIssuableByUser(scope) && AzoaDappRoles.GrantsScope(storedRole, scope));
+    }
+
+    private sealed record DeveloperKeyAccess(IActionResult? Denial, Func<string, bool> CanSelfIssue);
+
+    /// <summary>
     /// Create a new API key. The raw key is returned ONCE — store it securely.
     /// </summary>
     [HttpPost]
@@ -122,8 +143,12 @@ public class ApiKeyController : ControllerBase
             return BadRequest(AZOAResult<object>.Failure(
                 "Select at least one explicit API-key scope."));
 
+        var access = await ResolveDeveloperAccessAsync(userId);
+        if (access.Denial is { } denial)
+            return denial;
+
         var rejected = requestedScopes
-            .Where(s => !User.CanSelfIssueApiKeyScope(s))
+            .Where(s => !access.CanSelfIssue(s))
             .ToList();
         if (rejected.Count > 0)
         {
@@ -176,10 +201,11 @@ public class ApiKeyController : ControllerBase
     /// user may read this — it exposes only the public scope vocabulary.
     /// </summary>
     [HttpGet("scopes")]
-    public IActionResult IssuableScopes()
+    public async Task<IActionResult> IssuableScopes()
     {
+        var access = await ResolveDeveloperAccessAsync(GetUserId());
         var scopes = AzoaScopes.IssuableScopeCatalog()
-            .Where(s => User.CanSelfIssueApiKeyScope(s.Scope))
+            .Where(s => access.CanSelfIssue(s.Scope) || User.CanSelfIssueApiKeyScope(s.Scope))
             .Select(s => new ApiKeyScopeInfo
             {
                 Scope = s.Scope,
@@ -248,6 +274,10 @@ public class ApiKeyController : ControllerBase
         if (userId == Guid.Empty)
             return Unauthorized(new AZOAResult<object> { IsError = true, Message = "User not authenticated." });
 
+        var access = await ResolveDeveloperAccessAsync(userId);
+        if (access.Denial is { } denial)
+            return denial;
+
         var existing = await _store.GetByIdForUserAsync(id, userId, HttpContext.RequestAborted);
         if (existing is null || !existing.IsActive || existing.RevokedAt is not null
             || existing.ExpiresAt is { } expiry && expiry <= DateTime.UtcNow)
@@ -256,7 +286,7 @@ public class ApiKeyController : ControllerBase
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
         if (inherited.Count == 0)
             return BadRequest(AZOAResult<object>.Failure("A legacy full-access key cannot be rotated; create a key with explicit scopes."));
-        var notIssuable = inherited.Where(scope => !User.CanSelfIssueApiKeyScope(scope)).ToList();
+        var notIssuable = inherited.Where(scope => !access.CanSelfIssue(scope)).ToList();
         if (notIssuable.Count > 0)
             return BadRequest(AZOAResult<object>.Failure(
                 $"The key carries scope(s) you may not issue on your own key: {string.Join(", ", notIssuable)}."));

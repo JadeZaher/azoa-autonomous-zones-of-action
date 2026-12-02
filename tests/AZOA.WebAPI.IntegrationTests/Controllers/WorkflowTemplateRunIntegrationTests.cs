@@ -52,7 +52,7 @@ public class WorkflowTemplateRunIntegrationTests : IntegrationTestBase
     public static IEnumerable<object[]> TemplateIds() => WorkflowTemplateCatalog.All.Select(t => new object[] { t.Id });
 
     [Fact]
-    public async Task Members_SeeSeededTemplatesAsPublicActive_ButCannotAuthor()
+    public async Task Members_SeeSeededTemplatesAsPublicActive_AndAuthorTheirOwn()
     {
         Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
         await SeedTemplatesAsync();
@@ -66,7 +66,7 @@ public class WorkflowTemplateRunIntegrationTests : IntegrationTestBase
         seeded.Should().OnlyContain(a => a.Status == ActionStatus.Active && a.IsPublic);
 
         var create = await member.PostAsJsonAsync("api/action", new ActionCreateModel { Name = "mine" }, JsonOptions);
-        create.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        create.StatusCode.Should().Be(HttpStatusCode.OK, "every signed-in member may author; ownership, not role, gates writes");
     }
 
     [Fact]

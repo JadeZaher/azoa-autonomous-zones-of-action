@@ -22,7 +22,7 @@ import { ShieldCheck, UserCog, Info, CheckCircle2 } from 'lucide-react'
 // Human-facing labels for the three assignable DApp roles (mirrors Core/AzoaDappRoles.cs).
 const ROLE_LABELS: Record<DappRole, string> = {
   'dapp:user': 'User — baseline access, no authoring',
-  'dapp:developer': 'Developer — may author dapps/actions',
+  'dapp:developer': 'Developer — may create and manage API keys, holons and dApp series',
   'dapp:manager': 'Manager — may author + assign developer/user roles',
 }
 

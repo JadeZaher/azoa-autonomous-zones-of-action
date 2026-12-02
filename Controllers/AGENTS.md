@@ -431,3 +431,16 @@ The payout request void route uses the same subject/tenant/consent check as cash
 returns no-store data, and never cancels an admitted payout. The default-off
 `Fiat:OffRamp:RequestVoidEnabled` proof switch must remain off through mixed-version
 rollout; normal payment enablement does not imply absence-proof readiness.
+
+## §citizen-developer
+
+Authoring is open to every signed-in member; API keys are not. Two separate gates:
+
+- `ActionController` authoring routes (create, edit, validate, publish, unpublish, delete, nodes, edges, dependencies,
+  run access, invites, blueprints, step presets) carry `MemberAuthoring` (first-party login, or a key / delegated token
+  that still passes `DappDevelop`). Ownership is per row in `ActionManager`; see `Managers/AGENTS.md` §member-authoring.
+  `DappDevelop` still gates holons, dApp series, graph bundles, fungible creation and the AI designer.
+- `POST /api/apikey` and `POST /api/apikey/{id}/rotate` need the developer role (live stored role, or the token's role
+  claim) and answer 403 `DEVELOPER_ACCESS_REQUIRED` without it; the scope check then uses the same effective role. The
+  request, review and approval flow is `api/developer-access` and `api/operator/developer-access`
+  (`Services/DeveloperAccess/AGENTS.md`). List, revoke and delete of one's own keys stay open.

@@ -134,7 +134,7 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Create_AsPlainDappUser_WithDappDevelopScope_ShouldReturnBadRequest()
+    public async Task Create_AsPlainDappUser_IsRefusedUntilDeveloperAccessIsGranted()
     {
         using var plainUser = Factory.CreateAuthenticatedClient(AzoaDappRoles.User);
 
@@ -144,9 +144,9 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
             Scopes = AzoaScopes.DappDevelop,
         }, JsonOptions);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain(AzoaScopes.DappDevelop);
+        body.Should().Contain("DEVELOPER_ACCESS_REQUIRED");
     }
 
     [Fact]

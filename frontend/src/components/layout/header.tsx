@@ -11,7 +11,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { LogOut, ShieldOff } from 'lucide-react'
+import Link from 'next/link'
+import { KeyRound, LogOut, ShieldOff } from 'lucide-react'
 import { MobileSidebar } from './sidebar'
 import { NetworkSwitcher } from '@/components/network-switcher'
 
@@ -60,6 +61,10 @@ export function Header() {
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link href="/developer-access" />}>
+            <KeyRound className="mr-2 h-4 w-4" />
+            Developer access
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => logout()}>
             <LogOut className="mr-2 h-4 w-4" />
             Sign out

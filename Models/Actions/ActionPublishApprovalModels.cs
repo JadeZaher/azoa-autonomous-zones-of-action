@@ -10,6 +10,19 @@ public static class PublishApprovalMetadataKeys
     public const string DecidedAt = "publishApprovalDecidedAt";
     public const string DecidedBy = "publishApprovalDecidedBy";
     public const string Reason = "publishApprovalReason";
+
+    /// <summary>When the author last attempted to publish; drives the per-member daily publish limit.</summary>
+    public const string PublishAttemptedAt = "publishAttemptedAt";
+}
+
+/// <summary>Metadata a member-published workflow carries so the shared list can label it apart from system templates.</summary>
+public static class CommunityMetadataKeys
+{
+    public const string Label = "community.label";
+    public const string LabelValue = "Community";
+
+    /// <summary>The author's display name as of the publish.</summary>
+    public const string Author = "community.author";
 }
 
 /// <summary>Lifecycle values recorded under <see cref="PublishApprovalMetadataKeys.Status"/>.</summary>
@@ -18,6 +31,9 @@ public static class ActionPublishApprovalStatuses
     public const string PendingApproval = "PendingApproval";
     public const string Approved = "Approved";
     public const string Rejected = "Rejected";
+
+    /// <summary>An operator removed a published workflow; the author cannot republish that workflow.</summary>
+    public const string TakenDown = "TakenDown";
 }
 
 /// <summary>Current node operator workflow publish approval policy state.</summary>
@@ -36,6 +52,13 @@ public sealed class ActionPublishApprovalPolicyUpdateRequest
 public sealed class ActionPublishApprovalDecisionRequest
 {
     public bool Approve { get; set; }
+    public string? Reason { get; set; }
+}
+
+/// <summary>Operator takedown payload for a published workflow.</summary>
+public sealed class ActionTakedownRequest
+{
+    /// <summary>Why the workflow is removed; required, recorded on the workflow.</summary>
     public string? Reason { get; set; }
 }
 

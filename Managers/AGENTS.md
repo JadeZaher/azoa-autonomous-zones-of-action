@@ -986,3 +986,28 @@ or bootstrap a Simulated wallet unless `Blockchain:Mode=Simulated`
 (`SimulatedChainOffSimulatedNode`), mirroring `CustodyModeResolver`'s rule that development custody
 exists only on a simulated host. Combined with custody, a Simulated key can only be minted under
 `DevelopmentOnly` custody in Development. Keys: Services/Signing/AGENTS.md §simulated-keys.
+
+## §member-authoring
+
+Any signed-in member may author. `ActionController` authoring routes carry the `MemberAuthoring` policy (a first-party
+login, or a scoped key / delegated token that still passes the `DappDevelop` role-and-scope check), so who may author
+widened and what a step can do did not: handlers, `NotEnabledActionNodeTypes`, the value-rail gate and the operator-registered
+resource requirements are unchanged.
+
+- **Ownership.** Every write goes through `LoadOwnedActionAsync` (a foreign or private action answers "not found").
+  `GetAsync` reads a workflow only for its owner or once it is public AND Active (`CanReadAction`), so a public draft is
+  still private. The same rule guards `AddDependency`.
+- **Publish.** `ActionPublishApprovalPolicy.RequiresApprovalForPublish` = the operator switch OR the node is not in a test
+  posture (`OperatorAttestationPosture.Evaluate`; unreadable posture is not test, so it fails closed). In a test posture a
+  publish goes Active at once; otherwise it stages `PendingApproval` for the operator queue as before. The explicit
+  operator switch still wins in a test posture. A policy built without configuration (unit fixtures) applies only the switch.
+- **Limits** (`ActionDefinition:MaxWorkflowsPerMember` 50, `MaxPublishesPerMemberPerDay` 20, `<= 0` disables): the workflow
+  cap is checked at create and template-instantiate; the daily allowance counts OTHER workflows whose
+  `publishAttemptedAt` is within 24 h, so re-publishing one workflow never burns it twice.
+- **Attribution.** When a workflow goes Active (publish or operator approval) `StampCommunityAttributionAsync` writes
+  `community.label = "Community"` and `community.author` (username, or "A member" if it looks like an email).
+  The content hash covers nodes and edges only, so the stamp does not invalidate approvals.
+- **Takedown.** `TakeDownAsync` (`POST api/operator/action-recovery/publish-approvals/{id}/takedown`) CASes Active to
+  Draft, sets `IsPublic = false`, records `TakenDown` plus reason and actor, and `PublishAsync` refuses a taken-down
+  workflow. Deferred: a reinstate route (the author builds a new workflow), and step presets/blueprints have no delete
+  route (they never had one).

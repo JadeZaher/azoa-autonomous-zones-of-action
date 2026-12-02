@@ -29,6 +29,12 @@ public sealed class ActionRunQuotaOptions
     /// </summary>
     public bool RequireOperatorApprovalForPublish { get; set; }
 
+    /// <summary>Most workflows (any status) one member may own; <c>&lt;= 0</c> is unbounded. Key <c>ActionDefinition:MaxWorkflowsPerMember</c>.</summary>
+    public int MaxWorkflowsPerMember { get; set; } = 50;
+
+    /// <summary>Most publish attempts one member may make in a rolling 24 hours; <c>&lt;= 0</c> is unbounded. Key <c>ActionDefinition:MaxPublishesPerMemberPerDay</c>.</summary>
+    public int MaxPublishesPerMemberPerDay { get; set; } = 20;
+
     /// <summary>Bind the options from configuration; falls back to defaults for any absent key.</summary>
     public static ActionRunQuotaOptions FromConfiguration(IConfiguration config)
     {
@@ -38,6 +44,10 @@ public sealed class ActionRunQuotaOptions
             opts.MaxRunsPerUserPerAction = max;
         if (section.GetValue<int?>(nameof(OwnerLimitMultiplier)) is { } mult)
             opts.OwnerLimitMultiplier = mult;
+        if (section.GetValue<int?>(nameof(MaxWorkflowsPerMember)) is { } maxWorkflows)
+            opts.MaxWorkflowsPerMember = maxWorkflows;
+        if (section.GetValue<int?>(nameof(MaxPublishesPerMemberPerDay)) is { } maxPublishes)
+            opts.MaxPublishesPerMemberPerDay = maxPublishes;
         if (section.GetValue<bool?>(nameof(RequireOperatorApprovalForPublish)) is { } requireApproval)
             opts.RequireOperatorApprovalForPublish = requireApproval;
         return opts;

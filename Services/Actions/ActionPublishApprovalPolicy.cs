@@ -1,4 +1,5 @@
 using AZOA.WebAPI.Models.Actions;
+using AZOA.WebAPI.Services.OperatorAttestation;
 
 namespace AZOA.WebAPI.Services.Actions;
 
@@ -10,12 +11,14 @@ namespace AZOA.WebAPI.Services.Actions;
 public sealed class ActionPublishApprovalPolicy
 {
     private readonly Lock _gate = new();
+    private readonly IConfiguration? _configuration;
     private bool _requireOperatorApprovalForPublish;
     private DateTimeOffset _updatedAt;
     private string? _updatedBy;
 
     public ActionPublishApprovalPolicy(IConfiguration? configuration = null)
     {
+        _configuration = configuration;
         _requireOperatorApprovalForPublish = configuration is not null
             && ActionRunQuotaOptions.FromConfiguration(configuration).RequireOperatorApprovalForPublish;
         _updatedAt = DateTimeOffset.UtcNow;
@@ -29,6 +32,15 @@ public sealed class ActionPublishApprovalPolicy
             lock (_gate) return _requireOperatorApprovalForPublish;
         }
     }
+
+    /// <summary>
+    /// True when a publish must wait for an operator: the operator switched approval on, or the node is not in a test posture
+    /// (<see cref="OperatorAttestationPosture"/>; unreadable posture counts as not test, so it fails closed).
+    /// Without configuration (unit fixtures) only the switch applies.
+    /// </summary>
+    public bool RequiresApprovalForPublish
+        => RequireOperatorApprovalForPublish
+            || _configuration is not null && !OperatorAttestationPosture.Evaluate(_configuration).Allowed;
 
     public ActionPublishApprovalPolicyView GetView()
     {

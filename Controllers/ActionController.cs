@@ -27,7 +27,7 @@ public class ActionController : ControllerBase
     // ─── Action CRUD ───
 
     [HttpPost]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> Create([FromBody] ActionCreateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -74,7 +74,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> Update(Guid id, [FromBody] ActionUpdateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -87,7 +87,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResponse>> Delete(Guid id, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -102,7 +102,7 @@ public class ActionController : ControllerBase
     // ─── DAG validation ───
 
     [HttpPost("{id:guid}/validate")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<bool>>> Validate(Guid id, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -122,7 +122,7 @@ public class ActionController : ControllerBase
     /// See Managers/AGENTS.md §publish-lifecycle.
     /// </summary>
     [HttpPost("{id:guid}/publish")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> Publish(Guid id, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -139,7 +139,7 @@ public class ActionController : ControllerBase
     /// Refused while any in-flight runs exist.
     /// </summary>
     [HttpPost("{id:guid}/unpublish")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> Unpublish(Guid id, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -341,7 +341,7 @@ public class ActionController : ControllerBase
     // ─── Templates ───
 
     [HttpPost("templates")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionTemplate>>> CreateTemplate([FromBody] ActionTemplateCreateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -369,7 +369,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpPost("templates/{id:guid}/instantiate")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> InstantiateTemplate(Guid id, [FromBody] Dictionary<string, string>? parameters, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -384,7 +384,7 @@ public class ActionController : ControllerBase
     // ─── Node Templates ───
 
     [HttpPost("node-templates")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionNodeTemplate>>> CreateNodeTemplate([FromBody] ActionNodeTemplateCreateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -418,7 +418,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpPost("{actionId:guid}/nodes")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionNode>>> AddNode(Guid actionId, [FromBody] ActionNodeCreateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -431,7 +431,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpPut("{actionId:guid}/nodes/{nodeId:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionNode>>> UpdateNode(Guid actionId, Guid nodeId, [FromBody] ActionNodeUpdateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -444,7 +444,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpDelete("{actionId:guid}/nodes/{nodeId:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResponse>> DeleteNode(Guid actionId, Guid nodeId, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -459,7 +459,7 @@ public class ActionController : ControllerBase
     // ─── Action Edges sub-resource ───
 
     [HttpPost("{actionId:guid}/edges")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionEdge>>> AddEdge(Guid actionId, [FromBody] ActionEdgeAddModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -472,7 +472,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpDelete("{actionId:guid}/edges/{edgeId:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResponse>> RemoveEdge(Guid actionId, Guid edgeId, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -499,7 +499,7 @@ public class ActionController : ControllerBase
     // ─── Action Dependencies sub-resource ───
 
     [HttpPost("{actionId:guid}/dependencies")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDependency>>> AddDependency(Guid actionId, [FromBody] ActionDependencyCreateModel model, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -512,7 +512,7 @@ public class ActionController : ControllerBase
     }
 
     [HttpDelete("{actionId:guid}/dependencies/{depId:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResponse>> RemoveDependency(Guid actionId, Guid depId, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -594,7 +594,7 @@ public class ActionController : ControllerBase
 
     /// <summary>Owner sets the run-access mode (Open ↔ InviteOnly) + optionally seeds the invite list.</summary>
     [HttpPut("{id:guid}/run-access")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> SetRunAccess(Guid id, [FromBody] ActionRunAccessRequest body, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -608,7 +608,7 @@ public class ActionController : ControllerBase
 
     /// <summary>Owner directly invites a user (no request needed; idempotent).</summary>
     [HttpPost("{id:guid}/invite")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> Invite(Guid id, [FromBody] ActionInviteRequest body, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();
@@ -622,7 +622,7 @@ public class ActionController : ControllerBase
 
     /// <summary>Owner revokes an invite (no-op when absent; in-flight runs unaffected).</summary>
     [HttpDelete("{id:guid}/invite/{userId:guid}")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionDefinition>>> RevokeInvite(Guid id, Guid userId, [FromQuery] AZOARequest? request)
     {
         var callerId = GetUserIdFromClaims();
@@ -662,7 +662,7 @@ public class ActionController : ControllerBase
 
     /// <summary>Owner approves (mints invite) or rejects a Pending access request.</summary>
     [HttpPost("access-requests/{requestId:guid}/decision")]
-    [Authorize(Policy = "DappDevelop")]
+    [Authorize(Policy = "MemberAuthoring")]
     public async Task<ActionResult<AZOAResult<ActionAccessRequest>>> DecideAccessRequest(Guid requestId, [FromBody] ActionAccessDecisionRequest body, [FromQuery] AZOARequest? request)
     {
         var userId = GetUserIdFromClaims();

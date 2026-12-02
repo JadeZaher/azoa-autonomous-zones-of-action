@@ -1,0 +1,27 @@
+[
+  {
+    "store": "IDeveloperAccessStore",
+    "method": "GetAsync",
+    "tenantCheck": "keyed by the member's own id; callers pass the authenticated subject (member routes) or an operator-chosen member (operator routes)"
+  },
+  {
+    "store": "IDeveloperAccessStore",
+    "method": "TryOpenAsync",
+    "tenantCheck": "record key is the requesting member's id from the login subject; version CAS and status guard"
+  },
+  {
+    "store": "IDeveloperAccessStore",
+    "method": "TryDecideAsync",
+    "tenantCheck": "operator-only seam: row key from the operator route, pending status and version CAS"
+  },
+  {
+    "store": "IDeveloperAccessStore",
+    "method": "AppendAuditAsync",
+    "tenantCheck": "create-only audit row for the member named in it; no read-back through this method"
+  },
+  {
+    "store": "IDeveloperAccessStore",
+    "method": "ListAuditAsync",
+    "tenantCheck": "operator-only; optional member filter, no member-facing route"
+  }
+]

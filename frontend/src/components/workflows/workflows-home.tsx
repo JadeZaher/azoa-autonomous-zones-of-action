@@ -6,7 +6,7 @@ import { ErrorBanner } from '@/components/shared/error-banner'
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton'
 import { azoa, isOk } from '@/lib/azoa'
 import { plainStatus, readStoredRuns, type StoredRun } from './run-model'
-import { parseTemplates, type PublicAction, type WorkflowTemplate } from './template-model'
+import { parseCommunity, parseTemplates, type PublicAction, type WorkflowTemplate } from './template-model'
 import { TemplateGallery } from './template-gallery'
 import { TemplateRunner } from './template-runner'
 
@@ -20,6 +20,7 @@ type View = { kind: 'gallery' } | { kind: 'template'; template: WorkflowTemplate
 /** The first thing on the workflows page: templates to run, and the runs you have already made. */
 export function WorkflowsHome({ userId, onStartFromScratch }: WorkflowsHomeProps) {
   const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null)
+  const [community, setCommunity] = useState<WorkflowTemplate[]>([])
   const [walletCount, setWalletCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<View>({ kind: 'gallery' })
@@ -32,8 +33,10 @@ export function WorkflowsHome({ userId, onStartFromScratch }: WorkflowsHomeProps
       azoa.api.listPublicActions(),
       azoa.api.request<unknown[]>('GET', '/api/wallet'),
     ])
-    if (isOk(catalog)) setTemplates(parseTemplates(catalog.value as unknown as PublicAction[]))
-    else setError(catalog.error.message)
+    if (isOk(catalog)) {
+      setTemplates(parseTemplates(catalog.value as unknown as PublicAction[]))
+      setCommunity(parseCommunity(catalog.value as unknown as PublicAction[]))
+    } else setError(catalog.error.message)
     if (isOk(wallets) && Array.isArray(wallets.value)) setWalletCount(wallets.value.length)
   }, [])
 
@@ -76,6 +79,17 @@ export function WorkflowsHome({ userId, onStartFromScratch }: WorkflowsHomeProps
           onStartFromScratch={onStartFromScratch}
         />
       )}
+      {community.length > 0 && (
+        <section aria-label="Community" className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">Community</h3>
+          <TemplateGallery
+            label="Community workflows"
+            templates={community}
+            facts={{ walletCount }}
+            onUse={(template) => setView({ kind: 'template', template })}
+          />
+        </section>
+      )}
       <section aria-label="Your runs" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Your runs</h3>
         {runs.length === 0 ? (
@@ -83,7 +97,7 @@ export function WorkflowsHome({ userId, onStartFromScratch }: WorkflowsHomeProps
         ) : (
           <ul className="divide-y rounded-lg border text-sm">
             {runs.map((item) => {
-              const template = templates.find((candidate) => candidate.templateId === item.templateId)
+              const template = [...templates, ...community].find((candidate) => candidate.templateId === item.templateId)
               const status = statuses[item.runId]
               return (
                 <li key={item.runId}>

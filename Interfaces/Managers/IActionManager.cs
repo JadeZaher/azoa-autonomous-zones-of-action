@@ -26,6 +26,9 @@ public interface IActionManager
     Task<AZOAResult<IReadOnlyList<ActionPublishApprovalSummary>>> ListPublishApprovalsAsync(string? status = null, int limit = 50, CancellationToken ct = default);
     Task<AZOAResult<ActionPublishApprovalSummary>> DecidePublishApprovalAsync(Guid actionId, bool approve, string? reason, Guid operatorUserId, string? operatorActor = null, CancellationToken ct = default);
 
+    /// <summary>Operator takedown: pulls an Active workflow out of the shared list (Draft, private) and bars its author from republishing it.</summary>
+    Task<AZOAResult<ActionPublishApprovalSummary>> TakeDownAsync(Guid actionId, string? reason, string? operatorActor = null, CancellationToken ct = default);
+
     // DAG validation
     Task<AZOAResult<bool>> ValidateDAGAsync(Guid actionId, AZOARequest? request = null);
     /// <summary>Owner-scoped DAG validation for the HTTP route; a non-owned action answers like a missing one.</summary>
