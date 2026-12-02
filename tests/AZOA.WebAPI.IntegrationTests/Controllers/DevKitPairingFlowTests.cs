@@ -99,6 +99,9 @@ public class DevKitPairingFlowTests : IntegrationTestBase
         return await anonymous.PostAsJsonAsync($"api/devkit/pairings/{pairingId}/token", new DevKitTokenBody { CodeVerifier = verifier });
     }
 
+    private static Task<HttpResponseMessage> LookupAsync(HttpClient member, string code)
+        => member.PostAsJsonAsync("api/devkit/pairings/lookup", new DevKitCodeBody { Code = code });
+
     private static Task<HttpResponseMessage> ApproveAsync(HttpClient member, string code)
         => member.PostAsJsonAsync("api/devkit/pairings/approve", new DevKitCodeBody { Code = code });
 
@@ -138,10 +141,11 @@ public class DevKitPairingFlowTests : IntegrationTestBase
 
         // The member types the code loosely (lowercase, hyphen); the screen shows who asked and what it allows.
         var typed = started.UserCode[..4].ToLowerInvariant() + "-" + started.UserCode[4..];
-        var lookup = await developer.GetAsync($"api/devkit/pairings/lookup?code={typed}");
+        var lookup = await LookupAsync(developer, typed);
         lookup.StatusCode.Should().Be(HttpStatusCode.OK, await lookup.Content.ReadAsStringAsync());
         var shown = (await ReadResultAsync<DevKitPairingView>(lookup))!.Result!;
         shown.ClientName.Should().Be("My Tool");
+        shown.KeyLifetimeDays.Should().Be(14);
         shown.Permissions.Should().BeEquivalentTo(DevKitPresets.AuthorScopeDescriptions);
         (await ApproveAsync(developer, typed)).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -257,13 +261,13 @@ public class DevKitPairingFlowTests : IntegrationTestBase
         var started = await StartAsync(host, NewTool());
 
         for (var guess = 0; guess < 5; guess++)
-            (await guesser.GetAsync("api/devkit/pairings/lookup?code=AAAAAAAA")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await LookupAsync(guesser, "AAAAAAAA")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var locked = await guesser.GetAsync($"api/devkit/pairings/lookup?code={started.UserCode}");
+        var locked = await LookupAsync(guesser, started.UserCode);
         locked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         (await CodeOfAsync(locked)).Should().Be(DevKitCodes.TooManyAttempts);
 
-        (await bystander.GetAsync($"api/devkit/pairings/lookup?code={started.UserCode}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LookupAsync(bystander, started.UserCode)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -273,14 +277,14 @@ public class DevKitPairingFlowTests : IntegrationTestBase
         var host = NewHost();
         using var guesser = await DeveloperAsync(host);
         for (var guess = 0; guess < 5; guess++)
-            await guesser.GetAsync("api/devkit/pairings/lookup?code=AAAAAAAA");
+            await LookupAsync(guesser, "AAAAAAAA");
         for (var retry = 0; retry < 6; retry++)
-            (await guesser.GetAsync("api/devkit/pairings/lookup?code=AAAAAAAA")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            (await LookupAsync(guesser, "AAAAAAAA")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
 
         // The window is 10 minutes; the retries above wrote nothing, so the next window starts clean.
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         var started = await StartAsync(host, NewTool());
-        (await guesser.GetAsync($"api/devkit/pairings/lookup?code={started.UserCode}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LookupAsync(guesser, started.UserCode)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -312,6 +316,10 @@ public class DevKitPairingFlowTests : IntegrationTestBase
         var attempt = await asKey.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest { Name = "spawned", Scopes = AzoaScopes.DappDevelop }, JsonOptions);
 
         attempt.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+
+        // The DevKit name prefix is reserved: a login-authenticated member cannot mint a key that passes for a developer-tool sign-in.
+        var lookalike = await developer.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest { Name = "\uFF21\uFF3A\uFF2F\uFF21 DevKit (Claude Code)", Scopes = AzoaScopes.DappDevelop }, JsonOptions);
+        lookalike.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var keys = (await ReadResultAsync<List<ApiKeyInfo>>(await developer.GetAsync("api/apikey")))!.Result!;
         keys.Should().ContainSingle("only the pairing's own key exists").Which.Name.Should().Be("AZOA DevKit (Claude Code)");
     }

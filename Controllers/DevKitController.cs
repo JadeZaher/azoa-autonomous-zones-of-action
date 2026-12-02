@@ -29,11 +29,12 @@ public sealed class DevKitController(DevKitPairingService service) : ControllerB
     public async Task<IActionResult> Start([FromBody] DevKitPairingStartBody body, CancellationToken ct)
         => Translate(await service.StartAsync(body, RequesterHint(HttpContext), ct));
 
-    /// <summary>A signed-in member looks up what a typed code would allow.</summary>
-    [HttpGet("pairings/lookup")]
+    /// <summary>A signed-in member looks up what a typed code would allow. POST so the code is never in a URL.</summary>
+    [HttpPost("pairings/lookup")]
     [Authorize(Policy = "FirstPartyLogin")]
-    public async Task<IActionResult> Lookup([FromQuery] string? code, CancellationToken ct)
-        => MemberId() is { } memberId ? Translate(await service.LookupAsync(memberId, code, ct)) : Unauthorized();
+    [RequestSizeLimit(1024)]
+    public async Task<IActionResult> Lookup([FromBody] DevKitCodeBody body, CancellationToken ct)
+        => MemberId() is { } memberId ? Translate(await service.LookupAsync(memberId, body?.Code, ct)) : Unauthorized();
 
     /// <summary>A signed-in member with developer access approves the pairing whose code they typed.</summary>
     [HttpPost("pairings/approve")]

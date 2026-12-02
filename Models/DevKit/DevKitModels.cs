@@ -53,7 +53,7 @@ public sealed class DevKitCodeBody
 }
 
 /// <summary>What the member sees before deciding.</summary>
-public sealed record DevKitPairingView(string ClientName, IReadOnlyList<string> Permissions, string? RequestedFrom, DateTimeOffset ExpiresAt);
+public sealed record DevKitPairingView(string ClientName, IReadOnlyList<string> Permissions, string? RequestedFrom, DateTimeOffset ExpiresAt, int KeyLifetimeDays);
 
 /// <summary>Result of an approve or deny.</summary>
 public sealed record DevKitDecisionView(string ClientName, string Outcome);

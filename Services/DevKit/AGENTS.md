@@ -15,8 +15,8 @@ created or touched (OIDC tokens cannot call the API anyway) and `StepUp:Required
    The tool keeps a PKCE verifier (43-128 unreserved characters) and sends `codeChallenge = base64url(SHA-256(verifier))`.
    Answer: `pairingId` (128 random bits), `userCode` (8 characters from a 31-letter alphabet with no 0/O/1/I/L), `verificationUrl`,
    `intervalSeconds` (5), `expiresInSeconds` (600).
-2. The member opens the page and TYPES the code (never pre-filled from a link). `GET api/devkit/pairings/lookup?code=` shows the sanitised
-   client name, the permissions in plain words and a coarse requester hint (masked address only; request text such as User-Agent never reaches the screen).
+2. The member opens the page and TYPES the code (never pre-filled from a link). `POST api/devkit/pairings/lookup { code }` (a POST, never a query string: codes in URLs land in access logs, proxy logs and client debug logs) shows the sanitised
+   client name, the permissions in plain words and the key lifetime in days, a coarse requester hint (masked address only; request text such as User-Agent never reaches the screen).
 3. `POST api/devkit/pairings/approve` or `/deny` with `{ code }`. First-party login only (`FirstPartyLogin`: no API key, no delegated token).
    Approve is refused unless the member's STORED role holds developer access (never the token claim) and the deployment is a test posture.
    Deny needs only a signed-in member, so a phishing code can always be killed.
@@ -57,6 +57,10 @@ requester hint, who decided, last poll time. `devkit_code_attempt`: one counter 
 | `WrongCodeCeiling` / `AttemptWindowMinutes` | 5 / 10 | per member |
 | `PairingsPerHour` | 30 | per client address |
 | `VerificationBaseUrl` | `Auth:FrontendBaseUrl` | origin of the approval page (`/devkit-pair`) |
+
+## Reserved key names
+
+`ApiKeyController.Create` refuses names starting with `AZOA DevKit` (case-insensitive, after trim and NFKC), so the prefix identifies keys minted by this flow. The DevKit mint path does not go through the controller. There is no key rename route; rotate keeps the name.
 
 ## Sweep and deployment notes
 

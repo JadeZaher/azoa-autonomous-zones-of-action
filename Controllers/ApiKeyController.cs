@@ -126,6 +126,9 @@ public class ApiKeyController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 100)
             return BadRequest(AZOAResult<object>.Failure(
                 "Name must be a non-empty value of at most 100 characters."));
+        if (AZOA.WebAPI.Services.DevKit.DevKitSettings.IsReservedKeyName(request.Name))
+            return BadRequest(AZOAResult<object>.Failure(
+                "Key names starting with \"AZOA DevKit\" are reserved for developer-tool sign-ins. Choose another name."));
         if (request.ExpiresInDays is < 1 or > 365)
             return BadRequest(AZOAResult<object>.Failure(
                 "ExpiresInDays must be between 1 and 365."));

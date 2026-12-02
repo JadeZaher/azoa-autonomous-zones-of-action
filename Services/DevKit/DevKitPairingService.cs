@@ -87,7 +87,7 @@ public sealed class DevKitPairingService(
         return found.Failure is { } failure
             ? Refuse<DevKitPairingView>(failure.Message, failure.Code)
             : AZOAResult<DevKitPairingView>.Success(new DevKitPairingView(
-                found.Row!.ClientName, DevKitPresets.AuthorScopeDescriptions, found.Row.RequesterHint, found.Row.ExpiresAt));
+                found.Row!.ClientName, DevKitPresets.AuthorScopeDescriptions, found.Row.RequesterHint, found.Row.ExpiresAt, settings.KeyLifetimeDays));
     }
 
     /// <summary>Member: approves a pairing. Needs developer access as stored right now, and a test environment.</summary>

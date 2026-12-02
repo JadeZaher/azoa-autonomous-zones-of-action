@@ -6,6 +6,13 @@ public sealed class DevKitSettings(IConfiguration configuration)
     public const string Section = "DevKit";
     public const int MaxKeyLifetimeDays = 30;
 
+    /// <summary>Key-name prefix only the DevKit mint path may use; members creating keys by hand cannot.</summary>
+    public const string ReservedKeyNamePrefix = "AZOA DevKit";
+
+    /// <summary>True when a member-chosen key name would pass for a DevKit key (case-insensitive, after trim and NFKC).</summary>
+    public static bool IsReservedKeyName(string? name)
+        => name?.Normalize(System.Text.NormalizationForm.FormKC).Trim().StartsWith(ReservedKeyNamePrefix, StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>Off switch; the routes also refuse outside a test posture whatever this says.</summary>
     public bool Enabled => !bool.TryParse(configuration[$"{Section}:Enabled"], out var enabled) || enabled;
 

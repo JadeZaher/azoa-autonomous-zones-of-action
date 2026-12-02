@@ -11,6 +11,17 @@
     ]
   },
   {
+    "route": "POST /api/devkit/pairings/lookup",
+    "controller": "DevKitController",
+    "action": "Lookup",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (no API key, no delegated token); POST so the typed code never appears in a URL; shows what a code would allow and grants nothing; wrong codes spend the same atomic per-member attempt budget",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
     "route": "POST /api/devkit/pairings/approve",
     "controller": "DevKitController",
     "action": "Approve",
