@@ -55,10 +55,10 @@ public class ActionIdorFlowTests
         };
     }
 
-    private ActionDefinition SeedAction(Guid owner, bool isPublic)
+    private ActionDefinition SeedAction(Guid owner, bool isPublic, bool published = false)
     {
         var entry = new ActionNode { Id = Guid.NewGuid(), Name = "only", IsEntry = true, IsTerminal = true, NodeType = ActionNodeType.Condition, Config = "{}" };
-        var action = new ActionDefinition { Id = Guid.NewGuid(), Name = "a", UserId = owner, IsPublic = isPublic, Nodes = [entry] };
+        var action = new ActionDefinition { Id = Guid.NewGuid(), Name = "a", UserId = owner, IsPublic = isPublic, Nodes = [entry], Status = published ? ActionStatus.Active : ActionStatus.Draft };
         entry.ActionId = action.Id;
         _actions.UpsertActionAsync(action).GetAwaiter().GetResult();
         return action;
@@ -137,12 +137,15 @@ public class ActionIdorFlowTests
     public async Task Dependencies_CannotProbeAPrivateAction_AndAreSatisfiedOnlyByTheRunnersOrOwnersRuns()
     {
         var privateTarget = SeedAction(Owner, isPublic: false);
-        var publicTarget = SeedAction(Owner, isPublic: true);
+        var publicTarget = SeedAction(Owner, isPublic: true, published: true);
+        var publicDraft = SeedAction(Owner, isPublic: true);
         var mine = SeedAction(Stranger, isPublic: false);
         var stranger = ControllerFor(Stranger);
 
         var probe = await stranger.AddDependency(mine.Id, new ActionDependencyCreateModel { DependsOnActionId = privateTarget.Id }, null);
         Payload(probe).Message.Should().Be("Depended-on action not found.");
+        var draftProbe = await stranger.AddDependency(mine.Id, new ActionDependencyCreateModel { DependsOnActionId = publicDraft.Id }, null);
+        Payload(draftProbe).Message.Should().Be("Depended-on action not found.", "a public draft is still its owner's draft");
 
         var allowed = await stranger.AddDependency(mine.Id, new ActionDependencyCreateModel { DependsOnActionId = publicTarget.Id }, null);
         allowed.Result.Should().BeOfType<OkObjectResult>();

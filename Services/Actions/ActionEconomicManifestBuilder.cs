@@ -36,7 +36,7 @@ public static class ActionEconomicManifestBuilder
     /// </summary>
     public static bool IsEconomicNode(ActionNode node, IActionNodeHandlerRegistry registry)
     {
-        if (EconomicNodeTypes.Contains(node.NodeType)) return true;
+        if (EconomicNodeTypes.Contains(node.NodeType) || ActionNodeClassifications.For(node.NodeType).Kind == ActionNodeEffectKind.Economic) return true;
         if (!registry.TryGet(node.NodeType, out var handler)) return true; // unclassifiable ⇒ fail closed
         return handler.RequiresChainCapability;
     }
@@ -52,6 +52,13 @@ public static class ActionEconomicManifestBuilder
 
         foreach (var node in action.Nodes.OrderBy(n => n.ExecutionOrder))
         {
+            // Every step type is classified in ActionNodeClassifications; an unclassified one is disclosed as account-affecting.
+            var classification = ActionNodeClassifications.For(node.NodeType);
+            if (classification.Kind == ActionNodeEffectKind.AccountAffecting)
+                manifest.AccountEffects.Add(new ActionAccountEffect
+                {
+                    NodeId = node.Id, NodeName = node.Name, NodeType = node.NodeType, Effect = classification.Effect, Subject = classification.Subject,
+                });
             if (!IsEconomicNode(node, registry)) continue;
             var (destination, amount) = ExtractDisclosure(node);
             manifest.Entries.Add(new ActionEconomicManifestEntry
@@ -63,6 +70,11 @@ public static class ActionEconomicManifestBuilder
                 Amount = amount,
             });
         }
+
+        if (manifest.AccountEffects.Count > 0)
+            manifest.AccountEffectsSummary = "will " + string.Join(", ", manifest.AccountEffects
+                .GroupBy(item => (item.Effect, item.Subject))
+                .Select(group => $"{group.Key.Effect} {group.Count()} {(group.Count() == 1 ? group.Key.Subject : group.Key.Subject + "s")}"));
 
         return manifest;
     }

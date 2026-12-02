@@ -7,7 +7,7 @@ import { azoa, isOk } from '@/lib/azoa'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -25,6 +25,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import Link from 'next/link'
 import { Copy, Check } from 'lucide-react'
 
 // ─── Helpers ───
@@ -71,6 +72,38 @@ function CopyButton({ text }: { text: string }) {
       {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
       <span className="ml-1.5">{copied ? 'Copied' : 'Copy'}</span>
     </Button>
+  )
+}
+
+// ─── Developer access gate ───
+
+/** Creating keys needs developer access; false only when the node says so, so a failed check never hides the form. */
+function useCanCreateKeys(): boolean {
+  const [canCreate, setCanCreate] = useState(true)
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      const res = await azoa.api.request<{ canCreateKeys: boolean }>('GET', '/api/developer-access')
+      if (active && isOk(res)) setCanCreate(res.value.canCreateKeys)
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+  return canCreate
+}
+
+function DeveloperAccessCard() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-sm">Create API Key</CardTitle>
+        <CardDescription>Creating API keys needs developer access.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Link href="/developer-access" className={buttonVariants()}>Request developer access</Link>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -437,6 +470,7 @@ export default function ApiKeysPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [newKey, setNewKey] = useState<ApiKeyCreateResult | null>(null)
+  const canCreateKeys = useCanCreateKeys()
 
   const fetchKeys = useCallback(async () => {
     setLoading(true)
@@ -468,7 +502,7 @@ export default function ApiKeysPage() {
         </p>
       </div>
 
-      <CreateKeyForm onCreated={handleKeyCreated} />
+      {canCreateKeys ? <CreateKeyForm onCreated={handleKeyCreated} /> : <DeveloperAccessCard />}
 
       {newKey && (
         <NewKeyDisplay apiKey={newKey} onDismiss={() => setNewKey(null)} />

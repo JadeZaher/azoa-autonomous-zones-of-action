@@ -7,7 +7,7 @@
   "single-next-step": "Keep one Control connection out of each step. To choose between two outcomes use a GateCheck step with one OnFailure arm; to do two things, put them one after the other. Parallel branches are not supported.",
   "single-failure-arm": "Keep one OnFailure connection per step. Merge the recoveries into one record step (HolonCreate) that describes the outcome.",
   "valid-connections": "In the create body, sourceNodeId and targetNodeId are positions in the nodes array (0 is the first step). Point both at steps that exist.",
-  "unique-names": "Rename one of the steps. Names are how later steps read earlier results, so they must be unique.",
+  "unique-names": "Rename one of the steps. Names are how later steps read earlier results, so they must be unique, even if only capital letters differ.",
   "inputs-from-earlier-steps": "Bind with {\"$from\":\"upstream.<Step>.<field>\"} for the step directly before, or {\"$from\":\"run.<Step>.<field>\"} for a step that certainly ran earlier on every path. The field must exist in that step's output: loanId from LoanOpen and LoanRepaymentRecord. A recovery step has nothing to read, so make it a record step with no bindings.",
   "step-settings-valid": "Read the text after the colon in the message: it names the bad setting. Copy the settings shape of that step type from a template (see azoa-template-walkthroughs); unknown fields are rejected.",
   "size-limit": "Split the process into several smaller workflows; one workflow holds at most 1000 steps and 4000 connections.",

@@ -2,8 +2,9 @@
 
 ## §why-seeded-actions
 
-An ordinary member (`dapp:user`) cannot author actions: every authoring route needs the `DappDevelop`
-policy. A member can, however, start any action that is `IsPublic` and `Active` (marketplace rule in
+Every signed-in member can now author and publish their own workflows (`MemberAuthoring`, see
+`Managers/AGENTS.md` §member-authoring), but a member-built workflow has no seeded guide, so the plain-word gallery stays
+curated. A member can start any action that is `IsPublic` and `Active` (marketplace rule in
 `ActionManager.LoadStartableActionAsync`), under their own identity, after the economic preview. So a
 template is a **seeded public Active action** owned by `WorkflowTemplateCatalog.SystemOwnerId`, not a new
 storage shape. No authorization, value rule or validation semantic was changed.

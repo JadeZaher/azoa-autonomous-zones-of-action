@@ -65,6 +65,8 @@ export interface WorkflowTemplate {
   steps: Record<string, StepGuide>
   nodes: TemplateNode[]
   edges: TemplateEdge[]
+  /** Set on a member-published workflow: it has no seeded guide, only its author. */
+  community?: { author: string }
 }
 
 const GUIDE_KEY = 'template.guide'
@@ -92,6 +94,33 @@ export function parseTemplates(actions: PublicAction[]): WorkflowTemplate[] {
   }
   const order: Record<Complexity, number> = { Starter: 0, Intermediate: 1, Advanced: 2 }
   return templates.sort((a, b) => order[a.complexity] - order[b.complexity] || a.name.localeCompare(b.name))
+}
+
+const COMMUNITY_LABEL_KEY = 'community.label'
+const COMMUNITY_AUTHOR_KEY = 'community.author'
+
+/** Member-published workflows: Active, stamped "Community" by the server at publish, and without a seeded guide. */
+export function parseCommunity(actions: PublicAction[]): WorkflowTemplate[] {
+  return actions
+    .filter((action) => action.status === 'Active' && action.metadata?.[COMMUNITY_LABEL_KEY] === 'Community' && !action.metadata?.[GUIDE_KEY])
+    .map((action): WorkflowTemplate => ({
+      actionId: action.id,
+      templateId: `community-${action.id}`,
+      name: action.name,
+      outcome: action.description ?? 'A workflow shared by a member.',
+      complexity: 'Starter',
+      needs: [],
+      currency: '',
+      situation: action.description ?? '',
+      events: [],
+      adapt: [],
+      rules: [],
+      steps: {},
+      nodes: [...action.nodes].sort((a, b) => a.executionOrder - b.executionOrder),
+      edges: action.edges,
+      community: { author: action.metadata?.[COMMUNITY_AUTHOR_KEY] ?? 'A member' },
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** Amounts are whole minor units (cents) as text; 12000 USD shows as 120.00 USD. */

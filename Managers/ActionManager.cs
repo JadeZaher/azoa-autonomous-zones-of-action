@@ -55,6 +55,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
     // and §economic-consent). Materialized once from IConfiguration at construction.
     private readonly ActionRunQuotaOptions _runQuota;
     private readonly ActionPublishApprovalPolicy? _publishApprovalPolicy;
+    private readonly IUserStore? _userStore;
+    private readonly IMemberAuthoringCounterStore? _counters;
 
     // Semantic transition-legality layer (smart-gates-holon-state §8.2), invoked
     // ALONGSIDE the structural Kahn validator — never replacing it. Stateless with
@@ -99,8 +101,14 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         AZOA.WebAPI.Services.Fiat.Reversal.IFiatReversalLedger? accountPauseLedger = null,
         IActionWorkflowAdmissionStore? workflowAdmission = null,
         IEnumerable<IActionExternalOperationResolver>? operationResolvers = null,
-        ActionPublishApprovalPolicy? publishApprovalPolicy = null)
+        ActionPublishApprovalPolicy? publishApprovalPolicy = null,
+        // Optional like the others: names the author on a published workflow. See Managers/AGENTS.md §member-authoring.
+        IUserStore? userStore = null,
+        // Optional like the others: atomic per-member caps that survive deletes. Null (unit fixtures) means uncapped.
+        IMemberAuthoringCounterStore? counters = null)
     {
+        _userStore = userStore;
+        _counters = counters;
         _actionStore = actionStore;
         _runStore = runStore;
         _executionStore = executionStore;
@@ -138,9 +146,13 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
     private static string OwnershipRefusal(ActionDefinition action) =>
         action.IsPublic ? "Action is owned by a different user." : "Action not found.";
 
-    // Owner-or-public read rule shared by action/template/node-template surfaces.
+    // Owner-or-public read rule shared by template/node-template surfaces.
     private static bool CanReadAuthored(Guid authorUserId, bool isPublic, Guid? callerUserId) =>
         isPublic || callerUserId.HasValue && authorUserId == callerUserId.Value;
+
+    // A workflow is readable by its owner, or by anyone once published (public AND Active): a public draft is still the owner's draft.
+    private static bool CanReadAction(ActionDefinition action, Guid callerUserId) =>
+        action.UserId == callerUserId || action.IsPublic && action.Status == ActionStatus.Active;
 
     /// <summary>
     /// Loads an action for a run-start (marketplace mechanic): the OWNER may start
@@ -232,18 +244,22 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             return null; // owner authored the action — no external disclosure needed
 
         var manifest = ActionEconomicManifestBuilder.Build(action, _registry, action.PublishedVersionHash);
-        if (!manifest.HasEconomicNodes)
-            return null; // nothing moves value — no consent required
+        if (!manifest.HasEconomicNodes && !manifest.HasAccountEffects)
+            return null; // nothing moves value or changes the runner's account — no consent required
 
         if (acknowledgeEconomicEffects)
-            return null; // runner explicitly acknowledged the disclosed effects
+            return null; // runner explicitly acknowledged the disclosed effects (bound to the reviewed hash by the caller)
 
-        var summary = string.Join(", ", manifest.Entries.Select(e => $"{e.NodeType} '{e.NodeName}'"));
+        var parts = new List<string>();
+        if (manifest.HasEconomicNodes)
+            parts.Add("moves assets on your behalf (value-moving nodes: [" + string.Join(", ", manifest.Entries.Select(e => $"{e.NodeType} '{e.NodeName}'")) + "])");
+        if (manifest.HasAccountEffects)
+            parts.Add(manifest.AccountEffectsSummary!);
         return new AZOAResult<ActionRun>
         {
             IsError = true,
-            Message = "This action moves assets on your behalf and requires explicit consent. " +
-                      $"Value-moving nodes: [{summary}]. Preview them via the run-preview surface, " +
+            Message = "This action " + string.Join(" and ", parts) + " and requires explicit consent. " +
+                      "Preview it via the run-preview surface, " +
                       "then re-start with acknowledgeEconomicEffects=true to proceed."
         };
     }
@@ -319,7 +335,18 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             action.Edges.Add(edge);
         }
 
-        return await _actionStore.UpsertActionAsync(action);
+        return await StoreNewWorkflowAsync(action, userId);
+    }
+
+    /// <summary>Takes a workflow slot (atomic, per member), saves, and gives the slot back if the save fails.</summary>
+    private async Task<AZOAResult<ActionDefinition>> StoreNewWorkflowAsync(ActionDefinition action, Guid userId)
+    {
+        if (await AdmitAsync<ActionDefinition>(userId, MemberCounterKinds.Workflow, _runQuota.MaxWorkflowsPerMember, null,
+                $"You can keep up to {_runQuota.MaxWorkflowsPerMember} workflows. Delete one to make room.") is { } overLimit)
+            return overLimit;
+        var saved = await _actionStore.UpsertActionAsync(action);
+        if (saved.IsError) await ReleaseAsync(userId, MemberCounterKinds.Workflow);
+        return saved;
     }
 
     public async Task<AZOAResult<ActionDefinition>> GetAsync(Guid id, Guid userId, AZOARequest? request = null)
@@ -331,7 +358,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (actionResult.IsError || actionResult.Result == null)
             return new AZOAResult<ActionDefinition> { IsError = true, Message = "Action not found." };
         var action = actionResult.Result;
-        if (action.UserId == userId || action.IsPublic)
+        if (CanReadAction(action, userId))
             return actionResult;
         return new AZOAResult<ActionDefinition> { IsError = true, Message = "Action not found." };
     }
@@ -361,6 +388,11 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (existing.IsError || existing.Result == null) return existing;
 
         var action = existing.Result;
+        // Approval and the community listing describe this exact workflow: no edits while it is Active or awaiting approval.
+        if (LockedMessage(action) is { } locked
+            && (model.Name != null && model.Name != action.Name || model.Description != null && model.Description != action.Description
+                || model.IsPublic.HasValue && model.IsPublic.Value != action.IsPublic))
+            return new AZOAResult<ActionDefinition> { IsError = true, Message = locked.Replace("mutate", "change") };
         if (model.Name != null) action.Name = model.Name;
         if (model.Description != null) action.Description = model.Description;
         // Owner-only visibility toggle (LoadOwnedActionAsync above already enforced
@@ -379,7 +411,50 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (owned.IsError || owned.Result == null)
             return new AZOAResult<bool> { IsError = true, Message = owned.Message };
 
-        return await _actionStore.DeleteActionAsync(id);
+        var deleted = await _actionStore.DeleteActionAsync(id);
+        if (!deleted.IsError && deleted.Result) await ReleaseAsync(userId, MemberCounterKinds.Workflow);
+        return deleted;
+    }
+
+    // ── member-authoring limits and attribution (see Managers/AGENTS.md §member-authoring) ──
+
+    private static readonly TimeSpan PublishWindow = TimeSpan.FromHours(24);
+
+    /// <summary>Atomically takes one slot from the member's counter (survives deletes); a refusal result, or null to proceed.</summary>
+    private async Task<AZOAResult<T>?> AdmitAsync<T>(Guid userId, string kind, int max, TimeSpan? window, string refusal)
+    {
+        if (max <= 0 || _counters is null) return null;
+        return await _counters.TryAdmitAsync(userId, kind, max, window, DateTimeOffset.UtcNow)
+            ? null
+            : new AZOAResult<T> { IsError = true, Message = refusal };
+    }
+
+    private Task ReleaseAsync(Guid userId, string kind)
+        => _counters is null || _runQuota.MaxWorkflowsPerMember <= 0 ? Task.CompletedTask : _counters.ReleaseAsync(userId, kind);
+
+    /// <summary>True for a developer or manager (live stored role); true when no user store is wired (unit fixtures); false when unreadable.</summary>
+    private async Task<bool> IsDeveloperAsync(Guid userId)
+    {
+        if (_userStore is null) return true;
+        var loaded = await _userStore.GetByIdAsync(userId);
+        return loaded is { IsError: false, Result: { } member } && AZOA.WebAPI.Core.AzoaDappRoles.CanDevelop(member.DappRole);
+    }
+
+    /// <summary>Why the workflow cannot be edited right now (Active, or waiting for operator approval), or null when it is editable.</summary>
+    private static string? LockedMessage(ActionDefinition action)
+        => action.Status == ActionStatus.Active
+            ? "Cannot mutate an Active action. Call POST /{id}/unpublish first."
+            : action.Metadata.GetValueOrDefault(PublishApprovalMetadataKeys.Status) == ActionPublishApprovalStatuses.PendingApproval
+                ? "This workflow is waiting for operator approval. Call POST /{id}/unpublish to withdraw it before editing."
+                : null;
+
+    /// <summary>Labels a published workflow "Community" and names its author, so the shared list tells it from system templates.</summary>
+    private async Task StampCommunityAttributionAsync(ActionDefinition action)
+    {
+        action.Metadata[CommunityMetadataKeys.Label] = CommunityMetadataKeys.LabelValue;
+        var author = _userStore is null ? null : await _userStore.GetByIdAsync(action.UserId);
+        var name = author is { IsError: false, Result: { } member } ? member.Username?.Trim() : null;
+        action.Metadata[CommunityMetadataKeys.Author] = CommunityMetadataKeys.DisplayName(name);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -396,6 +471,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         if (action.Status == ActionStatus.Active)
             return new AZOAResult<ActionDefinition> { IsError = true, Message = "Action is already Active." };
+        if (action.Metadata.GetValueOrDefault(PublishApprovalMetadataKeys.Status) == ActionPublishApprovalStatuses.TakenDown)
+            return new AZOAResult<ActionDefinition> { IsError = true, Message = "This workflow was taken down by the node operator and cannot be published again." };
 
         var blockedNode = action.Nodes?.FirstOrDefault(
             n => Services.Actions.NotEnabledActionNodeTypes.IsBlocked(n.NodeType));
@@ -409,6 +486,17 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         var validationFailure = ValidatePublishGraph(action);
         if (validationFailure is not null)
             return validationFailure;
+
+        // A public workflow run by others may not change an existing object by id (nothing proves the id was created by the run);
+        // developers keep that power. Derived from ActionNodeClassifications.
+        if (action.IsPublic && ActionNodeClassifications.FindStepChangingExistingObject(action) is { } changing && !await IsDeveloperAsync(userId))
+            return AZOAResult<ActionDefinition>.FailureWithCode(
+                $"Shared workflows can create records but cannot change or delete existing ones yet. Step '{changing.Name}' ({changing.NodeType}) does; " +
+                "remove it or keep the workflow private.", ActionRunCodes.SharedChangesExisting);
+
+        if (await AdmitAsync<ActionDefinition>(userId, MemberCounterKinds.Publish, _runQuota.MaxPublishesPerMemberPerDay, PublishWindow,
+                $"You can publish up to {_runQuota.MaxPublishesPerMemberPerDay} workflows a day. Try again later.") is { } overAllowance)
+            return overAllowance;
 
         // Compute content hash before checking operator publish approval so any edit invalidates stale approvals.
         var currentHash = ActionPublishedVersion.ComputeHash(action);
@@ -458,6 +546,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // unpublish→edit→republish recomputes it, so a mismatch is detectable.
         // See Managers/AGENTS.md §published-version-hash.
         action.PublishedVersionHash = currentHash;
+        await StampCommunityAttributionAsync(action);
         var upsert = await _actionStore.UpsertActionAsync(action);
         if (upsert.IsError)
             return new AZOAResult<ActionDefinition> { IsError = true, Message = upsert.Message };
@@ -471,6 +560,18 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (owned.IsError || owned.Result == null)
             return owned;
         var action = owned.Result;
+
+        if (action.Status == ActionStatus.Draft
+            && action.Metadata.GetValueOrDefault(PublishApprovalMetadataKeys.Status) == ActionPublishApprovalStatuses.PendingApproval)
+        {
+            foreach (var key in new[] { PublishApprovalMetadataKeys.Status, PublishApprovalMetadataKeys.VersionHash,
+                         PublishApprovalMetadataKeys.RequestedAt, PublishApprovalMetadataKeys.RequestedBy })
+                action.Metadata.Remove(key);
+            var withdrawn = await _actionStore.UpsertActionAsync(action);
+            return withdrawn.IsError
+                ? new AZOAResult<ActionDefinition> { IsError = true, Message = withdrawn.Message }
+                : new AZOAResult<ActionDefinition> { Result = withdrawn.Result, Message = "Publish request withdrawn." };
+        }
 
         if (action.Status != ActionStatus.Active)
             return new AZOAResult<ActionDefinition> { IsError = true, Message = "Action is not Active; cannot unpublish." };
@@ -521,7 +622,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
     }
 
     private bool IsOperatorPublishApprovalRequired()
-        => _publishApprovalPolicy?.RequireOperatorApprovalForPublish ?? _runQuota.RequireOperatorApprovalForPublish;
+        => _publishApprovalPolicy?.RequiresApprovalForPublish ?? _runQuota.RequireOperatorApprovalForPublish;
 
     private static bool HasMatchingOperatorApproval(ActionDefinition action, string currentHash)
         => action.Metadata.TryGetValue(PublishApprovalMetadataKeys.Status, out var status)
@@ -640,6 +741,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             action.Status = ActionStatus.Active;
             action.Version = expectedVersion + 1;
             action.PublishedVersionHash = currentHash;
+            await StampCommunityAttributionAsync(action);
             action.Metadata[PublishApprovalMetadataKeys.Status] = ActionPublishApprovalStatuses.Approved;
         }
         else
@@ -662,6 +764,38 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         return AZOAResult<ActionPublishApprovalSummary>.Success(
             ToPublishApprovalSummary(upsert.Result),
             approve ? "Workflow publish request approved and activated." : "Workflow publish request rejected.");
+    }
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<ActionPublishApprovalSummary>> TakeDownAsync(
+        Guid actionId, string? reason, string? operatorActor = null, CancellationToken ct = default)
+    {
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (trimmedReason is null)
+            return AZOAResult<ActionPublishApprovalSummary>.Failure("A reason is required to take a workflow down.");
+        var loaded = await _actionStore.GetActionAsync(actionId, ct);
+        if (loaded.IsError || loaded.Result is null)
+            return AZOAResult<ActionPublishApprovalSummary>.Failure("Action not found.");
+        var action = loaded.Result;
+        if (action.Status != ActionStatus.Active)
+            return AZOAResult<ActionPublishApprovalSummary>.Failure("Only a published (Active) workflow can be taken down.");
+
+        // Same CAS as unpublish; in-flight runs are not blocked because an operator removal must not wait on the author's runs.
+        var expectedVersion = action.Version;
+        if (await _actionStore.TryTransitionActionStatusAsync(actionId, ActionStatus.Active, ActionStatus.Draft, expectedVersion, ct) == 0)
+            return AZOAResult<ActionPublishApprovalSummary>.Failure("Takedown conflict: the action was modified concurrently.");
+
+        action.Status = ActionStatus.Draft;
+        action.Version = expectedVersion + 1;
+        action.IsPublic = false;
+        action.Metadata[PublishApprovalMetadataKeys.Status] = ActionPublishApprovalStatuses.TakenDown;
+        action.Metadata[PublishApprovalMetadataKeys.DecidedAt] = DateTimeOffset.UtcNow.ToString("O");
+        action.Metadata[PublishApprovalMetadataKeys.DecidedBy] = string.IsNullOrWhiteSpace(operatorActor) ? "operator" : operatorActor.Trim();
+        action.Metadata[PublishApprovalMetadataKeys.Reason] = trimmedReason;
+        var upsert = await _actionStore.UpsertActionAsync(action, ct);
+        if (upsert.IsError || upsert.Result is null)
+            return AZOAResult<ActionPublishApprovalSummary>.Failure(upsert.Message ?? "Failed to persist the takedown.");
+        return AZOAResult<ActionPublishApprovalSummary>.Success(ToPublishApprovalSummary(upsert.Result), "Workflow taken down.");
     }
 
     private static ActionPublishApprovalSummary ToPublishApprovalSummary(ActionDefinition action)
@@ -1005,8 +1139,20 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
     // TEMPLATES
     // ═══════════════════════════════════════════════════════════════════
 
+    /// <summary>A member (non-developer) may keep blueprints and step presets private only, and only up to a cap; developers are unchanged.</summary>
+    private async Task<AZOAResult<T>?> GateMemberTemplateAsync<T>(Guid userId, bool isPublic, string kind)
+    {
+        if (await IsDeveloperAsync(userId)) return null;
+        if (isPublic)
+            return AZOAResult<T>.FailureWithCode("Sharing blueprints and step presets needs developer access. Save it as private.", ActionRunCodes.TemplatePublicNeedsDeveloper);
+        return await AdmitAsync<T>(userId, kind, _runQuota.MaxTemplatesPerMember, null,
+            $"You can keep up to {_runQuota.MaxTemplatesPerMember} of these.");
+    }
+
     public async Task<AZOAResult<ActionTemplate>> CreateTemplateAsync(ActionTemplateCreateModel model, Guid userId, AZOARequest? request = null)
     {
+        if (await GateMemberTemplateAsync<ActionTemplate>(userId, model.IsPublic, MemberCounterKinds.Blueprint) is { } refused)
+            return refused;
         var template = new ActionTemplate
         {
             Id = Guid.NewGuid(),
@@ -1165,7 +1311,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             });
         }
 
-        return await _actionStore.UpsertActionAsync(action);
+        return await StoreNewWorkflowAsync(action, userId);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -1174,6 +1320,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
     public async Task<AZOAResult<ActionNodeTemplate>> CreateNodeTemplateAsync(ActionNodeTemplateCreateModel model, Guid userId, AZOARequest? request = null)
     {
+        if (await GateMemberTemplateAsync<ActionNodeTemplate>(userId, model.IsPublic, MemberCounterKinds.StepPreset) is { } refused)
+            return refused;
         var template = new ActionNodeTemplate
         {
             Id = Guid.NewGuid(),
@@ -1230,8 +1378,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         // FR-2 / AC-2c: mutations are blocked while the action is Active.
-        if (action.Status == ActionStatus.Active)
-            return new AZOAResult<ActionNode> { IsError = true, Message = "Cannot mutate an Active action. Call POST /{id}/unpublish first." };
+        if (LockedMessage(action) is { } locked)
+            return new AZOAResult<ActionNode> { IsError = true, Message = locked };
 
         // FR-4 / AC-4b: validate config schema before persisting.
         var configValidationError = ActionNodeConfigRegistry.Validate(model.NodeType, model.Config);
@@ -1266,8 +1414,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         // FR-2 / AC-2c: mutations are blocked while the action is Active.
-        if (action.Status == ActionStatus.Active)
-            return new AZOAResult<ActionNode> { IsError = true, Message = "Cannot mutate an Active action. Call POST /{id}/unpublish first." };
+        if (LockedMessage(action) is { } locked)
+            return new AZOAResult<ActionNode> { IsError = true, Message = locked };
         var node = action.Nodes.FirstOrDefault(n => n.Id == nodeId);
         if (node == null)
             return new AZOAResult<ActionNode> { IsError = true, Message = $"Node {nodeId} not found in action {actionId}." };
@@ -1301,8 +1449,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         // FR-2 / AC-2c: mutations are blocked while the action is Active.
-        if (action.Status == ActionStatus.Active)
-            return new AZOAResult<bool> { IsError = true, Message = "Cannot mutate an Active action. Call POST /{id}/unpublish first." };
+        if (LockedMessage(action) is { } locked)
+            return new AZOAResult<bool> { IsError = true, Message = locked };
         var node = action.Nodes.FirstOrDefault(n => n.Id == nodeId);
         if (node == null)
             return new AZOAResult<bool> { IsError = true, Message = $"Node {nodeId} not found in action {actionId}." };
@@ -1344,8 +1492,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         // FR-2 / AC-2c: mutations are blocked while the action is Active.
-        if (action.Status == ActionStatus.Active)
-            return new AZOAResult<ActionEdge> { IsError = true, Message = "Cannot mutate an Active action. Call POST /{id}/unpublish first." };
+        if (LockedMessage(action) is { } locked)
+            return new AZOAResult<ActionEdge> { IsError = true, Message = locked };
 
         // Endpoint existence guard — both ends must reference nodes already in
         // the action. Without this an invalid graph can be persisted and only
@@ -1404,8 +1552,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         // FR-2 / AC-2c: mutations are blocked while the action is Active.
-        if (action.Status == ActionStatus.Active)
-            return new AZOAResult<bool> { IsError = true, Message = "Cannot mutate an Active action. Call POST /{id}/unpublish first." };
+        if (LockedMessage(action) is { } locked)
+            return new AZOAResult<bool> { IsError = true, Message = locked };
         var edge = action.Edges.FirstOrDefault(e => e.Id == edgeId);
         if (edge == null)
             return new AZOAResult<bool> { IsError = true, Message = $"Edge {edgeId} not found in action {actionId}." };
@@ -1471,7 +1619,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // §action-dependency-enforcement.
         var dependsOn = await _actionStore.GetActionAsync(model.DependsOnActionId);
         if (dependsOn.IsError || dependsOn.Result == null
-            || !CanReadAuthored(dependsOn.Result.UserId, dependsOn.Result.IsPublic, userId))
+            || !CanReadAction(dependsOn.Result, userId))
             return new AZOAResult<ActionDependency> { IsError = true, Message = "Depended-on action not found." };
         if (model.DependsOnNodeId.HasValue && dependsOn.Result.Nodes.All(n => n.Id != model.DependsOnNodeId.Value))
             return new AZOAResult<ActionDependency> { IsError = true, Message = "Depended-on node not found." };
@@ -1743,6 +1891,10 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (startable.IsError || startable.Result == null)
             return new AZOAResult<ActionRun> { IsError = true, Message = startable.Message };
 
+        // A runner who does not own the workflow starts only the revision they reviewed (§member-authoring).
+        if (!isOwner && string.IsNullOrWhiteSpace(request.ExpectedPublishedHash))
+            return AZOAResult<ActionRun>.FailureWithCode("Review this workflow before running it.", ActionRunCodes.ReviewRequired);
+
         var quotaGate = await EnforceRunQuotaAsync(actionId, userId, isOwner);
         if (quotaGate is not null)
             return quotaGate;
@@ -1764,7 +1916,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         var action = actionResult.Result;
 
         if (request.ExpectedPublishedHash is { } expectedHash && action.PublishedVersionHash != expectedHash)
-            return AZOAResult<ActionRun>.Failure("The published action differs from the disclosed revision.");
+            return AZOAResult<ActionRun>.FailureWithCode("This workflow changed since you reviewed it. Review it again.", ActionRunCodes.WorkflowChanged);
 
         var consentGate = EnforceEconomicConsent(action, isOwner, acknowledgeEconomicEffects);
         if (consentGate is not null)
@@ -2124,7 +2276,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         // View gate mirrors GetAsync (owner || IsPublic): a non-viewer cannot even learn the action exists.
         var isOwner = action.UserId == requesterUserId;
-        if (!isOwner && !action.IsPublic)
+        if (!isOwner && !(action.IsPublic && action.Status == ActionStatus.Active))
             return new AZOAResult<ActionAccessRequest> { IsError = true, Message = "Action not found." };
 
         if (isOwner)

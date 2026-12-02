@@ -42,12 +42,12 @@ export default function DevelopersQuickstartPage() {
           <li>Press <strong>Preview</strong>, read what it will do, then <strong>Start</strong>.</li>
           <li>Open the run and read each step&apos;s result.</li>
         </ol>
-        <p>To change a template or build your own you need Developer access: request it on the <a href="/api-keys">Developer access</a> page.</p>
+        <p>To change a template or build your own you need Developer access: request it on the <a href="/developer-access">Developer access</a> page.</p>
       </LegalSection>
 
       <LegalSection kicker="02 — FROM CODE" title="Use an API key and the SDK.">
         <ol>
-          <li>On the <a href="/api-keys">Developer access</a> page create a key with the <code>dapp:develop</code> and <code>action:execute</code> scopes and a short lifetime. It is shown once.</li>
+          <li>On the <a href="/developer-access">Developer access</a> page create a key with the <code>dapp:develop</code> and <code>action:execute</code> scopes and a short lifetime. It is shown once.</li>
           <li>Put it in your own terminal: set <code>AZOA_API_KEY</code> and <code>AZOA_API_URL</code>. Never paste a key into a chat or commit it.</li>
           <li>Install the SDK with <code>npm install azoa-sdk</code> and run this.</li>
         </ol>

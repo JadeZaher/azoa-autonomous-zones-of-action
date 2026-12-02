@@ -1,0 +1,36 @@
+[
+  {
+    "route": "POST /api/developer-access/requests",
+    "controller": "DeveloperAccessController",
+    "action": "RequestAccess",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy; the subject is the caller's own login subject, never a body field; one request row per member, per-member rate limit and decline cooldown; grants nothing until approved",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/operator/developer-access/{userid}/decision",
+    "controller": "DeveloperAccessOperatorController",
+    "action": "Decide",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession and RecentNodeOperatorSession policies; operator approves or declines a pending request; approval raises a plain member to dapp:developer only, with an audit row in the same transaction",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "POST /api/operator/action-recovery/publish-approvals/{id}/takedown",
+    "controller": "ActionRecoveryOperatorController",
+    "action": "TakeDown",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "RecentNodeOperatorSession policy; operator returns a published workflow to private Draft with a recorded reason and bars its republish",
+    "policies": [
+      "RecentNodeOperatorSession"
+    ]
+  }
+]

@@ -986,3 +986,53 @@ or bootstrap a Simulated wallet unless `Blockchain:Mode=Simulated`
 (`SimulatedChainOffSimulatedNode`), mirroring `CustodyModeResolver`'s rule that development custody
 exists only on a simulated host. Combined with custody, a Simulated key can only be minted under
 `DevelopmentOnly` custody in Development. Keys: Services/Signing/AGENTS.md §simulated-keys.
+
+## §member-authoring
+
+Any signed-in member may author. `ActionController` authoring routes carry the `MemberAuthoring` policy (a first-party
+login, or a scoped key / delegated token that still passes the `DappDevelop` role-and-scope check), so who may author
+widened and what a step can do did not: handlers, `NotEnabledActionNodeTypes`, the value-rail gate and the operator-registered
+resource requirements are unchanged.
+
+- **Ownership.** Every write goes through `LoadOwnedActionAsync` (a foreign or private action answers "not found").
+  `GetAsync` reads a workflow only for its owner or once it is public AND Active (`CanReadAction`), so a public draft is
+  still private. The same rule guards `AddDependency`.
+- **Revision-bound runs.** A runner who does not own the workflow must send the `ExpectedPublishedHash` from `PreviewRunAsync`
+  (400 `WORKFLOW_REVIEW_REQUIRED` without it, 400 `WORKFLOW_CHANGED` "This workflow changed since you reviewed it. Review it
+  again." on a mismatch). The hash is compared with the freshly read action and the admission is a version CAS, so
+  unpublish, edit, republish between preview and start cannot slip a changed graph in. Owners are unaffected. The consent
+  acknowledgement is bound to that same hash.
+- **Account effects.** `ActionNodeClassifications` (`Services/Actions`) classifies EVERY step type as read-only, economic or
+  account-affecting (effect + subject + whether it acts on an existing object by id); a unit test enumerates `ActionNodeType` and fails
+  for an unclassified value, and an unknown value is treated as account-affecting by id. The manifest discloses every
+  account-affecting step ("will create 2 records, delete 1 wallet entry") and a non-owner start needs the acknowledgement for them as
+  for value moves, bound to the same hash. Hold-family steps are economic (disclosed as value-moving entries); loan steps are
+  account-affecting.
+- **Shared workflows change nothing that already exists.** Publishing a PUBLIC workflow as a non-developer is refused when it contains a
+  step that acts on an existing object by id (`HolonUpdate/Interact/Delete/MoveSubtree/Propagate/Compose`,
+  `WalletUpdate/Delete/SetDefault`, `ActionGraphBundleDeploy`, `GovernanceTally`, `LoanRepaymentRecord`, and any unclassified type).
+  Chosen over "allow it when the id is bound to a step that created it": a binding is matched by step NAME and path, and names can
+  repeat or collide with reserved scopes while an output field can carry a pre-existing id, so no check short of a new resolver
+  contract proves the target is run-created. Cost: a member cannot share a loan-repayment workflow; the eight system templates are
+  seeded, not published through the manager, so they are unaffected. Developers keep the power; a private workflow is unaffected.
+- **Edits after approval.** While a workflow is Active or awaiting approval, `UpdateAsync` refuses changes to name,
+  description and visibility and the graph routes refuse edits; `unpublish` withdraws a pending request. Edit, then publish
+  again (approval applies again where it applies).
+- **Publish.** `ActionPublishApprovalPolicy.RequiresApprovalForPublish` = the operator switch OR the node is not in a test
+  posture (`OperatorAttestationPosture.Evaluate`; unreadable posture is not test, so it fails closed). In a test posture a
+  publish goes Active at once; otherwise it stages `PendingApproval` for the operator queue as before. The explicit
+  operator switch still wins in a test posture. A policy built without configuration (unit fixtures) applies only the switch.
+- **Limits** (`ActionDefinition:MaxWorkflowsPerMember` 50, `MaxPublishesPerMemberPerDay` 20, `MaxTemplatesPerMember` 20, `<= 0`
+  disables): one `member_authoring_counter` row per (member, kind), changed only by a version compare-and-set
+  (`IMemberAuthoringCounterStore.TryAdmitAsync`), so parallel requests cannot exceed a cap and deleting a workflow does not reset
+  the publish allowance (a fixed 24 h window from the first publish; every publish attempt takes a slot, including a re-publish).
+  The workflow counter is released on delete. Non-developers keep blueprints and step presets private (403
+  `TEMPLATE_PUBLIC_REQUIRES_DEVELOPER`) and capped; developers are unchanged.
+- **Attribution.** When a workflow goes Active (publish or operator approval) `StampCommunityAttributionAsync` writes
+  `community.label = "Community"` and `community.author` (username; "Community member" when it looks like an email or contains a reserved word such as azoa, official,
+  team, admin, support, system or operator once case and separators are ignored; registration is unchanged).
+  The content hash covers nodes and edges only, so the stamp does not invalidate approvals.
+- **Takedown.** `TakeDownAsync` (`POST api/operator/action-recovery/publish-approvals/{id}/takedown`) CASes Active to
+  Draft, sets `IsPublic = false`, records `TakenDown` plus reason and actor, and `PublishAsync` refuses a taken-down
+  workflow. Deferred: a reinstate route (the author builds a new workflow), and step presets/blueprints have no delete
+  route (they never had one).

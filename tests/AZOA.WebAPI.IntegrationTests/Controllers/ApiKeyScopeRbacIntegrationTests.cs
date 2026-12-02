@@ -45,24 +45,66 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
         return result!.Result!.Key;
     }
 
-    [Fact]
-    public async Task ScopeDiscovery_AsPlainDappUser_ExcludesDappAuthoringScopes()
+    /// <summary>A member whose STORED role is <paramref name="role"/>, signed in with a token claiming <paramref name="claimedRole"/>.</summary>
+    private async Task<HttpClient> MemberWithStoredRoleAsync(string role, string? claimedRole = null)
     {
-        using var plainUser = Factory.CreateAuthenticatedClient(AzoaDappRoles.User);
+        var user = await SeedUserAsync();
+        if (role != AzoaDappRoles.User)
+            await Factory.GrantStoredRoleAsync(user.Id, role);
+        return Factory.CreateAuthenticatedClientForUser(user.Id, claimedRole ?? role);
+    }
+
+    [Fact]
+    public async Task ScopeDiscovery_AsPlainDappUser_IsEmptyWithTheDeveloperAccessHint()
+    {
+        using var plainUser = await MemberWithStoredRoleAsync(AzoaDappRoles.User);
 
         var response = await plainUser.GetAsync("api/apikey/scopes");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var result = await response.Content.ReadFromJsonAsync<AZOAResult<List<ApiKeyScopeInfo>>>(JsonOptions);
-        result!.Result.Should().NotContain(s => s.Scope == AzoaScopes.DappDevelop);
-        result.Result.Should().NotContain(s => s.Scope == AzoaScopes.DappManage);
-        result.Result.Should().Contain(s => s.Scope == AzoaScopes.WalletManage);
+        result!.Result.Should().BeEmpty("a member who cannot create keys is not shown scopes they cannot use");
+        result.Code.Should().Be("DEVELOPER_ACCESS_REQUIRED");
+    }
+
+    [Fact]
+    public async Task StoredRoleDecidesKeyCreation_NotTheTokenClaim()
+    {
+        using var staleDeveloperToken = await MemberWithStoredRoleAsync(AzoaDappRoles.User, claimedRole: AzoaDappRoles.Developer);
+
+        var response = await staleDeveloperToken.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest
+        {
+            Name = "stale-token", Scopes = AzoaScopes.WalletManage,
+        }, JsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "a token that still claims a revoked developer role mints nothing");
+    }
+
+    [Fact]
+    public async Task Rotate_ByAMemberWhoLostTheDeveloperRole_StillWorksForThatKeyWithTheSameScopes()
+    {
+        var user = await SeedUserAsync();
+        using var operatorClient = Factory.CreateOperatorClient();
+        (await AssignRoleAsync(operatorClient, user.Id, AzoaDappRoles.Developer)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var developer = Factory.CreateAuthenticatedClientForUser(user.Id, AzoaDappRoles.Developer);
+        var minted = await developer.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest { Name = "kept", Scopes = AzoaScopes.WalletManage }, JsonOptions);
+        var keyId = (await minted.Content.ReadFromJsonAsync<AZOAResult<CreateApiKeyResponse>>(JsonOptions))!.Result!.Id;
+        (await AssignRoleAsync(operatorClient, user.Id, AzoaDappRoles.User)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var demoted = Factory.CreateAuthenticatedClientForUser(user.Id, AzoaDappRoles.User);
+
+        var rotated = await demoted.PostAsync($"api/apikey/{keyId}/rotate", null);
+
+        rotated.StatusCode.Should().Be(HttpStatusCode.OK, await rotated.Content.ReadAsStringAsync());
+        (await rotated.Content.ReadFromJsonAsync<AZOAResult<CreateApiKeyResponse>>(JsonOptions))!.Result!.Scopes
+            .Should().Be(AzoaScopes.WalletManage, "rotation never widens");
+        (await demoted.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest { Name = "new", Scopes = AzoaScopes.WalletManage }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "create stays gated");
     }
 
     [Fact]
     public async Task ScopeDiscovery_AsDeveloper_ExposesDevelopButNotManage()
     {
-        using var developer = Factory.CreateAuthenticatedClient(AzoaDappRoles.Developer);
+        using var developer = await MemberWithStoredRoleAsync(AzoaDappRoles.Developer);
 
         var response = await developer.GetAsync("api/apikey/scopes");
 
@@ -75,7 +117,7 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
     [Fact]
     public async Task ScopeDiscovery_AsManager_ExposesDevelopAndManage()
     {
-        using var manager = Factory.CreateAuthenticatedClient(AzoaDappRoles.Manager);
+        using var manager = await MemberWithStoredRoleAsync(AzoaDappRoles.Manager);
 
         var response = await manager.GetAsync("api/apikey/scopes");
 
@@ -89,7 +131,7 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
     [Fact]
     public async Task Create_AsManager_WithNodeGovernScope_ShouldReturnBadRequest()
     {
-        using var manager = Factory.CreateAuthenticatedClient(AzoaDappRoles.Manager);
+        using var manager = await MemberWithStoredRoleAsync(AzoaDappRoles.Manager);
 
         var response = await manager.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest
         {
@@ -134,7 +176,7 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Create_AsPlainDappUser_WithDappDevelopScope_ShouldReturnBadRequest()
+    public async Task Create_AsPlainDappUser_IsRefusedUntilDeveloperAccessIsGranted()
     {
         using var plainUser = Factory.CreateAuthenticatedClient(AzoaDappRoles.User);
 
@@ -144,15 +186,15 @@ public class ApiKeyScopeRbacIntegrationTests : IntegrationTestBase
             Scopes = AzoaScopes.DappDevelop,
         }, JsonOptions);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain(AzoaScopes.DappDevelop);
+        body.Should().Contain("DEVELOPER_ACCESS_REQUIRED");
     }
 
     [Fact]
     public async Task Create_AsDeveloper_WithDappManageScope_ShouldReturnBadRequest()
     {
-        using var developer = Factory.CreateAuthenticatedClient(AzoaDappRoles.Developer);
+        using var developer = await MemberWithStoredRoleAsync(AzoaDappRoles.Developer);
 
         var response = await developer.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest
         {

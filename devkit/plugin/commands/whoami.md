@@ -12,4 +12,4 @@ Call the `whoami` tool and report, in plain words: the account, the node and whe
 
 ## Until then
 
-The member can check their keys on the **Developer access** page (`/api-keys`): each key lists its scopes and expiry. You cannot read a key and must not ask for one.
+The member can check their keys on the **API keys** page (`/api-keys`): each key lists its scopes and expiry. You cannot read a key and must not ask for one.

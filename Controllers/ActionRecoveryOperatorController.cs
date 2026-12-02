@@ -84,4 +84,17 @@ public sealed class ActionRecoveryOperatorController(ActionOperationRecoveryServ
             ? Conflict(result)
             : BadRequest(result);
     }
+
+    /// <summary>Operator takedown of a published workflow (member-authored or otherwise): back to private Draft, republish barred.</summary>
+    [HttpPost("publish-approvals/{id:guid}/takedown")]
+    public async Task<IActionResult> TakeDown(Guid id, [FromBody] ActionTakedownRequest request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!HttpContext.TryGetOperatorActor(out var operatorActor)) return Unauthorized();
+        var result = await actionManager.TakeDownAsync(id, request?.Reason, operatorActor.AuditActor, ct);
+        if (!result.IsError) return Ok(result);
+        return result.Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ? NotFound(result)
+            : result.Message.Contains("conflict", StringComparison.OrdinalIgnoreCase) || result.Message.Contains("Only a published", StringComparison.Ordinal) ? Conflict(result)
+            : BadRequest(result);
+    }
 }

@@ -18,6 +18,6 @@ Six public pages (readable signed out), in reading order: Quickstart (`page.tsx`
 
 - Pages reuse `LegalDocument` / `LegalSection` (the public landing chrome); `_components/docs-page.tsx` adds the page switcher and the next action. No new dependencies; there is no MDX here.
 - The network banner comes from the root layout (`NodePostureProvider`), so these pages keep it without doing anything.
-- Links to app routes (`/api-keys`) are plain `<a>` full navigations, like the landing nav: public HTML carries no API origin, so the app route must load fresh.
+- Links to app routes (`/developer-access`, `/api-keys`) are plain `<a>` full navigations, like the landing nav: public HTML carries no API origin, so the app route must load fresh.
 - Do not import values from `components/landing/chrome` into these server pages: that module is `'use client'`, so a constant imported from it is a client reference on the server.
 - Copy rules: plain words, no blockchain vocabulary beyond the product's own, one next action per page, and state the engine limits wherever a page could imply otherwise.

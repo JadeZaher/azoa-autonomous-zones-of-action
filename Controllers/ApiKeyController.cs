@@ -95,6 +95,25 @@ public class ApiKeyController : ControllerBase
     }
 
     /// <summary>
+    /// Minting needs the developer role as STORED for the member right now, never the role claim on the token: a token outlives a
+    /// demotion, and a role granted by developer-access approval is not on a token signed earlier.
+    /// </summary>
+    private async Task<DeveloperKeyAccess> ResolveDeveloperAccessAsync(Guid userId)
+    {
+        var stored = userId == Guid.Empty ? null : await _users.GetByIdAsync(userId, HttpContext.RequestAborted);
+        var storedRole = stored is { IsError: false, Result: { } member } ? member.DappRole : null;
+        if (!AzoaDappRoles.CanDevelop(storedRole))
+            return new DeveloperKeyAccess(
+                StatusCode(StatusCodes.Status403Forbidden, AZOAResult<object>.FailureWithCode(
+                    "Creating API keys needs developer access. Request it from the Developer access page.",
+                    AZOA.WebAPI.Models.DeveloperAccess.DeveloperAccessCodes.Required)),
+                _ => false);
+        return new DeveloperKeyAccess(null, scope => AzoaScopes.IsIssuableByUser(scope) && AzoaDappRoles.GrantsScope(storedRole, scope));
+    }
+
+    private sealed record DeveloperKeyAccess(IActionResult? Denial, Func<string, bool> CanSelfIssue);
+
+    /// <summary>
     /// Create a new API key. The raw key is returned ONCE — store it securely.
     /// </summary>
     [HttpPost]
@@ -122,8 +141,12 @@ public class ApiKeyController : ControllerBase
             return BadRequest(AZOAResult<object>.Failure(
                 "Select at least one explicit API-key scope."));
 
+        var access = await ResolveDeveloperAccessAsync(userId);
+        if (access.Denial is { } denial)
+            return denial;
+
         var rejected = requestedScopes
-            .Where(s => !User.CanSelfIssueApiKeyScope(s))
+            .Where(s => !access.CanSelfIssue(s))
             .ToList();
         if (rejected.Count > 0)
         {
@@ -176,10 +199,19 @@ public class ApiKeyController : ControllerBase
     /// user may read this — it exposes only the public scope vocabulary.
     /// </summary>
     [HttpGet("scopes")]
-    public IActionResult IssuableScopes()
+    public async Task<IActionResult> IssuableScopes()
     {
+        var access = await ResolveDeveloperAccessAsync(GetUserId());
+        if (access.Denial is not null)
+            return Ok(new AZOAResult<List<ApiKeyScopeInfo>>
+            {
+                IsError = false,
+                Message = "Developer access is required to create API keys.",
+                Code = AZOA.WebAPI.Models.DeveloperAccess.DeveloperAccessCodes.Required,
+                Result = [],
+            });
         var scopes = AzoaScopes.IssuableScopeCatalog()
-            .Where(s => User.CanSelfIssueApiKeyScope(s.Scope))
+            .Where(s => access.CanSelfIssue(s.Scope))
             .Select(s => new ApiKeyScopeInfo
             {
                 Scope = s.Scope,
@@ -248,6 +280,9 @@ public class ApiKeyController : ControllerBase
         if (userId == Guid.Empty)
             return Unauthorized(new AZOAResult<object> { IsError = true, Message = "User not authenticated." });
 
+        // A member who already holds a key but has no developer role may still rotate THAT key (same scopes, no widening).
+        var access = await ResolveDeveloperAccessAsync(userId);
+
         var existing = await _store.GetByIdForUserAsync(id, userId, HttpContext.RequestAborted);
         if (existing is null || !existing.IsActive || existing.RevokedAt is not null
             || existing.ExpiresAt is { } expiry && expiry <= DateTime.UtcNow)
@@ -256,7 +291,10 @@ public class ApiKeyController : ControllerBase
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
         if (inherited.Count == 0)
             return BadRequest(AZOAResult<object>.Failure("A legacy full-access key cannot be rotated; create a key with explicit scopes."));
-        var notIssuable = inherited.Where(scope => !User.CanSelfIssueApiKeyScope(scope)).ToList();
+        // Without developer access the base self-issue list still applies; only the developer-only scopes are waived.
+        var notIssuable = inherited
+            .Where(scope => access.Denial is null ? !access.CanSelfIssue(scope) : !AzoaScopes.IsIssuableByUser(scope))
+            .ToList();
         if (notIssuable.Count > 0)
             return BadRequest(AZOAResult<object>.Failure(
                 $"The key carries scope(s) you may not issue on your own key: {string.Join(", ", notIssuable)}."));

@@ -42,23 +42,16 @@ describe('ActionsPage first-mile builder improvements', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows builder role guidance and 1-click starter blueprints that populate name and graph', async () => {
+  it('lets any member use 1-click starter blueprints that populate name and graph', async () => {
     const user = userEvent.setup()
-    const writeText = vi.fn(async () => {})
-    vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(writeText)
 
     render(<ActionsPage />)
     fireEvent.click(screen.getByRole('button', { name: 'Builder' }))
 
-    expect(await screen.findByText(/Builder role needed to save actions/)).toBeInTheDocument()
-    // A baseline user cannot assign roles, so the page does not send them to the assignment console.
-    expect(screen.queryByRole('link', { name: 'Open Role Assignment' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Copy User ID' }))
-    expect(writeText).toHaveBeenCalledWith('user-builder-42')
-
-    const blueprintRegion = screen.getByRole('region', { name: 'Starter workflow blueprints' })
+    const blueprintRegion = await screen.findByRole('region', { name: 'Starter workflow blueprints' })
     expect(blueprintRegion).toBeInTheDocument()
+    expect(screen.queryByText(/Builder role needed/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy User ID' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Gated Branch' }))
     await waitFor(() => {

@@ -177,6 +177,19 @@ public class AZOATestWebApplicationFactory : WebApplicationFactory<Program>
         ["SurrealRuntime:AuthenticationScope"] = "Root",
     };
 
+    /// <summary>Stores a DApp role on an existing user, as an operator's assignment would. API-key creation reads the stored role, not the token's.</summary>
+    public async Task GrantStoredRoleAsync(Guid userId, string role)
+    {
+        using var scope = Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Stores.IUserStore>();
+        var current = await users.GetByIdAsync(userId);
+        if (current.IsError || current.Result is null)
+            throw new InvalidOperationException($"User {userId} does not exist: {current.Message}");
+        var assigned = await users.TryAssignDappRoleAsync(userId, current.Result.DappRole, role);
+        if (assigned.IsError)
+            throw new InvalidOperationException($"Could not store role {role}: {assigned.Message}");
+    }
+
     /// Create an HTTP client pre-configured with the test-auth header.
     public HttpClient CreateAuthenticatedClient(string? dappRole = AzoaDappRoles.Manager)
     {

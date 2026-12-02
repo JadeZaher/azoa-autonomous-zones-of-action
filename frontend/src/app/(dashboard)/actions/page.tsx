@@ -14,7 +14,7 @@ import { ResultDisplay } from '@/components/shared/result-display'
 import { ErrorBanner } from '@/components/shared/error-banner'
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton'
 import { azoa, isOk } from '@/lib/azoa'
-import { useAzoa, useAzoaAuth } from '@/lib/azoa-auth'
+import { useAzoa } from '@/lib/azoa-auth'
 import { DagFlow } from '@/components/action-builder/dag-flow'
 import { ActionCanvas, type BuiltGraph, type NodeTemplateMeta } from '@/components/action-builder/action-canvas'
 import { ACTION_PRESETS, type ActionPreset } from '@/components/action-builder/presets'
@@ -392,10 +392,10 @@ function ActionList() {
   )
 }
 
-/** A 403 on authoring means the caller lacks the DApp developer role (`DappDevelop` policy); say so instead of a bare status (QA M4). */
+/** Authoring is open to every signed-in member; a 403 here means the session ended or the action is not theirs. */
 function authoringRefusal(error: { message: string; status?: number }): string {
   if (error.status === 403)
-    return 'Creating and changing actions needs the DApp developer role. Ask a DApp manager or the node operator to assign it to your account.'
+    return 'You can change only your own workflows. Sign in again if this keeps happening.'
   return error.message
 }
 
@@ -403,7 +403,6 @@ function authoringRefusal(error: { message: string; status?: number }): string {
 
 function ActionBuilder({ onCreated }: { onCreated: () => void }) {
   const { userId } = useAzoa()
-  const { user } = useAzoaAuth()
   const { templates, reload } = useNodeTemplates()
   const [aiDraft, setAiDraft] = useState<DesignerDraft | null>(null)
   const [starterPreset, setStarterPreset] = useState<ActionPreset | undefined>(undefined)
@@ -411,13 +410,9 @@ function ActionBuilder({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [isPublic, setIsPublic] = useState(false)
-  const [copiedUserId, setCopiedUserId] = useState(false)
   const [result, setResult] = useState<unknown>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const dappRole = user && typeof user === 'object' && 'dappRole' in user
-    ? String((user as { dappRole?: unknown }).dappRole ?? 'dapp:user')
-    : 'dapp:user'
   const importedPreset = useMemo(
     () => (aiDraft ? designerDraftPreset(aiDraft) : starterPreset),
     [aiDraft, starterPreset],
@@ -441,12 +436,6 @@ function ActionBuilder({ onCreated }: { onCreated: () => void }) {
     setDraftRevision(value => value + 1)
     setResult(null)
     setError(null)
-  }
-  const copyUserId = async () => {
-    if (!userId || typeof navigator === 'undefined' || !navigator.clipboard) return
-    await navigator.clipboard.writeText(userId)
-    setCopiedUserId(true)
-    setTimeout(() => setCopiedUserId(false), 1800)
   }
   const handleSubmit = useCallback(
     async (graph: BuiltGraph) => {
@@ -489,25 +478,6 @@ function ActionBuilder({ onCreated }: { onCreated: () => void }) {
         </Button>
       </div>
 
-      {dappRole === 'dapp:user' && userId && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-muted/30 p-3 text-xs">
-          <div className="space-y-0.5">
-            <p className="font-medium text-foreground">
-              Builder role needed to save actions (current role: <span className="font-mono">{dappRole}</span>)
-            </p>
-            <p className="text-muted-foreground">
-              Share your user ID with a DApp manager or node operator to grant <span className="font-mono">dapp:developer</span>.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => void copyUserId()}>
-              {copiedUserId ? <Check className="mr-1 h-3.5 w-3.5 text-primary" aria-hidden="true" /> : <Copy className="mr-1 h-3.5 w-3.5" aria-hidden="true" />}
-              {copiedUserId ? 'Copied ID' : 'Copy User ID'}
-            </Button>
-          </div>
-        </div>
-      )}
-
       <section aria-label="Starter workflow blueprints" className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">1-click starter blueprints (auto-fills name &amp; valid graph)</p>
         <div className="flex flex-wrap gap-2">
@@ -538,7 +508,7 @@ function ActionBuilder({ onCreated }: { onCreated: () => void }) {
 
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={isPublic} onCheckedChange={(v) => setIsPublic(!!v)} />
-        Publish to marketplace (other users can start this action once it's Active)
+        Share with the community (other members can run this once it is published)
       </label>
 
       <WorkflowDesigner key={userId ?? 'anonymous'} onImport={importDraft} />

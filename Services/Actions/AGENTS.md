@@ -917,3 +917,11 @@ No fallback (X-8): `Applies` is true for any non-null `wtt` property, well-forme
 config whose `wtt` member does not parse as a typed `WttActionConfig` (`ActionNodeConfigRegistry.Validate`), and the legacy
 `BridgeNodeHandler` / `BackNodeHandler` fail any node that names `wtt`, so the trusted bridge never runs a node the author
 meant for WTT even if a registry path or options difference let it through.
+
+### Account effects (member authoring)
+
+`ActionNodeClassifications` is the one table of what each step type does to the runner (read-only, economic, or account-affecting with
+an effect, a subject and "acts on an existing object by id"). The manifest's `AccountEffects` and `AccountEffectsSummary` ("will create 2
+records, delete 1 wallet entry") come from it, as does the member-shared publish rule (`FindUnboundTarget`, see `Managers/AGENTS.md`
+§member-authoring). A non-owner start needs `acknowledgeEconomicEffects` for account effects exactly as for a value-moving step, bound to
+the same `ExpectedPublishedHash`. Adding an `ActionNodeType` without classifying it fails `MemberAuthoringRulesTests`.

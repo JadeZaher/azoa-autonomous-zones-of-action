@@ -163,6 +163,30 @@ describe('workflow templates', () => {
     expect(run).toBeEnabled()
   })
 
+  it('asks for agreement before the workflow changes the runner account, and reviews again when the author republished', async () => {
+    const user = userEvent.setup()
+    const preview = (hash: string, summary: string) => ok({
+      actionId: 'action-starter', publishedVersionHash: hash, hasEconomicNodes: false, entries: [],
+      hasAccountEffects: true, accountEffectsSummary: summary,
+    })
+    mocks.previewRun.mockResolvedValueOnce(preview('hash-1', 'will create 2 records'))
+    mocks.startWorkflow.mockResolvedValueOnce({ ok: false as const, error: { message: 'This workflow changed since you reviewed it. Review it again.', serverCode: 'WORKFLOW_CHANGED' } })
+    mocks.previewRun.mockResolvedValue(preview('hash-2', 'will create 2 records, delete 1 wallet entry'))
+    renderHome()
+    await user.click(await screen.findByRole('button', { name: 'Use template Invoice and part payment' }))
+
+    const run = await screen.findByRole('button', { name: 'Run this template' })
+    await screen.findByText(/will create 2 records in your account/)
+    expect(run).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: /I agree to the changes listed above/ }))
+    await user.click(run)
+
+    expect(mocks.startWorkflow).toHaveBeenCalledWith('action-starter', expect.objectContaining({ acknowledgeEconomicEffects: true, expectedPublishedHash: 'hash-1' }))
+    expect(await screen.findByText(/This workflow changed since you reviewed it/)).toBeInTheDocument()
+    expect(await screen.findByText(/delete 1 wallet entry in your account/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /I agree to the changes listed above/ })).not.toBeChecked()
+  })
+
   it('on a failed step names it, says why, and states the recovery step that ran', async () => {
     const user = userEvent.setup()
     mocks.getExecutionState.mockResolvedValue(ok({

@@ -42,6 +42,8 @@ export function apiKeysApi(initial: ApiKeyWireRow[]): ApiKeysApi {
   const rows = initial.map(row => ({ ...row }))
   const handlers = [
     http.get(apiUrl('/api/apikey'), ({ request }) => requireBearer(request) ?? HttpResponse.json(azoaOk(rows, 'OK'))),
+    http.get(apiUrl('/api/developer-access'), ({ request }) =>
+      requireBearer(request) ?? HttpResponse.json(azoaOk({ canCreateKeys: true, request: null }, 'OK'))),
     http.get(apiUrl('/api/apikey/scopes'), ({ request }) =>
       requireBearer(request) ?? HttpResponse.json(azoaOk([{ scope: 'wallet:manage', description: 'Manage wallets', isSelfIssuable: true }], 'OK'))),
     http.post(apiUrl('/api/apikey/:id/revoke'), ({ request, params }) => {

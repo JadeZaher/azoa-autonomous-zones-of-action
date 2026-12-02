@@ -162,6 +162,7 @@ public sealed class ClaimedMemberContinuityFlowTests(ClaimedContinuityWebApplica
         var tenant = await OnboardTenantAsync();
         await AssignIdentomatToTenantAsync(tenant.TenantId);
         await TestDataBuilders.KybApprovedTenant(tenant.TenantId).SeedAsync(Factory.Services);
+        await Factory.GrantStoredRoleAsync(tenant.TenantId, AzoaDappRoles.Manager);
         using var owner = Factory.CreateAuthenticatedClientForUser(tenant.TenantId);
         using var issued = await owner.PostAsJsonAsync("api/apikey", new CreateApiKeyRequest
         {
