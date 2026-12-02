@@ -8,6 +8,8 @@ using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Kyb;
+using AZOA.WebAPI.Models.Kyc;
+using KycScreeningResult = AZOA.WebAPI.Persistence.SurrealDb.Models.KycScreeningResult;
 using KybVerification = AZOA.WebAPI.Persistence.SurrealDb.Models.KybVerification;
 using AZOA.WebAPI.Providers.Kyb;
 using AZOA.WebAPI.Services.Admin;
@@ -209,6 +211,30 @@ public class OperatorVerificationAttestationIntegrationTests : IntegrationTestBa
         verdict.GetProperty("attestedInTestPosture").GetBoolean().Should().BeTrue();
         attested.GetProperty("kycReady").GetBoolean().Should().BeTrue();
 
+        // An open AML review is never masked: the same attested member now reads as under review and not ready, and the gate refuses.
+        using (var scope = host.Services.CreateScope())
+        {
+            var saved = await scope.ServiceProvider.GetRequiredService<IKycScreeningStore>().SaveResultAsync(new KycScreeningResult
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                LineageKey = "attestation-aml-hold",
+                SubjectUserId = childId.Value.ToString("N"),
+                QueryFullName = "Test Subject",
+                QueryBirthdayTimeFrom = "1990-01-01",
+                Decision = KycScreeningDecision.MANUAL_REVIEW,
+                PolicyVersion = "attestation-test",
+                ScreenedAt = DateTimeOffset.UtcNow,
+                CreatedDate = DateTimeOffset.UtcNow,
+            }, CancellationToken.None);
+            saved.IsError.Should().BeFalse(saved.Message);
+        }
+        var held = (await Json(await tenant.GetAsync($"api/tenant/custodial-accounts/{subject}"))).GetProperty("result");
+        held.GetProperty("ready").GetBoolean().Should().BeFalse();
+        held.GetProperty("verification").GetProperty("status").GetString().Should().Be("UNDER_REVIEW");
+        held.GetProperty("verification").GetProperty("attestedInTestPosture").GetBoolean().Should().BeFalse();
+        (await IdentityGatePasses(host, childId.Value)).Should().BeFalse("an attestation never masks an AML hold");
+        await ExecuteSurrealSqlAsync("DELETE kyc_screening_result WHERE lineage_key = 'attestation-aml-hold';");
+
         // The same row, read by a node that is now in a real-value posture, is dropped: never ready, never "in test posture".
         using var armed = RealValueArmed();
         using var tenantArmed = KeyOn(armed, rawKey);
@@ -251,7 +277,7 @@ public class OperatorVerificationAttestationIntegrationTests : IntegrationTestBa
     }
 
     [Fact]
-    public async Task Switch_off_refuses_creation_and_does_not_honour_an_existing_attestation()
+    public async Task Switch_off_hides_every_route_and_ignores_attestations_but_still_allows_withdrawal()
     {
         var user = await SeedUserAsync();
         using var on = Enabled();
@@ -261,13 +287,20 @@ public class OperatorVerificationAttestationIntegrationTests : IntegrationTestBa
 
         using var off = _factory.WithWebHostBuilder(_ => { });
         using var offOperator = OperatorOn(off);
-        var refused = await AttestUser(offOperator, user.Id);
-        refused.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var missing = Guid.NewGuid();
+        (await AttestUser(offOperator, missing)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await IdentityGatePasses(off, user.Id)).Should().BeFalse("a disabled node honours no attestation");
+        (await offOperator.GetAsync($"api/operator/users/{user.Id}/kyc-attestation")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await offOperator.GetAsync("api/operator/verification-attestations")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await offOperator.GetAsync("api/operator/verification-attestations/audit")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var audit = (await AuditFor(offOperator, user.Id)).EnumerateArray();
-        audit.Should().Contain(row => row.GetProperty("outcome").GetString() == "refused"
-            && row.GetProperty("refusalCode").GetString() == "OPERATOR_ATTESTATION_DISABLED");
+        // A refusal on a disabled feature is not an auditable decision: nothing is written for an arbitrary id.
+        (await AuditFor(onOperator, missing)).GetArrayLength().Should().Be(0);
+
+        // Withdrawal still works while off, so the row cannot revive on re-enable.
+        (await WithdrawUser(offOperator, user.Id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var reEnabled = Enabled();
+        (await IdentityGatePasses(reEnabled, user.Id)).Should().BeFalse();
     }
 
     [Fact]

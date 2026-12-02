@@ -501,10 +501,18 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
         var reading = kycStatus != TenantKycStatus.Approved && _attestations is not null
             ? await _attestations.ReadAsync(AttestationKinds.Kyc, userId, ct)
             : null;
+        if (reading is { Honoured: true } && await AmlHoldGuard.HasHoldAsync(_screening, userId, tenantId, ct))
+        {
+            // An attestation never masks an AML hold: the subject reads as under review, not verified.
+            reading = reading with { Honoured = false };
+            kycStatus = TenantKycStatus.UnderReview;
+        }
+
         var attested = reading is { Honoured: true };
         if (attested)
             kycStatus = TenantKycStatus.Approved;
 
+        // The AML evaluation always runs: a vendor approval through its lineage, an attestation through the hold guard above.
         var review = attested
             ? AZOAResult<AmlReviewProjection>.Success(new AmlReviewProjection(false, null, null))
             : await ResolveAmlReviewAsync(userId, tenantId, kycStatus, kyc.Result?.AmlLineageKey, ct);

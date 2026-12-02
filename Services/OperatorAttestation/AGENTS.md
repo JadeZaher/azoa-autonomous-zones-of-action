@@ -27,9 +27,19 @@ where real value moves.
 `OperatorAttestationPosture.Evaluate(IConfiguration)` is the one predicate, used to create AND to honour. Not allowed when
 any of: `Blockchain:Bridge:RealValueEnabled`, `Fiat:Enabled` with `Fiat:Environment=live`, or (when not
 `BlockchainProviderFactory.IsSimulated`) mainnet as the default network or any chain with an enabled mainnet that names a
-node. Otherwise allowed when simulated or the default network is Devnet/Testnet. Unreadable configuration is not allowed.
+node, or a configured `Commerce:Stripe:Live:RestrictedKey` (presence only; the value is never read into a variable or logged).
+Otherwise allowed when simulated or the default network is Devnet/Testnet. Unreadable configuration is not allowed.
 `IOperatorAttestationReader.ReadAsync` re-evaluates per call, so flipping the node live strands every attestation with no
 sweep; expiry is also checked at read time.
+
+## AML (§aml)
+
+An attestation never masks an AML/sanctions hold. `AmlHoldGuard.HasHoldAsync` reports a hold when any screening lineage of
+the subject (in the tenant scope and the node scope) is not effectively NO_HIT; an unreadable, truncated or missing-store
+ledger is a hold. In `KycGateService` a vendor-approved current identity is decided by its AML answer alone (the attestation
+is not consulted); with no approved vendor identity the attestation is honoured only without a hold, for the gate and for the
+status read. `TenantCustodialAccountManager` runs the hold guard for an attested member and, on a hold, reads the member as
+`UNDER_REVIEW` (not ready, `attestedInTestPosture` false). KYB has no AML/sanctions hold concept in this node, so none is applied.
 
 ## Settings
 
@@ -40,6 +50,10 @@ sweep; expiry is also checked at read time.
 | `Kyc:OperatorAttestation:MaxLifetimeDays` | 90 | upper bound for `expiresAt` |
 
 ## Routes (`OperatorVerificationAttestationController`)
+
+When `Enabled` is false every route answers 404 EXCEPT withdrawal (`DELETE`), which stays available (operator, recent login and
+`kyc.decide` still required) so a live row cannot revive on re-enable. A refusal on a disabled feature is not audited (no rows
+for arbitrary ids); refusals with the feature enabled are.
 
 Operator sessions only (`NodeOperatorSession`; writes `RecentNodeOperatorSession`, financial limiter). Node admins need
 `kyc.decide` (writes), `kyc.read` (reads) or `audit.read` (audit) through `NodeAdminRoutePermissions`.
@@ -55,5 +69,5 @@ bad reason/expiry (400), operator identity (403), unknown subject (404), tenant 
 ## Deferred
 
 - Withdrawal does not report the subject's vendor state; it says the subject reverts to whatever vendor result it holds.
-- An attestation overrides a vendor REJECTED or expired verdict for the gate (operator intent), never an APPROVED one.
+- An attestation overrides a vendor REJECTED or expired verdict for the gate (operator intent), never an APPROVED one and never an AML hold.
 - Production-environment refusal is not added: the posture rule is configuration-based by design.

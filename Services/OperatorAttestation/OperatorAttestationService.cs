@@ -18,13 +18,13 @@ public sealed class OperatorAttestationService(
     TimeProvider clock,
     ILogger<OperatorAttestationService> logger) : IOperatorAttestationService
 {
-    public const string DisabledCode = "OPERATOR_ATTESTATION_DISABLED";
     public const string RealValuePostureCode = "OPERATOR_ATTESTATION_REAL_VALUE_POSTURE";
     public const string TenantUnavailableCode = "OPERATOR_ATTESTATION_TENANT_UNAVAILABLE";
     public const string OperatorIdentityCode = "OPERATOR_ATTESTATION_OPERATOR_IDENTITY";
     public const int MaxReasonLength = 500;
     private const int DefaultLifetimeDays = 30;
     private const int MaxLifetimeDays = 90;
+    private const string DisabledMessage = "Operator attestation is not enabled on this node.";
     private const string TestingOnlyMessage = "Testing only: operator-attested, not vendor-verified.";
 
     /// <inheritdoc/>
@@ -59,8 +59,9 @@ public sealed class OperatorAttestationService(
             return AZOAResult<OperatorAttestationView>.FailureWithCode(message, errorCode);
         }
 
+        // A disabled feature is a plain 404, not an auditable decision (no row for arbitrary ids).
         if (!OperatorAttestationPosture.IsEnabled(configuration))
-            return await Refuse(DisabledCode, "Operator attestation is not enabled on this node.", AzoaErrorCodes.NotFound);
+            return AZOAResult<OperatorAttestationView>.FailureWithCode(DisabledMessage, AzoaErrorCodes.NotFound);
         if (!posture.Allowed)
             return await Refuse(RealValuePostureCode, $"Operator attestation is refused: this node is in a real-value posture ({posture.Label}).", AzoaErrorCodes.Forbidden);
         if (string.IsNullOrEmpty(reason) || reason.Length > MaxReasonLength || reason.Any(char.IsControl))
@@ -111,13 +112,13 @@ public sealed class OperatorAttestationService(
 
         async Task<AZOAResult<OperatorAttestationView>> Refuse(string code, string message, string errorCode)
         {
-            await store.AppendAuditAsync(NewAudit("withdraw", "refused", code, kind, subjectId, actor, reason, null, posture.Label), ct);
+            if (OperatorAttestationPosture.IsEnabled(configuration))
+                await store.AppendAuditAsync(NewAudit("withdraw", "refused", code, kind, subjectId, actor, reason, null, posture.Label), ct);
             logger.LogWarning("Operator attestation withdrawal refused: {Kind} {SubjectId} by {Actor} ({Code}).", kind, subjectId, actor.AuditActor, code);
             return AZOAResult<OperatorAttestationView>.FailureWithCode(message, errorCode);
         }
 
-        if (!OperatorAttestationPosture.IsEnabled(configuration))
-            return await Refuse(DisabledCode, "Operator attestation is not enabled on this node.", AzoaErrorCodes.NotFound);
+        // Withdrawal stays available while the feature is off, so a live row cannot revive on re-enable.
         if (string.IsNullOrEmpty(reason) || reason.Length > MaxReasonLength || reason.Any(char.IsControl))
             return await Refuse("INVALID_REASON", $"A reason of 1-{MaxReasonLength} characters is required.", AzoaErrorCodes.InvalidRequest);
         var current = await store.GetAsync(kind, subjectId, ct);
@@ -141,6 +142,8 @@ public sealed class OperatorAttestationService(
     /// <inheritdoc/>
     public async Task<AZOAResult<OperatorAttestationView>> GetAsync(string kind, Guid subjectId, CancellationToken ct = default)
     {
+        if (!OperatorAttestationPosture.IsEnabled(configuration))
+            return AZOAResult<OperatorAttestationView>.FailureWithCode(DisabledMessage, AzoaErrorCodes.NotFound);
         var row = await store.GetAsync(kind, subjectId, ct);
         return row is null
             ? AZOAResult<OperatorAttestationView>.FailureWithCode("No attestation exists for this subject.", AzoaErrorCodes.NotFound)
@@ -150,6 +153,8 @@ public sealed class OperatorAttestationService(
     /// <inheritdoc/>
     public async Task<AZOAResult<IReadOnlyList<OperatorAttestationView>>> ListAsync(string? kind, CancellationToken ct = default)
     {
+        if (!OperatorAttestationPosture.IsEnabled(configuration))
+            return AZOAResult<IReadOnlyList<OperatorAttestationView>>.FailureWithCode(DisabledMessage, AzoaErrorCodes.NotFound);
         var now = clock.GetUtcNow();
         var posture = OperatorAttestationPosture.Evaluate(configuration);
         var rows = await store.ListAsync(kind, ct);
@@ -159,6 +164,8 @@ public sealed class OperatorAttestationService(
     /// <inheritdoc/>
     public async Task<AZOAResult<IReadOnlyList<OperatorAttestationAuditView>>> ListAuditAsync(string? kind, Guid? subjectId, int limit, CancellationToken ct = default)
     {
+        if (!OperatorAttestationPosture.IsEnabled(configuration))
+            return AZOAResult<IReadOnlyList<OperatorAttestationAuditView>>.FailureWithCode(DisabledMessage, AzoaErrorCodes.NotFound);
         var rows = await store.ListAuditAsync(kind, subjectId, limit, ct);
         return AZOAResult<IReadOnlyList<OperatorAttestationAuditView>>.Success(rows.Select(row => new OperatorAttestationAuditView(
             row.Action, row.Outcome, row.RefusalCode, row.Kind, row.SubjectId, row.Actor, row.Reason, row.ExpiresAt, row.Posture, row.OccurredAt)).ToList());

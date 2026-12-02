@@ -105,7 +105,7 @@ public sealed class SurrealOperatorVerificationAttestationStore(ISurrealExecutor
             var key = subject.ToString("N");
             query = query.Where(row => row.SubjectId == key);
         }
-        var rows = await executor.QueryAsync<OperatorVerificationAttestationAudit>(query.OrderByDescending(row => row.OccurredAt), ct);
-        return rows.Take(Math.Clamp(limit, 1, 200)).ToList();
+        return await executor.QueryAsync<OperatorVerificationAttestationAudit>(
+            query.OrderByDescending(row => row.OccurredAt).Limit(Math.Clamp(limit, 1, 200)), ct);
     }
 }

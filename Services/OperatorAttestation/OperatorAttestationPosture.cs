@@ -1,5 +1,6 @@
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Providers.Blockchain;
+using AZOA.WebAPI.Services.Commerce.Credentials;
 
 namespace AZOA.WebAPI.Services.OperatorAttestation;
 
@@ -15,6 +16,8 @@ public static class OperatorAttestationPosture
     public const string EnabledKey = "Kyc:OperatorAttestation:Enabled";
     public const string DefaultLifetimeDaysKey = "Kyc:OperatorAttestation:DefaultLifetimeDays";
     public const string MaxLifetimeDaysKey = "Kyc:OperatorAttestation:MaxLifetimeDays";
+    private const string LiveCommerceKeyPath =
+        $"{CommerceStripeNodeOptions.SectionName}:Live:{nameof(CommerceStripeEnvironmentSlots.RestrictedKey)}";
     public const string SimulatedLabel = "simulated";
     public const string TestNetworkLabel = "test-network";
 
@@ -33,6 +36,10 @@ public static class OperatorAttestationPosture
             if (configuration.GetValue<bool>("Fiat:Enabled")
                 && string.Equals(configuration["Fiat:Environment"]?.Trim(), "live", StringComparison.OrdinalIgnoreCase))
                 armed.Add("live-fiat");
+
+            // Presence only: the key value is never read into a variable or logged.
+            if (!string.IsNullOrWhiteSpace(configuration[LiveCommerceKeyPath]))
+                armed.Add("live-commerce");
 
             var chain = configuration.GetSection("Blockchain").Get<BlockchainConfig>() ?? new BlockchainConfig();
             var simulated = BlockchainProviderFactory.IsSimulated(chain);

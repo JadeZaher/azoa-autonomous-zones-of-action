@@ -8,6 +8,7 @@ using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.OperatorAttestation;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
+using AZOA.WebAPI.Services.OperatorAttestation;
 using AZOA.WebAPI.Settings;
 using Microsoft.Extensions.Options;
 
@@ -100,18 +101,21 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
                 out _)
             && profile.Provider != KycProvider.MANUAL
             && MatchesAuthority(latest.Result, authority.Result, profile)
-            && KycApprovalTrust.IsCurrentApproval(latest.Result, profile, DateTimeOffset.UtcNow, out _)
-            && await IsAmlClearAsync(userId, tenantId, latest.Result.AmlLineageKey, ct))
+            && KycApprovalTrust.IsCurrentApproval(latest.Result, profile, DateTimeOffset.UtcNow, out _))
         {
-            return AZOAResult<bool>.Success(true);
+            // An approved vendor identity is decided by its AML answer alone: an attestation never masks an AML hold.
+            return await IsAmlClearAsync(userId, tenantId, latest.Result.AmlLineageKey, ct) ? AZOAResult<bool>.Success(true) : Denied();
         }
 
         // Testing-only operator attestation: consulted after the vendor evidence, before any provider selection is required.
-        return await HasLiveAttestationAsync(userId, ct) ? AZOAResult<bool>.Success(true) : Denied();
+        return await HasUsableAttestationAsync(userId, tenantId, ct) ? AZOAResult<bool>.Success(true) : Denied();
     }
 
-    private async Task<bool> HasLiveAttestationAsync(Guid userId, CancellationToken ct)
-        => _attestations is not null && await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId, ct) is not null;
+    /// <summary>A live attestation that no AML review is holding.</summary>
+    private async Task<bool> HasUsableAttestationAsync(Guid userId, Guid? tenantId, CancellationToken ct)
+        => _attestations is not null
+            && await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId, ct) is not null
+            && !await AmlHoldGuard.HasHoldAsync(_screeningStore, userId, tenantId, ct);
 
     // See Services/Kyc/AGENTS.md: AML attempt lineage.
     private async Task<bool> IsAmlClearAsync(Guid userId, Guid? tenantId, string? lineageKey, CancellationToken ct)
@@ -137,7 +141,7 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
             return new AZOAResult<KycStatus> { IsError = true, Message = latest.Message, Exception = latest.Exception };
 
         var vendorStatus = await VendorStatusAsync(latest.Result, tenantId, ct);
-        if (vendorStatus is not KycStatus.APPROVED && await HasLiveAttestationAsync(userId, ct))
+        if (vendorStatus is not KycStatus.APPROVED && await HasUsableAttestationAsync(userId, tenantId, ct))
             return new AZOAResult<KycStatus> { Result = KycStatus.APPROVED, Message = "Success" };
         return vendorStatus is { } status
             ? new AZOAResult<KycStatus> { Result = status, Message = "Success" }

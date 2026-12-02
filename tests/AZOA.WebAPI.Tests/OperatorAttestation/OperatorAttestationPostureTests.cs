@@ -31,6 +31,8 @@ public class OperatorAttestationPostureTests
         { ["Blockchain:Mode=Live", "Blockchain:DefaultNetwork=Mainnet"], false, "real-value:mainnet" },
         // Mainnet enabled on any chain while executing live.
         { ["Blockchain:Mode=Live", "Blockchain:DefaultNetwork=Testnet", "Blockchain:Chains:0:ChainType=Algorand", "Blockchain:Chains:0:Mainnet:IsEnabled=true", "Blockchain:Chains:0:Mainnet:NodeUrl=https://mainnet.example.test"], false, "real-value:mainnet" },
+        // A configured live commerce key arms the posture (presence only; the value is a placeholder).
+        { ["Blockchain:Mode=Simulated", "Commerce:Stripe:Live:RestrictedKey=placeholder-not-a-real-credential"], false, "real-value:live-commerce" },
         // A mainnet section that is enabled but names no node cannot move value.
         { ["Blockchain:Mode=Live", "Blockchain:DefaultNetwork=Testnet", "Blockchain:Chains:0:ChainType=Algorand", "Blockchain:Chains:0:Mainnet:IsEnabled=true"], true, "test-network" },
         // Unparseable chain configuration fails closed.
