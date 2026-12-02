@@ -1,0 +1,11 @@
+{
+  "name": "azoa",
+  "version": "0.1.0",
+  "description": "Build, validate, publish and test AZOA financial workflows by prompt, on an AZOA test network. Skills and prompts now; the login and run tools arrive with the AZOA MCP server.",
+  "author": {
+    "name": "Escherbridge"
+  },
+  "homepage": "https://github.com/JadeZaher/azoa-autonomous-zones-of-action/tree/main/devkit",
+  "repository": "https://github.com/JadeZaher/azoa-autonomous-zones-of-action",
+  "license": "Apache-2.0"
+}

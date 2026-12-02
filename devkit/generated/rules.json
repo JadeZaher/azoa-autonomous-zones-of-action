@@ -1,0 +1,289 @@
+{
+  "rules": [
+    {
+      "kind": "publish",
+      "id": "has-steps",
+      "title": "At least one step",
+      "sentence": "A workflow needs at least one step.",
+      "pattern": "^Action has no nodes\\.",
+      "sample": "Action has no nodes.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Add at least one step. Start from the closest template instead of an empty graph.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "no-cycles",
+      "title": "No loops",
+      "sentence": "Steps cannot loop back: no step may lead, directly or through others, to itself.",
+      "pattern": "^Cycle detected involving nodes: (?<steps>.+)\\.$",
+      "sample": "Cycle detected involving nodes: A, B.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Remove the connection that leads back to an earlier step. There are no loops: to repeat work, write the step pair out again once per repetition, as the instalment-plan template does.",
+      "taughtBy": [
+        "invoice-and-payment",
+        "instalment-plan"
+      ]
+    },
+    {
+      "kind": "publish",
+      "id": "entry-marked",
+      "title": "Mark where it starts",
+      "sentence": "Every step with nothing before it must be marked Entry, and at least one step must be.",
+      "pattern": "No node is marked as entry|not marked as entry \\(orphans\\): (?<steps>.+)\\.$|No entry node found",
+      "sample": "Nodes with no incoming edges that are not marked as entry (orphans): B.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Set isEntry on the first step, the one nothing leads to. If the message lists orphan steps, either connect them after an earlier step or delete them.",
+      "taughtBy": [
+        "invoice-and-payment"
+      ]
+    },
+    {
+      "kind": "publish",
+      "id": "terminal-marked",
+      "title": "Mark where it ends",
+      "sentence": "At least one last step (nothing after it) must be marked Terminal.",
+      "pattern": "No node is marked as terminal|No terminal node found",
+      "sample": "No node is marked as terminal among leaf nodes: B.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Set isTerminal on every last step (nothing after it). A step with an OnFailure arm that ends the run is a last step too.",
+      "taughtBy": [
+        "invoice-and-payment"
+      ]
+    },
+    {
+      "kind": "publish",
+      "id": "all-reachable",
+      "title": "Everything connected",
+      "sentence": "Every step must be reachable from an Entry step.",
+      "pattern": "^Orphan nodes not reachable from any entry: (?<steps>.+)\\.$",
+      "sample": "Orphan nodes not reachable from any entry: C.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Connect the named step from an earlier step, or delete it. Every step must be reachable from an entry step.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "single-next-step",
+      "title": "One next step",
+      "sentence": "A step can lead to only one next step. Use a yes or no gate with a recovery step to branch; parallel branches are not supported.",
+      "pattern": "^Node '(?<steps>[^']+)' has \\d+ outgoing Control edges",
+      "sample": "Node 'A' has 2 outgoing Control edges (fan-out); the durable engine and publish gate reject this.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Keep one Control connection out of each step. To choose between two outcomes use a GateCheck step with one OnFailure arm; to do two things, put them one after the other. Parallel branches are not supported.",
+      "taughtBy": [
+        "paid-in-full-receipt",
+        "instalment-plan",
+        "revenue-split",
+        "escrow-confirmation"
+      ]
+    },
+    {
+      "kind": "publish",
+      "id": "single-failure-arm",
+      "title": "One recovery step",
+      "sentence": "A step can have at most one recovery step for when it fails.",
+      "pattern": "^Node '(?<steps>[^']+)' has \\d+ outgoing OnFailure edges",
+      "sample": "Node 'A' has 2 outgoing OnFailure edges; at most one OnFailure arm is allowed per node (exactly-one-arm property, V2).",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Keep one OnFailure connection per step. Merge the recoveries into one record step (HolonCreate) that describes the outcome.",
+      "taughtBy": [
+        "paid-in-full-receipt",
+        "milestone-payout",
+        "contributor-payroll",
+        "crowdfunding-threshold"
+      ]
+    },
+    {
+      "kind": "publish",
+      "id": "valid-connections",
+      "title": "Connections join real steps",
+      "sentence": "Every connection must join two steps that exist in this workflow.",
+      "pattern": "(SourceNodeId|TargetNodeId) .* does not exist in action nodes",
+      "sample": "Edge 1: SourceNodeId 2 does not exist in action nodes.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "In the create body, sourceNodeId and targetNodeId are positions in the nodes array (0 is the first step). Point both at steps that exist.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "unique-names",
+      "title": "Unique step names",
+      "sentence": "Step names must be unique, because steps read each other by name.",
+      "pattern": "^Duplicate node name '(?<steps>[^']+)'",
+      "sample": "Duplicate node name 'A': node names must be unique because '$from' bindings address nodes by name.",
+      "source": "Services/Actions/ActionDagExecutabilityValidator.cs",
+      "fix": "Rename one of the steps. Names are how later steps read earlier results, so they must be unique.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "inputs-from-earlier-steps",
+      "title": "Inputs come from earlier steps",
+      "sentence": "A step can use another step's result only if that step comes directly before it, or is certain to have run earlier on every path, and the result has that field.",
+      "pattern": "^Node '(?<steps>[^']+)': .*(\\$from|run node|produces no readable output|is not in the output)",
+      "sample": "Node 'B': run node 'A' is not guaranteed to have executed before 'B' (it is not on every path reaching this node); its output may be absent at runtime.",
+      "source": "Services/Actions/ActionDagExecutabilityValidator.cs",
+      "fix": "Bind with {\"$from\":\"upstream.<Step>.<field>\"} for the step directly before, or {\"$from\":\"run.<Step>.<field>\"} for a step that certainly ran earlier on every path. The field must exist in that step's output: loanId from LoanOpen and LoanRepaymentRecord. A recovery step has nothing to read, so make it a record step with no bindings.",
+      "taughtBy": [
+        "invoice-and-payment",
+        "paid-in-full-receipt",
+        "instalment-plan",
+        "milestone-payout",
+        "revenue-split",
+        "escrow-confirmation",
+        "crowdfunding-threshold"
+      ]
+    },
+    {
+      "kind": "publish",
+      "id": "step-settings-valid",
+      "title": "Valid settings",
+      "sentence": "Each step's settings must be valid for its type, with no unknown fields.",
+      "pattern": "^Node '(?<steps>[^']+)' \\([A-Za-z]+\\): ",
+      "sample": "Node 'A' (LoanOpen): [LoanOpen] config parse error: bad.",
+      "source": "Managers/ActionManager.cs",
+      "fix": "Read the text after the colon in the message: it names the bad setting. Copy the settings shape of that step type from a template (see azoa-template-walkthroughs); unknown fields are rejected.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "size-limit",
+      "title": "Size limit",
+      "sentence": "A workflow can have at most 1000 steps and 4000 connections.",
+      "pattern": "^Action too large to validate",
+      "sample": "Action too large to validate: 1001 nodes / 0 edges exceeds the limit (1000 nodes, 4000 edges).",
+      "source": "Services/Actions/ActionDagExecutabilityValidator.cs",
+      "fix": "Split the process into several smaller workflows; one workflow holds at most 1000 steps and 4000 connections.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "lifecycle-transitions",
+      "title": "Legal phase changes",
+      "sentence": "A connection that moves a project between phases must follow the project lifecycle order.",
+      "pattern": "illegal phase transition|transition from unknown phase",
+      "sample": "Edge 1: illegal phase transition 'DRAFT' -> 'FUNDED'. Legal transitions from 'DRAFT': PUBLISHED.",
+      "source": "Services/Actions/ActionTransitionValidator.cs",
+      "fix": "Change the connection to one of the legal transitions listed at the end of the message.",
+      "taughtBy": []
+    },
+    {
+      "kind": "publish",
+      "id": "not-enabled-steps",
+      "title": "Enabled step types only",
+      "sentence": "Steps marked Preview cannot be published or run yet.",
+      "pattern": "awaits its required authority",
+      "sample": "Node type 'GovernanceVote' awaits its required authority and durable recovery review. See conductor/tracks.md.",
+      "source": "Services/Actions/NotEnabledActionNodeTypes.cs",
+      "fix": "Replace the Preview step with a type the templates use: LoanOpen, LoanRepaymentRecord, LoanBalance, GateCheck, HolonCreate, or Condition for a wait.",
+      "taughtBy": []
+    },
+    {
+      "kind": "run",
+      "id": "consent-before-value",
+      "title": "Consent before value moves",
+      "sentence": "Starting a workflow that moves value for you needs your explicit acknowledgement of what it will do first.",
+      "source": "Managers/ActionManager.cs",
+      "fix": "Call preview first, show the member what the workflow will do, then start with acknowledgeEconomicEffects=true and the version hash from the preview. Never set it silently.",
+      "taughtBy": []
+    },
+    {
+      "kind": "run",
+      "id": "wallet-on-rail",
+      "title": "A wallet for value steps",
+      "sentence": "A step that moves value needs you to hold a usable wallet on its network at that moment.",
+      "source": "Services/Actions/ValueRailCapabilityGate.cs",
+      "fix": "Ask the member to set up a usable wallet on that network, or model the process with ledger steps (LoanOpen, LoanRepaymentRecord), which need no wallet.",
+      "taughtBy": []
+    },
+    {
+      "kind": "run",
+      "id": "once-per-step",
+      "title": "Safe to retry",
+      "sentence": "A value-moving step is keyed by the run and the step, so a retry cannot repeat it.",
+      "source": "Services/Actions/Handlers/GrantNodeHandler.cs",
+      "fix": "Retry a start with the same persisted idempotency key and nothing else changed. A new key admits a new run.",
+      "taughtBy": []
+    },
+    {
+      "kind": "run",
+      "id": "ordered-steps",
+      "title": "Strict order",
+      "sentence": "Steps run one after another in the order they are connected.",
+      "source": "Services/ActionDagValidator.cs",
+      "fix": "Order the steps the way they must happen; there is no parallelism, so put the step that must go first earliest.",
+      "taughtBy": [
+        "revenue-split",
+        "contributor-payroll",
+        "crowdfunding-threshold"
+      ]
+    },
+    {
+      "kind": "run",
+      "id": "skip-cascade",
+      "title": "A failure skips what follows",
+      "sentence": "When a step fails, every step after it is skipped unless the failed step has a recovery step.",
+      "source": "Services/Actions/Workflow/AGENTS.md",
+      "fix": "Put the step most likely to fail last, or give it a recovery arm, so a failure does not silently skip the payouts after it.",
+      "taughtBy": [
+        "contributor-payroll"
+      ]
+    },
+    {
+      "kind": "run",
+      "id": "failure-needs-recovery-arm",
+      "title": "Failures need a recovery step",
+      "sentence": "A failure with no recovery step ends the run as failed; with one, the run can still succeed.",
+      "source": "Services/Actions/Workflow/ActionNodeStepHandler.cs",
+      "fix": "Give the step an OnFailure arm (a HolonCreate record of the outcome) wherever failing is an expected result; without one the run ends failed.",
+      "taughtBy": [
+        "paid-in-full-receipt",
+        "milestone-payout",
+        "contributor-payroll",
+        "crowdfunding-threshold"
+      ]
+    },
+    {
+      "kind": "run",
+      "id": "manual-wait",
+      "title": "Wait for you",
+      "sentence": "A step set to manual pauses the run after it; the run continues only when you press Continue.",
+      "source": "Services/Actions/Workflow/WorkflowAdvancement.cs",
+      "fix": "Use a Condition step with {\"_workflow\":{\"advance\":\"manual\"}} where a person confirms. Continue the run from the run page, or with the advance call and the paused step's id.",
+      "taughtBy": [
+        "instalment-plan",
+        "milestone-payout"
+      ]
+    },
+    {
+      "kind": "run",
+      "id": "signal-wait",
+      "title": "Wait for a signal",
+      "sentence": "A step set to wait for a signal pauses the run until a signal with its gate id arrives.",
+      "source": "Services/Actions/Workflow/WorkflowAdvancement.cs",
+      "fix": "Use a Condition step with {\"_workflow\":{\"advance\":\"gated\",\"gateId\":\"<name>\"}} and deliver the signal from the run page or with the signal call, using the same gate id.",
+      "taughtBy": [
+        "escrow-confirmation"
+      ]
+    },
+    {
+      "kind": "run",
+      "id": "timer-wait",
+      "title": "Wait for time",
+      "sentence": "A step set to timer pauses the run for the given seconds, then continues by itself.",
+      "source": "Services/Actions/Workflow/WorkflowAdvancement.cs",
+      "fix": "Use a Condition step with {\"_workflow\":{\"advance\":\"timer\",\"resumeInSeconds\":<seconds>}}. No template uses a timer, so validate it before relying on it.",
+      "taughtBy": []
+    },
+    {
+      "kind": "run",
+      "id": "no-overpayment",
+      "title": "Cannot pay more than owed",
+      "sentence": "A payment recorded on a ledger is refused if it exceeds what is still outstanding.",
+      "source": "Services/Actions/Handlers/LoanRepaymentRecordNodeHandler.cs",
+      "fix": "Make the payments add up to no more than the amount the ledger was opened with. The engine does no arithmetic: work the amounts out first and type them in cents.",
+      "taughtBy": []
+    }
+  ]
+}

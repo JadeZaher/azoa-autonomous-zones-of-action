@@ -10,6 +10,7 @@ name: CI
 #                    G1 by name, so Chaos is covered too)
 #   perf        -> the Perf-traited SurrealPerfBudgets class the dotnet job excludes
 #   sdk         -> sdk/azoa-wallet vitest
+#   devkit      -> DevKit generator tests, then regenerate and fail if any committed output differs
 #   frontend    -> frontend vitest (unit + MSW slices on jsdom), plus lint/typecheck/build
 #   frontend-browser -> the MSW slices in real Chromium (Vitest browser mode)
 #   e2e         -> Playwright journeys on the azoa-e2e compose project with fake vendors
@@ -425,6 +426,28 @@ jobs:
           }
           echo "Runtime user read the schema without root."
 
+  devkit:
+    name: DevKit generator + drift check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.x"
+
+      - name: Generator tests
+        run: node --test scripts/build-devkit/lib.test.mjs
+
+      # The single-source guarantee (devkit/AGENTS.md): regenerate, then any
+      # difference means a source changed without its outputs being committed.
+      - name: Regenerate and check for drift
+        run: |
+          node scripts/build-devkit.mjs
+          git diff --exit-code -- devkit frontend/src/app/developers/_generated
+
   sdk:
     name: SDK build + vitest
     runs-on: ubuntu-latest
@@ -447,6 +470,26 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # Split out of `frontend` so a known dependency advisory fails visibly on its own
+  # instead of stopping lint, typecheck, vitest and build from ever running.
+  frontend-audit:
+    name: Frontend dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20.x"
+
+      - name: Audit the full dependency tree (critical only)
+        run: npm audit --audit-level=critical
 
   frontend:
     name: Frontend audit + lint + typecheck + vitest + build
@@ -497,9 +540,6 @@ jobs:
       # then restore a single `npm audit --audit-level=low`.
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=low
-
-      - name: Audit the full dependency tree (critical only)
-        run: npm audit --audit-level=critical
 
       - name: Lint
         run: npm run lint

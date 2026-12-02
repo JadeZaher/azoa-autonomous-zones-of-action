@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "azoa",
+  "description": "AZOA DevKit: build and test financial workflows on an AZOA test network from your coding harness.",
+  "owner": {
+    "name": "Escherbridge"
+  },
+  "plugins": [
+    {
+      "name": "azoa",
+      "description": "Skills, prompts and commands for building AZOA workflows by prompt: model a process, validate it, publish it and run it on the test network.",
+      "version": "0.1.0",
+      "source": "./devkit/plugin",
+      "category": "development",
+      "tags": ["azoa", "workflows", "finance", "test-network"]
+    }
+  ]
+}
