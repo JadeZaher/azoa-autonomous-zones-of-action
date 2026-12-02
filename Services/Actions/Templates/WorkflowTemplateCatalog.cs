@@ -60,10 +60,7 @@ public static class WorkflowTemplateCatalog
 
     private const string PaidInFull = "upstream.Check_balance.outstanding == '0'";
 
-    /// <summary>Templates whose full run did not finish in the integration harness; they stay listed, with the reason.</summary>
-    private static readonly HashSet<string> Stalling = ["instalment-plan", "milestone-payout", "contributor-payroll", "crowdfunding-threshold"];
-
-    public static IReadOnlyList<WorkflowTemplate> All { get; } = MarkUnavailable(
+    public static IReadOnlyList<WorkflowTemplate> All { get; } =
     [
         new("invoice-and-payment", "Invoice and part payment", "Open an invoice, record a payment against it and read what is still owed.",
             WorkflowComplexity.Starter, [],
@@ -193,10 +190,5 @@ public static class WorkflowTemplateCatalog
              Note("Mark_funded", "Mark the campaign funded", "Campaign funded: pledges captured"),
              Note("Mark_returned", "Mark pledges returned", "Goal missed: pledges returned")],
             [..Chain("Open_campaign", "Pledge_1", "Pledge_2", "Pledge_3", "Check_balance", "Goal_met", "Mark_funded"), OnFail("Goal_met", "Mark_returned")]),
-    ]);
-
-    private const string StallsReason = "Cannot be run yet: on this build a run of this length stops before its last step. Reported to the node operator.";
-
-    private static IReadOnlyList<WorkflowTemplate> MarkUnavailable(IReadOnlyList<WorkflowTemplate> templates)
-        => templates.Select(t => Stalling.Contains(t.Id) ? t with { Unavailable = StallsReason } : t).ToList();
+    ];
 }

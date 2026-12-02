@@ -113,6 +113,12 @@ public sealed class WorkflowTemplateSeedHostedService(IServiceScopeFactory scope
             action.PublishedVersionHash = ActionPublishedVersion.ComputeHash(action);
 
             var existing = await store.GetActionAsync(action.Id, cancellationToken);
+            // Only the catalogue's own rows may be rewritten: a row at a catalogue id owned by anyone else is left alone.
+            if (existing.Result is { } occupant && occupant.UserId != WorkflowTemplateCatalog.SystemOwnerId)
+            {
+                logger.LogWarning("Workflow template {TemplateId} not seeded: its id is held by another owner.", template.Id);
+                continue;
+            }
             if (existing.Result is { Status: ActionStatus.Active } current && current.PublishedVersionHash == action.PublishedVersionHash
                 && current.Metadata.GetValueOrDefault(WorkflowTemplateCatalog.MetadataGuide) == action.Metadata[WorkflowTemplateCatalog.MetadataGuide])
                 continue;

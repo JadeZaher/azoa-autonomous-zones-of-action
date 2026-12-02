@@ -179,7 +179,7 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
                 refusal = ActionNodeHandlerResult.Invalid(denied.RefusalMessage);
             using var config = JsonDocument.Parse(binding.Ok ? (string.IsNullOrWhiteSpace(node.Config) ? "null" : node.Config) : JsonSerializer.Serialize(new { InvalidConfig = node.Config }));
             var input = savedInput ?? new ActionFrozenNodeInput(1, p.RunId, p.NodeId, node.NodeType, run.UserId,
-                run.ActingTenantId, config.RootElement.Clone(), upstream, allRunExecutions);
+                run.ActingTenantId, config.RootElement.Clone(), WithoutNestedFrozenInput(upstream), WithoutNestedFrozenInput(allRunExecutions));
             var canonical = CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(input));
             var nodeContext = new ActionNodeExecutionContext(p.RunId, p.NodeId, action, run.UserId,
                 input.Upstream, run.ActingTenantId, input.AllExecutions);
@@ -350,6 +350,20 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
         await ProjectRunStatusAsync(execution.RunId, ActionRunStatus.AwaitingReconciliation, ct);
         return StepResult.Parked($"participant:{execution.NodeId:N}", null);
     }
+
+    /// <summary>
+    /// A frozen input carries predecessors' outcomes, not their own frozen inputs: each of those embeds the one
+    /// before it, so the stored row doubled (and re-escaped) per step and a run of eight steps outgrew the
+    /// database request. Outputs, states and errors are all a later step reads.
+    /// </summary>
+    private static IReadOnlyDictionary<Guid, ActionNodeExecution> WithoutNestedFrozenInput(
+        IReadOnlyDictionary<Guid, ActionNodeExecution> executions)
+        => executions.ToDictionary(pair => pair.Key, pair =>
+        {
+            var slim = pair.Value.Clone();
+            slim.FrozenInput = null;
+            return slim;
+        });
 
     private async Task<StepResult> RecordObservationAsync(Models.Actions.ActionDefinition action, ActionNode node,
         ActionStepPayload payload, WorkflowAdvance advance, ActionNodeExecution execution,

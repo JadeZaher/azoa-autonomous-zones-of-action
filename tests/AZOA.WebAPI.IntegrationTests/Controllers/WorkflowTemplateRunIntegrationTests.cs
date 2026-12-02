@@ -49,7 +49,7 @@ public class WorkflowTemplateRunIntegrationTests : IntegrationTestBase
         ["crowdfunding-threshold"] = (ActionRunStatus.Succeeded, [("Check_balance", ActionNodeState.Succeeded, "\"outstanding\":\"0\""), ("Mark_funded", ActionNodeState.Succeeded, null), ("Mark_returned", ActionNodeState.Skipped, null)]),
     };
 
-    public static IEnumerable<object[]> TemplateIds() => WorkflowTemplateCatalog.All.Where(t => t.Unavailable is null).Select(t => new object[] { t.Id });
+    public static IEnumerable<object[]> TemplateIds() => WorkflowTemplateCatalog.All.Select(t => new object[] { t.Id });
 
     [Fact]
     public async Task Members_SeeSeededTemplatesAsPublicActive_ButCannotAuthor()
@@ -67,6 +67,27 @@ public class WorkflowTemplateRunIntegrationTests : IntegrationTestBase
 
         var create = await member.PostAsJsonAsync("api/action", new ActionCreateModel { Name = "mine" }, JsonOptions);
         create.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Seeding_NeverTouchesAWorkflowOwnedBySomeoneElse()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var template = WorkflowTemplateCatalog.All[0];
+        var squatter = WorkflowTemplateBuilder.Build(template);
+        squatter.UserId = Guid.Parse("a1111111-1111-1111-1111-111111111111");
+        squatter.Name = "Someone else's workflow";
+        squatter.Status = ActionStatus.Draft;
+        using (var scope = Factory.Services.CreateScope())
+            (await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Stores.IActionStore>().UpsertActionAsync(squatter)).IsError.Should().BeFalse();
+
+        await SeedTemplatesAsync();
+
+        using var check = Factory.Services.CreateScope();
+        var after = (await check.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Stores.IActionStore>().GetActionAsync(squatter.Id)).Result!;
+        after.UserId.Should().Be(squatter.UserId);
+        after.Name.Should().Be("Someone else's workflow");
+        after.Status.Should().Be(ActionStatus.Draft);
     }
 
     [Theory]
@@ -118,7 +139,8 @@ public class WorkflowTemplateRunIntegrationTests : IntegrationTestBase
             if (last.Status is not (ActionRunStatus.Pending or ActionRunStatus.Running)) return last;
             await Task.Delay(400);
         }
-        throw new TimeoutException($"Run {runId} still {last?.Status}: " + string.Join("; ", last?.NodeExecutions.Select(n => $"{n.NodeId.ToString()[..8]}:{n.State}:{n.Error}") ?? []));
+        var steps = await (await SurrealClient.PostAsync("/sql", new StringContent("SELECT * FROM saga_steps;", System.Text.Encoding.UTF8, "text/plain"))).Content.ReadAsStringAsync();
+        throw new TimeoutException($"STEPS {steps[..Math.Min(steps.Length, 6000)]} Run {runId} still {last?.Status}: " + string.Join("; ", last?.NodeExecutions.Select(n => $"{n.NodeId.ToString()[..8]}:{n.State}:{n.Error}") ?? []));
     }
 
     /// <summary>Plays the member: press Continue on manual waits, send the delivery signal, until the run ends.</summary>
