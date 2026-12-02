@@ -278,7 +278,7 @@ export interface IdentomatVerificationRideProps {
   className?: string;
 }
 
-/** Renders Identomat KYC/KYB verification state, hosted launch link, and graceful credential deferral notice. */
+/** Renders identity verification state, hosted launch link, and graceful credential deferral notice. */
 export function IdentomatVerificationRide(props: IdentomatVerificationRideProps) {
   const { Button, Card, Alert } = useCommercialSlots(props.slots);
   const session = props.session ?? null;
@@ -286,29 +286,28 @@ export function IdentomatVerificationRide(props: IdentomatVerificationRideProps)
   const launchUrl = safeCommercialHref(session?.verificationUrl ?? session?.signedAccessUrl);
 
   return (
-    <Card title="Identomat Verification" className={props.className}>
+    <Card title="Identity verification" className={props.className}>
       {status === "Approved" ? (
-        <Alert tone="success">Identity verification approved by Identomat.</Alert>
+        <Alert tone="success">Your identity is verified.</Alert>
       ) : null}
       {status === "Rejected" ? (
-        <Alert tone="error">Identity verification was not approved. Start a new session to try again.</Alert>
+        <Alert tone="error">Your identity check needs attention. Start a new one to try again.</Alert>
       ) : null}
       {status === "UnderReview" ? (
-        <Alert tone="info">Verification submitted and currently under compliance review.</Alert>
+        <Alert tone="info">Your identity check is in review.</Alert>
       ) : null}
       {status === "Pending" ? (
-        <Alert tone="info">Verification session in progress. Complete verification and refresh status.</Alert>
+        <Alert tone="info">Your identity check is in progress. Finish it, then refresh.</Alert>
       ) : null}
       {status === "PendingVendorCredentials" ? (
         <Alert tone="warning">
-          <strong>Vendor credentials queued (PendingVendorCredentials)</strong>
+          <strong>Identity verification is not available yet</strong>
           {": "}
-          {session?.deferredReason ??
-            "Identomat credentials are queued for this deployment. Your verification request is recorded and ready to resume once active."}
+          {"Your request is saved and will resume when this node finishes setting it up."}
           {session?.deferralLoggedAt ? ` Logged at ${formatIsoTimestamp(session.deferralLoggedAt)}.` : ""}
         </Alert>
       ) : null}
-      {!status ? <p>No active Identomat session yet.</p> : null}
+      {!status ? <p>You have not started an identity check yet.</p> : null}
 
       {session?.expiresAt ? <p>Session expires: {formatIsoTimestamp(session.expiresAt)}</p> : null}
 
@@ -325,7 +324,7 @@ export function IdentomatVerificationRide(props: IdentomatVerificationRideProps)
         ) : null}
         {launchUrl ? (
           <a href={launchUrl} target="_blank" rel="noopener noreferrer">
-            Launch Identomat Verification
+            Continue identity verification
           </a>
         ) : null}
       </div>

@@ -37,6 +37,17 @@ const KYC_STATUS: Record<KycStatus, TenantKycStatus> = {
   EXPIRED: "Unknown",
 };
 
+/** Plain words for each state that blocks money movement; never a vendor or a protocol term. */
+function unavailableReasonFor(status: TenantKycStatus): string {
+  switch (status) {
+    case "UnderReview": return "Your identity check is in review.";
+    case "Pending": return "Finish your identity check to continue.";
+    case "PendingVendorCredentials": return "Identity verification is not available on this node yet.";
+    case "Rejected": return "Your identity check needs attention. Start a new one to continue.";
+    default: return "Verify your identity to continue.";
+  }
+}
+
 /** Builds the transport AZOA's own apps use; refuses a client carrying an API key, which must never reach a browser. */
 export function createDirectMoneyTransport(client: AzoaApiClient, userId: string, options: DirectMoneyTransportOptions = {}): AzoaMoneyTransport {
   if (client.hasApiKey()) {
@@ -68,13 +79,7 @@ export function createDirectMoneyTransport(client: AzoaApiClient, userId: string
         kycReady: true,
         walletReady: wallet !== null,
         ready: approved,
-        unavailableReason: approved
-          ? null
-          : kycStatus === "UnderReview"
-            ? "An additional compliance check is under review."
-            : kycStatus === "PendingVendorCredentials"
-              ? "Identity verification is queued while hosted provider credentials finish activating."
-              : "KYC verification is not approved.",
+        unavailableReason: approved ? null : unavailableReasonFor(kycStatus),
         reviewDueAt: null,
       },
     };

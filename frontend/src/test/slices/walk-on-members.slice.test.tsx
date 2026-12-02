@@ -15,8 +15,10 @@ import { DebugProvider } from '@/lib/debug-context'
 import { NetworkProvider } from '@/lib/network-context'
 import { apiUrl, azoaError, azoaOk } from '../msw/api'
 import { businessVerificationApi } from '../msw/handlers/business-verification'
+import { kycApi } from '../msw/handlers/kyc'
 import { networkApi } from '../msw/handlers/walk-on'
-import { renderSliceWithAuth, SLICE_TENANT_ID } from './render-slice'
+import { NodePostureProvider } from '@/components/shared/node-posture'
+import { renderSliceWithAuth } from './render-slice'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
@@ -36,7 +38,7 @@ describe('what each kind of member is offered', () => {
     for (const name of TENANT_ADMIN_ENTRIES) expect(entry(name)).not.toBeInTheDocument()
     ordinary.unmount()
 
-    await renderSliceWithAuth(<DebugProvider><Sidebar /></DebugProvider>, { apis: [], member: { ownerTenantId: SLICE_TENANT_ID } })
+    await renderSliceWithAuth(<DebugProvider><Sidebar /></DebugProvider>, { apis: [], member: { tenantAdministrator: true } })
     for (const name of TENANT_ADMIN_ENTRIES) expect(await screen.findByRole('link', { name, hidden: true })).toBeInTheDocument()
   })
 
@@ -60,8 +62,10 @@ describe('what each kind of member is offered', () => {
 
   it('a tenant administrator who opens business verification gets the page', async () => {
     const api = businessVerificationApi()
-    await renderSliceWithAuth(<BusinessVerificationLayout><BusinessVerificationPage /></BusinessVerificationLayout>, { apis: [api], member: { ownerTenantId: SLICE_TENANT_ID } })
+    await renderSliceWithAuth(<BusinessVerificationLayout><BusinessVerificationPage /></BusinessVerificationLayout>, { apis: [api], member: { tenantAdministrator: true } })
     expect(await screen.findByRole('heading', { name: 'Business verification' })).toBeInTheDocument()
+    // The page's own status read has finished once it reports no attempt yet.
+    expect(await screen.findByText('No verification started.')).toBeInTheDocument()
     expect(screen.queryByText(ADMIN_SENTENCE)).not.toBeInTheDocument()
   })
 
@@ -69,7 +73,7 @@ describe('what each kind of member is offered', () => {
     const chainInfo = { handlers: [http.get(apiUrl('/api/blockchain/chain-info/:chain'), () => HttpResponse.json(azoaOk({}))), http.get(apiUrl('/api/wallet/chain-info/:chain'), () => HttpResponse.json(azoaOk({})))] }
     await renderSliceWithAuth(
       <NetworkProvider><OverviewPage /></NetworkProvider>,
-      { apis: [networkApi({ blockchainMode: 'simulated', defaultNetwork: 'devnet' }), chainInfo] },
+      { apis: [kycApi(), networkApi({ blockchainMode: 'simulated', defaultNetwork: 'devnet' }), chainInfo] },
     )
     expect(await screen.findByRole('link', { name: /Verify identity/ })).toHaveAttribute('href', '/verify-identity')
     expect(screen.queryByRole('link', { name: /Business verification/ })).not.toBeInTheDocument()
@@ -83,11 +87,48 @@ describe('a member who has not started identity verification', () => {
     const notStarted = {
       handlers: [http.get(apiUrl('/api/kyc/status'), () => HttpResponse.json(azoaError('KYC_NOT_FOUND: No KYC submission found for this user.'), { status: 404 }))],
     }
-    await renderSliceWithAuth(<VerifyIdentityPage />, { apis: [notStarted] })
+    await renderSliceWithAuth(<VerifyIdentityPage />, { apis: [notStarted, kycApi()] })
     expect(await screen.findByText('You have not started a verification yet.')).toBeInTheDocument()
     expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start verification' })).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Identomat/i)
+  })
+})
+
+describe('identity verification on this node', () => {
+  it('says so and disables the action when the node has no identity provider', async () => {
+    await renderSliceWithAuth(<VerifyIdentityPage />, { apis: [kycApi({ providerAvailable: false })] })
+    expect(await screen.findByText("Identity verification isn't available on this node yet.")).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start verification' })).toBeDisabled())
+  })
+
+  it('keeps the action enabled when the provider is ready', async () => {
+    await renderSliceWithAuth(<VerifyIdentityPage />, { apis: [kycApi()] })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start verification' })).toBeEnabled())
+    expect(screen.queryByText(/isn't available on this node/)).not.toBeInTheDocument()
+  })
+
+  it('shows an operator attestation as "Verified (test)" with the Test tag, on the page and the overview', async () => {
+    const api = kycApi({ operatorAttested: true })
+    const page = await renderSliceWithAuth(<NodePostureProvider posture="test"><VerifyIdentityPage /></NodePostureProvider>, { apis: [api] })
+    expect(await screen.findByText('Verified (test)')).toBeInTheDocument()
+    expect(screen.getByText('Test')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start verification/ })).not.toBeInTheDocument()
+    page.unmount()
+
+    const chainInfo = { handlers: [http.get(apiUrl('/api/wallet/chain-info/:chain'), () => HttpResponse.json(azoaOk({})))] }
+    await renderSliceWithAuth(
+      <NodePostureProvider posture="test"><NetworkProvider><OverviewPage /></NetworkProvider></NodePostureProvider>,
+      { apis: [kycApi({ operatorAttested: true }), networkApi({ blockchainMode: 'simulated', defaultNetwork: 'devnet' }), chainInfo] },
+    )
+    expect(await screen.findByText(/Verified \(test\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Verify identity/ })).not.toBeInTheDocument()
+  })
+
+  it('uses no hosted-session jargon', async () => {
+    await renderSliceWithAuth(<VerifyIdentityPage />, { apis: [kycApi()] })
+    await screen.findByText('You have not started a verification yet.')
+    expect(document.body.textContent).not.toMatch(/hosted partner|hosted session|hosted link|hosted check/i)
   })
 })
 

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { AzoaContext } from '@/lib/azoa-context'
 import { Check, Copy, ArrowRight, ShieldCheck, ReceiptText, Workflow } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -9,6 +9,9 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { useAzoaAuth } from '@/lib/azoa-auth'
+import { azoa, isOk } from '@/lib/azoa'
+import { verdictFromSummary, type VerificationVerdict } from '@/lib/verification-verdict'
+import { TestTag } from '@/components/shared/node-posture'
 import { useChainInfo } from '@/lib/azoa-hooks'
 import { ChainBadge } from '@/components/shared/chain-badge'
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton'
@@ -110,6 +113,13 @@ export default function OverviewPage() {
   const member = useContext(AzoaContext)?.member
   const isTenantAdministrator = member?.status === 'ready' && member.isTenantAdministrator
   const [copiedId, setCopiedId] = useState(false)
+  const [verdict, setVerdict] = useState<VerificationVerdict>({ verified: false, test: false })
+  useEffect(() => {
+    if (!userId) return
+    let cancelled = false
+    void azoa.api.getKycStatusSummary().then((result) => { if (!cancelled && isOk(result)) setVerdict(verdictFromSummary(result.value)) })
+    return () => { cancelled = true }
+  }, [userId])
   const dappRole = member?.status === 'ready' ? member.dappRole : readDappRole(user)
 
   const copyUserId = async () => {
@@ -133,21 +143,24 @@ export default function OverviewPage() {
         <div className="grid gap-4 md:grid-cols-3">
           {NEXT_STEPS.map((item) => {
             const Icon = item.icon
+            const done = item.step === '1' && verdict.verified
+            const primary = item.step === (verdict.verified ? '2' : '1')
             return (
               <Card key={item.step} className="flex flex-col justify-between">
                 <CardHeader className="pb-2">
                   <CardTitle className="flex items-center gap-2 text-sm">
                     <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <span>{item.step}. {item.title}</span>
+                    <span>{item.step}. {done ? (verdict.test ? 'Verified (test)' : 'Identity verified') : item.title}</span>
+                    {done && verdict.test && <TestTag />}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4 text-sm">
-                  <p className="text-xs text-muted-foreground">{item.description}</p>
+                  <p className="text-xs text-muted-foreground">{done ? 'Done. You can now add and withdraw money.' : item.description}</p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link href={item.primaryHref} className={buttonVariants({ size: 'sm', variant: item.step === '1' ? 'default' : 'outline' })}>
+                    {!done && <Link href={item.primaryHref} className={buttonVariants({ size: 'sm', variant: primary ? 'default' : 'outline' })}>
                       {item.primaryLabel}
                       <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
+                    </Link>}
                     {item.secondaryHref && (
                       <Link href={item.secondaryHref} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                         {item.secondaryLabel}

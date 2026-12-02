@@ -23,6 +23,18 @@ export interface KycSessionStart {
   instructions?: string | null;
 }
 
+/** `GET /api/kyc/status/summary`: the caller's verdict, vendor-approved or (testing only) operator-attested. */
+export interface KycStatusSummary {
+  hasSubmission: boolean;
+  isVerified: boolean;
+  status?: string | null;
+  expiresAt?: string | null;
+  /** `vendor` or `operator-attested` when verified; null otherwise. */
+  source?: string | null;
+  /** True when `isVerified` rests on a testing-only operator attestation, never vendor evidence. */
+  attestedInTestPosture: boolean;
+}
+
 /** `GET /api/kyc/status` and `POST /api/kyc/refresh`: the caller's own verification. */
 export interface KycSubmission {
   id: string;

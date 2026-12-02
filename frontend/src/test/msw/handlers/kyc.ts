@@ -19,12 +19,28 @@ const VERIFICATION_URL = 'https://verify.identomat.test/session/slice'
  * Follows `Controllers/KycController.cs` + `KycManager`: begin resumes an open attempt, status is
  * 404 before the first attempt, refresh re-reads the provider only when an attempt exists.
  */
-export function kycApi(): KycApi {
+export function kycApi(options: { providerAvailable?: boolean; operatorAttested?: boolean } = {}): KycApi {
   let submission: KycSubmission | null = null
   let decided: 'APPROVED' | 'REJECTED' | null = null
   let sessionStarts = 0
 
   const handlers = [
+    // `GET /api/kyc/status/summary`: the verdict, vendor-approved or (testing only) operator-attested.
+    http.get(apiUrl('/api/kyc/status/summary'), ({ request }) => {
+      const denied = requireBearer(request)
+      if (denied) return denied
+      const vendorVerified = submission?.status === 'APPROVED'
+      const attested = !vendorVerified && options.operatorAttested === true
+      return HttpResponse.json(azoaOk({
+        hasSubmission: submission !== null, isVerified: vendorVerified || attested, status: attested ? 'APPROVED' : (submission?.status ?? null),
+        source: vendorVerified ? 'vendor' : attested ? 'operator-attested' : null, attestedInTestPosture: attested,
+      }))
+    }),
+    // Member-readable provider readiness (the same Identomat configuration the hosted flows read).
+    http.get(apiUrl('/api/tenant/business-verification/capabilities'), ({ request }) =>
+      requireBearer(request) ?? HttpResponse.json(azoaOk({
+        providerKey: 'identomat', flowKind: 'kyb', available: options.providerAvailable !== false, missingConfigurationKeys: [],
+      }))),
     http.get(apiUrl('/api/kyc/status'), ({ request }) =>
       requireBearer(request) ?? (submission
         ? HttpResponse.json(azoaOk(submission))

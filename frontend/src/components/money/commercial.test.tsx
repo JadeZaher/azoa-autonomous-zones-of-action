@@ -119,7 +119,9 @@ describe('Documents hub & Ride-Along pages', () => {
     expect(screen.getByRole('region', { name: 'Quick-share ride-along links' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Issue & Copy KYC Link' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Issue Access Link' })).toBeTruthy()
-    expect(await screen.findByText(/Operator provisioning Identomat keys/)).toBeTruthy()
+    // The server's deferral text names the vendor; the member sees plain words.
+    expect(await screen.findByText(/Your request is saved and will resume/)).toBeTruthy()
+    expect(screen.queryByText(/Identomat/)).toBeNull()
     expect(screen.getByText('Invoices & Payment Requests')).toBeTruthy()
     expect(screen.getByText('Ownership Receipts')).toBeTruthy()
     expect(screen.getByText('Account Documents & Reports')).toBeTruthy()

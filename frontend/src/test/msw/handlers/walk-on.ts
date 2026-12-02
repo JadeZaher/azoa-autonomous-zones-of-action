@@ -72,6 +72,7 @@ export function registrationApi(answer: RegistrationAnswer): RegistrationApi {
     http.post(apiUrl('/api/user/login'), () => HttpResponse.json(azoaOk(token))),
     http.get(apiUrl('/api/user/:id'), () =>
       HttpResponse.json(azoaOk({ id: NEW_MEMBER_ID, username: 'new-member', email: 'new-member@example.invalid', isActive: true }))),
+    http.get(apiUrl('/api/apikey'), () => HttpResponse.json(azoaOk([]))),
     http.get(apiUrl('/api/wallet'), () => HttpResponse.json(azoaOk([]))),
     // `OAuthController` provider discovery: a node with no provider credentials answers an empty list.
     http.get(apiUrl('/auth/oauth/providers'), () => HttpResponse.json(azoaOk([]))),

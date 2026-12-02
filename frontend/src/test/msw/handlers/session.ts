@@ -10,7 +10,7 @@ export interface SessionApi {
 }
 
 /** Role and tenant facts of the signed-in person; the default is an ordinary member with no tenant. */
-export interface SessionApiMember { dappRole?: string; ownerTenantId?: string | null }
+export interface SessionApiMember { dappRole?: string; ownerTenantId?: string | null; /** Holds an active `tenant:provision` API key. */ tenantAdministrator?: boolean }
 
 export interface SessionApiWallet {
   id: string
@@ -33,6 +33,11 @@ export function sessionApi(userId: string, wallets: SessionApiWallet[] = [], mem
     http.get(apiUrl('/api/user/:id'), ({ request, params }) =>
       requireBearer(request) ??
       (params.id === userId ? HttpResponse.json(azoaOk(user)) : HttpResponse.json(azoaError('User not found.', 'NOT_FOUND'), { status: 404 }))),
+    // `ApiKeyController` GET `/api/apikey`: the caller's own keys; a tenant administrator holds a provisioning key.
+    http.get(apiUrl('/api/apikey'), ({ request }) => requireBearer(request) ?? HttpResponse.json(azoaOk(member.tenantAdministrator ? [{
+      id: '0f0e0d0c-0b0a-4908-8706-050403020100', name: 'tenant', keyPrefix: 'azoa_tenant', createdDate: '2026-10-18T05:00:00Z',
+      expiresAt: null, lastUsedAt: null, revokedAt: null, isActive: true, scopes: 'tenant:provision',
+    }] : []))),
     http.get(apiUrl('/api/wallet'), ({ request }) => {
       const denied = requireBearer(request)
       if (denied) return denied

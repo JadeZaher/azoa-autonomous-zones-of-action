@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+- 0.7.0: `AuthProfile` (from `auth.getProfile()`) now carries `dappRole` and `ownerTenantId`, and `UserResponse` gains
+  `ownerTenantId`, so a client no longer needs a second `getUser` read. Member-facing copy is plain words with no
+  vendor name: `IdentomatVerificationRide` renders "Identity verification" states ("Your identity check is in
+  review.", "...needs attention...", "...not available yet"), and a first-party money account that is not verified
+  explains why ("Verify your identity to continue.", in review, in progress, needs attention, not available on this
+  node) instead of "KYC verification is not approved." The component and its props keep their names.
+  `getKycStatusSummary()` reads `GET /api/kyc/status/summary` (`KycStatusSummary`, with `source` and `attestedInTestPosture`).
+
 - `TenantCustodialAccountStatus` gains an optional `verification` (`TenantVerificationVerdict`: `status`, `level`,
   `source`, `verifiedAt`, `expiresAt`, `attestedInTestPosture`) and `BusinessVerificationStatus` gains optional
   `source` and `attestedInTestPosture` (status can now be `UNVERIFIED`). `source` is `vendor` or `operator-attested`

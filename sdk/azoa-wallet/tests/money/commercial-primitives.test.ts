@@ -414,8 +414,9 @@ describe("commercial React ride-along components", () => {
       }),
     );
 
-    expect(screen.getByText(/Vendor credentials queued \(PendingVendorCredentials\)/)).toBeTruthy();
-    expect(screen.getByText(/Identomat sandbox credentials queued by operator/)).toBeTruthy();
+    expect(screen.getByText("Identity verification is not available yet")).toBeTruthy();
+    // The server's own deferral text can name the vendor; the member sees plain words instead.
+    expect(screen.queryByText(/Identomat/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Start Verification" }));
     expect(onStart).toHaveBeenCalledTimes(1);
@@ -434,7 +435,7 @@ describe("commercial React ride-along components", () => {
       }),
     );
 
-    const link = screen.getByRole("link", { name: "Launch Identomat Verification" });
+    const link = screen.getByRole("link", { name: "Continue identity verification" });
     expect(link.getAttribute("href")).toBe("https://widget.identomat.com/?session_token=live_1");
   });
 
