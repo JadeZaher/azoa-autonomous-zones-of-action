@@ -103,6 +103,7 @@ public sealed class WorkflowTemplateSeedHostedService(IServiceScopeFactory scope
         using var scope = scopeFactory.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IActionStore>();
         var validator = scope.ServiceProvider.GetRequiredService<IActionDagValidator>();
+        var runStore = scope.ServiceProvider.GetRequiredService<IActionRunStore>();
         foreach (var template in WorkflowTemplateCatalog.All)
         {
             var action = WorkflowTemplateBuilder.Build(template);
@@ -113,16 +114,40 @@ public sealed class WorkflowTemplateSeedHostedService(IServiceScopeFactory scope
             action.PublishedVersionHash = ActionPublishedVersion.ComputeHash(action);
 
             var existing = await store.GetActionAsync(action.Id, cancellationToken);
+            var current = existing.Result;
+            // Fail closed: only a definite "not found" means the id is free; any other read error skips this template this boot.
+            if (existing.IsError && !existing.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            {
+                logger.LogWarning("Workflow template {TemplateId} not seeded: its row could not be read ({Message}).", template.Id, existing.Message);
+                continue;
+            }
             // Only the catalogue's own rows may be rewritten: a row at a catalogue id owned by anyone else is left alone.
-            if (existing.Result is { } occupant && occupant.UserId != WorkflowTemplateCatalog.SystemOwnerId)
+            if (current is not null && current.UserId != WorkflowTemplateCatalog.SystemOwnerId)
             {
                 logger.LogWarning("Workflow template {TemplateId} not seeded: its id is held by another owner.", template.Id);
                 continue;
             }
-            if (existing.Result is { Status: ActionStatus.Active } current && current.PublishedVersionHash == action.PublishedVersionHash
+            if (current is { Status: ActionStatus.Active } && current.PublishedVersionHash == action.PublishedVersionHash
                 && current.Metadata.GetValueOrDefault(WorkflowTemplateCatalog.MetadataGuide) == action.Metadata[WorkflowTemplateCatalog.MetadataGuide])
-                continue;
-            if (existing.Result is not null) action.Version = existing.Result.Version + 1;
+                continue; // unchanged: no write at all
+
+            if (current is not null)
+            {
+                // The upsert deletes and re-creates child rows, so never do it under a live run.
+                var runs = await runStore.GetByActionIdAsync(action.Id, cancellationToken);
+                if (runs.IsError || runs.Result is null || runs.Result.Any(run => !run.Status.IsTerminal()))
+                {
+                    logger.LogWarning("Workflow template {TemplateId} not updated: a run is in flight or its runs could not be read.", template.Id);
+                    continue;
+                }
+                // Compare-and-set on the version: of two instances booting together only one wins and writes.
+                if (await store.TryTransitionActionStatusAsync(action.Id, current.Status, current.Status, current.Version, cancellationToken) == 0)
+                {
+                    logger.LogInformation("Workflow template {TemplateId} is being updated by another instance; skipped.", template.Id);
+                    continue;
+                }
+                action.Version = current.Version + 1;
+            }
             var saved = await store.UpsertActionAsync(action, cancellationToken);
             if (saved.IsError)
                 logger.LogWarning("Workflow template {TemplateId} could not be seeded: {Message}", template.Id, saved.Message);
