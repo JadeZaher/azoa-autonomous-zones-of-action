@@ -49,14 +49,17 @@ public static class CommunityMetadataKeys
     private static readonly string[] ReservedNames = ["azoa", "official", "team", "admin", "support", "system", "operator"];
 
     /// <summary>
-    /// The name shown next to a community workflow. A username that looks like an email, or that contains a reserved word once
-    /// case and separators are ignored (so "A-Z_O.A" and "Official Team" both match), is not shown: it could pass for the node itself.
+    /// The name shown next to a community workflow. A username with any character outside ASCII letters, digits, space, hyphen and
+    /// underscore after NFKC normalization, or that contains a reserved word once case and separators are ignored (so "A-Z_O-A" and "Official Team" both match), is not shown: it could pass for the node itself.
     /// </summary>
     public static string DisplayName(string? username)
     {
-        var name = username?.Trim();
-        if (string.IsNullOrEmpty(name) || name.Contains('@')) return AnonymousAuthor;
-        var squashed = new string(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        // NFKC folds full-width and compatibility forms to ASCII; whatever is still outside ASCII letters, digits, space, hyphen and
+        // underscore (a Cyrillic look-alike, a dot, an at sign) is not shown at all.
+        var name = username?.Normalize(System.Text.NormalizationForm.FormKC).Trim();
+        if (string.IsNullOrEmpty(name) || name.Any(c => !(c < 128 && (char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_'))))
+            return AnonymousAuthor;
+        var squashed = new string(name.Where(char.IsAsciiLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
         return ReservedNames.Any(squashed.Contains) ? AnonymousAuthor : name;
     }
 }

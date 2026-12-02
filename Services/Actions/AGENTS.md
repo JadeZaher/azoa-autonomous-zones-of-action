@@ -920,8 +920,8 @@ meant for WTT even if a registry path or options difference let it through.
 
 ### Account effects (member authoring)
 
-The manifest also carries `AccountEffects` for steps that create, change, delete or move something in the runner's own account without
-moving value: `HolonCreate/Clone` (create), `HolonUpdate/Interact` (change), `HolonDelete`, `HolonMoveSubtree`,
-`WalletCreate/Update/Delete/SetDefault`, `ActionGraphBundleDeploy`. `AccountEffectsSummary` is the plain sentence the consent screen
-shows ("will create 2 records, delete 1 wallet entry"). A non-owner start needs `acknowledgeEconomicEffects` for these exactly as for a
-value-moving step, bound to the same `ExpectedPublishedHash`; see `Managers/AGENTS.md` §member-authoring.
+`ActionNodeClassifications` is the one table of what each step type does to the runner (read-only, economic, or account-affecting with
+an effect, a subject and "acts on an existing object by id"). The manifest's `AccountEffects` and `AccountEffectsSummary` ("will create 2
+records, delete 1 wallet entry") come from it, as does the member-shared publish rule (`FindUnboundTarget`, see `Managers/AGENTS.md`
+§member-authoring). A non-owner start needs `acknowledgeEconomicEffects` for account effects exactly as for a value-moving step, bound to
+the same `ExpectedPublishedHash`. Adding an `ActionNodeType` without classifying it fails `MemberAuthoringRulesTests`.

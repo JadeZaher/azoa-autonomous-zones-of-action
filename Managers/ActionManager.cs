@@ -448,13 +448,6 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
                 ? "This workflow is waiting for operator approval. Call POST /{id}/unpublish to withdraw it before editing."
                 : null;
 
-    /// <summary>Node types a runner's account cannot be shown to be safe from: they may delete or move objects the run did not create.</summary>
-    private static readonly HashSet<ActionNodeType> PublicDestructiveNodeTypes =
-    [
-        ActionNodeType.WalletDelete, ActionNodeType.WalletSetDefault, ActionNodeType.HolonDelete,
-        ActionNodeType.HolonMoveSubtree, ActionNodeType.ActionGraphBundleDeploy,
-    ];
-
     /// <summary>Labels a published workflow "Community" and names its author, so the shared list tells it from system templates.</summary>
     private async Task StampCommunityAttributionAsync(ActionDefinition action)
     {
@@ -494,13 +487,14 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (validationFailure is not null)
             return validationFailure;
 
-        // A public workflow run by others must not delete or move objects the run did not create; developers keep that power.
-        if (action.IsPublic && action.Nodes?.FirstOrDefault(n => PublicDestructiveNodeTypes.Contains(n.NodeType)) is { } destructive
-            && !await IsDeveloperAsync(userId))
+        // A public workflow run by others may change an existing object by id only when that id comes from a step of the same run that
+        // created it (never a literal id or a runner input); developers keep that power. Derived from ActionNodeClassifications.
+        if (action.IsPublic && ActionNodeClassifications.FindUnboundTarget(action) is { } unbound && !await IsDeveloperAsync(userId))
             return new AZOAResult<ActionDefinition>
             {
                 IsError = true,
-                Message = $"Publish failed — a shared workflow cannot use '{destructive.NodeType}' ('{destructive.Name}'): it may delete or move things the run did not create. Keep the workflow private or remove that step."
+                Message = $"Publish failed - a shared workflow cannot use '{unbound.Node.NodeType}' ('{unbound.Node.Name}'): {unbound.Reason}. " +
+                          "It may only change things an earlier step of the same run created. Keep the workflow private or change that step."
             };
 
         if (await AdmitAsync<ActionDefinition>(userId, MemberCounterKinds.Publish, _runQuota.MaxPublishesPerMemberPerDay, PublishWindow,

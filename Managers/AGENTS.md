@@ -1002,13 +1002,19 @@ resource requirements are unchanged.
   again." on a mismatch). The hash is compared with the freshly read action and the admission is a version CAS, so
   unpublish, edit, republish between preview and start cannot slip a changed graph in. Owners are unaffected. The consent
   acknowledgement is bound to that same hash.
-- **Account effects.** The manifest also lists every step that creates, changes, deletes or moves something in the RUNNER's
-  account (`HolonCreate/Update/Delete/Clone/MoveSubtree/Interact`, `WalletCreate/Update/Delete/SetDefault`,
-  `ActionGraphBundleDeploy`) with a plain summary, and a non-owner start needs the acknowledgement for those too. Decision:
-  publishing a PUBLIC workflow that contains `WalletDelete`, `WalletSetDefault`, `HolonDelete`, `HolonMoveSubtree` or
-  `ActionGraphBundleDeploy` is refused for a non-developer author. These handlers act on ids named in config under the runner's
-  identity, and nothing proves they touch only objects the run itself created, so disclosure alone is not enough. Developers
-  and system templates (seeded, not published through the manager) are unchanged.
+- **Account effects.** `ActionNodeClassifications` (`Services/Actions`) classifies EVERY step type as read-only, economic or
+  account-affecting (effect + subject + whether it acts on an existing object by id); a unit test enumerates `ActionNodeType` and fails
+  for an unclassified value, and an unknown value is treated as account-affecting by id. The manifest discloses every
+  account-affecting step ("will create 2 records, delete 1 wallet entry") and a non-owner start needs the acknowledgement for them as
+  for value moves, bound to the same hash. Hold-family steps are economic (disclosed as value-moving entries); loan steps are
+  account-affecting.
+- **Shared workflows change only what the run created.** Publishing a PUBLIC workflow as a non-developer is refused when a step
+  that acts on an existing object by id (`HolonUpdate/Interact/Delete/MoveSubtree/Propagate/Compose`, `WalletUpdate/Delete/SetDefault`,
+  `ActionGraphBundleDeploy`, `GovernanceTally`, `LoanRepaymentRecord`, and any unclassified type) has a literal id in its config or a
+  `$from` that is not `upstream.X` / `run.X` of a step whose effect is "create". This binding check was cheap, so those steps stay
+  usable when bound to a run-created object (a loan repayment on the ledger an earlier `LoanOpen` made). A step bound to a read of an
+  existing object is refused, because the read could return the runner's own pre-existing id. Developers and system templates are
+  unchanged.
 - **Edits after approval.** While a workflow is Active or awaiting approval, `UpdateAsync` refuses changes to name,
   description and visibility and the graph routes refuse edits; `unpublish` withdraws a pending request. Edit, then publish
   again (approval applies again where it applies).
