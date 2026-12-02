@@ -13,7 +13,7 @@ A new workflow is a **Draft** and private to its author. **Publish** runs the fu
 Draft --publish--> Active --unpublish--> Draft
 ```
 
-- `publish_workflow` (API `POST /api/Action/{id}/publish`). A failure returns the messages from `azoa-rules-and-validator`; nothing changes.
+- `publish_workflow` (API `POST /api/Action/{id}/publish`). The tool asks the member directly when the client supports it; otherwise set `agreed: true` only after they have said yes, and the result will state that the confirmation came from the assistant. A failure returns the messages from `azoa-rules-and-validator`; nothing changes.
 - Only an **Active** workflow can be started. Starting also re-checks that it is still Active.
 - **Unpublish** (`POST /api/Action/{id}/unpublish`) is refused while any run of it is still going. Wait for the runs to finish.
 - A published version has a **version hash**. Consent given in a preview is tied to that hash, so publishing a changed version asks runners to preview again.

@@ -38,6 +38,8 @@ The member's node is a **test network**: nothing on it has real value and accoun
 
 Never ask for a key, and never accept one pasted into chat. If a member pastes one, tell them to revoke it on the api-keys page.
 
+What is protected and what is not: the key never appears in tool results and goes only to the AZOA address. It is stored in a file in the member's profile, so anything with file or shell access to that folder could read it; it lasts 14 days, works on the test network only, can only author and test-run, and the member can revoke it on the api-keys page. Suggest they deny file access to the folder in their harness settings (see `devkit/mcp-server/AGENTS.md`).
+
 ## Where to go next
 
 Pick the skill that matches the task:

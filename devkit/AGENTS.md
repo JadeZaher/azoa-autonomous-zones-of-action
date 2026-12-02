@@ -10,7 +10,9 @@ Skills, prompts and commands that let a member build, validate, publish and test
 
 ### Safety rules
 
-- **Never ask for, accept or store an API key.** The server stores it itself; `login --paste` is typed only in the member's own terminal. If one appears in chat, tell the member to revoke it on the api-keys page.
+- **Never ask for, accept or store an API key.** The local server stores it itself; `login --paste` is typed only in the member's own terminal. If one appears in chat, tell the member to revoke it on the api-keys page.
+- What holds: the key never appears in tool results or CLI output, and is sent only to the standard AZOA address, loopback, or the origin named in `AZOA_API_URL` at launch. What does not: the key sits in a file in the member's profile, so an agent with file or shell access to that folder can read it. It lasts 14 days, works on a test network only, carries authoring scopes only, and is revocable on the keys page. Add the deny rule in `mcp-server/AGENTS.md` (section "Recommended harness deny rule").
+- Run and publish are confirmed by the member directly when the client supports elicitation; otherwise only the assistant's `agreed: true` stands in, and the tool result says so. Set it only after the member has said yes.
 - Everything runs on a test network. Say "recorded on the test network", never "paid".
 - Preview and get the member's consent before any start; persist the idempotency key before sending it.
 - Do not invent step settings: copy them from a template (`plugin/skills/azoa-template-walkthroughs/references/templates.md`).

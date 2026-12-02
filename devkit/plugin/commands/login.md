@@ -4,6 +4,8 @@ description: Sign in to AZOA from this harness with a short-lived developer key 
 
 # /azoa:login
 
+The sign-in address is fixed by `AZOA_API_URL` in the environment that launched the harness (there is no flag). Signing in to a non-standard address, or replacing a sign-in to a different one, asks the member to confirm in their own terminal; if the command says it needs an interactive terminal, have the member run it themselves.
+
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/server/cli.mjs" login` in the background and read its output. It prints a link and an 8-character code, then waits (up to 10 minutes). The member may instead run the same command in their own terminal.
 2. Tell the member: open the link, type the code, check the request, and approve it **only if they just started this sign-in**. Do not repeat the code anywhere else.
 3. When the command prints `Signed in as <name>. Key expires <date>.`, call `whoami` and tell the member, in plain words, the account, whether it is a test network, the scopes and the expiry.

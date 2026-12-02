@@ -24,8 +24,29 @@ export function normalizeApiUrl(raw) {
   return url.origin
 }
 
-/** The URL the member asked for explicitly (flag or AZOA_API_URL), or null. */
-export function requestedApiUrl(env = process.env, flagValue) {
-  const raw = flagValue || env.AZOA_API_URL
-  return raw ? normalizeApiUrl(raw) : null
+/** Page origin of the approval UI for each API origin we know. */
+export const PAGE_ORIGINS = { [DEFAULT_API_URL]: 'https://azoa.ardanova.com' }
+
+export const isLoopback = (origin) => LOOPBACK.has(new URL(origin).hostname)
+
+/** The API URL the harness set at launch (AZOA_API_URL), or null. Normalised; throws on a bad value. */
+export function requestedApiUrl(env = process.env) {
+  return env.AZOA_API_URL ? normalizeApiUrl(env.AZOA_API_URL) : null
+}
+
+/** A stored apiUrl is trusted only if it is the default, loopback, or the origin the launching environment named. Never trust the file alone. */
+export function isTrustedOrigin(stored, env = process.env) {
+  let origin
+  try { origin = normalizeApiUrl(stored) } catch { return false }
+  if (origin === DEFAULT_API_URL || isLoopback(origin)) return true
+  try { return origin === requestedApiUrl(env) } catch { return false }
+}
+
+/** 'ok' | 'check' | 'mismatch' for the approval-page URL a server handed back. */
+export function judgeVerificationUrl(apiUrl, verificationUrl) {
+  let page
+  try { page = new URL(verificationUrl) } catch { return 'mismatch' }
+  if (PAGE_ORIGINS[apiUrl]) return page.origin === PAGE_ORIGINS[apiUrl] ? 'ok' : 'mismatch'
+  if (isLoopback(apiUrl)) return LOOPBACK.has(page.hostname) ? 'ok' : 'mismatch'
+  return page.protocol === 'https:' ? 'check' : 'mismatch'
 }

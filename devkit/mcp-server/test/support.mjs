@@ -24,6 +24,7 @@ export async function startFakeAzoa(routes = {}) {
       requests.push(record)
       const handler = routes[`${req.method} ${url.pathname}`] ?? (() => ({ status: 404, json: FAILURE('not found') }))
       const { status, json, headers } = handler(record)
+      res.on('error', () => {})
       res.writeHead(status, { 'content-type': 'application/json', ...headers })
       res.end(json === undefined ? '' : JSON.stringify(json))
     })

@@ -15,7 +15,7 @@ export function matchRules(message) {
   for (const piece of pieces(String(message ?? ''))) {
     for (const { rule, regex } of compiled) {
       if (!found.has(rule.id) && regex.test(piece)) {
-        found.set(rule.id, { ruleId: rule.id, title: rule.title, sentence: rule.sentence, fix: rule.fix, serverMessage: piece })
+        found.set(rule.id, { ruleId: rule.id, title: rule.title, sentence: rule.sentence, fix: rule.fix, untrusted_server_text: piece })
       }
     }
   }

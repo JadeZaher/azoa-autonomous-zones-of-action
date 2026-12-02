@@ -1,9 +1,28 @@
+import readline from 'node:readline'
 import { AzoaError, signedCall } from './api.mjs'
-import { DEFAULT_API_URL, requestedApiUrl } from './config.mjs'
+import { DEFAULT_API_URL, isLoopback, isTrustedOrigin, requestedApiUrl } from './config.mjs'
 import { completePairing, startPairing } from './pairing.mjs'
 import { registerSecret, scrub } from './scrub.mjs'
 
 const KEY_FORMAT = /^azoa_[0-9a-f]{64}$/
+// C0 (including ESC and newlines), DEL and C1 controls: nothing the server sends may steer the terminal.
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g
+
+/** The one place CLI text is written: scrubbed, controls stripped, one line per call. */
+function writer(stream) {
+  return (text) => stream.write(`${scrub(text).replace(CONTROLS, '')}\n`)
+}
+
+/** Ask a yes/no question on a real terminal; refuse when there is none. */
+function confirmOnTerminal(stdin, stdout) {
+  return async (question) => {
+    if (!stdin.isTTY) throw new AzoaError('This needs an interactive terminal to confirm. Run it yourself in your own terminal.')
+    const lines = readline.createInterface({ input: stdin, output: stdout })
+    const answer = await new Promise((resolve) => lines.question(`${question} [y/N] `, resolve))
+    lines.close()
+    return /^y(es)?$/i.test(answer.trim())
+  }
+}
 
 /** Read one line without echo. Only called on a TTY. */
 function readSecret(stdin, stdout, prompt) {
@@ -31,13 +50,29 @@ function readSecret(stdin, stdout, prompt) {
 
 async function whoamiLine(context) {
   const who = await signedCall(context, 'GET', '/api/devkit/whoami')
-  return { who, name: who.displayName || who.keyName || 'your AZOA account' }
+  return { who, name: String(who.displayName || who.keyName || 'your AZOA account') }
 }
 
-const expiryText = (expiresAt) => (expiresAt ? ` Key expires ${new Date(expiresAt).toISOString().slice(0, 10)}.` : '')
+/** A bad date from the server must never throw after the key is saved. */
+function expiryText(expiresAt) {
+  const time = Date.parse(expiresAt)
+  return Number.isNaN(time) ? '' : ` Key expires ${new Date(time).toISOString().slice(0, 10)}.`
+}
 
-async function login({ context, flags, stdin, stdout }) {
-  const apiUrl = requestedApiUrl(context.env, flags.apiUrl) ?? DEFAULT_API_URL
+/** Origin is fixed by the launching environment (AZOA_API_URL); there is no flag. */
+async function login({ context, flags, stdin, stdout, emit, confirm }) {
+  const apiUrl = requestedApiUrl(context.env) ?? DEFAULT_API_URL
+  const custom = apiUrl !== DEFAULT_API_URL && !isLoopback(apiUrl)
+
+  if (custom && !(await confirm(`AZOA_API_URL points at ${apiUrl}, not the standard AZOA address. Sign in there?`))) {
+    throw new AzoaError('Cancelled.')
+  }
+  const existing = context.store.loadSession()
+  const existingOrigin = existing && isTrustedOrigin(existing.apiUrl, context.env) ? existing.apiUrl : existing && 'an unrecognised address'
+  const expired = existing?.expiresAt && Date.parse(existing.expiresAt) <= context.now()
+  if (existing && !expired && existingOrigin !== apiUrl) {
+    if (!(await confirm(`You are signed in to ${existingOrigin}. Replace that with ${apiUrl}?`))) throw new AzoaError('Cancelled.')
+  }
 
   if (flags.paste) {
     if (!stdin.isTTY) throw new AzoaError('--paste needs an interactive terminal. Run it yourself in your own terminal; it is never run through a tool.')
@@ -56,7 +91,10 @@ async function login({ context, flags, stdin, stdout }) {
   }
 
   const pairing = await startPairing(context, apiUrl, 'Coding harness')
-  stdout.write(`Open ${pairing.verificationUrl}\nType this code there: ${pairing.userCode}\nApprove only if you just ran this command. Waiting...\n`)
+  emit(`Open ${pairing.verificationUrl}`)
+  if (pairing.pageCheck === 'check') emit(`This is not the standard AZOA address. Check that ${new URL(pairing.verificationUrl).origin} is the node you expect before typing the code.`)
+  emit(`Type this code there: ${pairing.userCode}`)
+  emit('Approve only if you just ran this command. Waiting...')
   const { expiresAt } = await completePairing(context, apiUrl, pairing)
   try {
     const { name } = await whoamiLine(context)
@@ -84,33 +122,34 @@ async function logout({ context }) {
 async function whoami({ context }) {
   if (!context.store.loadSession()) return 'Not signed in. Run /azoa:login.'
   const { who, name } = await whoamiLine(context)
-  return `Signed in as ${name}. Scopes: ${(who.scopes ?? []).join(', ')}.${expiryText(who.expiresAt)} ${who.isTestEnvironment ? 'Test network.' : 'NOT a test network.'}`
+  return `Signed in as ${name}. Scopes: ${(Array.isArray(who.scopes) ? who.scopes : []).join(', ')}.${expiryText(who.expiresAt)} ${who.isTestEnvironment ? 'Test network.' : 'NOT a test network.'}`
 }
 
 function parseArguments(argv) {
   const flags = {}
   const positional = []
-  for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === '--api-url') flags.apiUrl = argv[++index]
-    else if (argv[index] === '--paste') flags.paste = true
-    else positional.push(argv[index])
+  for (const argument of argv) {
+    if (argument === '--paste') flags.paste = true
+    else positional.push(argument)
   }
   return { command: positional[0], flags }
 }
 
-/** Run one CLI command. Returns the exit code; every line written passes through scrub. */
-export async function runCli(argv, { context, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr }) {
+/** Run one CLI command. Returns the exit code; every line written passes through one scrubbing, control-stripping writer. */
+export async function runCli(argv, { context, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, confirm }) {
   const { command, flags } = parseArguments(argv)
+  const emit = writer(stdout)
+  const emitError = writer(stderr)
   const commands = { login, logout, whoami }
   if (!commands[command]) {
-    stderr.write('Usage: azoa-devkit login [--paste] [--api-url <url>] | logout | whoami\n')
+    emitError('Usage: azoa-devkit login [--paste] | logout | whoami   (API origin: AZOA_API_URL)')
     return 2
   }
   try {
-    stdout.write(`${scrub(await commands[command]({ context, flags, stdin, stdout }))}\n`)
+    emit(await commands[command]({ context, flags, stdin, stdout, emit, confirm: confirm ?? confirmOnTerminal(stdin, stdout) }))
     return 0
   } catch (error) {
-    stderr.write(`${scrub(error?.message ?? error)}\n`)
+    emitError(String(error?.message ?? error))
     return 1
   }
 }

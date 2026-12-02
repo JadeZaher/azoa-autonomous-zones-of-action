@@ -27,7 +27,7 @@ export default function DevelopersHarnessPage() {
           <li>Run <code>/azoa:logout</code> when you are done.</li>
         </ol>
         <p>
-          The key stays on your machine: the plugin&apos;s local server reads it itself, so your agent never sees it. If sign-in is unavailable, create a key on the <a href="/developer-access">Developer access</a> page and run <code>login --paste</code> in your own terminal. Never paste a key into a chat. If one slips out, revoke it on the API Keys page.
+          The key never appears in what your agent sees, and it is sent only to the AZOA address. It is kept in a file in your user profile, so a tool with file or shell access to that folder could read it: deny that folder in your harness settings (the exact entries are in <a href={DEVKIT_FOLDER}>the devkit folder</a>, <code>mcp-server/AGENTS.md</code>). The key lasts 14 days, works on the test network only, can only build and test-run, and you can revoke it on the API Keys page. If sign-in is unavailable, create a key on the <a href="/developer-access">Developer access</a> page and run <code>login --paste</code> in your own terminal. Never paste a key into a chat. If one slips out, revoke it on the API Keys page.
         </p>
       </LegalSection>
 
