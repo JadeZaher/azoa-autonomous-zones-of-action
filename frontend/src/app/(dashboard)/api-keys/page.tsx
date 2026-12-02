@@ -393,7 +393,12 @@ function KeyList({
                 const status = getKeyStatus(key)
                 return (
                   <TableRow key={key.id}>
-                    <TableCell className="font-medium">{key.name}</TableCell>
+                    <TableCell className="font-medium">
+                      {key.name}
+                      {key.name.startsWith('AZOA DevKit (') && (
+                        <Badge variant="secondary" className="ml-2 text-xs">Coding tool</Badge>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">
                         {key.keyPrefix}...

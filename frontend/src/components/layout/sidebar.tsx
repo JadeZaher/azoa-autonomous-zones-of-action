@@ -9,6 +9,7 @@ import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
 import type { LucideIcon } from 'lucide-react'
 import {
+  Terminal,
   LayoutDashboard,
   Users,
   Box,
@@ -130,6 +131,7 @@ const navGroups: NavGroup[] = [
 
 const advancedNavItems: NavItem[] = [
   { href: '/api-keys', label: 'API Keys', icon: KeyRound },
+  { href: '/devkit-pair', label: 'Approve a coding tool', icon: Terminal },
   { href: '/action-graph-bundle', label: 'Action Graph Bundles', icon: Package },
   { href: '/holons', label: 'Holons', icon: Box },
   { href: '/fungible-mint', label: 'Fungible Mint', icon: Coins },

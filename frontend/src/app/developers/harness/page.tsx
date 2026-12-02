@@ -22,7 +22,7 @@ export default function DevelopersHarnessPage() {
 
       <LegalSection kicker="02 — SIGN IN" title="Keys stay in your terminal.">
         <ol>
-          <li>Run <code>/azoa:login</code>. It tells you what to run in your own terminal; you approve the sign-in on your AZOA site&apos;s pairing page.</li>
+          <li>Run <code>/azoa:login</code>. It tells you what to run in your own terminal and shows an 8-character code. Type that code on the <a href="/devkit-pair">Approve a coding tool</a> page, check the request, and approve it only if you just started it. The key lasts 14 days, works on the test network only, and you can revoke it on the <a href="/api-keys">API Keys</a> page.</li>
           <li>Run <code>/azoa:whoami</code> to see who is signed in and when the key expires.</li>
           <li>Run <code>/azoa:logout</code> when you are done.</li>
         </ol>
