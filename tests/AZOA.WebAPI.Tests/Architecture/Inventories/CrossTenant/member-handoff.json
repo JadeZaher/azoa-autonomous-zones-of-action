@@ -28,5 +28,65 @@
     "store": "IFiatPayoutLedger",
     "method": "VoidAsync",
     "tenantCheck": "Exact subject/request-key/environment/network id plus matching original TenantId driver; a different driver cannot reveal either legacy payout or tombstone. Shared create-only fence serializes admission and absent-key void."
+  },
+  {
+    "store": "SurrealConsentLifecycleStore",
+    "method": "AdmitLinkedHandoffAsync",
+    "tenantCheck": "Exact immutable tenant/scopes/expiry descriptor, a person other than the provisioned child, the handoff compare-and-set and the link guards all run in the one grant transaction."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "GetLiveBySubjectAsync",
+    "tenantCheck": "Tenant-qualified lookup: tenant id and external subject are both in the predicate."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "GetLiveByUserAsync",
+    "tenantCheck": "Tenant-qualified lookup: tenant id and user id are both in the predicate."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "AuditAsync",
+    "tenantCheck": "Append-only audit row carrying the tenant, subject, actor and reason code."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "RestoreRetiredChildAsync",
+    "tenantCheck": "Tenant-qualified: only the subject's latest retired link naming exactly this child, and the child must still be owned by this tenant."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "ChildHasRecordedStateAsync",
+    "tenantCheck": "Reads only the provisioned child's own value, hold and payout records."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "IsEligiblePersonAsync",
+    "tenantCheck": "Reads only the candidate person's own row, keys and children."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "TryConsumeAttemptAsync",
+    "tenantCheck": "Counter keyed by handoff id or submitted-identifier digest; no tenant data."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "PendingAsync",
+    "tenantCheck": "Tenant-qualified: tenant id and external subject are both in the predicate; the code digest is checked by the caller."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "RecordWrongCodeAsync",
+    "tenantCheck": "Operates on the pending rows the tenant-qualified read returned, by compare-and-set."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "ApprovePendingAsync",
+    "tenantCheck": "Under the person's own fresh credential; the handoff row proves tenant and subject (claim-token digest) and is consumed by compare-and-set in the same transaction."
+  },
+  {
+    "store": "SurrealConsentLifecycleStore",
+    "method": "RetireIneligibleLinkAsync",
+    "tenantCheck": "Operates only on the live link the tenant-qualified read returned: the link row, the person's grants to that exact tenant and the audit rows commit in one transaction."
   }
 ]

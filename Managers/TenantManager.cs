@@ -24,10 +24,12 @@ public class TenantManager : ITenantManager
     private readonly IConfiguration _config;
     private readonly IConsentGrantStore _consentGrants;
     private readonly ITenantProvisionedGrantIssuer _provisionedGrants;
+    private readonly ITenantMemberLinkReader _links;
 
     public TenantManager(IUserStore userStore, IConfiguration config, IConsentGrantStore consentGrants,
-        ITenantProvisionedGrantIssuer provisionedGrants)
+        ITenantProvisionedGrantIssuer provisionedGrants, ITenantMemberLinkReader links)
     {
+        _links = links;
         _userStore = userStore;
         _config = config;
         _consentGrants = consentGrants;
@@ -55,6 +57,10 @@ public class TenantManager : ITenantManager
 
         var externalUserId = model.ExternalUserId.Trim();
         var deterministicId = TenantChildCorrelation.DeterministicUserId(tenantId, externalUserId);
+
+        // A linked subject already has its one user; provisioning never adds a second or re-grants a retired child.
+        if (await _links.GetLiveBySubjectAsync(tenantId, externalUserId, ct) is { } linked)
+            return AZOAResult<ChildUserResponse>.Success(LinkedResponse(linked), "Member is linked to an existing account.");
 
         var existing = await _userStore.GetByTenantAndExternalUserAsync(tenantId, externalUserId, ct);
         if (existing.IsError)
@@ -209,6 +215,12 @@ public class TenantManager : ITenantManager
         }
 
         externalUserId = externalUserId.Trim();
+        if (await _links.GetLiveBySubjectAsync(tenantId, externalUserId, ct) is { } linked)
+        {
+            result.Result = LinkedResponse(linked);
+            result.Message = "Success";
+            return result;
+        }
         var found = await _userStore.GetByTenantAndExternalUserAsync(tenantId, externalUserId, ct);
         if (found.IsError)
         {
@@ -350,6 +362,9 @@ public class TenantManager : ITenantManager
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /// <summary>Projects a child for <paramref name="tenantId"/>; a claimed (self-owned) account exposes only its correlation ids (audit-1 M1).</summary>
+    private static ChildUserResponse LinkedResponse(TenantMemberLinkInfo link)
+        => new() { UserId = link.UserId, ExternalUserId = link.ExternalSubject };
+
     private static ChildUserResponse ToResponse(IUser a, Guid tenantId)
     {
         var owned = a.OwnerTenantId == tenantId;

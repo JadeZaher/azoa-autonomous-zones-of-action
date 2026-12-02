@@ -226,7 +226,7 @@ public sealed class DelegatedChildCredentialFlowTests : IAsyncLifetime
         services.AddScoped(_ => _apiKeys.Object);
         services.AddScoped(_ => _deployments.Object);
         services.AddScoped<ITenantManager>(provider => new TenantManager(_users.Object, provider.GetRequiredService<IConfiguration>(),
-            _grants.Object, ConsentFixture.Issuer()));
+            _grants.Object, ConsentFixture.Issuer(), Mock.Of<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>()));
         services.AddScoped(_ => Mock.Of<ITenantCustodialAccountManager>());
         services.AddScoped<SigningAdmissionAuthorityFactory>(_ => ConsentFixture.Factory(_tenant));
 

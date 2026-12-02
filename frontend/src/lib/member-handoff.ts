@@ -20,3 +20,11 @@ export async function recoverClaimLogin(targetUserId: string, password: string):
   await azoa.session.acceptAuthenticationToken(login.value, targetUserId)
   return true
 }
+
+/** The account id a login token was issued for, read without trusting it; the server re-proves the account on every call. */
+export function subjectOfToken(token: string): string | null {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown }
+    return typeof payload.sub === 'string' && UUID.test(payload.sub) ? payload.sub : null
+  } catch { return null }
+}

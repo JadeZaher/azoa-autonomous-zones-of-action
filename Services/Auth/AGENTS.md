@@ -68,3 +68,61 @@ to the current credential watermark, without the generic JWT whole-second grace.
 login from the same wall-clock second cannot approve. Response loss retries the same request ID,
 which replays the original immutable grant receipt. Declining an ambiguous approval first writes a command tombstone or revokes the original admitted grant; it never clears local state on a failed read. Already-claimed members receive the consent
 only flow. A declined/expired request needs a new tenant request; it never grants implicitly.
+
+## §member-link
+
+A person who already has a node account links it to the tenant's member through the same handoff, in two phases
+(`MemberLinkService`; person routes `api/user/handoffs/link/sign-in`, `{id}/link/approve`, `{id}/link/decline`; tenant
+route `POST api/tenant/custodial-accounts/{subject}/link/confirm`). The tenant begins the handoff as before (it provisions
+the child, `POST .../handoff`, optional `memberLabel`); the page offers "I already have an account". Nothing is ever
+matched by email or username.
+
+**Why two phases (consent phishing).** A handoff URL plus a fresh login alone would let attacker A, who controls partner
+member S_A, send his URL to victim V; V signs in and approves and A's tenant session would gain V's account. So approval
+only writes a PENDING link; the tenant must confirm with a one-time code that returns only in the approving person's own
+browser. **Partner contract:** call `confirm` ONLY from the signed-in session of the member whose id is `externalSubject`,
+taking `link_code` from that member's own browser return (`<returnUrl>?link_code=...`). V's browser carries the code back,
+A never sees it, and V's partner session is not S_A, so the partner refuses to confirm for S_A.
+
+- **Partner flow.** begin (`POST .../handoff`, `memberLabel` optional) -> person signs in and approves on the node page ->
+  node returns the person to the allowed return path with `link_code` -> partner (member's session) calls
+  `POST .../link/confirm {"code"}` -> partner reads `GET .../custodial-accounts/{subject}`: `userId` is now the person's id
+  (bind it as the avatar id). Codes live 10 minutes (database clock), are stored as a digest, are single use, and after 5
+  wrong codes the pending link is void. An unconfirmed link lapses on its own and leaves the
+  subject and child as before; a new handoff for the subject supersedes it.
+- **Tables.** `tenant_member_link`: pending rows have `confirmed_at` none and `retire_key` = own id (no unique slot, resolve
+  nowhere); confirm sets `confirmed_at`, clears `retire_key` (the unique indexes `(tenant, subject, retire_key)` and
+  `(tenant, user, retire_key)` then bind live rows only) and flags `child_retired_by_link`. `tenant_member_link_audit` is
+  append-only (pending, created, refused + reason code, declined, retired, sign_in_failed). `tenant_member_link_throttle`
+  holds compare-and-set attempt counters. All new tables: no baseline, no migration.
+- **Resolution.** `TenantMemberLinkReads` reads only confirmed, unretired links. `TenantManager.ResolveChildAsync` /
+  `ProvisionChildAsync` and `TenantCustodialAuthorityFence` (kind `Linked`) consult it first; the retired child never
+  resolves for a linked subject. `Linked` reuses the `Claimed` paths: status read (`kyc:read`), KYC session and submission
+  and hosted KYC (`kyc:submit`) all require a live UserExplicit grant covering the scope (`CaptureLinkedAsync` filters by
+  scope); value routes still go through `TenantConsentGate` with the person's own grants. Every operation re-checks the person
+  (`IsEligiblePersonAsync`: active, `dapp:user`, not the operator, never tenant-correlated, no tenant key or children); one that
+  fails retires the link and audits `LINKED_PERSON_INELIGIBLE` once.
+- **Approve (phase one)**: one transaction under the person's fresh credential (`ApprovePendingAsync`): handoff
+  compare-and-set `pending -> approved`, person re-lock (active, no owner, no tenant correlation, role, watermark), pending
+  link + audit. No grant, child untouched, invite not spent. The credential witness is stored on the row.
+- **Confirm (phase two)**: `ConfirmAsync` finds pending unexpired links for exactly (tenant, subject), matches the code
+  digest in constant time, re-runs `EvaluateAsync`, then `GrantLinkedHandoffAsync` runs the grant transaction under the stored
+  approval authority with `ConfirmStatements`: link compare-and-set on the digest, expiry on database time, person re-lock,
+  tenant-owner re-check, child retire, invite spent, audit.
+- **Rules (`EvaluateAsync`).** Fresh login within 5 minutes (`REAUTH_REQUIRED`); handoff issued within 30 minutes
+  (`HANDOFF_TOO_OLD`; the claim path keeps its lifetime); one-to-one (`SUBJECT_ALREADY_LINKED`, `ACCOUNT_ALREADY_LINKED`);
+  an account already correlated to this tenant under any subject is `ACCOUNT_ALREADY_LINKED`, one correlated to another
+  tenant is `ACCOUNT_NOT_LINKABLE` (a tenant-origin account has custody history with its tenant; refused until a use case
+  proves otherwise; the guard is `ExternalUserId == null` inside both transactions); `OPERATOR_NOT_LINKABLE`;
+  `CUSTODIAL_STATE_PRESENT` unless the child is empty; single-use handoff; decline spends the handoff.
+- **Empty child.** Unclaimed, still owned by this tenant, active, no `on_ramp_lot`, `fiat_payout`,
+  `fiat_payout_request_fence`, `hold_ledger`, `hold_command` or `nft_ownership` row, and every wallet reads zero native and zero
+  token balance on chain (unreadable counts as holding). A child holding anything needs an operator merge (out of scope).
+- **Throttle.** No per-account lockout exists. Each link sign-in first consumes, by compare-and-set, one attempt from its
+  handoff (5) and one from the digest of the submitted identifier across handoffs (10 per 15 minutes); `HANDOFF_ATTEMPTS_EXCEEDED`, 429.
+- **Unlink.** `DELETE .../consent` revokes the person's grants and retires the link in one transaction. A later handoff restores
+  the empty child only if the link row records that the link retired it (`child_retired_by_link`). The node has no marker that
+  tells a later operator deactivation of the already-inactive child apart, so an operator who wants the subject kept dead should
+  keep a live link or revoke the tenant, not rely on deactivating the retired child.
+- **Residual.** Chain balances are read before the transaction; the child retire (which fails any concurrent custody fence) is
+  the backstop. Linked members report `ownership: claimed`.

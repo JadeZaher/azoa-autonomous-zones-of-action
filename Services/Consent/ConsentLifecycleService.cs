@@ -5,6 +5,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Models.Signing;
 using AZOA.WebAPI.Providers.Stores.Surreal;
 using AZOA.WebAPI.Services.Signing;
+using SurrealForge.Client.Query;
 
 namespace AZOA.WebAPI.Services.Consent;
 
@@ -67,6 +68,23 @@ public sealed class ConsentLifecycleService(SigningAdmissionAuthorityFactory aut
             || !HasCurrentOwnerLogin(principal, credential.Result))
             return AZOAResult<ConsentLifecycleReceipt>.Failure("Sign in again with your claimed account before granting permission.");
         var receipt = await store.AdmitHandoffAsync(ConsentLifecycleIdentity.Normalize(command), credential.Result, handoff, ct);
+        return receipt is null ? AZOAResult<ConsentLifecycleReceipt>.Failure("The handoff or account authority changed; retry the same request.")
+            : AZOAResult<ConsentLifecycleReceipt>.Success(receipt);
+    }
+
+    /// <summary>The person's current owner-login credential for the link approval; a stale or foreign login is refused.</summary>
+    public async Task<SigningCredentialWitness?> CaptureOwnerLoginAsync(ClaimsPrincipal principal, CancellationToken ct)
+    {
+        var credential = await authorities.CaptureCredentialAsync(principal, ct);
+        return credential.IsError || credential.Result is null || !HasCurrentOwnerLogin(principal, credential.Result) ? null : credential.Result;
+    }
+
+    /// <summary>Confirmation: grants the handoff's terms under the person's stored approval authority, in the transaction that makes the link live.</summary>
+    public async Task<AZOAResult<ConsentLifecycleReceipt>> GrantLinkedHandoffAsync(SigningCredentialWitness approvalAuthority,
+        ConsentLifecycleCommand command, AZOA.WebAPI.Persistence.SurrealDb.Models.MemberHandoff handoff,
+        IReadOnlyList<SurrealQuery> linkStatements, CancellationToken ct)
+    {
+        var receipt = await store.AdmitLinkedHandoffAsync(ConsentLifecycleIdentity.Normalize(command), approvalAuthority, handoff, linkStatements, ct);
         return receipt is null ? AZOAResult<ConsentLifecycleReceipt>.Failure("The handoff or account authority changed; retry the same request.")
             : AZOAResult<ConsentLifecycleReceipt>.Success(receipt);
     }

@@ -116,7 +116,7 @@ public class TokenUseClaimTests
                 }
             });
 
-        var manager = new TenantManager(store.Object, TestConfig(), grants.Object, ConsentFixture.Issuer());
+        var manager = new TenantManager(store.Object, TestConfig(), grants.Object, ConsentFixture.Issuer(), Mock.Of<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>());
 
         var result = await manager.IssueChildCredentialAsync(
             tenantId, userId,

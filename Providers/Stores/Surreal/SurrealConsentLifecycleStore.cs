@@ -72,6 +72,25 @@ public sealed partial class SurrealConsentLifecycleStore(ISurrealExecutor execut
         return AdmitAsync(input, credential.ActorUserId, credential, guards, null, ct);
     }
 
+    /// <summary>Grants the handoff's terms from an EXISTING person (not the provisioned child) in the transaction that links them; see Services/Auth/AGENTS.md §member-link.</summary>
+    public Task<ConsentLifecycleReceipt?> AdmitLinkedHandoffAsync(ConsentLifecycleCommand input,
+        SigningCredentialWitness credential, AZOA.WebAPI.Persistence.SurrealDb.Models.MemberHandoff handoff,
+        IReadOnlyList<SurrealQuery> linkStatements, CancellationToken ct)
+    {
+        var descriptor = JsonSerializer.Deserialize<AZOA.WebAPI.Models.MemberHandoffDescriptor>(handoff.Descriptor,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        if (descriptor is null || credential.Kind != "Jwt" || credential.TokenUse != AzoaClaims.TokenUseLogin
+            || credential.TenantId is not null || !credential.OwnerAuthority
+            || descriptor.TargetUserId == credential.ActorUserId
+            || input.RequestId != descriptor.RequestId || input.TenantId != descriptor.TenantId
+            || input.ExpiresAt != descriptor.GrantExpiresAt || input.Origin != GrantOrigin.UserExplicit
+            || input.ParticipationRef is not null || !input.Scopes.Order().SequenceEqual(descriptor.Scopes.Order()))
+            return Task.FromResult<ConsentLifecycleReceipt?>(null);
+        var authority = SigningAuthorityFence.ForRunAdmission(credential, "link_grant");
+        return authority is null ? Task.FromResult<ConsentLifecycleReceipt?>(null)
+            : AdmitAsync(input, credential.ActorUserId, credential, [.. authority, .. linkStatements], null, ct);
+    }
+
     private Task<ConsentLifecycleReceipt?> AdmitDirectAsync(ConsentLifecycleCommand input,
         SigningCredentialWitness credential, CancellationToken ct = default)
     {

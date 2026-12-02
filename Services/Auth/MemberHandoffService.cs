@@ -16,7 +16,8 @@ namespace AZOA.WebAPI.Services.Auth;
 /// <summary>Member-owned account handoff and explicit consent; see AGENTS.md §member-handoff.</summary>
 public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserStore users,
     SigningAdmissionAuthorityFactory authorities, ConsentLifecycleService lifecycle,
-    MemberHandoffOptions options, ClaimInviteOptions invites, IOutboundEmailSender delivery, IWalletAuthClaimTokenStore claimTokens)
+    MemberHandoffOptions options, ClaimInviteOptions invites, IOutboundEmailSender delivery, IWalletAuthClaimTokenStore claimTokens,
+    SurrealTenantMemberLinkStore links)
 {
     public static IReadOnlyList<string> RequestedScopes { get; } = Array.AsReadOnly(new[] { "kyc:read", "kyc:submit", "units:issue", "swap:sign", "transfer:sign" });
     private static string Link(Guid id) => "user:" + id.ToString("N");
@@ -27,7 +28,7 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
     {
         if (!options.Enabled) return Failure<MemberHandoffReceipt>("Member account handoff is not available.", "PAYMENTS_NOT_CONFIGURED");
         if (string.IsNullOrWhiteSpace(external) || external.Length > 128 || external.Any(char.IsControl)
-            || !ValidEmail(request.DeliveryEmail) || !options.AllowsReturn(request.ReturnUrl))
+            || !ValidEmail(request.DeliveryEmail) || !options.AllowsReturn(request.ReturnUrl) || !ValidLabel(request.MemberLabel))
             return Failure<MemberHandoffReceipt>("A valid delivery address and configured return destination are required.", AzoaErrorCodes.InvalidRequest);
         var captured = await authorities.CaptureCredentialAsync(principal, ct);
         if (captured.IsError || captured.Result is null || captured.Result.TenantId is not null)
@@ -38,12 +39,18 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
             return Failure<MemberHandoffReceipt>("Current tenant authority is required.", AzoaErrorCodes.Forbidden);
         external = external.Trim();
         var memberId = TenantChildCorrelation.DeterministicUserId(tenantId, external);
+        // A linked subject already has its person; a fresh handoff would hand the tenant a second account for it.
+        if (await links.GetLiveBySubjectAsync(tenantId, external, ct) is not null)
+            return Failure<MemberHandoffReceipt>("This member is already linked to an account.", MemberLinkService.SubjectAlreadyLinked);
+        // After an unlink the empty child the link replaced is restored, so the new handoff starts from the pre-link state.
+        await links.RestoreRetiredChildAsync(tenantId, external, memberId, ct);
         var loaded = await users.GetByIdAsync(memberId, ct);
         if (loaded.IsError || loaded.Result is not { IsActive: true } member || member.ExternalUserId != external
             || !TenantChildCorrelation.IsCorrelated(member, tenantId))
             return Failure<MemberHandoffReceipt>("No member for that external user id.", AzoaErrorCodes.NotFound);
         var now = DateTimeOffset.UtcNow;
         var email = request.DeliveryEmail.Trim();
+        var label = string.IsNullOrWhiteSpace(request.MemberLabel) ? null : request.MemberLabel.Trim();
         var emailDigest = OpaqueTokenDigest.Compute(email);
         Handoff? previous = null;
         MemberHandoffDescriptor descriptor;
@@ -54,7 +61,7 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
                 || previous.ExternalSubject != external)
                 return Failure<MemberHandoffReceipt>("No handoff for that member.", AzoaErrorCodes.NotFound);
             descriptor = ReadDescriptor(previous);
-            if (previous.Status != "pending" || previous.ExpiresAt <= now || descriptor.ReturnUrl != request.ReturnUrl
+            if (previous.Status != "pending" || previous.ExpiresAt <= now || descriptor.ReturnUrl != request.ReturnUrl || descriptor.MemberLabel != label
                 || previous.DeliveryEmailDigest != emailDigest || (descriptor.Ownership == "custodial") != (member.OwnerTenantId is not null))
                 return Failure<MemberHandoffReceipt>("This handoff changed or expired. Start a new handoff.", AzoaErrorCodes.Conflict);
             if (now - previous.UpdatedAt < TimeSpan.FromMinutes(1))
@@ -65,7 +72,7 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
             var tenant = await users.GetByIdAsync(tenantId, ct);
             descriptor = new(Guid.NewGuid(), tenantId, tenant.Result?.Username ?? "Your platform", memberId,
                 member.OwnerTenantId is null ? "claimed" : "custodial", [.. RequestedScopes], now.AddMonths(12),
-                request.ReturnUrl, now.Add(invites.Lifetime));
+                request.ReturnUrl, now.Add(invites.Lifetime), label);
         }
         var token = descriptor.Ownership == "custodial" ? Crypto.GenerateNonce() : null;
         var hash = token is null ? null : OpaqueTokenDigest.Compute(token);
@@ -89,7 +96,9 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
         await store.SaveDeliveryAsync(row, previous, invite, memberId,
             member.OwnerTenantId is { } owner ? Link(owner) : null,
             member.AuthNotBefore is { } watermark ? new DateTimeOffset(DateTime.SpecifyKind(watermark, DateTimeKind.Utc)) : null,
-            bound.Result, ct);
+            bound.Result, ct,
+            // A new handoff supersedes any pending (approved, unconfirmed) link for the subject in the same transaction; a resend keeps it.
+            previous is null ? [SurrealTenantMemberLinkStore.VoidPendingStatement(tenantId, external, now)] : null);
         return AZOAResult<MemberHandoffReceipt>.Success(Receipt(row));
     }
 
@@ -209,9 +218,42 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
     {
         var d = ReadDescriptor(row);
         return new(d.RequestId, d.TenantId, d.TenantName, d.TargetUserId, d.Ownership, d.Scopes,
-            d.GrantExpiresAt, d.ReturnUrl, d.ExpiresAt, row.Status);
+            d.GrantExpiresAt, d.ReturnUrl, d.ExpiresAt, row.Status, d.MemberLabel);
     }
     private static AZOAResult<T> Failure<T>(string message, string code) => AZOAResult<T>.FailureWithCode(message, code);
+    /// <summary>
+    /// Optional plain-text member label: at most 80 code points of valid UTF-16, drawn only from letters, marks, numbers,
+    /// spaces, punctuation and symbols. Control, format (bidirectional overrides, tags, zero-width), line and paragraph
+    /// separators, surrogates, private-use and unassigned characters are refused.
+    /// </summary>
+    public static bool ValidLabel(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        var text = value.Trim();
+        var count = 0;
+        for (var index = 0; index < text.Length;)
+        {
+            if (System.Text.Rune.DecodeFromUtf16(text.AsSpan(index), out var rune, out var consumed) != System.Buffers.OperationStatus.Done) return false;
+            if (++count > 80 || !AllowedLabelCategory(System.Text.Rune.GetUnicodeCategory(rune))) return false;
+            index += consumed;
+        }
+        return true;
+    }
+
+    private static bool AllowedLabelCategory(System.Globalization.UnicodeCategory category) => category is
+        System.Globalization.UnicodeCategory.UppercaseLetter or System.Globalization.UnicodeCategory.LowercaseLetter
+        or System.Globalization.UnicodeCategory.TitlecaseLetter or System.Globalization.UnicodeCategory.ModifierLetter
+        or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.NonSpacingMark
+        or System.Globalization.UnicodeCategory.SpacingCombiningMark or System.Globalization.UnicodeCategory.EnclosingMark
+        or System.Globalization.UnicodeCategory.DecimalDigitNumber or System.Globalization.UnicodeCategory.LetterNumber
+        or System.Globalization.UnicodeCategory.OtherNumber or System.Globalization.UnicodeCategory.SpaceSeparator
+        or System.Globalization.UnicodeCategory.ConnectorPunctuation or System.Globalization.UnicodeCategory.DashPunctuation
+        or System.Globalization.UnicodeCategory.OpenPunctuation or System.Globalization.UnicodeCategory.ClosePunctuation
+        or System.Globalization.UnicodeCategory.InitialQuotePunctuation or System.Globalization.UnicodeCategory.FinalQuotePunctuation
+        or System.Globalization.UnicodeCategory.OtherPunctuation or System.Globalization.UnicodeCategory.MathSymbol
+        or System.Globalization.UnicodeCategory.CurrencySymbol or System.Globalization.UnicodeCategory.ModifierSymbol
+        or System.Globalization.UnicodeCategory.OtherSymbol;
+
     public static bool ValidEmail(string? value)
         => value is { Length: > 3 and <= 254 } && !value.Any(char.IsControl)
             && MailAddress.TryCreate(value, out var address) && address.Address == value.Trim();

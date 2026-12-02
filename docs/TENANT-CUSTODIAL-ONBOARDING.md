@@ -304,3 +304,23 @@ the D48 tenant-custodial baseline rather than an open question:
 - expose a clean SDK/API dependency seam that future agents and partner
   applications can consume without reaching into Azoa internals or sharing a
   worktree.
+
+
+## Linking a member who already has a node account
+
+For a person who already has an account here (instead of claiming the provisioned child). Design and rules:
+`Services/Auth/AGENTS.md` section member-link.
+
+1. **Begin.** `PUT .../custodial-accounts/{subject}` then `POST .../custodial-accounts/{subject}/handoff` with
+   `{ "deliveryEmail", "returnUrl", "memberLabel" }` (`memberLabel` optional, at most 80 plain characters; it is shown to the
+   person as "member "label""). The person opens the emailed link and chooses "I already have an account".
+2. **Return.** After the person signs in and approves, the node sends their browser to `returnUrl?link_code=<code>`. Nothing is
+   linked yet; the pending link lives 10 minutes. The code is never sent to the tenant by the node.
+3. **Confirm.** `POST .../custodial-accounts/{subject}/link/confirm` with `{ "code": "<link_code>" }` (tenant key).
+   **Call this only from the signed-in session of the member whose id is `subject`, using the `link_code` from that member's
+   own browser return.** That is what stops someone from sending their own handoff URL to a victim and collecting their account.
+   Refusals (`409`, `code`): `LINK_CODE_INVALID` (wrong, expired, replayed or other subject; 5 wrong codes void the link),
+   `CUSTODIAL_STATE_PRESENT`, `OPERATOR_NOT_LINKABLE`, `SUBJECT_ALREADY_LINKED`, `ACCOUNT_ALREADY_LINKED`, `ACCOUNT_NOT_LINKABLE`.
+4. **Read.** `GET .../custodial-accounts/{subject}` now returns the person's id as `userId` (use it as the avatar id) with
+   `ownership: "claimed"` and the granted scopes. `DELETE .../custodial-accounts/{subject}/consent` ends the link; the person
+   keeps their account. A new handoff can link again. A handoff for a subject that is already linked is `409 SUBJECT_ALREADY_LINKED`.

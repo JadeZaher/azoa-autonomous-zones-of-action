@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const api = vi.hoisted(() => ({ loginClaimedMember: vi.fn() }))
 const session = vi.hoisted(() => ({ acceptAuthenticationToken: vi.fn() }))
 vi.mock('./azoa', () => ({ azoa: { api, session } }))
-import { recoverClaimLogin, takeHandoffFragment } from './member-handoff'
+import { recoverClaimLogin, subjectOfToken, takeHandoffFragment } from './member-handoff'
 
 const id = '11111111-1111-4111-8111-111111111111'
 describe('hosted handoff fragment', () => {
@@ -32,5 +32,14 @@ describe('hosted handoff fragment', () => {
     api.loginClaimedMember.mockResolvedValue({ ok: false })
     await expect(recoverClaimLogin(id, 'wrong-password')).resolves.toBe(false)
     expect(session.acceptAuthenticationToken).not.toHaveBeenCalled()
+  })
+})
+
+describe('link sign-in token subject', () => {
+  const encode = (payload: object) => 'h.' + btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.s'
+  it('reads the account id from a login token and refuses anything that is not an id', () => {
+    expect(subjectOfToken(encode({ sub: id }))).toBe(id)
+    expect(subjectOfToken(encode({ sub: 'someone@example.test' }))).toBeNull()
+    expect(subjectOfToken('not-a-token')).toBeNull()
   })
 })

@@ -25,7 +25,7 @@ public sealed partial class SurrealConsentLifecycleTests : IAsyncLifetime
     {
         await SurrealTestSchema.BootstrapAsync(_namespace, "user", "consent_grant", "consent_audit", "consent_webhook_event",
             "consent_lifecycle_command", "consent_lifecycle_transition", "consent_participation_boundary", "consent_participation_approval", "webhook_registration", "webhook_event_retry_audit", "wallet", "local_entity_mutation_lock", "kyc_submission", "kyc_document", "hosted_session",
-            "tenant_kyc_provider_selection", "kyc_provider_profile");
+            "tenant_kyc_provider_selection", "kyc_provider_profile", "tenant_member_link");
         _connection = new SurrealDbNetConnection(new SurrealConnectionOptions { Endpoint = SurrealTestDefaults.Endpoint,
             Namespace = _namespace, Database = "test", User = SurrealTestDefaults.User, Password = SurrealTestDefaults.Password });
         _executor = new DefaultSurrealExecutor(_connection); _store = new(_executor);
