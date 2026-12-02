@@ -477,12 +477,16 @@ public sealed class MemberLinkFlowTests(MemberHandoffWebApplicationFactory facto
         var view = await ReadOkAsync<MemberHandoffView>(await Anonymous.PostAsJsonAsync("api/user/handoffs/preview",
             new MemberHandoffPreview(begun.RequestId, begun.Token), JsonOptions));
         view.MemberLabel.Should().Be("Ada private-label-3d9");
-        foreach (var bad in new[] { new string('x', 81), "line\nbreak", "tab\there", "evil\u202Elabel", "zero\u200Bwidth", "sep\u2028arator" })
+        foreach (var bad in new[] { new string('x', 81), "line\nbreak", "tab\there", "evil\u202Elabel", "zero\u200Bwidth", "sep\u2028arator", "tag\U000E0001label" })
         {
             using var refused = await tenant.Client.PostAsJsonAsync($"api/tenant/custodial-accounts/{begun.Subject}/handoff",
                 Request with { MemberLabel = bad }, JsonOptions);
             await ShouldReturnAsync(refused, HttpStatusCode.BadRequest);
         }
+        using var lone = await tenant.Client.PostAsync($"api/tenant/custodial-accounts/{begun.Subject}/handoff", new StringContent(
+            "{\"deliveryEmail\":\"link-member@example.test\",\"returnUrl\":\"https://app.example/portfolio/withdraw\",\"memberLabel\":\"lone\\ud800surrogate\"}",
+            Encoding.UTF8, "application/json"));
+        await ShouldReturnAsync(lone, HttpStatusCode.BadRequest);
         var plain = await BeginAsync(tenant);
         (await ReadOkAsync<MemberHandoffView>(await Anonymous.PostAsJsonAsync("api/user/handoffs/preview",
             new MemberHandoffPreview(plain.RequestId, plain.Token), JsonOptions))).MemberLabel.Should().BeNull();
@@ -571,6 +575,27 @@ public sealed class MemberLinkFlowTests(MemberHandoffWebApplicationFactory facto
         await sameUser.Should().ThrowAsync<Exception>();
         await WriteAsync(SurrealWriter.Create(Make("subject-private-a1", user, "retired-1")));
         await WriteAsync(SurrealWriter.Create(Make("subject-private-a1", user, "retired-2")));
+    }
+
+    [Fact]
+    public async Task A_linked_persons_custodial_read_carries_the_attestation_made_for_that_person()
+    {
+        using var tenant = await OnboardLinkTenantAsync();
+        var begun = await BeginAsync(tenant);
+        var person = await RegisterPersonAsync();
+        using var client = Bearer(await LoginAsync(person));
+        await ConfirmedAsync(client, tenant, begun);
+        var before = await ReadOkAsync<TenantCustodialAccountStatusResponse>(await tenant.Client.GetAsync(AccountRoute(begun.Subject)));
+        before.UserId.Should().Be(person.Id.ToString("D"));
+        before.Verification?.Source.Should().NotBe("operator-attested");
+
+        using var attested = await Operator.PostAsJsonAsync($"api/operator/users/{person.Id}/kyc-attestation",
+            new { reason = "pilot walkthrough for a linked member" }, JsonOptions);
+        await ShouldReturnAsync(attested, HttpStatusCode.OK);
+        var status = await ResultElementAsync(await tenant.Client.GetAsync(AccountRoute(begun.Subject)));
+        status.GetProperty("userId").GetString().Should().Be(person.Id.ToString("D"));
+        status.GetProperty("kycReady").GetBoolean().Should().BeTrue();
+        status.GetProperty("verification").GetProperty("source").GetString().Should().Be("operator-attested");
     }
 
     [Fact]

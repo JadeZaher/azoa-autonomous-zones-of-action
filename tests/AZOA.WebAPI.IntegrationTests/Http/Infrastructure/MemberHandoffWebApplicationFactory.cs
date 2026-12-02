@@ -19,6 +19,7 @@ public sealed class MemberHandoffWebApplicationFactory : HttpFlowWebApplicationF
             ["Tenant:ClaimInvites:ReturnTokenToTenant"] = "false",
             ["Fiat:OffRamp:RequestVoidEnabled"] = "true",
             ["Tenant:ClaimInvites:Enabled"] = "true",
+            ["Kyc:OperatorAttestation:Enabled"] = "true",
             ["Tenant:ClaimInvites:StubDeliveryAcknowledged"] = "true",
             ["Tenant:ClaimInvites:HostedBaseUrl"] = "https://node.example",
             ["Tenant:ClaimInvites:AllowedReturnOrigins:0"] = "https://app.example",

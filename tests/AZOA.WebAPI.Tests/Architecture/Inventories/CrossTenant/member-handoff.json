@@ -81,12 +81,12 @@
   },
   {
     "store": "SurrealTenantMemberLinkStore",
-    "method": "VoidPendingAsync",
-    "tenantCheck": "Tenant-qualified: tenant id and external subject are both in the predicate."
-  },
-  {
-    "store": "SurrealTenantMemberLinkStore",
     "method": "ApprovePendingAsync",
     "tenantCheck": "Under the person's own fresh credential; the handoff row proves tenant and subject (claim-token digest) and is consumed by compare-and-set in the same transaction."
+  },
+  {
+    "store": "SurrealConsentLifecycleStore",
+    "method": "RetireIneligibleLinkAsync",
+    "tenantCheck": "Operates only on the live link the tenant-qualified read returned: the link row, the person's grants to that exact tenant and the audit rows commit in one transaction."
   }
 ]

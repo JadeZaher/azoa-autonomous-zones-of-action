@@ -221,12 +221,39 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
             d.GrantExpiresAt, d.ReturnUrl, d.ExpiresAt, row.Status, d.MemberLabel);
     }
     private static AZOAResult<T> Failure<T>(string message, string code) => AZOAResult<T>.FailureWithCode(message, code);
-    /// <summary>Optional plain-text member label shown on the review step: at most 80 characters, no control characters.</summary>
+    /// <summary>
+    /// Optional plain-text member label: at most 80 code points of valid UTF-16, drawn only from letters, marks, numbers,
+    /// spaces, punctuation and symbols. Control, format (bidirectional overrides, tags, zero-width), line and paragraph
+    /// separators, surrogates, private-use and unassigned characters are refused.
+    /// </summary>
     public static bool ValidLabel(string? value)
-        => string.IsNullOrWhiteSpace(value) || (value.Trim().Length <= 80 && !value.Any(IsHiddenOrControl));
-    // Control, format (bidirectional overrides, zero-width) and line/paragraph separator characters can disguise a label.
-    private static bool IsHiddenOrControl(char c) => char.IsControl(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)
-        is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator;
+    {
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        var text = value.Trim();
+        var count = 0;
+        for (var index = 0; index < text.Length;)
+        {
+            if (System.Text.Rune.DecodeFromUtf16(text.AsSpan(index), out var rune, out var consumed) != System.Buffers.OperationStatus.Done) return false;
+            if (++count > 80 || !AllowedLabelCategory(System.Text.Rune.GetUnicodeCategory(rune))) return false;
+            index += consumed;
+        }
+        return true;
+    }
+
+    private static bool AllowedLabelCategory(System.Globalization.UnicodeCategory category) => category is
+        System.Globalization.UnicodeCategory.UppercaseLetter or System.Globalization.UnicodeCategory.LowercaseLetter
+        or System.Globalization.UnicodeCategory.TitlecaseLetter or System.Globalization.UnicodeCategory.ModifierLetter
+        or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.NonSpacingMark
+        or System.Globalization.UnicodeCategory.SpacingCombiningMark or System.Globalization.UnicodeCategory.EnclosingMark
+        or System.Globalization.UnicodeCategory.DecimalDigitNumber or System.Globalization.UnicodeCategory.LetterNumber
+        or System.Globalization.UnicodeCategory.OtherNumber or System.Globalization.UnicodeCategory.SpaceSeparator
+        or System.Globalization.UnicodeCategory.ConnectorPunctuation or System.Globalization.UnicodeCategory.DashPunctuation
+        or System.Globalization.UnicodeCategory.OpenPunctuation or System.Globalization.UnicodeCategory.ClosePunctuation
+        or System.Globalization.UnicodeCategory.InitialQuotePunctuation or System.Globalization.UnicodeCategory.FinalQuotePunctuation
+        or System.Globalization.UnicodeCategory.OtherPunctuation or System.Globalization.UnicodeCategory.MathSymbol
+        or System.Globalization.UnicodeCategory.CurrencySymbol or System.Globalization.UnicodeCategory.ModifierSymbol
+        or System.Globalization.UnicodeCategory.OtherSymbol;
+
     public static bool ValidEmail(string? value)
         => value is { Length: > 3 and <= 254 } && !value.Any(char.IsControl)
             && MailAddress.TryCreate(value, out var address) && address.Address == value.Trim();
