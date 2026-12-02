@@ -11,6 +11,7 @@ import React, {
 } from 'react'
 import { azoa, isOk } from './azoa'
 import { hasBrowserApiOrigin } from './runtime-config'
+import { holdsTenantProvisioning } from './tenant-authority'
 import { userFacingMessage } from 'azoa-sdk'
 import { registrationErrorMessage, signInErrorMessage } from './account-messages'
 import type { AuthProfile } from './azoa'
@@ -126,20 +127,25 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const userId = azoa.auth.userId
-  const [member, setMember] = useState<MemberFacts>({ status: 'loading' })
+  const [tenantAdministrator, setTenantAdministrator] = useState<boolean | null>(null)
 
+  // Tenant administration is a property of the account's API keys, not of the profile; read once per session.
   useEffect(() => {
-    if (!userId) { setMember({ status: 'loading' }); return }
+    if (!userId) { setTenantAdministrator(null); return }
     let cancelled = false
     void (async () => {
-      const result = await azoa.api.getUser(userId)
-      if (cancelled) return
-      const profile = (isOk(result) ? result.value : {}) as { dappRole?: string; ownerTenantId?: string | null }
-      const ownerTenantId = profile.ownerTenantId ?? null
-      setMember({ status: 'ready', dappRole: profile.dappRole || 'dapp:user', ownerTenantId, isTenantAdministrator: ownerTenantId !== null })
+      const keys = await azoa.api.listApiKeys()
+      if (!cancelled) setTenantAdministrator(isOk(keys) && holdsTenantProvisioning(keys.value))
     })()
     return () => { cancelled = true }
   }, [userId])
+
+  const member = useMemo<MemberFacts>(
+    () => tenantAdministrator === null || !user
+      ? { status: 'loading' }
+      : { status: 'ready', dappRole: user.dappRole || 'dapp:user', ownerTenantId: user.ownerTenantId ?? null, isTenantAdministrator: tenantAdministrator },
+    [tenantAdministrator, user],
+  )
 
   const refreshWallets = useCallback(async () => {
     if (!userId) { setWallets([]); return }

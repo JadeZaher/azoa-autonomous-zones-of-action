@@ -55,7 +55,7 @@ export async function completeBusinessVerification(page: Page, api: AzoaApi, ven
     await api.postIdentomatCallback(session.id, 'approved')
   })
   const popupOpened = page.waitForEvent('popup')
-  await page.getByRole('link', { name: 'Continue with Identomat' }).click()
+  await page.getByRole('link', { name: 'Continue with the verification provider' }).click()
   const hosted = await popupOpened
   await hosted.getByRole('button', { name: 'Complete verification' }).click()
   await expect(hosted.getByRole('status')).toHaveText('Verification submitted')

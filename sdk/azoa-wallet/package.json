@@ -1,6 +1,6 @@
 {
   "name": "azoa-sdk",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Cross-platform AZOA SDK — client-side signing, multi-chain wallets, holons, durable DEX swaps, workflow runs and host-transport money UI",
   "type": "module",
   "main": "./dist/index.cjs",

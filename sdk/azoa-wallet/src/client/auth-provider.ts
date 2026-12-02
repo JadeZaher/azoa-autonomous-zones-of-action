@@ -38,6 +38,10 @@ export interface AuthProfile {
   isActive: boolean;
   /** Opt-in: this user appears in another caller's search results only when true. */
   discoverable?: boolean;
+  /** `dapp:user` | `dapp:developer` | `dapp:manager`. */
+  dappRole?: string;
+  /** Set when a tenant owns this account as a member; not a marker of a tenant administrator. */
+  ownerTenantId?: string | null;
 }
 
 export class AzoaAuthProvider {
@@ -115,6 +119,8 @@ export class AzoaAuthProvider {
       lastName: user.lastName,
       isActive: user.isActive,
       discoverable: user.discoverable,
+      dappRole: user.dappRole,
+      ownerTenantId: user.ownerTenantId,
     });
   }
 

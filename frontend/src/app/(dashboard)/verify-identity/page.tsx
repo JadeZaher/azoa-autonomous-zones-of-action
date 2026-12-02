@@ -1,15 +1,17 @@
 'use client'
 
-// First-party identity verification: begin/resume the hosted session, return, refresh the provider result.
+// First-party identity verification: begin/resume, return, refresh the result.
 // See `src/app/(dashboard)/AGENTS.md` §first-party-money.
 import { useCallback, useEffect, useState } from 'react'
-import type { KycSessionStart, KycSubmission } from 'azoa-sdk'
+import type { KycSessionStart, KycStatusSummary, KycSubmission } from 'azoa-sdk'
 import { Check, Copy, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ErrorBanner } from '@/components/shared/error-banner'
 import { refusalMessage } from '@/lib/refusal-messages'
+import { TestTag } from '@/components/shared/node-posture'
+import { verdictFromSummary } from '@/lib/verification-verdict'
 
 const STATUS_COPY: Record<KycSubmission['status'], string> = {
   PENDING: 'Started — finish the steps with the verification provider, then come back and refresh.',
@@ -27,12 +29,19 @@ export default function VerifyIdentityPage() {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = useState(false)
+  const [summary, setSummary] = useState<KycStatusSummary | null>(null)
+  // The identity provider's readiness; unknown (null) never blocks the action.
+  const [providerAvailable, setProviderAvailable] = useState<boolean | null>(null)
 
   const load = useCallback(async () => {
     setBusy(true)
     setError(null)
     try {
-      const current = await azoa.api.getKycStatus()
+      const [current, verdict, capabilities] = await Promise.all([
+        azoa.api.getKycStatus(), azoa.api.getKycStatusSummary(), azoa.api.getBusinessVerificationCapabilities(),
+      ])
+      if (isOk(verdict)) setSummary(verdict.value)
+      if (isOk(capabilities)) setProviderAvailable(capabilities.value.available)
       if (isOk(current)) setStatus(current.value)
       else if (current.error.status === 404) setStatus(null)
       else setError(refusalMessage(current.error, 'Your verification status could not be read.'))
@@ -82,14 +91,16 @@ export default function VerifyIdentityPage() {
 
   const verificationUrl = session?.verificationUrl
     ?? (status?.status === 'PENDING' || status?.status === 'PENDING_VENDOR_CREDENTIALS' ? status.verificationUrl : null)
-  const terminal = status?.status === 'APPROVED'
+  const verdict = verdictFromSummary(summary)
+  const terminal = status?.status === 'APPROVED' || verdict.verified
+  const unavailable = providerAvailable === false && !terminal
   const currentStatus = status?.status
   const canRefresh = Boolean(status || session)
 
   const timelineSteps = [
     {
       label: 'Session created',
-      detail: status || session ? 'Recorded for your account' : 'Start to create a hosted session',
+      detail: status || session ? 'Recorded for your account' : 'Start to begin your identity check',
       done: Boolean(status || session),
     },
     {
@@ -99,8 +110,8 @@ export default function VerifyIdentityPage() {
         : currentStatus === 'IN_REVIEW' || currentStatus === 'APPROVED'
           ? 'Identity check submitted'
           : verificationUrl
-            ? 'Hosted check link ready'
-            : 'Follow the hosted link when issued',
+            ? 'Verification link ready'
+            : 'Follow the verification link when it is issued',
       done: currentStatus === 'IN_REVIEW' || currentStatus === 'APPROVED',
     },
     {
@@ -130,17 +141,18 @@ export default function VerifyIdentityPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Verify your identity</h1>
-        <p className="text-muted-foreground">Complete identity verification directly with our hosted partner so you can fund, withdraw, and receive payouts.</p>
+        <p className="text-muted-foreground">Verify your identity so you can add money, withdraw and receive payouts.</p>
       </div>
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
             <ShieldCheck className={terminal ? 'h-5 w-5 text-primary' : 'h-5 w-5 text-muted-foreground'} />
-            <CardTitle>{terminal ? 'Identity verified' : 'Identity verification'}</CardTitle>
+            <CardTitle>{verdict.test ? 'Verified (test)' : terminal ? 'Identity verified' : 'Identity verification'}</CardTitle>
+            {verdict.test && <TestTag />}
           </div>
           <CardDescription>
-            {!loaded ? 'Reading your verification…' : status ? STATUS_COPY[status.status] : 'You have not started a verification yet.'}
+            {!loaded ? 'Reading your verification…' : verdict.test ? 'Verified by the node operator for testing. Nothing here has real value.' : status ? STATUS_COPY[status.status] : 'You have not started a verification yet.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -171,9 +183,10 @@ export default function VerifyIdentityPage() {
             <p className="text-sm text-amber-600" role="note">This is a development simulation; no real verification happens.</p>
           )}
           {session?.instructions && <p className="text-sm">{session.instructions}</p>}
+          {unavailable && <p className="text-sm" role="status">Identity verification isn&apos;t available on this node yet.</p>}
           <div className="flex flex-wrap items-center gap-3">
             {!terminal && (
-              <Button onClick={() => void begin()} disabled={busy || !loaded}>
+              <Button onClick={() => void begin()} disabled={busy || !loaded || unavailable}>
                 {status?.status === 'PENDING' || status?.status === 'PENDING_VENDOR_CREDENTIALS' ? 'Resume verification' : 'Start verification'}
               </Button>
             )}

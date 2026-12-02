@@ -17,6 +17,12 @@
   "strings": [
     {
       "word": "node",
+      "file": "src/app/(dashboard)/verify-identity/page.tsx",
+      "text": "isn&apos;t available on this node",
+      "reason": "'node' names this Azoa deployment instance (federation terminology), not a blockchain node: the member is told this deployment has no identity provider configured."
+    },
+    {
+      "word": "node",
       "file": "src/app/(auth)/linked-accounts/page.tsx",
       "reason": "'node' names this Azoa deployment instance (federation terminology, see the node-transparency page and /.well-known/azoa-node.json), not a blockchain node."
     },

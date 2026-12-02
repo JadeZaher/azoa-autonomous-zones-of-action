@@ -4,7 +4,7 @@ import type { Result } from "../core/result.js";
 import type { HoldLiabilityPage, HoldLiabilityView, HoldReserveAssetView, HoldStartCommand, HoldCommandView, HoldCommandPage, HoldConsentCommand, HoldRecoveryCommand, HoldOpeningAcceptance, HoldRequestLookup, HoldRequestResolution, HoldOpeningRecoveryLookup, HoldMandateOfferRequest, HoldMandateOffer, HoldMandateAcceptance, HoldMandateView, HoldMandatePage, HoldMandateResolution, ExchangeReleaseMandateRequest, ExchangeReleaseAcceptance, ExchangeReleaseDisclosure } from "./hold-commands.js";
 import type { DexCapabilityView, NodeFeeScheduleUpdateRequest, DexQuoteRequest, DexQuoteAvailability, DexQuoteView, SwapAdmissionRequest, SwapOperationView, SwapVersionCommand, SwapStageCommand, SwapExposureCommand, SwapExternalSigningView, SwapBrowserStageCommand, SwapCleanupRequest, SwapCleanupStageCommand } from "./dex.js";
 import type { WttQuoteRequest, WttOfferView, WttStartRequest, WttCancelRequest, WttOperationView, WttOperationPage, WttContinueCommand, WttStageCommand, WttParticipantSigningView, WttParticipantSignatureCommand, WttNativeOutputOffer, WttNativeOutputRequest, WttCleanupOffer, WttCleanupRequest } from "./wtt.js";
-import type { KycSessionStart, KycSubmission, HostedSessionRefreshReceipt, WalletOwnershipChallenge, WalletOwnershipProof } from "./identity.js";
+import type { KycSessionStart, KycSubmission, KycStatusSummary, HostedSessionRefreshReceipt, WalletOwnershipChallenge, WalletOwnershipProof } from "./identity.js";
 import type { FiatPayoutResolveRequest, FiatReversalResolveRequest, TenantPayoutTopUpParams, TenantPayoutTopUp, TenantPayoutFloatView, PayoutAccountSetupResolution } from "./money.js";
 import type { ClientSigningPlanView, ClientSignedSubmission, StuckClientSignedOperationView, ClientSigningResolution } from "./operations.js";
 import type { DeploymentOperatorResolution, ParkedDeployment, RetiredExchangeRowView, RetiredExchangeResolution, WalletIdentityMigrationView, WalletIdentityConflictRepair, SwapOperatorSettlementRequest, WttStageKeyReadinessReport, WttStageKeyRewrapReport } from "./operator.js";
@@ -101,6 +101,8 @@ export interface UserResponse {
   isVerified?: boolean;
   /** `dapp:user` | `dapp:developer` | `dapp:manager`. */
   dappRole?: string;
+  /** Set when a tenant owns this account as a member. */
+  ownerTenantId?: string | null;
   createdDate?: string;
   /** Opt-in: this user appears in another caller's search results only when true. Present only on the caller's own profile. */
   discoverable?: boolean;
@@ -4362,6 +4364,11 @@ export class AzoaApiClient {
   /** The caller's current verification; absent before the first session. */
   async getKycStatus(): Promise<Result<KycSubmission, SdkError>> {
     return this.request("GET", API_PATHS.KYC_STATUS);
+  }
+
+  /** The caller's verification verdict, including a testing-only operator attestation (`source: "operator-attested"`). */
+  async getKycStatusSummary(): Promise<Result<KycStatusSummary, SdkError>> {
+    return this.request("GET", `${API_PATHS.KYC_STATUS}/summary`);
   }
 
   /** Re-fetches the provider's authoritative result for the caller's open attempt, then returns status. */
