@@ -7,7 +7,9 @@ public sealed record KybStatusResponse(
     bool Verified,
     DateTimeOffset ExpiresAt,
     DateTimeOffset? ReviewedAt,
-    int BeneficiaryCount);
+    int BeneficiaryCount,
+    string? Source = null,
+    bool AttestedInTestPosture = false);
 
 /// <summary>A tenant-authorized hosted business verification redirect.</summary>
 public sealed record KybSessionResponse(KybStatusResponse Verification, string VerificationUrl, bool Resumed);

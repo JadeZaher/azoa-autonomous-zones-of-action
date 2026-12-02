@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using AZOA.WebAPI.Core;
+using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
+using AZOA.WebAPI.Models.OperatorAttestation;
 using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
 
@@ -25,10 +27,12 @@ namespace AZOA.WebAPI.Controllers;
 public sealed class KycController : ControllerBase
 {
     private readonly IKycManager _manager;
+    private readonly IOperatorAttestationReader? _attestations;
 
-    public KycController(IKycManager manager)
+    public KycController(IKycManager manager, IOperatorAttestationReader? attestations = null)
     {
         _manager = manager;
+        _attestations = attestations;
     }
 
     /// <summary>Begins or resumes the caller's own (first-party) hosted verification.</summary>
@@ -104,25 +108,48 @@ public sealed class KycController : ControllerBase
         var result = actingTenant is { } tenantId
             ? await _manager.GetStatusAsync(userId.Value, tenantId, ct)
             : await _manager.GetStatusAsync(userId.Value, ct);
+        var vendorVerified = !result.IsError && result.Result!.Status == KycStatus.APPROVED;
+        // Testing-only operator attestation: reported as such, and only when no vendor approval exists.
+        var attestation = !vendorVerified && _attestations is not null
+            ? await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId.Value, ct)
+            : null;
         if (result.IsError)
         {
             if (result.Message?.StartsWith(KycAuthorizationError.NotFound, StringComparison.Ordinal) == true)
-                return Ok(AZOAResult<KycStatusSummaryResponse>.Success(new KycStatusSummaryResponse()));
+                return Ok(AZOAResult<KycStatusSummaryResponse>.Success(attestation is null
+                    ? new KycStatusSummaryResponse()
+                    : AttestedSummary(attestation, null)));
             return BadRequest(AZOAResult<KycStatusSummaryResponse>.Failure(
                 result.Message ?? "KYC status could not be loaded."));
         }
 
         var submission = result.Result!;
+        if (attestation is not null)
+            return Ok(AZOAResult<KycStatusSummaryResponse>.Success(AttestedSummary(attestation, submission)));
         return Ok(AZOAResult<KycStatusSummaryResponse>.Success(new KycStatusSummaryResponse
         {
             HasSubmission = true,
-            IsVerified = submission.Status == KycStatus.APPROVED,
+            IsVerified = vendorVerified,
             Status = submission.Status.ToString(),
             SubmittedAt = submission.SubmittedAt,
             UpdatedAt = submission.ModifiedDate ?? submission.SubmittedAt,
-            ExpiresAt = submission.ExpiresAt
+            ExpiresAt = submission.ExpiresAt,
+            Source = vendorVerified ? VerificationSources.Vendor : null,
         }));
     }
+
+    private static KycStatusSummaryResponse AttestedSummary(LiveOperatorAttestation attestation, KycSubmissionModel? vendorSubmission)
+        => new()
+        {
+            HasSubmission = vendorSubmission is not null,
+            IsVerified = true,
+            Status = KycStatus.APPROVED.ToString(),
+            SubmittedAt = vendorSubmission?.SubmittedAt,
+            UpdatedAt = attestation.AttestedAt.UtcDateTime,
+            ExpiresAt = attestation.ExpiresAt.UtcDateTime,
+            Source = attestation.Source,
+            AttestedInTestPosture = true,
+        };
 
     [HttpGet("{id:guid}")]
     [Authorize(Policy = "FirstPartyLogin")]

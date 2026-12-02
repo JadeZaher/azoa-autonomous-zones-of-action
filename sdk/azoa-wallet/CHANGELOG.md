@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- `TenantCustodialAccountStatus` gains an optional `verification` (`TenantVerificationVerdict`: `status`, `level`,
+  `source`, `verifiedAt`, `expiresAt`, `attestedInTestPosture`) and `BusinessVerificationStatus` gains optional
+  `source` and `attestedInTestPosture` (status can now be `UNVERIFIED`). `source` is `vendor` or `operator-attested`
+  (a testing-only node attestation). Existing fields keep their meaning; `kycReady`, `ready` and the KYB gate are
+  computed by the node, which ignores an attestation outside a non-real-value posture, so `attestedInTestPosture`
+  is the only flag a partner needs to show a "test verification" label.
+
 - `HoldLiabilityView` gains `version` and `definitionHash`, the two values a release-mandate offer must echo.
   Mandate offer/accept refusals carry a stable `code` (`serverCode` on the `SdkError`): `TERMS_CHANGED`,
   `HOLD_BUSY`, `HOLD_NOT_RELEASABLE`, `QUOTE_UNAVAILABLE`, `QUOTE_EXPIRED`, `AUTHORITY_MISSING`,

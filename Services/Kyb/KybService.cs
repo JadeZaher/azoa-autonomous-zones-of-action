@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.HostedSessions;
+using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Stores;
+using AZOA.WebAPI.Models.OperatorAttestation;
 using AZOA.WebAPI.Models.HostedSessions;
 using AZOA.WebAPI.Models.Kyb;
 using AZOA.WebAPI.Models.Responses;
@@ -19,7 +21,8 @@ namespace AZOA.WebAPI.Services.Kyb;
 public sealed class KybService(IKybVerificationStore store, IdentomatKybProvider provider,
     IHostedSessionFlow flow, IKycTenantQuota quota, IOptions<KybSettings> options,
     TimeProvider clock, IUserStore users, IApiKeyStore apiKeys, IHostedSessionStore sessions,
-    IHostedSessionRecoveryStore? recovery = null, IOptions<KycSettings>? kycOptions = null) : IKybService
+    IHostedSessionRecoveryStore? recovery = null, IOptions<KycSettings>? kycOptions = null,
+    IOperatorAttestationReader? attestations = null) : IKybService
 {
     private readonly IdentomatKycSettings _identomat = kycOptions?.Value.Identomat ?? new IdentomatKycSettings();
 
@@ -87,8 +90,23 @@ public sealed class KybService(IKybVerificationStore store, IdentomatKybProvider
         if (authority.IsError || !authority.Result)
             return AZOAResult<KybStatusResponse?>.FailureWithCode("Tenant business verification is not authorized.", authority.Code ?? AzoaErrorCodes.Forbidden);
         var current = await store.GetAsync(tenantId, ct);
-        if (current is null) return AZOAResult<KybStatusResponse?>.Success(null);
-        var projected = Project(current);
+        var vendor = current is null ? null : Project(current);
+        // Testing-only operator attestation: reported as such, and only when no vendor approval exists.
+        if (vendor?.Verified != true && attestations is not null
+            && await attestations.ReadAsync(AttestationKinds.Kyb, tenantId, ct) is { } reading)
+        {
+            var attestation = reading.Attestation;
+            if (reading.Honoured)
+                return AZOAResult<KybStatusResponse?>.Success(new KybStatusResponse(
+                    vendor?.AttemptId ?? Guid.Empty, "APPROVED", true, attestation.ExpiresAt, attestation.AttestedAt, 0,
+                    attestation.Source, true));
+            // Dropped by the node (feature off or real-value posture): visible as such, never verified.
+            if (vendor is null)
+                return AZOAResult<KybStatusResponse?>.Success(new KybStatusResponse(
+                    Guid.Empty, "UNVERIFIED", false, attestation.ExpiresAt, null, 0, attestation.Source, false));
+        }
+        if (current is null || vendor is null) return AZOAResult<KybStatusResponse?>.Success(null);
+        var projected = vendor with { Source = vendor.Verified ? VerificationSources.Vendor : null };
         if (projected.Status == "PENDING")
         {
             var hosted = await sessions.GetByAdmissionAsync(HostedSessionFlowKinds.Kyb, provider.ProviderKey, current.AdmissionKey, ct);

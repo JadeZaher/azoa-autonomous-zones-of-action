@@ -76,6 +76,31 @@ Every status also carries who owns the account and the grant the read ran under:
 | `consentScopes` | scopes of that grant (the implied Participation scopes while custodial; the person's own once claimed) |
 | `consentExpiresAt` | that grant's expiry, or `null` |
 
+## Verification provenance (testing-only operator attestation)
+
+Every status also carries `verification`, additive and `null` when the subject has no verdict. It holds no
+personal data (no documents, names or dates of birth):
+
+| Field | Values |
+|---|---|
+| `verification.status` | `APPROVED`, `PENDING`, `REJECTED`, `UNDER_REVIEW`, or `UNVERIFIED` (an operator attestation the node is not honouring) |
+| `verification.level` | `identity` for an approved verdict, else `null` |
+| `verification.source` | `vendor` or `operator-attested` |
+| `verification.verifiedAt` / `expiresAt` | when the verdict was made and when it lapses |
+| `verification.attestedInTestPosture` | `true` only for an operator attestation the node is honouring right now |
+
+A node operator can mark a member identity-verified, or a tenant business-verified, without the vendor
+(`POST /api/operator/users/{userId}/kyc-attestation`, `POST /api/operator/tenants/{tenantId}/kyb-attestation`;
+`Services/OperatorAttestation/AGENTS.md`). This is a testing tool: it exists only behind
+`Kyc:OperatorAttestation:Enabled=true`, and the node honours an attestation only while it is simulated or on a test
+network with no real-value bridging, live fiat or mainnet armed. `kycStatus`, `kycReady`, `ready` and the KYB gate are
+computed by the node from that rule, so a partner never decides it: outside a non-real-value posture the attestation is
+dropped (`kycReady`/`ready` false, `verification.status` `UNVERIFIED`, `attestedInTestPosture` false). A genuine vendor
+verdict always reads `source: "vendor"`; an attestation never replaces or downgrades it. `GET /api/tenant/business-verification`
+carries `source` and `attestedInTestPosture` the same way. An attested member needs no tenant KYC provider selection
+to pass the value gates, and its status reads `kycReady: true`; wallet readiness and payout-account setup are
+unaffected.
+
 ## Claimed members
 
 A member may claim their account (`POST /api/user/claim` with the tenant's claim invite). The

@@ -5,6 +5,7 @@ using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Providers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Kyc;
+using AZOA.WebAPI.Models.OperatorAttestation;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Settings;
@@ -25,6 +26,7 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
     private readonly IKycProviderRegistry? _registry;
     private readonly KycSettings _settings;
     private readonly IHostEnvironment _environment;
+    private readonly IOperatorAttestationReader? _attestations;
 
     public KycGateService(
         IKycStore store,
@@ -48,8 +50,10 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
         IKycProviderService provider,
         IKycProviderRegistry registry,
         IOptions<KycSettings> settings,
-        IHostEnvironment environment)
+        IHostEnvironment environment,
+        IOperatorAttestationReader? attestations = null)
     {
+        _attestations = attestations;
         _store = store;
         _screeningStore = screeningStore;
         _provider = provider;
@@ -102,8 +106,12 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
             return AZOAResult<bool>.Success(true);
         }
 
-        return Denied();
+        // Testing-only operator attestation: consulted after the vendor evidence, before any provider selection is required.
+        return await HasLiveAttestationAsync(userId, ct) ? AZOAResult<bool>.Success(true) : Denied();
     }
+
+    private async Task<bool> HasLiveAttestationAsync(Guid userId, CancellationToken ct)
+        => _attestations is not null && await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId, ct) is not null;
 
     // See Services/Kyc/AGENTS.md: AML attempt lineage.
     private async Task<bool> IsAmlClearAsync(Guid userId, Guid? tenantId, string? lineageKey, CancellationToken ct)
@@ -128,16 +136,26 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
         if (latest.IsError)
             return new AZOAResult<KycStatus> { IsError = true, Message = latest.Message, Exception = latest.Exception };
 
-        if (latest.Result is null)
-            return new AZOAResult<KycStatus>
+        var vendorStatus = await VendorStatusAsync(latest.Result, tenantId, ct);
+        if (vendorStatus is not KycStatus.APPROVED && await HasLiveAttestationAsync(userId, ct))
+            return new AZOAResult<KycStatus> { Result = KycStatus.APPROVED, Message = "Success" };
+        return vendorStatus is { } status
+            ? new AZOAResult<KycStatus> { Result = status, Message = "Success" }
+            : new AZOAResult<KycStatus>
             {
                 IsError = true,
                 Message = $"{KycAuthorizationError.NotFound}No KYC submission found for this user."
             };
+    }
 
+    /// <summary>The vendor-evidence status; null when the user has no submission.</summary>
+    private async Task<KycStatus?> VendorStatusAsync(KycSubmission? latest, Guid? tenantId, CancellationToken ct)
+    {
+        if (latest is null)
+            return null;
         var now = DateTimeOffset.UtcNow;
-        var status = latest.Result.Status;
-        if (latest.Result.ExpiresAt is not { } expiresAt || expiresAt <= now)
+        var status = latest.Status;
+        if (latest.ExpiresAt is not { } expiresAt || expiresAt <= now)
         {
             status = KycStatus.EXPIRED;
         }
@@ -153,14 +171,14 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
                     out _,
                     out var profile,
                     out _)
-                || !MatchesAuthority(latest.Result, authority.Result, profile)
-                || !KycApprovalTrust.IsCurrentApproval(latest.Result, profile, now, out _))
+                || !MatchesAuthority(latest, authority.Result, profile)
+                || !KycApprovalTrust.IsCurrentApproval(latest, profile, now, out _))
             {
                 status = KycStatus.EXPIRED;
             }
         }
 
-        return new AZOAResult<KycStatus> { Result = status, Message = "Success" };
+        return status;
     }
 
     private Task<AZOAResult<KycSubmission>> LatestAsync(Guid userId, Guid? tenantId, CancellationToken ct)

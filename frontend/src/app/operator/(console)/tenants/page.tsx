@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { Building2, Search, Settings2 } from 'lucide-react'
+import { VerificationAttestationPanel } from '@/components/operator/verification-attestation-panel'
 import { OperatorWebhookRegistrationPanel } from '@/components/webhooks/webhook-registration'
 import { WebhookEventsPanel } from '@/components/webhooks/webhook-events'
 import { Button } from '@/components/ui/button'
@@ -40,6 +41,8 @@ export default function OperatorTenantsPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [editing, setEditing] = useState<OperatorTenantKycSummaryResponse | null>(null)
   const [webhookTenant, setWebhookTenant] = useState<string | null>(null)
+  const [attestationTenant, setAttestationTenant] = useState<string | null>(null)
+  const [memberId, setMemberId] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -105,6 +108,7 @@ export default function OperatorTenantsPage() {
             <div key={tenant.tenantId} className="space-y-2">
               <TenantCard tenant={tenant} onConfigure={() => setEditing(tenant)} />
               <Button variant="outline" onClick={() => setWebhookTenant(tenant.tenantId)}>Manage webhook for {tenant.tenantId}</Button>
+              <Button variant="outline" onClick={() => setAttestationTenant(tenant.tenantId)}>Verification (testing only) for {tenant.username}</Button>
             </div>
           ))}
           {!loading && tenants.length === 0 && (
@@ -128,6 +132,20 @@ export default function OperatorTenantsPage() {
           {webhookTenant && <OperatorWebhookRegistrationPanel tenantId={webhookTenant} />}
           {webhookTenant && <WebhookEventsPanel userId="node-operator" operatorTenantId={webhookTenant} />}
       {webhookTenant && <WebhookEventsPanel userId="node-operator" operatorTenantId={webhookTenant} family="consent" />}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={attestationTenant !== null} onOpenChange={open => { if (!open) { setAttestationTenant(null); setMemberId('') } }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-none">
+          <DialogHeader><DialogTitle>Verification (testing only)</DialogTitle><DialogDescription>Marks verification without the vendor. Refused and ignored while the node handles real value.</DialogDescription></DialogHeader>
+          {attestationTenant && <VerificationAttestationPanel kind="kyb" subjectId={attestationTenant} label="Business verification" />}
+          <div className="space-y-2">
+            <Label htmlFor="attestation-member">Member user id</Label>
+            <Input id="attestation-member" value={memberId} onChange={(event) => setMemberId(event.target.value.trim())} placeholder="User id" className="rounded-none" />
+          </div>
+          {/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(memberId) && (
+            <VerificationAttestationPanel key={memberId} kind="kyc" subjectId={memberId} label="Member identity" />
+          )}
         </DialogContent>
       </Dialog>
 
