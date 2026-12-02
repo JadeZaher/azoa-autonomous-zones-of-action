@@ -9,11 +9,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-/** `GET /api/devkit/pairings/lookup`: every string here comes from the tool that started the sign-in, so it is only ever rendered as text. */
+/** `POST /api/devkit/pairings/lookup`: every string here comes from the tool that started the sign-in, so it is only ever rendered as text. */
 interface PairingView {
   clientName: string
   permissions: string[]
   requestedFrom: string | null
+  keyLifetimeDays: number
 }
 
 interface DecisionView {
@@ -68,9 +69,10 @@ function CodeStep({ onFound, onProblem }: { onFound: (code: string, pairing: Pai
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (busy) return
     setBusy(true)
     onProblem(null)
-    const result = await azoa.api.request<PairingView>('GET', `/api/devkit/pairings/lookup?code=${encodeURIComponent(code)}`)
+    const result = await azoa.api.request<PairingView>('POST', '/api/devkit/pairings/lookup', { code })
     if (isOk(result)) onFound(code, result.value)
     else onProblem(problemFrom(result.error))
     setBusy(false)
@@ -143,7 +145,7 @@ function ReviewStep({
           </>
         )}
         <dt className="text-muted-foreground">Key lifetime</dt>
-        <dd>14 days, test network only</dd>
+        <dd>{pairing.keyLifetimeDays} days, test network only</dd>
       </dl>
       <p className="text-sm font-medium">Approve only if you just started this sign-in yourself.</p>
       <div className="flex flex-wrap gap-2">

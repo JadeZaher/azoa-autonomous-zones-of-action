@@ -273,6 +273,19 @@ describe("AzoaApiClient", () => {
       expect(debugLogger.error).toHaveBeenCalled(); // error logged
     });
 
+    it("never logs a DevKit pairing code, user code or verifier", async () => {
+      const debugLogger = { debug: vi.fn(), error: vi.fn() };
+      const dbgClient = new AzoaApiClient({ baseUrl: "http://localhost:5000", token: "t", debug: true, debugLogger });
+      mockFetch.mockReturnValueOnce(
+        Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ isError: false, result: {} }) })
+      );
+      await dbgClient.request("POST", "/api/devkit/pairings/lookup", { code: "ABCDEFGH", verifier: "v".repeat(43), userCode: "ABCDEFGH" });
+      const logged = JSON.stringify(debugLogger.debug.mock.calls);
+      expect(logged).toContain("/api/devkit/pairings/lookup");
+      expect(logged).not.toContain("ABCDEFGH");
+      expect(logged).not.toContain("vvvvvvvv");
+    });
+
     it("does not infinite loop on 401", async () => {
       const refreshFn = vi.fn().mockResolvedValue("new-token");
       client = new AzoaApiClient(

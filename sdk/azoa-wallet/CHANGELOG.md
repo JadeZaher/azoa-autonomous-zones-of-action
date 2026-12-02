@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Debug request logging also redacts `code`, `verifier`, `codeVerifier` and `userCode` body fields (DevKit pairing material).
+
 - 0.7.0: `AuthProfile` (from `auth.getProfile()`) now carries `dappRole` and `ownerTenantId`, and `UserResponse` gains
   `ownerTenantId`, so a client no longer needs a second `getUser` read. Member-facing copy is plain words with no
   vendor name: `IdentomatVerificationRide` renders "Identity verification" states ("Your identity check is in

@@ -10,13 +10,15 @@ export interface DevKitPairingApiOptions {
   requestedFrom?: string | null
   /** Member lacks developer access: approve is refused with DEVELOPER_ACCESS_REQUIRED. */
   withoutDeveloperAccess?: boolean
+  /** Days the minted key lives, as the server reports it. */
+  keyLifetimeDays?: number
   /** Every lookup is refused as over the wrong-code ceiling. */
   lockedOut?: boolean
 }
 
 export interface DevKitPairingApi {
   handlers: HttpHandler[]
-  /** Codes the server received on lookup, as the page sent them. */
+  /** Codes the server received on lookup, as the page sent them (in the POST body). */
   readonly lookups: string[]
   readonly decisions: Array<{ action: 'approve' | 'deny'; code: string }>
 }
@@ -29,10 +31,10 @@ export function devKitPairingApi(options: DevKitPairingApiOptions): DevKitPairin
   const tooMany = () => HttpResponse.json(azoaError('Too many wrong codes. Try again in a few minutes.', 'DEVKIT_TOO_MANY_ATTEMPTS'), { status: 429 })
 
   const handlers = [
-    http.get(apiUrl('/api/devkit/pairings/lookup'), ({ request }) => {
+    http.post(apiUrl('/api/devkit/pairings/lookup'), async ({ request }) => {
       const denied = requireBearer(request)
       if (denied) return denied
-      const code = new URL(request.url).searchParams.get('code') ?? ''
+      const { code = '' } = (await request.json()) as { code?: string }
       lookups.push(code)
       if (options.lockedOut) return tooMany()
       if (code !== options.code) return notFound()
@@ -41,6 +43,7 @@ export function devKitPairingApi(options: DevKitPairingApiOptions): DevKitPairin
         permissions: options.permissions ?? ['Create, edit and publish workflows as you', 'Run workflows in test mode as you'],
         requestedFrom: options.requestedFrom ?? '203.0.113.x',
         expiresAt: '2026-12-02T12:10:00Z',
+        keyLifetimeDays: options.keyLifetimeDays ?? 14,
       }))
     }),
     ...(['approve', 'deny'] as const).map(action =>

@@ -26,7 +26,7 @@ describe('approving a coding tool sign-in', () => {
   })
 
   it('types a loosely formatted code, reviews the request, approves, and is pointed at the keys page', async () => {
-    const api = devKitPairingApi({ ...waiting, clientName: '<b>Evil</b> tool', requestedFrom: '203.0.113.x' })
+    const api = devKitPairingApi({ ...waiting, clientName: '<b>Evil</b> tool', requestedFrom: '203.0.113.x', keyLifetimeDays: 9 })
     const { user } = await renderSlice(<DevKitPairPage />, { apis: [api] })
 
     await user.type(screen.getByLabelText('Code from your tool'), 'abcd-efgh')
@@ -35,9 +35,10 @@ describe('approving a coding tool sign-in', () => {
     // The tool's name is untrusted: it shows as literal text, never as markup.
     expect(await screen.findByRole('heading', { name: '<b>Evil</b> tool wants to sign in as you' })).toBeInTheDocument()
     expect(document.querySelector('b')).toBeNull()
+    expect(api.lookups).toEqual(['ABCDEFGH'])
     expect(screen.getByText('Create, edit and publish workflows as you')).toBeInTheDocument()
     expect(screen.getByText('203.0.113.x')).toBeInTheDocument()
-    expect(screen.getByText('14 days, test network only')).toBeInTheDocument()
+    expect(screen.getByText('9 days, test network only')).toBeInTheDocument()
     expect(screen.getByText('Approve only if you just started this sign-in yourself.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Approve' }))
