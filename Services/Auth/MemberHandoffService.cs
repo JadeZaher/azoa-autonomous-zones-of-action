@@ -16,7 +16,8 @@ namespace AZOA.WebAPI.Services.Auth;
 /// <summary>Member-owned account handoff and explicit consent; see AGENTS.md §member-handoff.</summary>
 public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserStore users,
     SigningAdmissionAuthorityFactory authorities, ConsentLifecycleService lifecycle,
-    MemberHandoffOptions options, ClaimInviteOptions invites, IOutboundEmailSender delivery, IWalletAuthClaimTokenStore claimTokens)
+    MemberHandoffOptions options, ClaimInviteOptions invites, IOutboundEmailSender delivery, IWalletAuthClaimTokenStore claimTokens,
+    SurrealTenantMemberLinkStore links)
 {
     public static IReadOnlyList<string> RequestedScopes { get; } = Array.AsReadOnly(new[] { "kyc:read", "kyc:submit", "units:issue", "swap:sign", "transfer:sign" });
     private static string Link(Guid id) => "user:" + id.ToString("N");
@@ -38,6 +39,11 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
             return Failure<MemberHandoffReceipt>("Current tenant authority is required.", AzoaErrorCodes.Forbidden);
         external = external.Trim();
         var memberId = TenantChildCorrelation.DeterministicUserId(tenantId, external);
+        // A linked subject already has its person; a fresh handoff would hand the tenant a second account for it.
+        if (await links.GetLiveBySubjectAsync(tenantId, external, ct) is not null)
+            return Failure<MemberHandoffReceipt>("This member is already linked to an account.", MemberLinkService.SubjectAlreadyLinked);
+        // After an unlink the empty child the link replaced is restored, so the new handoff starts from the pre-link state.
+        await links.RestoreRetiredChildAsync(tenantId, external, memberId, ct);
         var loaded = await users.GetByIdAsync(memberId, ct);
         if (loaded.IsError || loaded.Result is not { IsActive: true } member || member.ExternalUserId != external
             || !TenantChildCorrelation.IsCorrelated(member, tenantId))

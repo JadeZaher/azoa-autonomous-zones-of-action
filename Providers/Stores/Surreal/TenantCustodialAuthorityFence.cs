@@ -1,5 +1,6 @@
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Core.Surreal;
+using TenantMemberLinkInfo = AZOA.WebAPI.Models.TenantMemberLinkInfo;
 using AZOA.WebAPI.Models.Signing;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Services.Consent;
@@ -26,6 +27,10 @@ public static class TenantCustodialAuthorityFence
         var tenant = credential.ActorUserId;
         var external = externalUserId.Trim();
         var child = await executor.QuerySingleAsync<User>(SurrealQuery<User>.Key(userId.ToString("N")), ct);
+        // A live link is the only member for its subject: a different id (e.g. the retired child) never resolves.
+        if (await TenantMemberLinkReads.LiveBySubjectAsync(executor, tenant, external, ct) is { } linked)
+            return linked.UserId == userId && child is { IsActive: true, OwnerTenantId: null }
+                ? await CaptureLinkedAsync(executor, child, linked, external, authority, requiredScope, ct) : null;
         return Classify(child, userId, external, tenant) switch
         {
             TenantCustodialKind.Custodial => await CaptureCustodialAsync(executor, child!, userId, external, authority, requiredScope, ct),
@@ -40,6 +45,8 @@ public static class TenantCustodialAuthorityFence
     {
         if (userId == Guid.Empty || tenantId == Guid.Empty || string.IsNullOrWhiteSpace(externalUserId)) return null;
         var child = await executor.QuerySingleAsync<User>(SurrealQuery<User>.Key(userId.ToString("N")), ct);
+        if (await TenantMemberLinkReads.LiveBySubjectAsync(executor, tenantId, externalUserId.Trim(), ct) is { } linked)
+            return linked.UserId == userId && child is { IsActive: true, OwnerTenantId: null } ? TenantCustodialKind.Linked : null;
         return Classify(child, userId, externalUserId.Trim(), tenantId);
     }
 
@@ -54,6 +61,7 @@ public static class TenantCustodialAuthorityFence
         {
             TenantCustodialKind.Custodial => CustodialGuards(witness),
             TenantCustodialKind.Claimed => ClaimedGuards(witness),
+            TenantCustodialKind.Linked => LinkedGuards(witness),
             _ => null,
         };
         var guards = member is null ? null : SigningAuthorityFence.ForConsent(witness.Authority, witness.Authority.RequiredScopes, "tenant_access_auth");
@@ -102,6 +110,17 @@ public static class TenantCustodialAuthorityFence
             grant.Id, grant.Version, grant.Scopes, grant.ExpiresAt, grant.CommandId!, grant.AdmissionReceiptJson!);
     }
 
+    /// <summary>Linked member: the first live, receipt-backed UserExplicit grant from the linked person, plus the live link row.</summary>
+    private static async Task<TenantCustodialWitness?> CaptureLinkedAsync(ISurrealExecutor executor, User person, TenantMemberLinkInfo link,
+        string external, SigningConsentWitness authority, string requiredScope, CancellationToken ct)
+    {
+        var grant = (await LiveClaimedGrantsAsync(executor, link.UserId, authority.Credential.ActorUserId, ct))
+            .FirstOrDefault(row => row.Scopes.Split(',').Contains(requiredScope, StringComparer.Ordinal));
+        return grant is null ? null : new(TenantCustodialKind.Linked, authority, link.UserId, external,
+            person.AuthNotBefore, null, null, grant.Id, grant.Version, grant.Scopes, grant.ExpiresAt, grant.CommandId!,
+            grant.AdmissionReceiptJson!, link.LinkId.ToString("N"));
+    }
+
     /// <summary>Live, unexpired, receipt-backed UserExplicit grants from the person to the tenant, in grant-id order.</summary>
     private static async Task<IReadOnlyList<ConsentGrant>> LiveClaimedGrantsAsync(ISurrealExecutor executor, Guid userId, Guid tenantId,
         CancellationToken ct)
@@ -147,6 +166,39 @@ public static class TenantCustodialAuthorityFence
                 IF $_tenant_access_child = NONE OR $_tenant_access_child = [] OR $_tenant_access_member = NONE OR $_tenant_access_member = []
                     OR $_tenant_access_grant = NONE OR $_tenant_access_grant = []
                     OR ($_tenant_access_grant.expires_at != NONE AND $_tenant_access_grant.expires_at <= time::now())
+                    { THROW 'TENANT_CUSTODIAL_AUTHORITY_CHANGED' }
+                """),
+        ];
+    }
+
+    /// <summary>Linked member: the link row, the person at the captured watermark and the exact live grant version still hold.</summary>
+    private static IReadOnlyList<SurrealQuery>? LinkedGuards(TenantCustodialWitness witness)
+    {
+        var credential = witness.Authority.Credential;
+        var tenant = SurrealLink.ToLink("user", credential.ActorUserId.ToString("N"))!;
+        var person = SurrealLink.ToLink("user", witness.UserId.ToString("N"))!;
+        var tenantRecord = TenantMemberLinkReads.UserLink(credential.ActorUserId);
+        var personRecord = TenantMemberLinkReads.UserLink(witness.UserId);
+        if (witness.MembershipId is not null || witness.MembershipVersion is not null || witness.LinkId is not { } linkId
+            || witness.GrantCommandId.Length < 32 || SurrealRecordGuid.BareId(witness.GrantId) != witness.GrantCommandId[..32]) return null;
+        return
+        [
+            SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<User>(witness.UserId.ToString("N"))
+                .Where(row => row.IsActive && row.OwnerTenantId == null && row.AuthNotBefore == witness.AuthNotBefore)
+                .Set(row => row.IsActive, true).Build(), "tenant_linked_person", "_tenant_linked_person"),
+            SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<TenantMemberLink>(linkId)
+                .Where(row => row.RetiredAt == null && row.TenantId == tenantRecord && row.UserId == personRecord && row.ExternalSubject == witness.ExternalUserId)
+                .Set(row => row.RetireKey, "").Build(), "tenant_linked_row", "_tenant_linked_row"),
+            SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<ConsentGrant>(SurrealRecordGuid.BareId(witness.GrantId))
+                .Where(row => row.Version == witness.GrantVersion && row.RevokedAt == null && row.GrantorUserId == person && row.TenantId == tenant
+                    && row.Scopes == witness.GrantScopes && row.ExpiresAt == witness.GrantExpiresAt && row.Origin == UserExplicitOrigin
+                    && row.ParticipationRef == null && row.CommandId == witness.GrantCommandId && row.AdmissionReceiptJson == witness.GrantReceiptJson)
+                .Set(row => row.Version, witness.GrantVersion).Build(), "tenant_linked_grant", "_tenant_linked_grant"),
+            // raw: the live link, the linked person and the exact live UserExplicit grant version share the consuming transaction.
+            SurrealQuery.Of("""
+                IF $_tenant_linked_person = NONE OR $_tenant_linked_person = [] OR $_tenant_linked_row = NONE OR $_tenant_linked_row = []
+                    OR $_tenant_linked_grant = NONE OR $_tenant_linked_grant = []
+                    OR ($_tenant_linked_grant.expires_at != NONE AND $_tenant_linked_grant.expires_at <= time::now())
                     { THROW 'TENANT_CUSTODIAL_AUTHORITY_CHANGED' }
                 """),
         ];

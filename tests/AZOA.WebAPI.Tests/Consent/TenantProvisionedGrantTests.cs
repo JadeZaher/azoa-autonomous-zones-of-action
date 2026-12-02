@@ -49,7 +49,7 @@ public sealed class TenantProvisionedGrantTests
             .ReturnsAsync(issueFails ? AZOAResult<ConsentLifecycleReceipt>.Failure("authority changed")
                 : AZOAResult<ConsentLifecycleReceipt>.Success(new(Guid.NewGuid(), Guid.NewGuid(), user, tenant,
                     [AzoaScopes.NftMint], GrantOrigin.Participation, "fixture", DateTimeOffset.UtcNow, null)));
-        var manager = new TenantManager(users.Object, new ConfigurationBuilder().Build(), Mock.Of<IConsentGrantStore>(), issuer.Object);
+        var manager = new TenantManager(users.Object, new ConfigurationBuilder().Build(), Mock.Of<IConsentGrantStore>(), issuer.Object, Mock.Of<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>());
         var result = await manager.ProvisionChildAsync(tenant, new ProvisionChildModel { ExternalUserId = "child" }, authority);
         result.IsError.Should().Be(issueFails);
         issuer.Verify(item => item.IssueOnProvisionAsync(user, "child", authority, It.IsAny<CancellationToken>()), Times.Once);
@@ -60,7 +60,7 @@ public sealed class TenantProvisionedGrantTests
     {
         var users = new Mock<IUserStore>(MockBehavior.Strict);
         var issuer = new Mock<ITenantProvisionedGrantIssuer>(MockBehavior.Strict);
-        var manager = new TenantManager(users.Object, new ConfigurationBuilder().Build(), Mock.Of<IConsentGrantStore>(), issuer.Object);
+        var manager = new TenantManager(users.Object, new ConfigurationBuilder().Build(), Mock.Of<IConsentGrantStore>(), issuer.Object, Mock.Of<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>());
         var result = await manager.ProvisionChildAsync(Guid.NewGuid(), new ProvisionChildModel { ExternalUserId = "child" },
             ConsentFixture.Authority(Guid.NewGuid()));
         result.IsError.Should().BeTrue();

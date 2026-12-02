@@ -28,5 +28,45 @@
     "store": "IFiatPayoutLedger",
     "method": "VoidAsync",
     "tenantCheck": "Exact subject/request-key/environment/network id plus matching original TenantId driver; a different driver cannot reveal either legacy payout or tombstone. Shared create-only fence serializes admission and absent-key void."
+  },
+  {
+    "store": "SurrealConsentLifecycleStore",
+    "method": "AdmitLinkedHandoffAsync",
+    "tenantCheck": "Exact immutable tenant/scopes/expiry descriptor, a person other than the provisioned child, the handoff compare-and-set and the link guards all run in the one grant transaction."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "GetLiveBySubjectAsync",
+    "tenantCheck": "Tenant-qualified lookup: tenant id and external subject are both in the predicate."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "GetLiveByUserAsync",
+    "tenantCheck": "Tenant-qualified lookup: tenant id and user id are both in the predicate."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "IsTenantOwnerAsync",
+    "tenantCheck": "Reads only the candidate person's own keys and children to refuse linking a tenant owner."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "AuditAsync",
+    "tenantCheck": "Append-only audit row carrying the tenant, subject, actor and reason code."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "RestoreRetiredChildAsync",
+    "tenantCheck": "Tenant-qualified: only the subject's latest retired link naming exactly this child, and the child must still be owned by this tenant."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "ChildHasRecordedStateAsync",
+    "tenantCheck": "Reads only the provisioned child's own value, hold and payout records."
+  },
+  {
+    "store": "SurrealTenantMemberLinkStore",
+    "method": "FailedSignInsAsync",
+    "tenantCheck": "Counts audit rows of one handoff id."
   }
 ]

@@ -65,5 +65,39 @@
     "policies": [
       "authenticated"
     ]
+  },
+  {
+    "route": "POST /api/user/handoffs/link/sign-in",
+    "controller": "MemberHandoffUserController",
+    "action": "LinkSignIn",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Member link: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by a per-handoff attempt cap, approve needs a login no older than five minutes and runs the link, grant and handoff compare-and-set in one transaction.",
+    "policies": [
+      "FirstPartyLogin",
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/user/handoffs/{requestid}/link/approve",
+    "controller": "MemberHandoffUserController",
+    "action": "LinkApprove",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Member link: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by a per-handoff attempt cap, approve needs a login no older than five minutes and runs the link, grant and handoff compare-and-set in one transaction.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/user/handoffs/{requestid}/link/decline",
+    "controller": "MemberHandoffUserController",
+    "action": "LinkDecline",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Member link: the claim token proves this handoff for this exact subject, sign-in is a fresh credential entry bound by a per-handoff attempt cap, approve needs a login no older than five minutes and runs the link, grant and handoff compare-and-set in one transaction.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
   }
 ]

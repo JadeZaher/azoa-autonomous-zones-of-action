@@ -280,7 +280,7 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
         CancellationToken ct)
     {
         var claimed = authority.Credential.ActorUserId == tenantId && authority.Credential.TenantId is null
-            && await _access.ResolveOwnershipAsync(userId, externalSubject, tenantId, ct) == TenantCustodialKind.Claimed;
+            && await _access.ResolveOwnershipAsync(userId, externalSubject, tenantId, ct) is TenantCustodialKind.Claimed or TenantCustodialKind.Linked;
         if (!claimed)
             return AZOAResult<TenantCustodialAccountStatusResponse>.Failure(
                 TenantAuthorizationError.NotFound + "Current custodial status access is unavailable.");
@@ -562,7 +562,7 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
             UnavailableReason = unavailableReason,
             ReviewDueAt = review.Result.ReviewDueAt,
             ReviewContact = review.Result.ReviewContact,
-            Ownership = witness.Kind == TenantCustodialKind.Claimed
+            Ownership = witness.Kind is TenantCustodialKind.Claimed or TenantCustodialKind.Linked
                 ? TenantMemberOwnership.Claimed
                 : TenantMemberOwnership.Custodial,
             Consent = TenantMemberConsent.Granted,
@@ -997,6 +997,10 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
     {
         // A claimed member is never re-provisioned or re-bootstrapped; see Managers/AGENTS.md §claimed-continuity.
         var memberId = TenantChildCorrelation.DeterministicUserId(tenantId, externalSubject);
+        // A live link (an existing person) outranks provisioning: the subject never gains a second user.
+        var resolved = await _tenants.ResolveChildAsync(tenantId, externalSubject, ct);
+        if (resolved is { IsError: false, Result: { } member } && member.UserId != memberId)
+            return await ReportStatusAsync(tenantId, externalSubject, member.UserId, capabilities, authority, ct);
         if (await _access.ResolveOwnershipAsync(memberId, externalSubject, tenantId, ct) == TenantCustodialKind.Claimed)
             return await ReportStatusAsync(tenantId, externalSubject, memberId, capabilities, authority, ct);
 

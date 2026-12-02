@@ -2392,6 +2392,16 @@ export class AzoaApiClient {
   async declineMemberHandoff(requestId: string): Promise<Result<MemberHandoffDescriptor, SdkError>> {
     return this.request("POST", `/api/user/handoffs/${encodeURIComponent(requestId)}/decline`, {});
   }
+  /** Link branch: fresh sign-in with an existing account; the claim token proves the handoff. */
+  async signInForMemberLink(requestId: string, claimToken: string, email: string, password: string): Promise<Result<{ token: string }, SdkError>> {
+    return this.request("POST", "/api/user/handoffs/link/sign-in", { requestId, claimToken, email, password }, false, undefined, true);
+  }
+  async approveMemberLink(requestId: string, claimToken: string): Promise<Result<MemberHandoffDescriptor, SdkError>> {
+    return this.request("POST", `/api/user/handoffs/${encodeURIComponent(requestId)}/link/approve`, { claimToken });
+  }
+  async declineMemberLink(requestId: string, claimToken: string): Promise<Result<MemberHandoffDescriptor, SdkError>> {
+    return this.request("POST", `/api/user/handoffs/${encodeURIComponent(requestId)}/link/decline`, { claimToken });
+  }
   async loginClaimedMember(userId: string, password: string): Promise<Result<string, SdkError>> {
     return this.request("POST", "/api/user/login", { userId, password }, false, undefined, true);
   }

@@ -11,3 +11,13 @@ public sealed record MemberHandoffView(Guid RequestId, Guid TenantId, string Ten
 public sealed record MemberHandoffReceipt(Guid RequestId, Guid TargetUserId, string Ownership,
     string Status, DateTimeOffset ExpiresAt, string Delivery = "operator_stub");
 public sealed record MemberHandoffDelivery(string To, string Subject, string Text);
+
+/// <summary>A live tenant subject to existing-user link; <see cref="RetiredChildUserId"/> is the empty provisioned child the link replaced.</summary>
+public sealed record TenantMemberLinkInfo(Guid LinkId, Guid TenantId, string ExternalSubject, Guid UserId,
+    Guid? RetiredChildUserId, Guid CreatedByHandoffId, DateTimeOffset CreatedAt);
+
+/// <summary>Sign-in for the link branch of a member handoff; the claim token proves the handoff, the credentials prove the account.</summary>
+public sealed record MemberLinkSignIn(Guid RequestId, string ClaimToken, string Email, string Password);
+
+/// <summary>Approve or decline the link; the claim token is re-presented because the handoff id alone proves nothing.</summary>
+public sealed record MemberLinkDecision(string ClaimToken);

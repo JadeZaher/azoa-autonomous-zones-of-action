@@ -20,3 +20,10 @@ after consent; unavailable bank setup never claims cash-out is ready.
 Decline describes this request only; prior grants can remain active. Invitation expiry
 prevents new approval, while an approving request can replay a committed receipt or use
 Decline to resolve its command. Show the invitation deadline and a return link for a fresh request.
+
+## Link an existing account
+
+`MemberLink` is the claim page's second branch ("I already have an account"): fresh sign-in (email + password, never an
+ambient session), the tenant name and exact scopes, then Approve or Decline. The claim token stays in memory and is sent
+with sign-in, approve and decline; the server re-proves it each time. Decline writes nothing and the invitation stays valid.
+Failure codes map to plain sentences in `REASONS`; see `Services/Auth/AGENTS.md` §member-link.

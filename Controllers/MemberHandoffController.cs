@@ -41,7 +41,7 @@ public sealed class MemberHandoffController(MemberHandoffService handoffs) : Con
             return !result.IsError ? Ok(result) : StatusCode(result.Code switch
             {
                 AzoaErrorCodes.NotFound => 404, AzoaErrorCodes.Forbidden => 403,
-                AzoaErrorCodes.Conflict => 409, "RAIL_BUSY" => 429, "PAYMENTS_NOT_CONFIGURED" => 503, _ => 400,
+                AzoaErrorCodes.Conflict or MemberLinkService.SubjectAlreadyLinked => 409, "RAIL_BUSY" => 429, "PAYMENTS_NOT_CONFIGURED" => 503, _ => 400,
             }, result);
         }
         catch (SurrealStatementException exception) when (exception.Message.Contains("HANDOFF_", StringComparison.Ordinal)
@@ -81,6 +81,47 @@ public sealed class MemberHandoffUserController(MemberHandoffService handoffs) :
 
     [HttpPost("{requestId:guid}/decline")]
     public Task<IActionResult> Decline(Guid requestId, CancellationToken ct) => Decide(requestId, false, ct);
+
+    /// <summary>Fresh sign-in with an existing account for the link branch; the claim token proves the handoff.</summary>
+    [HttpPost("link/sign-in")]
+    [AllowAnonymous]
+    public async Task<IActionResult> LinkSignIn(MemberLinkSignIn request, [FromServices] MemberLinkService links, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await links.SignInAsync(request, ct);
+        return result.IsError ? LinkFailure(result) : Ok(new { isError = false, result = new { token = result.Result } });
+    }
+
+    [HttpPost("{requestId:guid}/link/approve")]
+    public Task<IActionResult> LinkApprove(Guid requestId, MemberLinkDecision decision, [FromServices] MemberLinkService links, CancellationToken ct)
+        => LinkDecide(() => links.ApproveAsync(User, requestId, decision.ClaimToken, ct));
+
+    [HttpPost("{requestId:guid}/link/decline")]
+    public Task<IActionResult> LinkDecline(Guid requestId, MemberLinkDecision decision, [FromServices] MemberLinkService links, CancellationToken ct)
+        => LinkDecide(() => links.DeclineAsync(User, requestId, decision.ClaimToken, ct));
+
+    private async Task<IActionResult> LinkDecide(Func<Task<AZOAResult<MemberHandoffView>>> decide)
+    {
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var result = await decide();
+            return result.IsError ? LinkFailure(result) : Ok(result);
+        }
+        catch (SurrealStatementException exception) when (exception.Message.Contains("HANDOFF_", StringComparison.Ordinal)
+            || exception.Message.Contains(SigningAuthorityFence.FailureMarker, StringComparison.Ordinal))
+        {
+            return Conflict(new { isError = true, code = MemberLinkService.LinkConflict, message = "The invitation or account changed. Retry from your platform." });
+        }
+    }
+
+    private IActionResult LinkFailure<T>(AZOAResult<T> result) => StatusCode(result.Code switch
+    {
+        AzoaErrorCodes.NotFound => 404, AzoaErrorCodes.Forbidden => 403,
+        MemberLinkService.InvalidCredentials or MemberLinkService.ReauthRequired => 401,
+        MemberLinkService.AttemptsExceeded => 429,
+        _ => 409,
+    }, result);
 
     private async Task<IActionResult> Decide(Guid id, bool approve, CancellationToken ct)
     {

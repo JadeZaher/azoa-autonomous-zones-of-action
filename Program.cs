@@ -1030,6 +1030,10 @@ builder.Services.AddSingleton<AZOA.WebAPI.Services.Commercial.CommercialPrimitiv
 builder.Services.AddScoped<AZOA.WebAPI.Services.Commercial.CommercialPrimitivesService>();
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealMemberHandoffStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Auth.MemberHandoffService>();
+builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealTenantMemberLinkStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>(provider =>
+    provider.GetRequiredService<AZOA.WebAPI.Providers.Stores.Surreal.SurrealTenantMemberLinkStore>());
+builder.Services.AddScoped<AZOA.WebAPI.Services.Auth.MemberLinkService>();
 builder.Services.AddSingleton<AZOA.WebAPI.Services.Auth.IOutboundEmailSender, AZOA.WebAPI.Services.Auth.ProtectedStubEmailSender>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IWalletOwnershipProofStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealWalletOwnershipProofStore>();

@@ -28,17 +28,22 @@ public sealed partial class SurrealConsentLifecycleStore
         if (guards is null)
             return AZOAResult<ConsentRelinquishReceipt>.FailureWithCode("Current tenant authority is required.", AzoaErrorCodes.Forbidden);
         var external = externalUserId.Trim();
-        var memberId = TenantChildCorrelation.DeterministicUserId(tenantId, external);
-        var member = await executor.QuerySingleAsync<User>(SurrealQuery<User>.Key(memberId.ToString("N")), ct);
-        var owner = member is null ? null : SurrealRecordGuid.ParseOptional(member.OwnerTenantId);
-        if (member is null || member.ExternalUserId != external
-            || !TenantChildCorrelation.IsCorrelated(memberId, owner, member.ExternalUserId, member.AuthNotBefore is not null, tenantId))
-            return AZOAResult<ConsentRelinquishReceipt>.FailureWithCode("No member for that external user id.", AzoaErrorCodes.NotFound);
-        // Still tenant-linked: revoking the implied Participation grant here would strand the open membership; offboarding owns that.
-        if (owner is not null)
-            return AZOAResult<ConsentRelinquishReceipt>.FailureWithCode(
-                "This member is still custodial; end the tenant's participation with DELETE /api/tenant/consent/provisioned instead.",
-                ConsentRelinquishErrors.MemberStillCustodialCode);
+        // A linked person is the member for their subject: relinquishing also retires the link (the person keeps their account).
+        var live = await TenantMemberLinkReads.LiveBySubjectAsync(executor, tenantId, external, ct);
+        var memberId = live?.UserId ?? TenantChildCorrelation.DeterministicUserId(tenantId, external);
+        if (live is null)
+        {
+            var member = await executor.QuerySingleAsync<User>(SurrealQuery<User>.Key(memberId.ToString("N")), ct);
+            var owner = member is null ? null : SurrealRecordGuid.ParseOptional(member.OwnerTenantId);
+            if (member is null || member.ExternalUserId != external
+                || !TenantChildCorrelation.IsCorrelated(memberId, owner, member.ExternalUserId, member.AuthNotBefore is not null, tenantId))
+                return AZOAResult<ConsentRelinquishReceipt>.FailureWithCode("No member for that external user id.", AzoaErrorCodes.NotFound);
+            // Still tenant-linked: revoking the implied Participation grant here would strand the open membership; offboarding owns that.
+            if (owner is not null)
+                return AZOAResult<ConsentRelinquishReceipt>.FailureWithCode(
+                    "This member is still custodial; end the tenant's participation with DELETE /api/tenant/consent/provisioned instead.",
+                    ConsentRelinquishErrors.MemberStillCustodialCode);
+        }
         var grantor = SurrealLink.ToLink("user", memberId.ToString("N"))!;
         var tenant = SurrealLink.ToLink("user", tenantId.ToString("N"))!;
         var selection = SurrealQuery<Grant>.From()
@@ -81,6 +86,7 @@ public sealed partial class SurrealConsentLifecycleStore
             statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(notification.Event), "consent_relinquish_event_" + index));
             statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(notification.Evidence(original, authorityJson)), "consent_relinquish_proof_" + index));
         }
+        if (live is not null) statements.AddRange(SurrealTenantMemberLinkStore.RetireStatements(live, now));
         statements.Add(SurrealQuery.Of("COMMIT"));
         var query = SurrealQuery.Combine(statements.ToArray());
         try

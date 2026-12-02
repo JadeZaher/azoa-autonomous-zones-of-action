@@ -7,6 +7,7 @@ import { recoverClaimLogin, takeHandoffFragment } from '@/lib/member-handoff'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { MemberLink } from '@/components/auth/member-link'
 
 type Invitation = NonNullable<ReturnType<typeof takeHandoffFragment>>
 
@@ -21,6 +22,7 @@ export function MemberHandoff({ claim }: { claim: boolean }) {
   const [busy, setBusy] = useState(false)
   const [bank, setBank] = useState<PayoutAccountStatus | null>(null)
   const [expired, setExpired] = useState(false)
+  const [linking, setLinking] = useState(false)
   const invitationExpiry = descriptor?.expiresAt
 
   useEffect(() => {
@@ -98,6 +100,10 @@ export function MemberHandoff({ claim }: { claim: boolean }) {
   }
 
   const authenticated = Boolean(!claim && descriptor)
+  if (claim && linking && descriptor && invitation) return <main className="mx-auto min-h-screen max-w-xl space-y-6 px-6 py-16">
+    <MemberLink descriptor={descriptor} requestId={invitation.requestId} claimToken={invitation.token} scopeLabels={scopeLabels}
+      isSafeReturn={safeReturnUrl} onBack={() => setLinking(false)} />
+  </main>
   return <main className="mx-auto min-h-screen max-w-xl space-y-6 px-6 py-16">
     <h1 className="text-3xl font-bold">{claim ? 'Your account' : 'Your permission'}</h1>
     {error && <p role="alert">{error}</p>}
@@ -108,6 +114,7 @@ export function MemberHandoff({ claim }: { claim: boolean }) {
       <Input id="member-password" type="password" autoComplete={claim ? 'new-password' : 'current-password'} value={password} minLength={claim ? 12 : undefined} maxLength={128} onChange={event => setPassword(event.target.value)} required />
       {descriptor && <p className="text-sm">Account reference: {descriptor.targetUserId}</p>}
       <Button disabled={busy || !invitation} type="submit">{busy ? 'Checking…' : claim ? 'Claim account' : 'Sign in'}</Button>
+      {claim && descriptor?.ownership === 'custodial' && <Button type="button" variant="outline" disabled={busy} onClick={() => setLinking(true)}>I already have an account</Button>}
     </form>}
     {authenticated && descriptor && <>
       <p>{descriptor.tenantName} requests these permissions until {new Date(descriptor.grantExpiresAt).toLocaleDateString()}.</p>

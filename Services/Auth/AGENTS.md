@@ -68,3 +68,44 @@ to the current credential watermark, without the generic JWT whole-second grace.
 login from the same wall-clock second cannot approve. Response loss retries the same request ID,
 which replays the original immutable grant receipt. Declining an ambiguous approval first writes a command tombstone or revokes the original admitted grant; it never clears local state on a failed read. Already-claimed members receive the consent
 only flow. A declined/expired request needs a new tenant request; it never grants implicitly.
+
+## §member-link
+
+A person who already has a node account links it to the tenant's member through the same handoff
+(`MemberLinkService`; routes `api/user/handoffs/link/sign-in`, `{id}/link/approve`, `{id}/link/decline`).
+The tenant starts the handoff exactly as before (it provisions the child, `POST .../handoff`); the page
+offers "I already have an account" next to the claim form. The only proof is the emailed claim token (the
+handoff the tenant began for that exact subject) plus a fresh credential entry. Nothing is ever matched by
+email or username.
+
+- **Table.** `tenant_member_link` `(tenant_id, external_subject) -> user_id`; `retire_key` is empty while live and
+  the row id once retired, so both UNIQUE indexes (`(tenant, subject, retire_key)` and `(tenant, user, retire_key)`)
+  bind live rows only and history stays. `tenant_member_link_audit` is append-only (created, refused + reason code,
+  declined, retired, sign_in_failed). Both are new tables: no baseline, no migration (Persistence/SurrealDb/AGENTS.md §node-admin-tables rule).
+- **One resolution point per layer.** `TenantMemberLinkReads` reads the live link. `TenantManager.ResolveChildAsync` /
+  `ProvisionChildAsync` and `TenantCustodialAuthorityFence` (kind `Linked`) consult it first; a different id for a
+  linked subject (the retired child) never resolves, so a subject cannot resolve to two users. The fence's `Linked`
+  authority is the person's live UserExplicit grant + the live link row + the person at the captured watermark.
+  `ConvergeAccountAsync` reports the linked person before it would provision.
+- **Approve = one transaction.** `ConsentLifecycleService.GrantLinkedHandoffAsync` runs the shared grant transaction
+  (`AdmitAsync`) with `SurrealTenantMemberLinkStore.ApprovalStatements` prepended: handoff compare-and-set
+  `pending -> approved` (version, descriptor, token digest, tenant, database-time expiry), the child's invite spent,
+  the person re-locked (active, no owner, role `dapp:user`, same watermark), the child retired, the link created, and the
+  audit row. The grant uses the descriptor's five scopes and expiry. Any failed guard throws a `HANDOFF_` marker and rolls everything back.
+- **Rules (server-side, `MemberLinkService.EvaluateAsync`).** Fresh login (`auth_time` within 5 minutes, `REAUTH_REQUIRED`);
+  one-to-one (`SUBJECT_ALREADY_LINKED`, `ACCOUNT_ALREADY_LINKED`; the same user again is an idempotent success);
+  `OPERATOR_NOT_LINKABLE` for the node-operator user, any non-`dapp:user` role, or a holder of a live tenant API key / provisioned children;
+  `CUSTODIAL_STATE_PRESENT` unless the child is empty (below); single-use handoff (`HANDOFF_NOT_PENDING`, `HANDOFF_EXPIRED`); all 409.
+- **Empty child.** Unclaimed (`AuthNotBefore` none, still owned by this tenant, active) AND no
+  `on_ramp_lot`, `fiat_payout`, `fiat_payout_request_fence`, `hold_ledger` (owner, beneficiary or funder), `hold_command` or
+  `nft_ownership` row for it AND every wallet it owns reads zero native and zero token balance on chain (an unreadable wallet counts as holding).
+  A child that holds anything needs an operator merge (out of scope). The retire flips `is_active` in the approving transaction, which
+  also fails any concurrent custody fence that re-locks the child.
+- **Throttle.** No per-account lockout exists on the node. Link sign-in rides the `financial` limiter and a per-handoff cap of
+  5 failed sign-ins (`HANDOFF_ATTEMPTS_EXCEEDED`, 429), counted from `sign_in_failed` audit rows.
+- **Unlink.** `DELETE .../consent` (`SurrealConsentLifecycleStore.RelinquishAsync`) revokes the person's grants and retires the
+  link in the same transaction; the person keeps their account. The retired child stays inactive until the tenant begins a new
+  handoff, which restores it (`RestoreRetiredChildAsync`) so re-linking starts from the pre-link state. A live link refuses a new handoff.
+- **Not done / residual.** Balance reads happen before the transaction; value arriving in that window is stopped only by the
+  retire (the custody fence re-locks `is_active`), not by a re-read. Tenant-owner and role checks are read before the transaction;
+  only the role is re-checked inside it. Linked members are reported as `ownership: claimed`.

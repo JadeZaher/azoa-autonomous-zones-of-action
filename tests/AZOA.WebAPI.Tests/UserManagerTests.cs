@@ -197,7 +197,7 @@ public class TenantIdentityFoldingTests
         grants.Setup(g => g.ListByGrantorAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AZOAResult<IEnumerable<ConsentGrant>> { Result = Array.Empty<ConsentGrant>() });
 
-        return new TenantManager(store.Object, config, grants.Object, ConsentFixture.Issuer());
+        return new TenantManager(store.Object, config, grants.Object, ConsentFixture.Issuer(), Mock.Of<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>());
     }
 
     [Fact]

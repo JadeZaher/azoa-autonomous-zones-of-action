@@ -51,7 +51,7 @@ public class TenantManagerTests
         _store.Setup(s => s.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AZOAResult<IUser> { IsError = true, Message = "User not found." });
 
-        _manager = new TenantManager(_store.Object, config, _grants.Object, ConsentFixture.Issuer());
+        _manager = new TenantManager(_store.Object, config, _grants.Object, ConsentFixture.Issuer(), Mock.Of<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>());
     }
 
     private void GivenLiveGrant(Guid userId, Guid tenantId, params string[] scopes)
