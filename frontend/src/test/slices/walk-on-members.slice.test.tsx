@@ -64,8 +64,8 @@ describe('what each kind of member is offered', () => {
     const api = businessVerificationApi()
     await renderSliceWithAuth(<BusinessVerificationLayout><BusinessVerificationPage /></BusinessVerificationLayout>, { apis: [api], member: { tenantAdministrator: true } })
     expect(await screen.findByRole('heading', { name: 'Business verification' })).toBeInTheDocument()
-    // The page's own status read has finished once it reports no attempt yet.
-    expect(await screen.findByText('No verification started.')).toBeInTheDocument()
+    // The page's reads have finished once its action is enabled again.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start verification' })).toBeEnabled())
     expect(screen.queryByText(ADMIN_SENTENCE)).not.toBeInTheDocument()
   })
 
