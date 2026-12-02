@@ -6,11 +6,13 @@ Skills, prompts and commands that let a member build, validate, publish and test
 
 1. Read `plugin/skills/azoa-orient/SKILL.md` first, then the skill that matches the task. Each skill is a folder with a `SKILL.md` (front matter `name`, `description`); load one when its description fits.
 2. `plugin/prompts/` has ready-to-paste prompts that name the skills to use.
-3. `plugin/commands/` holds the `/azoa:*` commands. They need the AZOA MCP server (`mcp-server/`, shipped separately); each command says what to do until then.
+3. `plugin/commands/` holds the `/azoa:*` commands. They use the plugin's local MCP server (`plugin/server/`, started by `plugin/.mcp.json`); see `mcp-server/AGENTS.md`.
 
 ### Safety rules
 
-- **Never ask for, accept or store an API key.** Keys are entered only in the member's own terminal. If one appears in chat, tell the member to revoke it on the api-keys page.
+- **Never ask for, accept or store an API key.** The local server stores it itself; `login --paste` is typed only in the member's own terminal. If one appears in chat, tell the member to revoke it on the api-keys page.
+- What holds: the key never appears in tool results or CLI output, and is sent only to the standard AZOA address, loopback, or the origin named in `AZOA_API_URL` at launch. What does not: the key sits in a file in the member's profile, so an agent with file or shell access to that folder can read it. It lasts 14 days, works on a test network only, carries authoring scopes only, and is revocable on the keys page. Add the deny rule in `mcp-server/AGENTS.md` (section "Recommended harness deny rule").
+- Run and publish are confirmed by the member directly when the client supports elicitation; otherwise only the assistant's `agreed: true` stands in, and the tool result says so. Set it only after the member has said yes.
 - Everything runs on a test network. Say "recorded on the test network", never "paid".
 - Preview and get the member's consent before any start; persist the idempotency key before sending it.
 - Do not invent step settings: copy them from a template (`plugin/skills/azoa-template-walkthroughs/references/templates.md`).
@@ -30,7 +32,9 @@ devkit/
     commands/              login, whoami, logout, new-workflow
     prompts/               one prompt per file: "# Title" then the prompt text
     skills/<name>/SKILL.md eight skills; references/ is generated
-  mcp-server/              separate slice (not part of this lane)
+  plugin/.mcp.json         starts plugin/server/index.mjs
+  plugin/server/           MCP server + CLI, plain ESM, no dependencies, no build; data/ is generated
+  mcp-server/              tests and rationale for plugin/server (devDependency on the MCP SDK only)
 ```
 
 Repo-root `.claude-plugin/marketplace.json` points at `./devkit/plugin`. Install in Claude Code: `/plugin marketplace add JadeZaher/azoa-autonomous-zones-of-action`, then `/plugin install azoa@azoa`.
@@ -51,4 +55,4 @@ Why templates are exported by a test: the catalogue is C# built by helper functi
 
 Adding a rule to `workflow-rules.json`: also add its fix to `rule-fixes.json` (the generator warns when missing), then regenerate.
 
-Tests: `node --test scripts/build-devkit/lib.test.mjs` (generator, and that every example body in a skill equals a catalogue template).
+Tests: `node --test scripts/build-devkit/lib.test.mjs` (generator, and that every example body in a skill equals a catalogue template); `cd devkit/mcp-server && npm ci && npm test` (server and CLI).

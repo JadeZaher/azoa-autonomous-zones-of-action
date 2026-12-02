@@ -5,6 +5,7 @@ import path from 'node:path'
 
 const RULES_SOURCE = 'frontend/src/components/action-builder/workflow-rules.json'
 const TEMPLATES_SOURCE = 'devkit/generated/templates.json'
+const SERVER_DATA_DIR = 'devkit/plugin/server/data'
 const FIXES_SOURCE = 'devkit/rule-fixes.json'
 const PROMPTS_DIR = 'devkit/plugin/prompts'
 const SKILLS_DIR = 'devkit/plugin/skills'
@@ -185,6 +186,9 @@ export function buildOutputs(root) {
   const rulesJson = renderRulesJson(sources)
   const outputs = new Map([
     ['devkit/generated/rules.json', rulesJson],
+    // The plugin ships alone after /plugin install, so the MCP server carries its own copies (devkit/mcp-server/AGENTS.md).
+    [`${SERVER_DATA_DIR}/rules.json`, rulesJson],
+    [`${SERVER_DATA_DIR}/templates.json`, readText(root, TEMPLATES_SOURCE)],
     [RULES_REFERENCE, renderRulesMarkdown(sources)],
     [TEMPLATES_REFERENCE, renderTemplatesMarkdown(sources)],
     [`${DOCS_DATA_DIR}/rules.json`, rulesJson],

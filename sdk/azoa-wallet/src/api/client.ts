@@ -4832,9 +4832,11 @@ function validationErrorsText(errors: Record<string, unknown> | undefined): stri
 function redactSecrets(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
   const SECRET_RE = /pass(word)?|token|secret|api[-_]?key|mnemonic|privatekey|seed|signature/i;
+  // Pairing material: the typed code, the PKCE verifier and the user code are credentials until redeemed (anchored, so `errorCode` stays).
+  const PAIRING_RE = /^(code|verifier|code[-_]?verifier|user[-_]?code)$/i;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = SECRET_RE.test(k) ? "«redacted»" : v;
+    out[k] = SECRET_RE.test(k) || PAIRING_RE.test(k) ? "«redacted»" : v;
   }
   return out;
 }

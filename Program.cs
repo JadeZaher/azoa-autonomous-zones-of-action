@@ -801,6 +801,17 @@ builder.Services.AddRateLimiter(options =>
             })
             : RateLimitPartition.GetNoLimiter("disabled"));
 
+    // DevKit pairings are started anonymously; bound per client address (IPv6 by /64) so a flood cannot fill the pairing table.
+    options.AddPolicy(AZOA.WebAPI.Controllers.DevKitController.RateLimitPolicy, httpContext =>
+        rlEnabled
+            ? RateLimitPartition.GetFixedWindowLimiter($"devkit-pairing:{RateLimitPartitionKey.Address(httpContext.Connection.RemoteIpAddress)}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Clamp(builder.Configuration.GetValue("DevKit:PairingsPerHour", 30), 1, 1000),
+                Window = TimeSpan.FromHours(1),
+                QueueLimit = 0
+            })
+            : RateLimitPartition.GetNoLimiter("disabled"));
+
     // Strict named policy for irreversible / value-moving endpoints.
     options.AddPolicy("financial", httpContext =>
     {
@@ -1210,6 +1221,7 @@ builder.Services.AddHttpClient(AZOA.WebAPI.Services.Webhooks.WebhookOptions.Http
     .ConfigurePrimaryHttpMessageHandler(AZOA.WebAPI.Core.Webhooks.WebhookHttpTransport.CreateHandler);
 builder.Services.AddHostedService<AZOA.WebAPI.Services.Webhooks.ConsentWebhookDeliveryWorker>();
 builder.Services.AddHostedService<AZOA.WebAPI.Services.Consent.ConsentExpiryWorker>();
+builder.Services.AddHostedService<AZOA.WebAPI.Services.DevKit.DevKitSweepWorker>();
 builder.Services.AddHttpClient(AZOA.WebAPI.Services.Webhooks.WebhookOptions.ActionHttpClientName)
     .ConfigurePrimaryHttpMessageHandler(AZOA.WebAPI.Core.Webhooks.WebhookHttpTransport.CreateHandler);
 builder.Services.AddHostedService<AZOA.WebAPI.Services.Webhooks.ActionWebhookDeliveryWorker>();
@@ -1297,6 +1309,10 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IOperatorVerificationAt
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IDeveloperAccessStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealDeveloperAccessStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.DeveloperAccess.DeveloperAccessService>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IDevKitPairingStore,
+    AZOA.WebAPI.Providers.Stores.Surreal.SurrealDevKitPairingStore>();
+builder.Services.AddSingleton<AZOA.WebAPI.Services.DevKit.DevKitSettings>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.DevKit.DevKitPairingService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IMemberAuthoringCounterStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealMemberAuthoringCounterStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>();
@@ -2074,6 +2090,9 @@ if (debugRequested && app.Environment.IsProduction())
 var forwardedHeadersOptions = ForwardedHeaderTrust.Build(builder.Configuration);
 if (forwardedHeadersOptions is not null)
     app.UseForwardedHeaders(forwardedHeadersOptions);
+else if (new AZOA.WebAPI.Services.DevKit.DevKitSettings(builder.Configuration).Enabled)
+    app.Logger.LogWarning(
+        "DevKit is enabled but forwarded-header handling is off: behind a proxy every client shares one address, so the per-address pairing limiter collapses to a single bucket.");
 
 // Must be the first error-handling middleware so it wraps the entire pipeline
 // and turns any unhandled throw into a structured (debug-aware) JSON error
