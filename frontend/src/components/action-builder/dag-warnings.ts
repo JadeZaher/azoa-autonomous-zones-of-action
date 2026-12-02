@@ -13,6 +13,8 @@ import { getOutputShapeMirror } from './node-output-schema'
  */
 export interface DagWarning {
   text: string
+  /** The rule in workflow-rules.json this warning breaks; the list shows its plain sentence. */
+  ruleId?: string
   error?: boolean
   nodeIds?: string[]
 }
@@ -67,17 +69,20 @@ export function computeDagWarnings({
   const markedTerminals = nodes.filter((n) => n.data.isTerminal)
 
   if (markedEntries.length === 0) {
-    warnings.push({ text: `No node is marked as Entry. Mark the starting node's "Entry" flag in the inspector.` })
+    warnings.push({ ruleId: 'entry-marked',
+      text: `No node is marked as Entry. Mark the starting node's "Entry" flag in the inspector.` })
   }
   const unmarkedRoots = roots.filter((n) => !n.data.isEntry)
   if (unmarkedRoots.length > 0) {
     warnings.push({
+      ruleId: 'entry-marked',
       text: `Orphan (no incoming edge, not Entry): ${unmarkedRoots.map((n) => n.data.label).join(', ')}.`,
       nodeIds: unmarkedRoots.map((n) => n.id),
     })
   }
   if (markedTerminals.length === 0) {
-    warnings.push({ text: `No node is marked as Terminal. Mark a leaf node's "Terminal" flag in the inspector.` })
+    warnings.push({ ruleId: 'terminal-marked',
+      text: `No node is marked as Terminal. Mark a leaf node's "Terminal" flag in the inspector.` })
   }
   const terminalNotLeaf = markedTerminals.filter((n) => (outgoing.get(n.id) ?? 0) > 0)
   if (terminalNotLeaf.length > 0) {
@@ -95,6 +100,7 @@ export function computeDagWarnings({
   const fanOutNodes = nodes.filter((n) => (controlOut.get(n.id) ?? 0) > 1)
   for (const n of fanOutNodes) {
     warnings.push({
+      ruleId: 'single-next-step',
       text: `Fan-out on "${n.data.label}" (${controlOut.get(n.id)} outgoing Control edges) — won't publish; durable engine requires a single Control successor.`,
       nodeIds: [n.id],
     })
@@ -107,6 +113,7 @@ export function computeDagWarnings({
   const onFailureFanOutNodes = nodes.filter((n) => (onFailureOut.get(n.id) ?? 0) > 1)
   for (const n of onFailureFanOutNodes) {
     warnings.push({
+      ruleId: 'single-failure-arm',
       text: `OnFailure fan-out on "${n.data.label}" (${onFailureOut.get(n.id)} outgoing OnFailure edges) — won't publish; at most one OnFailure arm is allowed per node.`,
       nodeIds: [n.id],
     })
@@ -152,7 +159,8 @@ export function computeDagWarnings({
     idsByName.forEach((dupIds, name) => {
       if (dupIds.length > 1) {
         warnings.push({
-          text: `Duplicate node name "${name}" (×${dupIds.length}) — bindings are ambiguous and publish will fail. Rename so every node is unique.`,
+          ruleId: 'unique-names',
+      text: `Duplicate node name "${name}" (×${dupIds.length}) — bindings are ambiguous and publish will fail. Rename so every node is unique.`,
           error: true,
           nodeIds: dupIds,
         })
@@ -220,7 +228,8 @@ export function computeDagWarnings({
         if (root === 'upstream') {
           if (!directPredNames.has(refName)) {
             warnings.push({
-              text: `Node "${consumer.data.label}": upstream binding "${path}" references "${refName}" which is not a direct predecessor.`,
+              ruleId: 'inputs-from-earlier-steps',
+      text: `Node "${consumer.data.label}": upstream binding "${path}" references "${refName}" which is not a direct predecessor.`,
               error: true,
               nodeIds: [consumer.id],
             })
@@ -230,7 +239,8 @@ export function computeDagWarnings({
           // root === 'run'
           if (!domNames.has(refName)) {
             warnings.push({
-              text: `Node "${consumer.data.label}": run binding "${path}" references "${refName}", which is not guaranteed to run before it (not on every path) — its output may be absent.`,
+              ruleId: 'inputs-from-earlier-steps',
+      text: `Node "${consumer.data.label}": run binding "${path}" references "${refName}", which is not guaranteed to run before it (not on every path) — its output may be absent.`,
               error: true,
               nodeIds: [consumer.id],
             })
@@ -250,7 +260,8 @@ export function computeDagWarnings({
         )
         if (!matchedKey) {
           warnings.push({
-            text: `Node "${consumer.data.label}": "${path}" — field "${fieldSeg}" is not in the output of "${refName}".`,
+            ruleId: 'inputs-from-earlier-steps',
+      text: `Node "${consumer.data.label}": "${path}" — field "${fieldSeg}" is not in the output of "${refName}".`,
             error: true,
             nodeIds: [consumer.id],
           })
@@ -280,7 +291,8 @@ export function computeDagWarnings({
     const unreachable = nodes.filter((n) => !reachable.has(n.id))
     if (unreachable.length > 0) {
       warnings.push({
-        text: `Not reachable from an Entry node: ${unreachable.map((n) => n.data.label).join(', ')}.`,
+        ruleId: 'all-reachable',
+      text: `Not reachable from an Entry node: ${unreachable.map((n) => n.data.label).join(', ')}.`,
         nodeIds: unreachable.map((n) => n.id),
       })
     }
@@ -299,13 +311,15 @@ export function computeDagWarnings({
     }
   }
   if (visited !== nodes.length) {
-    warnings.push({ text: 'Graph contains a cycle — actions must be acyclic (DAG).' })
+    warnings.push({ ruleId: 'no-cycles',
+      text: 'Graph contains a cycle — actions must be acyclic (DAG).' })
   }
 
   // Skip-cascade advisory: remind authors that a failed/skipped node cascades
   // through the entire downstream Control chain, not just one hop.
   if (edges.some((e) => (e.data as EdgeData)?.edgeType === 'Control')) {
     warnings.push({
+      ruleId: 'skip-cascade',
       text: 'Skip cascades: if any node fails or is skipped, ALL downstream Control-chain nodes are also skipped (not just the next hop).',
     })
   }

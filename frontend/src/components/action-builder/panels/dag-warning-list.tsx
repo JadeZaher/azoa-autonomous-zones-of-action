@@ -3,6 +3,7 @@
 import type { Node } from '@xyflow/react'
 import type { DagWarning } from '../dag-warnings'
 import type { ActionNodeData } from '../action-node'
+import { ruleById } from '../../workflows/rules'
 
 interface DagWarningListProps {
   warnings: DagWarning[]
@@ -37,14 +38,21 @@ export function DagWarningList({ warnings, nodes, onFocusNode, highlightedNodeId
                 className="text-left underline decoration-dotted underline-offset-2 hover:decoration-solid"
                 title="Jump to the offending node"
               >
-                {w.text}
+                <WarningText warning={w} />
               </button>
             ) : (
-              <span>{w.text}</span>
+              <span><WarningText warning={w} /></span>
             )}
           </li>
         )
       })}
     </ul>
   )
+}
+
+/** The rule's plain sentence first (when the warning maps to one), then the specific finding. */
+function WarningText({ warning }: { warning: DagWarning }) {
+  const rule = warning.ruleId ? ruleById(warning.ruleId) : undefined
+  if (!rule) return <>{warning.text}</>
+  return <><strong>{rule.sentence}</strong> {warning.text}</>
 }

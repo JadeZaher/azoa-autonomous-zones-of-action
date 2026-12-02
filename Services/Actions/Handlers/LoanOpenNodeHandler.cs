@@ -146,6 +146,7 @@ namespace AZOA.WebAPI.Services.Actions.Handlers
                 Description = cfg.Description ?? string.Empty,
                 ParentHolonId = cfg.ParentHolonId,
                 AssetType = LoanHolonTypes.LoanTracker,
+                ProviderName = LoanHolonTypes.ProviderName,
                 Metadata = metadata,
             };
         }
@@ -176,6 +177,7 @@ namespace AZOA.WebAPI.Services.Actions.Handlers
                 Name = "loan-entry-disbursement",
                 ParentHolonId = loanHolonId,
                 AssetType = LoanHolonTypes.LoanLedgerEntry,
+                ProviderName = LoanHolonTypes.ProviderName,
                 Metadata = metadata,
             };
         }

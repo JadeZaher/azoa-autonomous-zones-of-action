@@ -1,0 +1,225 @@
+{
+  "note": "Read by the builder rules panel and by tests/AZOA.WebAPI.Tests/Actions/WorkflowRulesDriftTests.cs.",
+  "rules": [
+    {
+      "kind": "publish",
+      "id": "has-steps",
+      "title": "At least one step",
+      "sentence": "A workflow needs at least one step.",
+      "pattern": "^Action has no nodes\\.",
+      "sample": "Action has no nodes.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "Action has no nodes."
+    },
+    {
+      "kind": "publish",
+      "id": "no-cycles",
+      "title": "No loops",
+      "sentence": "Steps cannot loop back: no step may lead, directly or through others, to itself.",
+      "pattern": "^Cycle detected involving nodes: (?<steps>.+)\\.$",
+      "sample": "Cycle detected involving nodes: A, B.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "Cycle detected involving nodes"
+    },
+    {
+      "kind": "publish",
+      "id": "entry-marked",
+      "title": "Mark where it starts",
+      "sentence": "Every step with nothing before it must be marked Entry, and at least one step must be.",
+      "pattern": "No node is marked as entry|not marked as entry \\(orphans\\): (?<steps>.+)\\.$|No entry node found",
+      "sample": "Nodes with no incoming edges that are not marked as entry (orphans): B.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "not marked as entry (orphans)"
+    },
+    {
+      "kind": "publish",
+      "id": "terminal-marked",
+      "title": "Mark where it ends",
+      "sentence": "At least one last step (nothing after it) must be marked Terminal.",
+      "pattern": "No node is marked as terminal|No terminal node found",
+      "sample": "No node is marked as terminal among leaf nodes: B.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "No node is marked as terminal"
+    },
+    {
+      "kind": "publish",
+      "id": "all-reachable",
+      "title": "Everything connected",
+      "sentence": "Every step must be reachable from an Entry step.",
+      "pattern": "^Orphan nodes not reachable from any entry: (?<steps>.+)\\.$",
+      "sample": "Orphan nodes not reachable from any entry: C.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "Orphan nodes not reachable from any entry"
+    },
+    {
+      "kind": "publish",
+      "id": "single-next-step",
+      "title": "One next step",
+      "sentence": "A step can lead to only one next step. Use a yes or no gate with a recovery step to branch; parallel branches are not supported.",
+      "pattern": "^Node '(?<steps>[^']+)' has \\d+ outgoing Control edges",
+      "sample": "Node 'A' has 2 outgoing Control edges (fan-out); the durable engine and publish gate reject this.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "outgoing Control edges (fan-out)"
+    },
+    {
+      "kind": "publish",
+      "id": "single-failure-arm",
+      "title": "One recovery step",
+      "sentence": "A step can have at most one recovery step for when it fails.",
+      "pattern": "^Node '(?<steps>[^']+)' has \\d+ outgoing OnFailure edges",
+      "sample": "Node 'A' has 2 outgoing OnFailure edges; at most one OnFailure arm is allowed per node (exactly-one-arm property, V2).",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "outgoing OnFailure edges"
+    },
+    {
+      "kind": "publish",
+      "id": "valid-connections",
+      "title": "Connections join real steps",
+      "sentence": "Every connection must join two steps that exist in this workflow.",
+      "pattern": "(SourceNodeId|TargetNodeId) .* does not exist in action nodes",
+      "sample": "Edge 1: SourceNodeId 2 does not exist in action nodes.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "does not exist in action nodes"
+    },
+    {
+      "kind": "publish",
+      "id": "unique-names",
+      "title": "Unique step names",
+      "sentence": "Step names must be unique, because steps read each other by name.",
+      "pattern": "^Duplicate node name '(?<steps>[^']+)'",
+      "sample": "Duplicate node name 'A': node names must be unique because '$from' bindings address nodes by name.",
+      "source": "Services/Actions/ActionDagExecutabilityValidator.cs",
+      "fragment": "Duplicate node name"
+    },
+    {
+      "kind": "publish",
+      "id": "inputs-from-earlier-steps",
+      "title": "Inputs come from earlier steps",
+      "sentence": "A step can use another step's result only if that step comes directly before it, or is certain to have run earlier on every path, and the result has that field.",
+      "pattern": "^Node '(?<steps>[^']+)': .*(\\$from|run node|produces no readable output|is not in the output)",
+      "sample": "Node 'B': run node 'A' is not guaranteed to have executed before 'B' (it is not on every path reaching this node); its output may be absent at runtime.",
+      "source": "Services/Actions/ActionDagExecutabilityValidator.cs",
+      "fragment": "is not guaranteed to have"
+    },
+    {
+      "kind": "publish",
+      "id": "step-settings-valid",
+      "title": "Valid settings",
+      "sentence": "Each step's settings must be valid for its type, with no unknown fields.",
+      "pattern": "^Node '(?<steps>[^']+)' \\([A-Za-z]+\\): ",
+      "sample": "Node 'A' (LoanOpen): [LoanOpen] config parse error: bad.",
+      "source": "Managers/ActionManager.cs",
+      "fragment": "Node '{node.Name}' ({node.NodeType}): {err}"
+    },
+    {
+      "kind": "publish",
+      "id": "size-limit",
+      "title": "Size limit",
+      "sentence": "A workflow can have at most 1000 steps and 4000 connections.",
+      "pattern": "^Action too large to validate",
+      "sample": "Action too large to validate: 1001 nodes / 0 edges exceeds the limit (1000 nodes, 4000 edges).",
+      "source": "Services/Actions/ActionDagExecutabilityValidator.cs",
+      "fragment": "Action too large to validate"
+    },
+    {
+      "kind": "publish",
+      "id": "lifecycle-transitions",
+      "title": "Legal phase changes",
+      "sentence": "A connection that moves a project between phases must follow the project lifecycle order.",
+      "pattern": "illegal phase transition|transition from unknown phase",
+      "sample": "Edge 1: illegal phase transition 'DRAFT' -> 'FUNDED'. Legal transitions from 'DRAFT': PUBLISHED.",
+      "source": "Services/Actions/ActionTransitionValidator.cs",
+      "fragment": "illegal phase transition"
+    },
+    {
+      "kind": "publish",
+      "id": "not-enabled-steps",
+      "title": "Enabled step types only",
+      "sentence": "Steps marked Preview cannot be published or run yet.",
+      "pattern": "awaits its required authority",
+      "sample": "Node type 'GovernanceVote' awaits its required authority and durable recovery review. See conductor/tracks.md.",
+      "source": "Services/Actions/NotEnabledActionNodeTypes.cs",
+      "fragment": "awaits its required authority"
+    },
+    {
+      "kind": "run",
+      "id": "consent-before-value",
+      "title": "Consent before value moves",
+      "sentence": "Starting a workflow that moves value for you needs your explicit acknowledgement of what it will do first.",
+      "source": "Managers/ActionManager.cs",
+      "fragment": "requires explicit consent"
+    },
+    {
+      "kind": "run",
+      "id": "wallet-on-rail",
+      "title": "A wallet for value steps",
+      "sentence": "A step that moves value needs you to hold a usable wallet on its network at that moment.",
+      "source": "Services/Actions/ValueRailCapabilityGate.cs",
+      "fragment": "value rail capability required"
+    },
+    {
+      "kind": "run",
+      "id": "once-per-step",
+      "title": "Safe to retry",
+      "sentence": "A value-moving step is keyed by the run and the step, so a retry cannot repeat it.",
+      "source": "Services/Actions/Handlers/GrantNodeHandler.cs",
+      "fragment": "$\"{context.RunId:N}:{context.NodeId:N}\""
+    },
+    {
+      "kind": "run",
+      "id": "ordered-steps",
+      "title": "Strict order",
+      "sentence": "Steps run one after another in the order they are connected.",
+      "source": "Services/ActionDagValidator.cs",
+      "fragment": "the durable engine and publish gate reject this"
+    },
+    {
+      "kind": "run",
+      "id": "skip-cascade",
+      "title": "A failure skips what follows",
+      "sentence": "When a step fails, every step after it is skipped unless the failed step has a recovery step.",
+      "source": "Services/Actions/Workflow/AGENTS.md",
+      "fragment": "suppress targets after unsuccessful predecessors"
+    },
+    {
+      "kind": "run",
+      "id": "failure-needs-recovery-arm",
+      "title": "Failures need a recovery step",
+      "sentence": "A failure with no recovery step ends the run as failed; with one, the run can still succeed.",
+      "source": "Services/Actions/Workflow/ActionNodeStepHandler.cs",
+      "fragment": "An action node failed without a recovery branch."
+    },
+    {
+      "kind": "run",
+      "id": "manual-wait",
+      "title": "Wait for you",
+      "sentence": "A step set to manual pauses the run after it; the run continues only when you press Continue.",
+      "source": "Services/Actions/Workflow/WorkflowAdvancement.cs",
+      "fragment": "AdvanceManual = \"manual\""
+    },
+    {
+      "kind": "run",
+      "id": "signal-wait",
+      "title": "Wait for a signal",
+      "sentence": "A step set to wait for a signal pauses the run until a signal with its gate id arrives.",
+      "source": "Services/Actions/Workflow/WorkflowAdvancement.cs",
+      "fragment": "AdvanceGated  = \"gated\""
+    },
+    {
+      "kind": "run",
+      "id": "timer-wait",
+      "title": "Wait for time",
+      "sentence": "A step set to timer pauses the run for the given seconds, then continues by itself.",
+      "source": "Services/Actions/Workflow/WorkflowAdvancement.cs",
+      "fragment": "AdvanceTimer  = \"timer\""
+    },
+    {
+      "kind": "run",
+      "id": "no-overpayment",
+      "title": "Cannot pay more than owed",
+      "sentence": "A payment recorded on a ledger is refused if it exceeds what is still outstanding.",
+      "source": "Services/Actions/Handlers/LoanRepaymentRecordNodeHandler.cs",
+      "fragment": "exceeds the"
+    }
+  ]
+}
