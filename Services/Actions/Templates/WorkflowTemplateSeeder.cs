@@ -1,0 +1,127 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AZOA.WebAPI.Interfaces;
+using AZOA.WebAPI.Interfaces.Stores;
+using AZOA.WebAPI.Models.Actions;
+using ActionDef = AZOA.WebAPI.Models.Actions.ActionDefinition;
+
+namespace AZOA.WebAPI.Services.Actions.Templates;
+
+/// <summary>Turns catalog templates into public, Active action definitions with stable ids (Builder pattern; see AGENTS.md).</summary>
+public static class WorkflowTemplateBuilder
+{
+    private static readonly JsonSerializerOptions GuideJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>Same input, same id, on every node and every boot.</summary>
+    public static Guid StableId(string scope) => new(MD5.HashData(Encoding.UTF8.GetBytes("azoa-workflow-template:" + scope)));
+
+    public static ActionDef Build(WorkflowTemplate template)
+    {
+        var actionId = StableId(template.Id);
+        var nodeIds = template.Steps.ToDictionary(step => step.Key, step => StableId($"{template.Id}:{step.Key}"));
+        var action = new ActionDef
+        {
+            Id = actionId,
+            Name = template.Name,
+            Description = template.Outcome,
+            UserId = WorkflowTemplateCatalog.SystemOwnerId,
+            IsPublic = true,
+            CreatedDate = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
+            Nodes = template.Steps.Select(step => new ActionNode
+            {
+                Id = nodeIds[step.Key],
+                ActionId = actionId,
+                NodeType = step.NodeType,
+                Name = step.Key,
+                Config = JsonSerializer.Serialize(step.Config, GuideJson),
+                IsEntry = step.IsEntry,
+                IsTerminal = step.IsTerminal,
+            }).ToList(),
+            Edges = template.Edges.Select(edge => new ActionEdge
+            {
+                Id = StableId($"{template.Id}:{edge.From}>{edge.To}"),
+                ActionId = actionId,
+                SourceNodeId = nodeIds[edge.From],
+                TargetNodeId = nodeIds[edge.To],
+                EdgeType = edge.Type,
+                Condition = edge.Condition,
+            }).ToList(),
+            Metadata =
+            {
+                [WorkflowTemplateCatalog.MetadataTemplateId] = template.Id,
+                [WorkflowTemplateCatalog.MetadataGuide] = JsonSerializer.Serialize(Guide(template), GuideJson),
+            },
+        };
+        return action;
+    }
+
+    /// <summary>The presentation half the gallery and builder read; keyed by step name.</summary>
+    public static object Guide(WorkflowTemplate template) => new
+    {
+        id = template.Id,
+        outcome = template.Outcome,
+        complexity = template.Complexity,
+        needs = template.Needs,
+        currency = "USD",
+        situation = template.Situation,
+        events = template.FinancialEvents,
+        adapt = template.Adapt,
+        rules = template.Rules,
+        limits = template.Limits,
+        unavailable = template.Unavailable,
+        steps = template.Steps.ToDictionary(step => step.Key, step => new
+        {
+            label = step.Label,
+            does = step.Does,
+            reads = step.Reads,
+            makes = step.Makes,
+            waitsFor = step.WaitsFor,
+            wait = step.Wait?.Mode,
+            gateId = step.Wait?.GateId,
+            @event = step.Event,
+        }),
+    };
+}
+
+/// <summary>Seeds the catalog at boot, idempotently: an unchanged template is left alone.</summary>
+public sealed class WorkflowTemplateSeedHostedService(IServiceScopeFactory scopeFactory, IConfiguration configuration, ILogger<WorkflowTemplateSeedHostedService> logger) : IHostedService
+{
+    public const string EnabledSetting = "ActionTemplates:SeedEnabled";
+
+    public Task StartAsync(CancellationToken cancellationToken)
+        => configuration.GetValue(EnabledSetting, true) ? SeedAsync(cancellationToken) : Task.CompletedTask;
+
+    /// <summary>Upserts every catalog template; callable directly by tests.</summary>
+    public async Task SeedAsync(CancellationToken cancellationToken)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IActionStore>();
+        var validator = scope.ServiceProvider.GetRequiredService<IActionDagValidator>();
+        foreach (var template in WorkflowTemplateCatalog.All)
+        {
+            var action = WorkflowTemplateBuilder.Build(template);
+            var validation = validator.Validate(action, fanOutAsError: true);
+            if (!validation.IsValid)
+                throw new InvalidOperationException($"Built-in workflow template '{template.Id}' is invalid: {string.Join("; ", validation.Errors)}");
+            action.Status = ActionStatus.Active;
+            action.PublishedVersionHash = ActionPublishedVersion.ComputeHash(action);
+
+            var existing = await store.GetActionAsync(action.Id, cancellationToken);
+            if (existing.Result is { Status: ActionStatus.Active } current && current.PublishedVersionHash == action.PublishedVersionHash
+                && current.Metadata.GetValueOrDefault(WorkflowTemplateCatalog.MetadataGuide) == action.Metadata[WorkflowTemplateCatalog.MetadataGuide])
+                continue;
+            if (existing.Result is not null) action.Version = existing.Result.Version + 1;
+            var saved = await store.UpsertActionAsync(action, cancellationToken);
+            if (saved.IsError)
+                logger.LogWarning("Workflow template {TemplateId} could not be seeded: {Message}", template.Id, saved.Message);
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}

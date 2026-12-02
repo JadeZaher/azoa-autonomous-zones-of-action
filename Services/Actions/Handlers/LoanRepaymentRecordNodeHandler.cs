@@ -257,6 +257,7 @@ namespace AZOA.WebAPI.Services.Actions.Handlers
                 Name = $"loan-entry-{kindText.ToLowerInvariant()}",
                 ParentHolonId = loanHolonId,
                 AssetType = LoanHolonTypes.LoanLedgerEntry,
+                ProviderName = LoanHolonTypes.ProviderName,
                 Metadata = metadata,
             };
         }

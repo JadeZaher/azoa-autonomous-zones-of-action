@@ -27,6 +27,9 @@ import { MarketplaceAccessAction } from '@/components/action-access/marketplace-
 import { MyRequestsPanel } from '@/components/action-access/my-requests-panel'
 import { RunAccessBadge } from '@/components/action-access/access-badge'
 import type { ActionRunAccess, WorkflowRunResult } from 'azoa-sdk'
+import { WorkflowsHome } from '@/components/workflows/workflows-home'
+import { RulesPanel } from '@/components/workflows/rules-panel'
+import { explainValidationMessage, splitServerMessages } from '@/components/workflows/rules'
 
 const STARTER_PRESET_IDS = ['scrum-create-project', 'gated-branch', 'loan-tracker', 'linear-holon'] as const
 const STARTER_PRESETS = STARTER_PRESET_IDS
@@ -106,33 +109,20 @@ function useNodeTemplates() {
 
 // ─── My Actions ───
 
-/** Render a server validation error payload as a readable list. */
+/** Render a server validation error as the rule sentence it breaks, with the steps it names. */
 function ValidationErrorList({ message }: { message: string }) {
-  // The server joins publish-failure validation errors as a semicolon-separated
-  // string: "Publish failed — DAG invalid: e1; e2". Attempt JSON.parse first
-  // (future-proofing); fall back to splitting on "; " so each error becomes
-  // its own bullet. Single-error messages render as a plain paragraph.
-  let lines: string[] = []
-  try {
-    const parsed = JSON.parse(message)
-    if (Array.isArray(parsed)) lines = parsed.map(String)
-  } catch {
-    // Not JSON — check for semicolon-joined publish failure format.
-    const PUBLISH_PREFIX = 'Publish failed — DAG invalid: '
-    if (message.includes('; ')) {
-      const body = message.startsWith(PUBLISH_PREFIX)
-        ? message.slice(PUBLISH_PREFIX.length)
-        : message
-      lines = body.split('; ').map((s) => s.trim()).filter(Boolean)
-    } else {
-      lines = [message]
-    }
-  }
-  if (lines.length === 1) return <p className="text-sm text-red-600">{lines[0]}</p>
+  const explained = splitServerMessages(message).map(explainValidationMessage)
   return (
-    <ul className="space-y-0.5 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:bg-red-900/20 dark:text-red-400">
-      {lines.map((l, i) => (
-        <li key={i} className="flex gap-1"><span aria-hidden>✕</span><span>{l}</span></li>
+    <ul role="alert" className="space-y-1 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:bg-red-900/20 dark:text-red-400">
+      {explained.map((item, i) => (
+        <li key={i} className="flex gap-1">
+          <span aria-hidden>✕</span>
+          <span>
+            {item.sentence}
+            {item.steps.length > 0 && <> Steps: <strong>{item.steps.join(', ')}</strong>.</>}
+            {item.ruleId && <details className="mt-0.5"><summary className="cursor-pointer">Server message</summary>{item.detail}</details>}
+          </span>
+        </li>
       ))}
     </ul>
   )
@@ -215,7 +205,7 @@ function ActionList() {
       {/* Action row */}
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={loadActions} disabled={loading}>
-          {loading ? 'Loading...' : 'Load My Actions'}
+          {loading ? 'Loading...' : 'Load my workflows'}
         </Button>
         <span className="text-sm text-muted-foreground">{actions.length} actions</span>
       </div>
@@ -554,7 +544,7 @@ function ActionBuilder({ onCreated }: { onCreated: () => void }) {
       <WorkflowDesigner key={userId ?? 'anonymous'} onImport={importDraft} />
       <ActionCanvas key={`${userId}:${draftRevision}`} initialPreset={importedPreset} nodeTemplates={templates} onSubmit={handleSubmit} submitting={submitting} submitLabel="Create Action" />
 
-      {error ? <ErrorBanner message={error} /> : null}
+      {error ? <ValidationErrorList message={error} /> : null}
       {result !== null && result !== undefined && <ResultDisplay result={result} />}
     </div>
   )
@@ -955,7 +945,7 @@ function StartPublicAction() {
 
           {isOwner ? (
             <p className="text-xs text-muted-foreground">
-              You own this action — start it from the <strong>My Actions</strong> tab instead.
+              You own this action — start it from the <strong>My workflows</strong> tab instead.
             </p>
           ) : action.isPublic && action.status === 'Active' ? (
             <MarketplaceAccessAction
@@ -997,7 +987,7 @@ function StartPublicAction() {
 export default function ActionsPage() {
   const { userId } = useAzoa()
   const [refreshKey, setRefreshKey] = useState(0)
-  const [tab, setTab] = useState('actions')
+  const [tab, setTab] = useState('templates-home')
 
   const [createdNotice, setCreatedNotice] = useState<string | null>(null)
 
@@ -1008,23 +998,25 @@ export default function ActionsPage() {
   }
 
   const tabs = [
-    { id: 'actions', label: 'My Actions' },
+    { id: 'templates-home', label: 'Templates' },
+    { id: 'actions', label: 'My workflows' },
     { id: 'create', label: 'Builder' },
-    { id: 'start-public', label: 'Start an Action' },
+    { id: 'start-public', label: 'Shared workflows' },
     { id: 'my-requests', label: 'My Requests' },
-    { id: 'templates', label: 'Action Templates' },
-    { id: 'node-templates', label: 'Node Templates' },
+    { id: 'templates', label: 'Saved blueprints' },
+    { id: 'node-templates', label: 'Step presets' },
   ] as const
 
   return (
     <div className="flex flex-col gap-6">
       {/* Top bar — header stack */}
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold tracking-tight">Action DAG System</h2>
+        <h2 className="text-lg font-semibold tracking-tight">Workflows</h2>
         <p className="text-sm text-muted-foreground">
-          Build, validate, and execute directed acyclic graph workflows that orchestrate holons, NFTs, wallets, and blockchain operations.
+          Run a ready-made workflow, or build your own: a fixed order of steps that record payments, wait for approvals and issue records. A holon is a record you own that can hold other records. Workflows are also called actions.
         </p>
       </div>
+      <RulesPanel />
 
       {/* Tab switcher — plain buttons, no primitive */}
       <div className="flex flex-wrap gap-2 border-b pb-px">
@@ -1046,6 +1038,7 @@ export default function ActionsPage() {
 
       {/* Panel — only the active one renders */}
       <div>
+        {tab === 'templates-home' && userId && <WorkflowsHome userId={userId} onStartFromScratch={() => setTab('create')} />}
         {tab === 'actions' && createdNotice && <p role="status" className="text-sm">{createdNotice}</p>}
         {tab === 'actions' && <ActionList key={refreshKey} />}
         {tab === 'create' && <ActionBuilder key={userId ?? 'anonymous'} onCreated={onActionCreated} />}

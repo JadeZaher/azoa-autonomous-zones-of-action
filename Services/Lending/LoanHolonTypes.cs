@@ -60,13 +60,16 @@ public sealed class LoanLedgerFormatException : Exception
 /// </summary>
 public static class LoanHolonTypes
 {
+    /// <summary>Provider stamped on every loan holon; the holon table rejects an empty provider name.</summary>
+    public const string ProviderName = "AZOA";
+
     /// <summary>Asset type of the loan Holon itself — the tracker.</summary>
     public const string LoanTracker = "LoanTracker";
 
     /// <summary>Asset type of a child Holon of a tracker — one ledger row.</summary>
     public const string LoanLedgerEntry = "LoanLedgerEntry";
 
-    /// <summary>Metadata keys written on tracker and ledger-entry Holons.</summary>
+    /// <summary>Metadata keys written on tracker and ledger-entry Holons. snake_case because the holon store snake_cases metadata keys on write, so a camelCase key would not read back.</summary>
     public static class MetadataKeys
     {
         /// <summary>Tracker: the disbursed principal, a base-unit decimal string.</summary>
@@ -76,19 +79,19 @@ public static class LoanHolonTypes
         public const string Amount = "amount";
 
         /// <summary>Both: <c>ChainAsset</c> or <c>FiatCurrency</c> — the <see cref="ValueDimensionKind"/> name.</summary>
-        public const string CurrencyKind = "currencyKind";
+        public const string CurrencyKind = "currency_kind";
 
         /// <summary>Both: the asset id (ASA/mint/contract) or the ISO-4217 code.</summary>
-        public const string CurrencyCode = "currencyCode";
+        public const string CurrencyCode = "currency_code";
 
         /// <summary>Tracker: mirror of the DERIVED <see cref="LoanStatus"/>, for gate predicates.</summary>
         public const string Status = "status";
 
         /// <summary>Ledger entry: the <see cref="LoanLedgerEntryKind"/> name.</summary>
-        public const string EntryKind = "entryKind";
+        public const string EntryKind = "entry_kind";
 
         /// <summary>Ledger entry: the tracker it belongs to (mirrors the parent link).</summary>
-        public const string LoanHolonId = "loanHolonId";
+        public const string LoanHolonId = "loan_holon_id";
 
         /// <summary>Both: the tenant's own external reference. A SECONDARY replay key on a ledger entry.</summary>
         public const string Reference = "reference";
@@ -99,16 +102,16 @@ public static class LoanHolonTypes
         /// optional, so it cannot be what protects an engine retry from double-counting.
         /// Same seed as the Bridge/Back/Swap handlers use for their idempotency keys.
         /// </summary>
-        public const string ExecutionKey = "executionKey";
+        public const string ExecutionKey = "execution_key";
 
         /// <summary>Both: when the row was recorded, ISO-8601 round-trip.</summary>
-        public const string RecordedAt = "recordedAt";
+        public const string RecordedAt = "recorded_at";
 
         /// <summary>Tracker: descriptive only — no authority is derived from it.</summary>
-        public const string BorrowerUserId = "borrowerUserId";
+        public const string BorrowerUserId = "borrower_user_id";
 
         /// <summary>Tracker: descriptive only — no authority is derived from it.</summary>
-        public const string LenderUserId = "lenderUserId";
+        public const string LenderUserId = "lender_user_id";
     }
 
     /// <summary>The persisted spelling of a ledger entry kind.</summary>

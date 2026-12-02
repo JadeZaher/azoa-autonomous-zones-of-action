@@ -5,9 +5,6 @@
       "chain": 1,
       "on-chain": 1
     },
-    "src/app/(dashboard)/actions/page.tsx": {
-      "blockchain": 1
-    },
     "src/app/(dashboard)/analytics/page.tsx": {
       "chain": 2
     },

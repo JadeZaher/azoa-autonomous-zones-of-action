@@ -1921,6 +1921,7 @@ builder.Services.AddMcpSurface();
 
 // ─── Action DAG system ───
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IActionDagValidator, AZOA.WebAPI.Services.ActionDagValidator>();
+builder.Services.AddHostedService<AZOA.WebAPI.Services.Actions.Templates.WorkflowTemplateSeedHostedService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IActionDagExecutabilityValidator, AZOA.WebAPI.Services.Actions.ActionDagExecutabilityValidator>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IActionInstantiator, AZOA.WebAPI.Services.Actions.ActionInstantiator>();
 
