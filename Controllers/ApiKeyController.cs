@@ -291,7 +291,10 @@ public class ApiKeyController : ControllerBase
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
         if (inherited.Count == 0)
             return BadRequest(AZOAResult<object>.Failure("A legacy full-access key cannot be rotated; create a key with explicit scopes."));
-        var notIssuable = access.Denial is null ? inherited.Where(scope => !access.CanSelfIssue(scope)).ToList() : [];
+        // Without developer access the base self-issue list still applies; only the developer-only scopes are waived.
+        var notIssuable = inherited
+            .Where(scope => access.Denial is null ? !access.CanSelfIssue(scope) : !AzoaScopes.IsIssuableByUser(scope))
+            .ToList();
         if (notIssuable.Count > 0)
             return BadRequest(AZOAResult<object>.Failure(
                 $"The key carries scope(s) you may not issue on your own key: {string.Join(", ", notIssuable)}."));
