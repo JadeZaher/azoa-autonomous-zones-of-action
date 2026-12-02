@@ -88,6 +88,16 @@ export function resolveInternalApiUrl(): string {
   return normalizeApiUrl(configured, process.env.AZOA_ALLOW_INSECURE_LOCAL_API === 'true', 'INTERNAL_API_URL')
 }
 
+/**
+ * Whether this document knows the real API origin. Public HTML omits it (see `injectsRuntimeApi`), and in
+ * production the SDK then points at the app's own origin, where `/api/*` is a 404: callers skip their API
+ * reads rather than make a call that cannot succeed.
+ */
+export function hasBrowserApiOrigin(): boolean {
+  if (process.env.NODE_ENV !== 'production') return true
+  return typeof window !== 'undefined' && Boolean(window.__RUNTIME_CONFIG__?.apiUrl)
+}
+
 /** Read the public API origin from browser runtime configuration or SSR environment. */
 export function readInitialApiUrl(): string {
   if (typeof window === 'undefined') return resolveServerApiUrl()

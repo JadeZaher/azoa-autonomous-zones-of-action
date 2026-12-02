@@ -17,7 +17,7 @@ describe('business verification slice', () => {
     await user.click(start)
 
     expect(await screen.findByText('Status: pending')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Continue with Identomat' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Continue with the verification provider' })).toHaveAttribute(
       'href',
       businessVerificationFixtures.sessionStarted.verificationUrl,
     )
@@ -27,7 +27,7 @@ describe('business verification slice', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh status' }))
     expect(await screen.findByText('Business verified')).toBeInTheDocument()
     expect(screen.getByText(/Linked participants: 1/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Continue with Identomat' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Continue with the verification provider' })).not.toBeInTheDocument()
   })
 
   it('resumes a pending review instead of opening a second one', async () => {
@@ -38,7 +38,7 @@ describe('business verification slice', () => {
     await waitFor(() => expect(resume).toBeEnabled())
     await user.click(resume)
 
-    expect(await screen.findByRole('link', { name: 'Continue with Identomat' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Continue with the verification provider' })).toBeInTheDocument()
     expect(api.status?.attemptId).toBe(businessVerificationFixtures.pending.attemptId)
   })
 

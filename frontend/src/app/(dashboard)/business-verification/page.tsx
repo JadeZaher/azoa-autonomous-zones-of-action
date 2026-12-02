@@ -63,26 +63,26 @@ export default function BusinessVerificationPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Business verification</h1>
-        <p className="text-muted-foreground">Verify your organization and its beneficial owners with Identomat.</p>
+        <p className="text-muted-foreground">Verify your organization and its beneficial owners.</p>
       </div>
       {error && <ErrorBanner message={error} />}
       <Card>
         <CardHeader>
           <CardTitle>{status?.verified ? 'Business verified' : 'Organization review'}</CardTitle>
-          <CardDescription>Company documents and personal information are collected in Identomat’s secure verification flow.</CardDescription>
+          <CardDescription>Company documents and personal information are collected in a secure verification flow.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <p role="status">{status ? `Status: ${status.status.toLowerCase().replaceAll('_', ' ')}` : 'No verification started.'}</p>
           {status?.reviewedAt && <p>Reviewed {new Date(status.reviewedAt).toLocaleDateString()}. Linked participants: {status.beneficiaryCount}.</p>}
           {status && <p>Valid until {new Date(status.expiresAt).toLocaleDateString()}.</p>}
-          {capabilities && !capabilities.available && <p>Business verification is currently unavailable. Contact the platform operator to enable Identomat business verification.</p>}
+          {capabilities && !capabilities.available && <p>Business verification is currently unavailable. Contact the platform operator to enable business verification.</p>}
           {status?.status === 'NEEDS_OPERATOR' && <p>The verification request needs reconciliation. Contact the platform operator before starting another review.</p>}
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => void begin()} disabled={busy || !capabilities?.available || status?.status === 'NEEDS_OPERATOR'}>
               {status?.status === 'PENDING' ? 'Resume verification' : status ? 'Start a new review' : 'Start verification'}
             </Button>
             <Button variant="outline" onClick={() => void refresh()} disabled={busy}>Refresh status</Button>
-            {redirect && <a className="underline underline-offset-4" href={redirect} target="_blank" rel="noopener noreferrer">Continue with Identomat</a>}
+            {redirect && <a className="underline underline-offset-4" href={redirect} target="_blank" rel="noopener noreferrer">Continue with the verification provider</a>}
           </div>
           <p className="text-sm text-muted-foreground">A business approval does not replace an individual’s identity verification or screening requirements.</p>
         </CardContent>

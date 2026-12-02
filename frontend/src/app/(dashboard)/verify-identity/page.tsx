@@ -13,7 +13,7 @@ import { refusalMessage } from '@/lib/refusal-messages'
 
 const STATUS_COPY: Record<KycSubmission['status'], string> = {
   PENDING: 'Started — finish the steps with the verification provider, then come back and refresh.',
-  PENDING_VENDOR_CREDENTIALS: 'Queued — Identomat credentials are finishing activation. Refresh shortly or return later; nothing you submitted is lost.',
+  PENDING_VENDOR_CREDENTIALS: 'Queued — identity verification is finishing activation on this node. Refresh shortly or return later; nothing you submitted is lost.',
   IN_REVIEW: 'The provider is reviewing your documents. Refresh in a few minutes.',
   APPROVED: 'Verified. Money features that need identity verification are open to you.',
   REJECTED: 'The provider could not verify you. You can start a new verification.',
@@ -93,9 +93,9 @@ export default function VerifyIdentityPage() {
       done: Boolean(status || session),
     },
     {
-      label: 'Identomat check',
+      label: 'Identity check',
       detail: currentStatus === 'PENDING_VENDOR_CREDENTIALS'
-        ? 'PendingVendorCredentials: waiting for vendor credentials to activate'
+        ? 'Waiting for identity verification to activate on this node'
         : currentStatus === 'IN_REVIEW' || currentStatus === 'APPROVED'
           ? 'Identity check submitted'
           : verificationUrl
@@ -146,9 +146,9 @@ export default function VerifyIdentityPage() {
         <CardContent className="space-y-4">
           {currentStatus === 'PENDING_VENDOR_CREDENTIALS' && (
             <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" role="status">
-              <p className="font-medium">Identomat activation queued (PendingVendorCredentials)</p>
+              <p className="font-medium">Identity verification is queued</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Your verification intent is saved. Once Identomat credentials become active on this deployment, click Resume verification or Refresh result without re-entering earlier steps.
+                Your verification intent is saved. Once it is active, choose Resume verification or Refresh result; nothing needs re-entering.
               </p>
             </div>
           )}

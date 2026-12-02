@@ -10,6 +10,7 @@ import React, {
   ReactNode,
 } from 'react'
 import { azoa, isOk } from './azoa'
+import { hasBrowserApiOrigin } from './runtime-config'
 import { userFacingMessage } from 'azoa-sdk'
 import { registrationErrorMessage, signInErrorMessage } from './account-messages'
 import type { AuthProfile } from './azoa'
@@ -52,7 +53,14 @@ export interface WalletExportData {
   seedPhrase?: string
 }
 
+/** What the signed-in person is, read once per session; `loading` until the profile answers. */
+export type MemberFacts =
+  | { status: 'loading' }
+  | { status: 'ready'; dappRole: string; ownerTenantId: string | null; isTenantAdministrator: boolean }
+
 export interface AzoaState {
+  /** Role and tenant facts; navigation and pages that serve only tenant administrators read these. */
+  member: MemberFacts
   user: AuthProfile | null
   isAuthenticated: boolean
   authLoading: boolean
@@ -93,6 +101,8 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   // Restore session on mount
   useEffect(() => {
     const restore = async () => {
+      // A public page cannot reach the API; keep any stored session instead of failing the profile read and clearing it.
+      if (!hasBrowserApiOrigin()) { setAuthLoading(false); return }
       try {
         await azoa.session.restore()
         if (azoa.auth.isAuthenticated) {
@@ -116,6 +126,20 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const userId = azoa.auth.userId
+  const [member, setMember] = useState<MemberFacts>({ status: 'loading' })
+
+  useEffect(() => {
+    if (!userId) { setMember({ status: 'loading' }); return }
+    let cancelled = false
+    void (async () => {
+      const result = await azoa.api.getUser(userId)
+      if (cancelled) return
+      const profile = (isOk(result) ? result.value : {}) as { dappRole?: string; ownerTenantId?: string | null }
+      const ownerTenantId = profile.ownerTenantId ?? null
+      setMember({ status: 'ready', dappRole: profile.dappRole || 'dapp:user', ownerTenantId, isTenantAdministrator: ownerTenantId !== null })
+    })()
+    return () => { cancelled = true }
+  }, [userId])
 
   const refreshWallets = useCallback(async () => {
     if (!userId) { setWallets([]); return }
@@ -329,12 +353,12 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   const defaultWallet = useMemo(() => wallets.find(w => w.isDefault) ?? wallets[0] ?? null, [wallets])
 
   const value = useMemo<AzoaState>(() => ({
-    user, isAuthenticated: azoa.auth.isAuthenticated, authLoading, userId,
+    member, user, isAuthenticated: azoa.auth.isAuthenticated, authLoading, userId,
     wallets, walletsLoading, walletsError, defaultWallet,
     login, register, logout, logoutEverywhere, refreshProfile, refreshWallets, setDefaultWallet, addWallet, removeWallet,
     generateWallet, connectExternalWallet, exportWallet,
     browserWalletAvailable, getBrowserWalletAddress, connectBrowserWallet,
-  }), [user, authLoading, userId, wallets, walletsLoading, walletsError, defaultWallet, login, register, logout, logoutEverywhere, refreshProfile, refreshWallets, setDefaultWallet, addWallet, removeWallet, generateWallet, connectExternalWallet, exportWallet, browserWalletAvailable, getBrowserWalletAddress, connectBrowserWallet])
+  }), [member, user, authLoading, userId, wallets, walletsLoading, walletsError, defaultWallet, login, register, logout, logoutEverywhere, refreshProfile, refreshWallets, setDefaultWallet, addWallet, removeWallet, generateWallet, connectExternalWallet, exportWallet, browserWalletAvailable, getBrowserWalletAddress, connectBrowserWallet])
 
   return <AzoaContext.Provider value={value}>{children}</AzoaContext.Provider>
 }

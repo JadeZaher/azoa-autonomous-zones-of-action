@@ -64,6 +64,20 @@ async function call<T>(method: string, path: string, body?: unknown, anonymous =
   }
 }
 
+/** The list reads answer a bare JSON array, not an `AZOAResult`; `call` would read it as no value and leave the page loading. */
+async function listBare<T>(path: string): Promise<ApiOutcome<T[]>> {
+  try {
+    const result = await azoa.api.requestBare<unknown>('GET', path)
+    if (!isOk(result)) {
+      const error: SdkError = result.error
+      return { ok: false, message: userFacingMessage(error), status: error.status, code: error.serverCode }
+    }
+    return Array.isArray(result.value) ? { ok: true, value: result.value as T[] } : { ok: false, message: 'The answer did not arrive. Try again.' }
+  } catch {
+    return { ok: false, message: 'The answer did not arrive. Try again.' }
+  }
+}
+
 const id = encodeURIComponent
 
 export const oidcApi = {
@@ -82,12 +96,12 @@ export const oidcApi = {
   startEmailProof: () => call<unknown>('POST', '/connect/account/email-proof'),
   confirmEmailProof: (code: string) => call<unknown>('POST', '/connect/account/email-proof/confirm', { code }),
 
-  listMemberships: () => call<MembershipView[]>('GET', '/connect/account/memberships'),
+  listMemberships: () => listBare<MembershipView>('/connect/account/memberships'),
   setSharing: (tenantId: string, shareAzoaId: boolean) =>
     call<unknown>('PUT', `/connect/account/memberships/${id(tenantId)}/sharing`, { shareAzoaId }),
   leaveSite: (tenantId: string) => call<unknown>('DELETE', `/connect/account/memberships/${id(tenantId)}`),
 
-  listDevices: () => call<DeviceView[]>('GET', '/api/stepup/devices'),
+  listDevices: () => listBare<DeviceView>('/api/stepup/devices'),
   createEnrolmentToken: () => call<EnrolmentTokenView>('POST', '/api/stepup/enrolment-tokens', {}),
   readEnrolment: (approvalId: string) => call<EnrolmentStatusView>('GET', `/api/stepup/enrolment-tokens/${id(approvalId)}`),
   requestDeviceRemoval: (deviceId: string) => call<unknown>('POST', `/api/stepup/devices/${id(deviceId)}/removal`),

@@ -23,6 +23,7 @@ import {
   type ReactNode,
 } from 'react'
 import { azoa, isOk } from './azoa'
+import { hasBrowserApiOrigin } from './runtime-config'
 import {
   type NetworkEnv,
   NETWORK_META,
@@ -72,6 +73,7 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
   // Fetch backend-owned RPC config once on mount; merge over fallbacks.
   useEffect(() => {
     let cancelled = false
+    if (!hasBrowserApiOrigin()) return // public page: no API origin to ask
     ;(async () => {
       const res = await azoa.api.request<NetworkConfigResponse>('GET', '/api/network')
       if (cancelled || !isOk(res)) return // keep public fallbacks on failure

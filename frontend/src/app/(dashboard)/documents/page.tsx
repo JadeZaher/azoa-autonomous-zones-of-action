@@ -111,7 +111,7 @@ export default function DocumentsPage() {
     if (identomatRes.status === 'fulfilled') {
       setIdentomat(identomatRes.value)
     } else if (!isIgnorableEmptyStatus(identomatRes.reason)) {
-      errors.push(readErrorMessage(identomatRes.reason, 'Identomat status could not be read.'))
+      errors.push(readErrorMessage(identomatRes.reason, 'Identity verification status could not be read.'))
     }
 
     if (invoicesRes.status === 'fulfilled') {
@@ -229,7 +229,7 @@ export default function DocumentsPage() {
           flowKind: 'kyc',
         }),
       next => setIdentomat(next),
-      'Identomat verification could not be started.',
+      'Identity verification could not be started.',
     )
   }
 
@@ -237,7 +237,7 @@ export default function DocumentsPage() {
     await runAction(
       () => transport.getIdentomatStatus(),
       next => setIdentomat(next),
-      'Identomat status could not be refreshed.',
+      'Identity verification status could not be refreshed.',
     )
   }
 

@@ -12,3 +12,7 @@ Group labels use the complete muted foreground token. Reducing that text to 60%
 opacity produced 3.44:1 contrast at 11 pixels on the dark sidebar in the guarded
 pass-02 diagnostic, affecting every route with the desktop sidebar. Keep visual
 hierarchy through size, weight and spacing rather than fading these labels.
+
+## Tenant-administrator entries
+
+`audience: 'tenant-admin'` (business verification, KYC provider, payout balance) shows only when `AzoaContext.member` is ready and `isTenantAdministrator` (the profile's `ownerTenantId` is set). The same three routes carry a `layout.tsx` with `OrganizationAdminGate`, so a direct visit by anyone else shows one sentence and mounts no page, hence no tenant request. This is presentation: the server's tenant policies stay authoritative. The debug toggle lives inside the collapsed "Builder & Advanced" group, not the header.

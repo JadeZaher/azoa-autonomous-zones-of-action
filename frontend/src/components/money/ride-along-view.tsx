@@ -34,7 +34,7 @@ import { commercialSlots } from '@/components/money/commercial-slots'
 const SCOPE_HEADINGS: Record<AccessLinkScope, { title: string; summary: string }> = {
   kyc: {
     title: 'Complete identity verification',
-    summary: 'Finish your Identomat identity check to unlock funding, withdrawals, and payouts.',
+    summary: 'Finish your identity check to unlock funding, withdrawals, and payouts.',
   },
   consent: {
     title: 'Review account access consent',
@@ -252,7 +252,7 @@ export function RideAlongView({ linkIdFromPath }: { linkIdFromPath?: string }) {
                         flowKind: 'kyc',
                       }),
                     next => setIdentomat(next),
-                    'Identomat check could not be started.',
+                    'Identity check could not be started.',
                   )
                 }
                 onRefresh={() =>
