@@ -27,7 +27,7 @@ export default function DevelopersHarnessPage() {
           <li>Run <code>/azoa:logout</code> when you are done.</li>
         </ol>
         <p>
-          The sign-in tools arrive with the AZOA MCP server, which is not released yet. Until then, create a key on the <a href="/api-keys">Developer access</a> page, keep it in your own terminal, and use the SDK as in the <a href="/developers">quickstart</a>. Never paste a key into a chat. If one slips out, revoke it on that page.
+          The sign-in tools arrive with the AZOA MCP server, which is not released yet. Until then, create a key on the <a href="/developer-access">Developer access</a> page, keep it in your own terminal, and use the SDK as in the <a href="/developers">quickstart</a>. Never paste a key into a chat. If one slips out, revoke it on that page.
         </p>
       </LegalSection>
 

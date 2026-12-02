@@ -78,11 +78,11 @@ Every connection must join two steps that exist in this workflow.
 
 ### `unique-names` — Unique step names
 
-Step names must be unique, because steps read each other by name.
+Step names must be unique, even ignoring capital letters, because steps read each other by name.
 
 - Server message: `Duplicate node name 'A': node names must be unique because '$from' bindings address nodes by name.`
 - Message pattern: `^Duplicate node name '(?<steps>[^']+)'`
-- Fix: Rename one of the steps. Names are how later steps read earlier results, so they must be unique.
+- Fix: Rename one of the steps. Names are how later steps read earlier results, so they must be unique, even if only capital letters differ.
 
 ### `inputs-from-earlier-steps` — Inputs come from earlier steps
 

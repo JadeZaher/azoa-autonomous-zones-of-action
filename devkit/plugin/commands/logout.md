@@ -12,4 +12,4 @@ Ask the member to confirm, then have the MCP server revoke its own key and delet
 
 ## Until then
 
-The member revokes the key themselves on the **Developer access** page (`/api-keys`) and removes `AZOA_API_KEY` from their terminal environment. Revoking is immediate and cannot be undone; they create a new key to sign in again.
+The member revokes the key themselves on the **API keys** page (`/api-keys`) and removes `AZOA_API_KEY` from their terminal environment. Revoking is immediate and cannot be undone; they create a new key to sign in again.
