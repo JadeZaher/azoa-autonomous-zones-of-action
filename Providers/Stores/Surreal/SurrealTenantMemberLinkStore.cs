@@ -18,6 +18,8 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
     public const string RoleUser = TenantMemberLinkReads.RoleUser;
     /// <summary>Wrong confirmation codes a pending link tolerates before it is void.</summary>
     public const int MaxWrongCodes = 5;
+    /// <summary>Audit reason on the row that records the unused provisioned child being retired by a link.</summary>
+    public const string ChildRetiredUnused = "CHILD_RETIRED_UNUSED";
     private static string UserLink(Guid id) => TenantMemberLinkReads.UserLink(id);
 
     public Task<TenantMemberLinkInfo?> GetLiveBySubjectAsync(Guid tenantId, string externalSubject, CancellationToken ct = default)
@@ -225,6 +227,9 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
             // raw: spends every live invitation for the child in the same transaction that makes the link live.
             SurrealQuery.Of("UPDATE wallet_auth_claim_token SET consumed_at = $_link_invite_now WHERE target_user_id = type::record('user', $_link_invite_child) AND tenant_id = type::record('user', $_link_invite_tenant) AND consumed_at = NONE")
                 .WithParam("_link_invite_now", now).WithParam("_link_invite_child", child).WithParam("_link_invite_tenant", descriptor.TenantId.ToString("N")),
+            // The retirement of the unused child is its own audit row (user = the child), so it is findable apart from the link.
+            SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(NewAudit("retired", descriptor.TenantId, subject, descriptor.TargetUserId,
+                UserLink(descriptor.TenantId), descriptor.RequestId, ChildRetiredUnused)), "link_child_audit"),
             SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(NewAudit("created", descriptor.TenantId, subject, userId,
                 UserLink(descriptor.TenantId), descriptor.RequestId, null)), "link_audit"),
         ];

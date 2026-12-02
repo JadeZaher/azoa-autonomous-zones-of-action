@@ -336,6 +336,54 @@ public sealed class MemberLinkFlowTests(MemberHandoffWebApplicationFactory facto
     }
 
     [Fact]
+    public async Task A_provisioned_child_with_an_unfunded_wallet_is_replaced_but_funds_or_an_unreadable_chain_refuse()
+    {
+        using var tenant = await OnboardLinkTenantAsync();
+        var person = await RegisterPersonAsync();
+        using var client = Bearer(await LoginAsync(person));
+        try
+        {
+            // Algorand formats a zero native balance as "0.000000"; that is an unused wallet, not a holding.
+            var funded = await BeginWithWalletAsync(tenant);
+            factory.Chain.Native = "0.100000";
+            await RefusedWithStatePresentAsync(client, funded);
+            factory.Chain.Reset();
+            factory.Chain.AssetAmounts.Add("5");
+            await RefusedWithStatePresentAsync(client, funded);
+            factory.Chain.Reset();
+            factory.Chain.Unreadable = true;
+            await RefusedWithStatePresentAsync(client, funded);
+            (await UserRowAsync(funded.Child)).IsActive.Should().BeTrue();
+
+            factory.Chain.Reset();
+            var unused = await BeginWithWalletAsync(tenant);
+            await ConfirmedAsync(client, tenant, unused);
+            (await UserRowAsync(unused.Child)).IsActive.Should().BeFalse();
+            (await AuditFor(unused.Subject)).Should().Contain(row => row.Action == "retired" && row.UserId == UserLink(unused.Child)
+                && row.ReasonCode == "CHILD_RETIRED_UNUSED");
+        }
+        finally { factory.Chain.Reset(); }
+    }
+
+    private async Task<Begun> BeginWithWalletAsync(FlowTenant tenant)
+    {
+        var begun = await BeginAsync(tenant);
+        await WriteAsync(SurrealWriter.Create(new Row.Wallet
+        {
+            Id = Guid.NewGuid().ToString("N"), UserId = UserLink(begun.Child), ChainType = "Algorand",
+            Address = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ", WalletType = Row.Wallet.WalletTypeKind.Platform, IsDefault = true,
+        }));
+        return begun;
+    }
+
+    private async Task RefusedWithStatePresentAsync(HttpClient client, Begun begun)
+    {
+        using var refused = await ApproveAsync(client, begun);
+        await ShouldReturnAsync(refused, HttpStatusCode.Conflict);
+        (await Code(refused)).Should().Be("CUSTODIAL_STATE_PRESENT");
+    }
+
+    [Fact]
     public async Task A_claimed_child_blocks_the_link()
     {
         await WalletIdentityReadyAsync();

@@ -1,5 +1,4 @@
 using System.IdentityModel.Tokens.Jwt;
-using System.Numerics;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -247,10 +246,10 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
             {
                 var provider = chains.GetProvider(wallet.ChainType, chainConfiguration.GetDefaultNetwork(wallet.ChainType));
                 var native = await provider.GetBalanceAsync(wallet.Address);
-                if (native.IsError || !BigInteger.TryParse(native.Result, out var amount) || !amount.IsZero) return false;
+                if (native.IsError || !IsZeroAmount(native.Result)) return false;
                 var tokens = await provider.GetTokensByOwnerAsync(wallet.Address);
-                if (tokens.IsError || tokens.Result is null || tokens.Result.Any(token => token.TryGetValue("amount", out var held)
-                    && !(BigInteger.TryParse(held?.ToString(), out var quantity) && quantity.IsZero))) return false;
+                if (tokens.IsError || tokens.Result is null
+                    || tokens.Result.Any(token => token.TryGetValue("amount", out var held) && !IsZeroAmount(held?.ToString()))) return false;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -258,6 +257,17 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
             }
         }
         return true;
+    }
+
+    /// <summary>
+    /// True only for a string that is plainly zero in every provider format: integer base units ("0", Ethereum/simulated) or a fixed-point
+    /// decimal ("0.000000" Algorand, "0.000000000" Solana). Anything unparseable is not zero, so an unreadable amount fails closed.
+    /// </summary>
+    public static bool IsZeroAmount(string? amount)
+    {
+        var text = amount?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Count(character => character == '.') > 1) return false;
+        return text.Any(char.IsAsciiDigit) && text.All(character => character is '0' or '.');
     }
 
     private Task RefuseAsync(Handoff row, MemberHandoffDescriptor descriptor, Guid? userId, LinkRefusal refusal, CancellationToken ct)

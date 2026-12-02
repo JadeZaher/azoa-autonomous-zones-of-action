@@ -117,7 +117,11 @@ A never sees it, and V's partner session is not S_A, so the partner refuses to c
   `CUSTODIAL_STATE_PRESENT` unless the child is empty; single-use handoff; decline spends the handoff.
 - **Empty child.** Unclaimed, still owned by this tenant, active, no `on_ramp_lot`, `fiat_payout`,
   `fiat_payout_request_fence`, `hold_ledger`, `hold_command` or `nft_ownership` row, and every wallet reads zero native and zero
-  token balance on chain (unreadable counts as holding). A child holding anything needs an operator merge (out of scope).
+  token balance on chain (unreadable counts as holding). Zero is judged by
+  `MemberLinkService.IsZeroAmount` on the provider's own format (integer base units, or fixed-point `0.000000` for Algorand and
+  `0.000000000` for Solana; a parse that fails is never zero). Parsing those fixed-point strings as integers once refused every
+  real Algorand/Solana child, so nobody who began a handoff could link. Retiring the child writes a `retired` audit row
+  (user = child, reason `CHILD_RETIRED_UNUSED`) in the confirm transaction; the child row stays, inactive, and its data is not deleted. A child holding anything needs an operator merge (out of scope).
 - **Throttle.** No per-account lockout exists. Each link sign-in first consumes, by compare-and-set, one attempt from its
   handoff (5) and one from the digest of the submitted identifier across handoffs (10 per 15 minutes); `HANDOFF_ATTEMPTS_EXCEEDED`, 429.
 - **Unlink.** `DELETE .../consent` revokes the person's grants and retires the link in one transaction. A later handoff restores
