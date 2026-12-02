@@ -98,9 +98,13 @@ describe('network status marker', () => {
 
 describe('landing entry points', () => {
   it('offers sign up and sign in from the header', async () => {
-    await openOnNode(<TermsPage />, { blockchainMode: 'simulated', defaultNetwork: 'devnet' }, { signedIn: false })
-    expect(screen.getByRole('link', { name: 'SIGN UP' })).toHaveAttribute('href', '/register')
-    expect(screen.getByRole('link', { name: 'SIGN IN' })).toHaveAttribute('href', '/login')
+    const page = await openOnNode(<TermsPage />, { blockchainMode: 'simulated', defaultNetwork: 'devnet' }, { signedIn: false })
+    // Phone-width viewports (the Chromium project) keep the header links behind the menu button.
+    const menuButton = screen.queryByRole('button', { name: 'Menu' })
+    if (menuButton) await page.user.click(menuButton)
+    for (const link of screen.getAllByRole('link', { name: 'SIGN UP' })) expect(link).toHaveAttribute('href', '/register')
+    for (const link of screen.getAllByRole('link', { name: 'SIGN IN' })) expect(link).toHaveAttribute('href', '/login')
+    expect(screen.getAllByRole('link', { name: 'SIGN UP' }).length).toBeGreaterThan(0)
   })
 })
 
@@ -118,11 +122,13 @@ describe('sign-up', () => {
 
   it('states the password rule before the person types, then lands on the overview signed in', async () => {
     const registration = registrationApi({ kind: 'created' })
-    await fillAndSubmit(registration)
+    const page = await fillAndSubmit(registration)
 
     expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(/8 characters.*uppercase.*lowercase.*digit/)
     await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/overview'))
     expect(registration.registered).toEqual([{ username: 'new-member', email: 'new-member@example.invalid' }])
+    // The new member's first reads (profile, then an empty wallet list) are part of landing signed in.
+    await waitFor(() => expect(page.network.calls.some((call) => call.path.startsWith('/api/wallet'))).toBe(true))
   })
 
   it('fixes obvious mistakes in plain words without sending anything', async () => {
