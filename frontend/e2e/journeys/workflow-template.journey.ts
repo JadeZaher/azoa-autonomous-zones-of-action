@@ -18,6 +18,8 @@ test('a new member picks a starter template, runs it, and sees what was recorded
   await expect(card.getByText('Starter')).toBeVisible()
   await card.getByRole('button', { name: /Use template/ }).click()
 
+  // The template records a ledger in the member's account, so the review asks for agreement first.
+  await page.getByRole('checkbox', { name: /I agree to the changes listed above/ }).check()
   const run = page.getByRole('button', { name: 'Run this template' })
   await expect(run).toBeEnabled()
   await run.click()

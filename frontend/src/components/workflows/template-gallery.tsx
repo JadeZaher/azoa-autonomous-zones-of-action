@@ -29,7 +29,7 @@ export function TemplateGallery({ templates, facts, onUse, onStartFromScratch, l
                 <Badge variant={template.community ? 'secondary' : 'outline'}>{template.community ? 'Community' : template.complexity}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">{template.outcome}</p>
-              {template.community && <p className="text-xs text-muted-foreground">Shared by a member, not checked by the node. By {template.community.author}</p>}
+              {template.community && <p className="text-xs text-muted-foreground">Shared by a member and not reviewed by operators. By {template.community.author}</p>}
               <p className="text-xs text-muted-foreground">
                 {template.nodes.length} steps
                 {template.needs.length > 0 ? ` · Needs: ${template.needs.map(needLabel).join(', ')}` : ' · Needs nothing else'}
