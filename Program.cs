@@ -1986,6 +1986,9 @@ AZOA.WebAPI.Providers.Fiat.FiatRailStartup.Validate(
 
 var app = builder.Build();
 
+await AZOA.WebAPI.Providers.Blockchain.Algorand.AlgorandNetworkGuard.EnsureNoMainnetBehindTestNetworksAsync(
+    app.Configuration, app.Logger);
+
 // Tenant:ClaimInvites validation (lifetime ≤ 7 days) must stop the boot, not the first invite.
 var claimInvites = app.Services.GetRequiredService<AZOA.WebAPI.Services.Auth.ClaimInviteOptions>();
 app.Services.GetRequiredService<AZOA.WebAPI.Services.Auth.MemberHandoffOptions>()

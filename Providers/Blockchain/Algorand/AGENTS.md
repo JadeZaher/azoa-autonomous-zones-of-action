@@ -297,3 +297,10 @@ provider's exact bytes (`"TX" || txn`) and frames the canonical `{sig, txn}` env
 object; `AlgorandSignedEnvelope.MatchExact` verifies a signed envelope by re-encoding the *expected* transaction under the
 submitted signature; receipt/group checks compare `Fee ?? 0`, `Amount ?? 0` and treat a zero-amount member's absent
 `amount` as zero (`AlgorandGroupReceipt`).
+
+## §network-guard — no mainnet behind a test network
+
+`AlgorandNetworkGuard` runs at boot (Program.cs, after `Build()`) outside `Blockchain:Mode=Simulated`: every enabled Algorand
+`Devnet`/`Testnet` entry is asked for `/v2/transactions/params`, and a `genesis-id` of `mainnet-v1.0` aborts startup. Only positive
+evidence blocks; an unreachable node is logged and skipped. Both Devnet and Testnet default to AlgoNode TestNet, so a test node
+needs no endpoint config; mainnet exists only under the (default-disabled) `Mainnet` entry.
