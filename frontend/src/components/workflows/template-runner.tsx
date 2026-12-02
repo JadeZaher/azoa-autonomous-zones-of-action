@@ -17,7 +17,9 @@ const MAX_BACKOFF_MS = 15000
 interface Manifest {
   hash: string
   entries: Array<{ nodeId: string; nodeName: string; nodeType: string; amount?: string; destination?: string }>
+  /** Value moves or the runner's account changes: the run needs the runner's agreement. */
   movesValue: boolean
+  effects: string | null
 }
 
 interface TemplateRunnerProps {
@@ -53,7 +55,12 @@ export function TemplateRunner({ template, userId, initialRunId, onBack }: Templ
     void azoa.workflow.previewRun(template.actionId).then((result) => {
       if (!alive.current) return
       if (isOk(result) && result.value.publishedVersionHash) {
-        setManifest({ hash: result.value.publishedVersionHash, entries: result.value.entries, movesValue: result.value.hasEconomicNodes })
+        setManifest({
+          hash: result.value.publishedVersionHash,
+          entries: result.value.entries,
+          movesValue: result.value.hasEconomicNodes || Boolean(result.value.hasAccountEffects),
+          effects: result.value.hasAccountEffects ? result.value.accountEffectsSummary ?? null : null,
+        })
       } else setError(isOk(result) ? 'This template is not published yet.' : result.error.message)
     })
   }, [template.actionId, runId, manifest])
@@ -103,6 +110,12 @@ export function TemplateRunner({ template, userId, initialRunId, onBack }: Templ
       rememberRun(userId, { runId: result.value.id, templateId: template.templateId, name: template.name, startedAt: result.value.startedAt })
       setSnapshot(null)
       setRunId(result.value.id)
+    } else if ((result.error as { serverCode?: string }).serverCode === 'WORKFLOW_CHANGED') {
+      // The author published a different graph after this review: drop the review and fetch the new one.
+      startKey.current = null
+      setConsented(false)
+      setManifest(null)
+      setError(result.error.message)
     } else setError(result.error.message)
   }
 
@@ -198,9 +211,10 @@ export function TemplateRunner({ template, userId, initialRunId, onBack }: Templ
                     <li key={entry.nodeId}>{entry.nodeName}{entry.amount ? `: ${entry.amount}` : ''}{entry.destination ? ` to ${entry.destination}` : ''}</li>
                   ))}
                 </ul>
+                {manifest.effects && <p>This workflow {manifest.effects} in your account.</p>}
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)} />
-                  I agree to the value movements listed above.
+                  {manifest.entries.length > 0 ? 'I agree to the value movements and changes listed above.' : 'I agree to the changes listed above.'}
                 </label>
               </>
             ) : (

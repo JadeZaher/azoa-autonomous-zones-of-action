@@ -23,5 +23,15 @@
     "store": "IDeveloperAccessStore",
     "method": "ListAuditAsync",
     "tenantCheck": "operator-only; optional member filter, no member-facing route"
+  },
+  {
+    "store": "IMemberAuthoringCounterStore",
+    "method": "TryAdmitAsync",
+    "tenantCheck": "record key is the authenticated member's id; version CAS; callers pass the acting member, never a body field"
+  },
+  {
+    "store": "IMemberAuthoringCounterStore",
+    "method": "ReleaseAsync",
+    "tenantCheck": "record key is the acting member's id; version CAS"
   }
 ]

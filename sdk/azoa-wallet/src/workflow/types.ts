@@ -201,6 +201,11 @@ export interface ActionEconomicManifest {
   publishedVersionHash?: string;
   hasEconomicNodes: boolean;
   entries: Array<{ nodeId: string; nodeName: string; nodeType: string; destination?: string; amount?: string }>;
+  /** True when a step creates, changes or deletes something in the runner's own account. */
+  hasAccountEffects?: boolean;
+  accountEffects?: Array<{ nodeId: string; nodeName: string; nodeType: string; effect: string; subject: string }>;
+  /** Plain sentence such as "will create 2 records, delete 1 wallet entry". */
+  accountEffectsSummary?: string | null;
 }
 
 /**

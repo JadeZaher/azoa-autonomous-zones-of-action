@@ -142,7 +142,7 @@ public sealed class DeveloperAccessService(
         if (userId == NodeOperatorIdentity.UserId)
             return false;
         var loaded = await users.GetByIdAsync(userId, ct);
-        if (loaded.IsError || loaded.Result is null)
+        if (loaded.IsError || loaded.Result is not { IsActive: true })
             return false;
         if (AzoaDappRoles.CanDevelop(loaded.Result.DappRole))
             return true;

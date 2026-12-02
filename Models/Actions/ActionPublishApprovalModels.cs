@@ -11,8 +11,28 @@ public static class PublishApprovalMetadataKeys
     public const string DecidedBy = "publishApprovalDecidedBy";
     public const string Reason = "publishApprovalReason";
 
-    /// <summary>When the author last attempted to publish; drives the per-member daily publish limit.</summary>
-    public const string PublishAttemptedAt = "publishAttemptedAt";
+}
+
+/// <summary>Typed refusal codes of a run start and of member template creation.</summary>
+public static class ActionRunCodes
+{
+    /// <summary>The published graph differs from the revision the runner reviewed.</summary>
+    public const string WorkflowChanged = "WORKFLOW_CHANGED";
+
+    /// <summary>A non-owner start carried no reviewed hash.</summary>
+    public const string ReviewRequired = "WORKFLOW_REVIEW_REQUIRED";
+
+    /// <summary>A member (non-developer) asked for a public blueprint or step preset.</summary>
+    public const string TemplatePublicNeedsDeveloper = "TEMPLATE_PUBLIC_REQUIRES_DEVELOPER";
+}
+
+/// <summary>Counter kinds in <c>member_authoring_counter</c>.</summary>
+public static class MemberCounterKinds
+{
+    public const string Workflow = "workflow";
+    public const string Publish = "publish";
+    public const string Blueprint = "blueprint";
+    public const string StepPreset = "preset";
 }
 
 /// <summary>Metadata a member-published workflow carries so the shared list can label it apart from system templates.</summary>
@@ -23,6 +43,22 @@ public static class CommunityMetadataKeys
 
     /// <summary>The author's display name as of the publish.</summary>
     public const string Author = "community.author";
+
+    public const string AnonymousAuthor = "Community member";
+
+    private static readonly string[] ReservedNames = ["azoa", "official", "team", "admin", "support", "system", "operator"];
+
+    /// <summary>
+    /// The name shown next to a community workflow. A username that looks like an email, or that contains a reserved word once
+    /// case and separators are ignored (so "A-Z_O.A" and "Official Team" both match), is not shown: it could pass for the node itself.
+    /// </summary>
+    public static string DisplayName(string? username)
+    {
+        var name = username?.Trim();
+        if (string.IsNullOrEmpty(name) || name.Contains('@')) return AnonymousAuthor;
+        var squashed = new string(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return ReservedNames.Any(squashed.Contains) ? AnonymousAuthor : name;
+    }
 }
 
 /// <summary>Lifecycle values recorded under <see cref="PublishApprovalMetadataKeys.Status"/>.</summary>

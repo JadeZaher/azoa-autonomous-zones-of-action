@@ -35,6 +35,9 @@ public sealed class ActionRunQuotaOptions
     /// <summary>Most publish attempts one member may make in a rolling 24 hours; <c>&lt;= 0</c> is unbounded. Key <c>ActionDefinition:MaxPublishesPerMemberPerDay</c>.</summary>
     public int MaxPublishesPerMemberPerDay { get; set; } = 20;
 
+    /// <summary>Most private blueprints and (separately) step presets one non-developer member may create; <c>&lt;= 0</c> is unbounded. Key <c>ActionDefinition:MaxTemplatesPerMember</c>.</summary>
+    public int MaxTemplatesPerMember { get; set; } = 20;
+
     /// <summary>Bind the options from configuration; falls back to defaults for any absent key.</summary>
     public static ActionRunQuotaOptions FromConfiguration(IConfiguration config)
     {
@@ -46,6 +49,8 @@ public sealed class ActionRunQuotaOptions
             opts.OwnerLimitMultiplier = mult;
         if (section.GetValue<int?>(nameof(MaxWorkflowsPerMember)) is { } maxWorkflows)
             opts.MaxWorkflowsPerMember = maxWorkflows;
+        if (section.GetValue<int?>(nameof(MaxTemplatesPerMember)) is { } maxTemplates)
+            opts.MaxTemplatesPerMember = maxTemplates;
         if (section.GetValue<int?>(nameof(MaxPublishesPerMemberPerDay)) is { } maxPublishes)
             opts.MaxPublishesPerMemberPerDay = maxPublishes;
         if (section.GetValue<bool?>(nameof(RequireOperatorApprovalForPublish)) is { } requireApproval)

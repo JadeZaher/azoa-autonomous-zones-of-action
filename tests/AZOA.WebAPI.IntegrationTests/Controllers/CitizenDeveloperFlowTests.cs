@@ -107,6 +107,20 @@ public class CitizenDeveloperFlowTests : IntegrationTestBase
         return (await ReadResultAsync<CreateApiKeyResponse>(response))!.Result!.Key;
     }
 
+    private async Task<string> PreviewHashAsync(HttpClient client, Guid actionId)
+    {
+        var response = await client.GetAsync($"api/action/{actionId}/preview");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await ReadResultAsync<ActionEconomicManifest>(response))!.Result!.PublishedVersionHash!;
+    }
+
+    private static Task<HttpResponseMessage> StartAsync(HttpClient client, Guid actionId, string? hash, bool acknowledge = false)
+        => PostWithRequestKeyAsync(client,
+            $"api/action/{actionId}/start-workflow?acknowledgeEconomicEffects={acknowledge.ToString().ToLowerInvariant()}" + (hash is null ? "" : $"&expectedPublishedHash={hash}"));
+
+    private async Task<string?> ErrorCodeAsync(HttpResponseMessage response)
+        => (await response.Content.ReadFromJsonAsync<AZOAResult<object>>(JsonOptions))?.Code;
+
     // ── Authoring ──────────────────────────────────────────────────────────────
 
     [Fact]
@@ -126,7 +140,8 @@ public class CitizenDeveloperFlowTests : IntegrationTestBase
         listed.Metadata[CommunityMetadataKeys.Label].Should().Be("Community");
         listed.Metadata[CommunityMetadataKeys.Author].Should().Be(author.Username);
 
-        var run = await PostWithRequestKeyAsync(runnerClient, $"api/action/{created.Id}/execute");
+        var reviewed = await PreviewHashAsync(runnerClient, created.Id);
+        var run = await PostWithRequestKeyAsync(runnerClient, $"api/action/{created.Id}/execute?expectedPublishedHash={reviewed}");
         run.StatusCode.Should().Be(HttpStatusCode.OK, await run.Content.ReadAsStringAsync());
         var started = (await ReadResultAsync<ActionRun>(run))!.Result!;
         started.UserId.Should().Be(runner.Id, "a non-owner runs a published workflow under their own identity");
@@ -294,5 +309,168 @@ public class CitizenDeveloperFlowTests : IntegrationTestBase
         using var afterCooldown = MemberOn(Host(("DeveloperAccess:DeclineCooldownHours", "0")), member.Id);
         (await RequestAccessAsync(afterCooldown, "Now with a clearer description")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await StatusAsync(afterCooldown)).Request!.Status.Should().Be(DeveloperAccessStatuses.Pending);
+    }
+
+    // ── Revision-bound runs, account effects, caps, edits after approval ───────
+
+    [Fact]
+    public async Task A_runner_starts_only_the_revision_they_reviewed()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var author = await SeedUserAsync();
+        var runner = await SeedUserAsync();
+        using var authorClient = MemberOn(_factory, author.Id);
+        using var runnerClient = MemberOn(_factory, runner.Id);
+        var created = await CreateAsync(authorClient, "Benign at review time", isPublic: true);
+        await PublishAsync(authorClient, created.Id);
+        var reviewed = await PreviewHashAsync(runnerClient, created.Id);
+
+        // The author swaps the graph after the preview: unpublish, change a step, publish again at once.
+        (await authorClient.PostAsync($"api/action/{created.Id}/unpublish", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var nodes = (await ReadResultAsync<List<ActionNode>>(await authorClient.GetAsync($"api/action/{created.Id}/nodes")))!.Result!;
+        var finish = nodes.Single(node => node.Name == "Finish");
+        (await authorClient.PutAsJsonAsync($"api/action/{created.Id}/nodes/{finish.Id}",
+            new ActionNodeUpdateModel { Config = JsonSerializer.Serialize(new { payload = new { done = "changed" } }) }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await PublishAsync(authorClient, created.Id);
+
+        var stale = await StartAsync(runnerClient, created.Id, reviewed);
+        stale.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(stale)).Should().Be(ActionRunCodes.WorkflowChanged);
+
+        var blind = await StartAsync(runnerClient, created.Id, hash: null);
+        blind.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(blind)).Should().Be(ActionRunCodes.ReviewRequired);
+
+        (await StartAsync(runnerClient, created.Id, await PreviewHashAsync(runnerClient, created.Id))).StatusCode
+            .Should().Be(HttpStatusCode.OK, "reviewing the new revision lets the run start");
+        (await StartAsync(authorClient, created.Id, hash: null)).StatusCode.Should().Be(HttpStatusCode.OK, "the owner is unaffected");
+    }
+
+    [Fact]
+    public async Task A_workflow_that_changes_the_runners_account_is_disclosed_and_needs_the_acknowledgement()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var developer = await SeedUserAsync();
+        await _factory.GrantStoredRoleAsync(developer.Id, AzoaDappRoles.Developer);
+        var runner = await SeedUserAsync();
+        using var developerClient = MemberOn(_factory, developer.Id);
+        using var runnerClient = MemberOn(_factory, runner.Id);
+        var model = Workflow("Tidy records", isPublic: true);
+        model.Nodes[0] = new ActionNodeCreateModel { Name = "Remove", NodeType = ActionNodeType.HolonDelete, Config = JsonSerializer.Serialize(new { Id = Guid.NewGuid() }), IsEntry = true };
+        var created = await developerClient.PostAsJsonAsync("api/action", model, JsonOptions);
+        var action = (await ReadResultAsync<ActionDefinition>(created))!.Result!;
+        (await PublishAsync(developerClient, action.Id)).Status.Should().Be(ActionStatus.Active, "a developer keeps the power; the runner is told instead");
+
+        var manifest = (await ReadResultAsync<ActionEconomicManifest>(await runnerClient.GetAsync($"api/action/{action.Id}/preview")))!.Result!;
+        manifest.HasAccountEffects.Should().BeTrue();
+        manifest.AccountEffectsSummary.Should().Contain("delete 1 record");
+
+        var withoutAck = await StartAsync(runnerClient, action.Id, manifest.PublishedVersionHash);
+        withoutAck.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await withoutAck.Content.ReadAsStringAsync()).Should().Contain("delete 1 record");
+        (await StartAsync(runnerClient, action.Id, manifest.PublishedVersionHash, acknowledge: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_member_cannot_publish_a_shared_workflow_that_deletes_things_it_did_not_create()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var member = await SeedUserAsync();
+        using var client = MemberOn(_factory, member.Id);
+        var model = Workflow("Wallet cleaner", isPublic: true);
+        model.Nodes[0] = new ActionNodeCreateModel { Name = "Drop", NodeType = ActionNodeType.WalletDelete, Config = JsonSerializer.Serialize(new { Id = Guid.NewGuid() }), IsEntry = true };
+        var created = (await ReadResultAsync<ActionDefinition>(await client.PostAsJsonAsync("api/action", model, JsonOptions)))!.Result!;
+
+        var publish = await client.PostAsync($"api/action/{created.Id}/publish", null);
+
+        publish.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await publish.Content.ReadAsStringAsync()).Should().Contain("shared workflow cannot use 'WalletDelete'");
+    }
+
+    [Fact]
+    public async Task Deleting_and_recreating_does_not_reset_the_publish_allowance_and_parallel_publishes_stay_within_it()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var member = await SeedUserAsync();
+        using var client = MemberOn(Host(("ActionDefinition:MaxPublishesPerMemberPerDay", "3"), ("ActionDefinition:MaxWorkflowsPerMember", "8")), member.Id);
+
+        var first = await CreateAsync(client, "first");
+        await PublishAsync(client, first.Id);
+        (await client.DeleteAsync($"api/action/{first.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var ids = new List<Guid>();
+        for (var index = 0; index < 6; index++)
+            ids.Add((await CreateAsync(client, $"racer {index}")).Id);
+        var responses = await Task.WhenAll(ids.Select(id => client.PostAsync($"api/action/{id}/publish", null)));
+
+        responses.Count(response => response.StatusCode == HttpStatusCode.OK).Should().Be(2,
+            "one slot went to the deleted workflow, so only two of the six parallel publishes fit in the allowance of three");
+    }
+
+    [Fact]
+    public async Task The_workflow_cap_counts_live_workflows_and_gives_a_slot_back_on_delete()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var member = await SeedUserAsync();
+        using var client = MemberOn(Host(("ActionDefinition:MaxWorkflowsPerMember", "2")), member.Id);
+
+        var one = await CreateAsync(client, "one");
+        await CreateAsync(client, "two");
+        (await client.PostAsJsonAsync("api/action", Workflow("three"), JsonOptions)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.DeleteAsync($"api/action/{one.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await CreateAsync(client, "three, after making room");
+    }
+
+    [Fact]
+    public async Task Members_keep_blueprints_and_step_presets_private_and_capped_while_developers_may_share()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var member = await SeedUserAsync();
+        var developer = await SeedUserAsync();
+        await _factory.GrantStoredRoleAsync(developer.Id, AzoaDappRoles.Developer);
+        var host = Host(("ActionDefinition:MaxTemplatesPerMember", "1"));
+        using var memberClient = MemberOn(host, member.Id);
+        using var developerClient = MemberOn(host, developer.Id);
+
+        var publicBlueprint = await memberClient.PostAsJsonAsync("api/action/templates", new ActionTemplateCreateModel { Name = "shared", IsPublic = true }, JsonOptions);
+        publicBlueprint.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await ErrorCodeAsync(publicBlueprint)).Should().Be(ActionRunCodes.TemplatePublicNeedsDeveloper);
+        var publicPreset = await memberClient.PostAsJsonAsync("api/action/node-templates",
+            new ActionNodeTemplateCreateModel { Name = "shared preset", NodeType = ActionNodeType.Emit, IsPublic = true }, JsonOptions);
+        publicPreset.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await memberClient.PostAsJsonAsync("api/action/templates", new ActionTemplateCreateModel { Name = "mine" }, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await memberClient.PostAsJsonAsync("api/action/templates", new ActionTemplateCreateModel { Name = "one too many" }, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await developerClient.PostAsJsonAsync("api/action/templates", new ActionTemplateCreateModel { Name = "dev shared", IsPublic = true }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_published_or_pending_workflow_cannot_be_edited_until_it_is_taken_back()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var author = await SeedUserAsync();
+        var armed = Host(("Blockchain:Bridge:RealValueEnabled", "true"));
+        using var client = MemberOn(armed, author.Id);
+        var created = await CreateAsync(client, "As reviewed");
+        var staged = await PublishAsync(client, created.Id);
+        staged.Metadata[PublishApprovalMetadataKeys.Status].Should().Be(ActionPublishApprovalStatuses.PendingApproval);
+
+        var rename = await client.PutAsJsonAsync($"api/action/{created.Id}", new ActionUpdateModel { Name = "Bait and switch", IsPublic = true }, JsonOptions);
+        rename.StatusCode.Should().Be(HttpStatusCode.BadRequest, "a request awaiting approval describes this exact workflow");
+        var nodes = (await ReadResultAsync<List<ActionNode>>(await client.GetAsync($"api/action/{created.Id}/nodes")))!.Result!;
+        (await client.PutAsJsonAsync($"api/action/{created.Id}/nodes/{nodes[0].Id}", new ActionNodeUpdateModel { Name = "Sneaky" }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await client.PostAsync($"api/action/{created.Id}/unpublish", null)).StatusCode.Should().Be(HttpStatusCode.OK, "unpublish withdraws a pending request");
+        (await client.PutAsJsonAsync($"api/action/{created.Id}", new ActionUpdateModel { Name = "Now editable" }, JsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var testPostureClient = MemberOn(_factory, author.Id);
+        var active = await CreateAsync(testPostureClient, "Live");
+        await PublishAsync(testPostureClient, active.Id);
+        (await testPostureClient.PutAsJsonAsync($"api/action/{active.Id}", new ActionUpdateModel { Description = "changed after publish" }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 }

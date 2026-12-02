@@ -74,6 +74,7 @@ public sealed class StepUpScenario
         var (code, _) = await OidcFlow.CodeAsync(protocol, person, clientId, verifier);
         var sub = OidcFlow.Read((await OidcFlow.TokensAsync(protocol, clientId, code, verifier)).GetProperty("id_token").GetString()!).Subject;
 
+        await factory.GrantStoredRoleAsync(tenantId, AZOA.WebAPI.Core.AzoaDappRoles.Manager);
         var tenantSession = factory.CreateSessionClient(tenantId);
         using var minted = await tenantSession.PostAsJsonAsync("api/apikey", new { name = "stepup-rp", scopes = apiKeyScopes });
         minted.EnsureSuccessStatusCode();

@@ -349,7 +349,7 @@ public class ActionController : ControllerBase
             return Unauthorized(new AZOAResult<ActionTemplate> { IsError = true, Message = "Invalid token." });
 
         var result = await _actionManager.CreateTemplateAsync(model, userId.Value, request);
-        if (result.IsError) return BadRequest(result);
+        if (result.IsError) return result.Code == ActionRunCodes.TemplatePublicNeedsDeveloper ? StatusCode(StatusCodes.Status403Forbidden, result) : BadRequest(result);
         return Ok(result);
     }
 
@@ -392,7 +392,7 @@ public class ActionController : ControllerBase
             return Unauthorized(new AZOAResult<ActionNodeTemplate> { IsError = true, Message = "Invalid token." });
 
         var result = await _actionManager.CreateNodeTemplateAsync(model, userId.Value, request);
-        if (result.IsError) return BadRequest(result);
+        if (result.IsError) return result.Code == ActionRunCodes.TemplatePublicNeedsDeveloper ? StatusCode(StatusCodes.Status403Forbidden, result) : BadRequest(result);
         return Ok(result);
     }
 

@@ -1297,6 +1297,8 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IOperatorVerificationAt
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IDeveloperAccessStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealDeveloperAccessStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.DeveloperAccess.DeveloperAccessService>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IMemberAuthoringCounterStore,
+    AZOA.WebAPI.Providers.Stores.Surreal.SurrealMemberAuthoringCounterStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationService>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationReader>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());

@@ -220,6 +220,7 @@ public sealed class NodeGovernanceControllerIntegrationTests : IntegrationTestBa
     public async Task PutParameters_AsApiKey_Returns403()
     {
         var user = await SeedUserAsync();
+        await Factory.GrantStoredRoleAsync(user.Id, AzoaDappRoles.Manager);
         using var manager = Factory.CreateAuthenticatedClientForUser(user.Id, AzoaDappRoles.Manager);
         var rawKey = await MintApiKeyAsync(manager);
         using var apiKeyClient = Factory.CreateApiKeyClient(rawKey);
@@ -236,6 +237,7 @@ public sealed class NodeGovernanceControllerIntegrationTests : IntegrationTestBa
     public async Task GetFeeSchedule_AsApiKey_Returns403()
     {
         var user = await SeedUserAsync();
+        await Factory.GrantStoredRoleAsync(user.Id, AzoaDappRoles.Manager);
         using var manager = Factory.CreateAuthenticatedClientForUser(user.Id, AzoaDappRoles.Manager);
         var rawKey = await MintApiKeyAsync(manager);
         using var apiKeyClient = Factory.CreateApiKeyClient(rawKey);

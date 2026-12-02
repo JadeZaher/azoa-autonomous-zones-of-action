@@ -997,15 +997,34 @@ resource requirements are unchanged.
 - **Ownership.** Every write goes through `LoadOwnedActionAsync` (a foreign or private action answers "not found").
   `GetAsync` reads a workflow only for its owner or once it is public AND Active (`CanReadAction`), so a public draft is
   still private. The same rule guards `AddDependency`.
+- **Revision-bound runs.** A runner who does not own the workflow must send the `ExpectedPublishedHash` from `PreviewRunAsync`
+  (400 `WORKFLOW_REVIEW_REQUIRED` without it, 400 `WORKFLOW_CHANGED` "This workflow changed since you reviewed it. Review it
+  again." on a mismatch). The hash is compared with the freshly read action and the admission is a version CAS, so
+  unpublish, edit, republish between preview and start cannot slip a changed graph in. Owners are unaffected. The consent
+  acknowledgement is bound to that same hash.
+- **Account effects.** The manifest also lists every step that creates, changes, deletes or moves something in the RUNNER's
+  account (`HolonCreate/Update/Delete/Clone/MoveSubtree/Interact`, `WalletCreate/Update/Delete/SetDefault`,
+  `ActionGraphBundleDeploy`) with a plain summary, and a non-owner start needs the acknowledgement for those too. Decision:
+  publishing a PUBLIC workflow that contains `WalletDelete`, `WalletSetDefault`, `HolonDelete`, `HolonMoveSubtree` or
+  `ActionGraphBundleDeploy` is refused for a non-developer author. These handlers act on ids named in config under the runner's
+  identity, and nothing proves they touch only objects the run itself created, so disclosure alone is not enough. Developers
+  and system templates (seeded, not published through the manager) are unchanged.
+- **Edits after approval.** While a workflow is Active or awaiting approval, `UpdateAsync` refuses changes to name,
+  description and visibility and the graph routes refuse edits; `unpublish` withdraws a pending request. Edit, then publish
+  again (approval applies again where it applies).
 - **Publish.** `ActionPublishApprovalPolicy.RequiresApprovalForPublish` = the operator switch OR the node is not in a test
   posture (`OperatorAttestationPosture.Evaluate`; unreadable posture is not test, so it fails closed). In a test posture a
   publish goes Active at once; otherwise it stages `PendingApproval` for the operator queue as before. The explicit
   operator switch still wins in a test posture. A policy built without configuration (unit fixtures) applies only the switch.
-- **Limits** (`ActionDefinition:MaxWorkflowsPerMember` 50, `MaxPublishesPerMemberPerDay` 20, `<= 0` disables): the workflow
-  cap is checked at create and template-instantiate; the daily allowance counts OTHER workflows whose
-  `publishAttemptedAt` is within 24 h, so re-publishing one workflow never burns it twice.
+- **Limits** (`ActionDefinition:MaxWorkflowsPerMember` 50, `MaxPublishesPerMemberPerDay` 20, `MaxTemplatesPerMember` 20, `<= 0`
+  disables): one `member_authoring_counter` row per (member, kind), changed only by a version compare-and-set
+  (`IMemberAuthoringCounterStore.TryAdmitAsync`), so parallel requests cannot exceed a cap and deleting a workflow does not reset
+  the publish allowance (a fixed 24 h window from the first publish; every publish attempt takes a slot, including a re-publish).
+  The workflow counter is released on delete. Non-developers keep blueprints and step presets private (403
+  `TEMPLATE_PUBLIC_REQUIRES_DEVELOPER`) and capped; developers are unchanged.
 - **Attribution.** When a workflow goes Active (publish or operator approval) `StampCommunityAttributionAsync` writes
-  `community.label = "Community"` and `community.author` (username, or "A member" if it looks like an email).
+  `community.label = "Community"` and `community.author` (username; "Community member" when it looks like an email or contains a reserved word such as azoa, official,
+  team, admin, support, system or operator once case and separators are ignored; registration is unchanged).
   The content hash covers nodes and edges only, so the stamp does not invalidate approvals.
 - **Takedown.** `TakeDownAsync` (`POST api/operator/action-recovery/publish-approvals/{id}/takedown`) CASes Active to
   Draft, sets `IsPublic = false`, records `TakenDown` plus reason and actor, and `PublishAsync` refuses a taken-down

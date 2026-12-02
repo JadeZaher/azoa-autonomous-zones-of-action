@@ -26,10 +26,10 @@ export function TemplateGallery({ templates, facts, onUse, onStartFromScratch, l
             <article key={template.templateId} aria-label={template.name} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-sm font-semibold">{template.name}</h3>
-                <Badge variant="outline">{template.community ? 'Community' : template.complexity}</Badge>
+                <Badge variant={template.community ? 'secondary' : 'outline'}>{template.community ? 'Community' : template.complexity}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">{template.outcome}</p>
-              {template.community && <p className="text-xs text-muted-foreground">By {template.community.author}</p>}
+              {template.community && <p className="text-xs text-muted-foreground">Shared by a member, not checked by the node. By {template.community.author}</p>}
               <p className="text-xs text-muted-foreground">
                 {template.nodes.length} steps
                 {template.needs.length > 0 ? ` · Needs: ${template.needs.map(needLabel).join(', ')}` : ' · Needs nothing else'}

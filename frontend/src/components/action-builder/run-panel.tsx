@@ -296,7 +296,18 @@ function ScopedRunPanel({ action, scope }: { action: RunPanelAction; scope: stri
         setSelectedNodeId(null)
         setReconcileResult(null)
         void loadHistory()
-      } else setError(res.error.message)
+      } else {
+        if ((res.error as { serverCode?: string }).serverCode === 'WORKFLOW_CHANGED') {
+          // The published graph changed since this preview: forget the saved start and review the new revision.
+          window.localStorage.removeItem(startKey(scope))
+          setPendingStart(null)
+          setAcknowledged(false)
+          void azoa.workflow.previewRun(action.id).then((again) => {
+            if (alive.current && isOk(again) && again.value.actionId === action.id) setPreview(again.value)
+          })
+        }
+        setError(res.error.message)
+      }
     } catch (e) {
       if (alive.current && selection.current === expected) setError(e instanceof Error ? e.message : 'Failed to start run')
     } finally {

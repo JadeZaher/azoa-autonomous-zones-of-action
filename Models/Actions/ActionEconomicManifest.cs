@@ -18,6 +18,29 @@ public class ActionEconomicManifest
 
     /// <summary>One entry per value-moving node, in the order the runner would encounter them.</summary>
     public List<ActionEconomicManifestEntry> Entries { get; set; } = new();
+
+    /// <summary>True when at least one step creates, changes or deletes something in the runner's own account.</summary>
+    public bool HasAccountEffects => AccountEffects.Count > 0;
+
+    /// <summary>One entry per step that acts on the runner's account (records, wallet entries, bundles), in run order.</summary>
+    public List<ActionAccountEffect> AccountEffects { get; set; } = new();
+
+    /// <summary>Plain sentence for the consent screen, e.g. "will create 2 records, delete 1 wallet entry"; null when there are none.</summary>
+    public string? AccountEffectsSummary { get; set; }
+}
+
+/// <summary>One step that acts as the runner on their own records or wallet entries.</summary>
+public class ActionAccountEffect
+{
+    public Guid NodeId { get; set; }
+    public string NodeName { get; set; } = string.Empty;
+    public ActionNodeType NodeType { get; set; }
+
+    /// <summary>create | change | delete | move | deploy.</summary>
+    public string Effect { get; set; } = string.Empty;
+
+    /// <summary>What it acts on, e.g. "record" or "wallet entry".</summary>
+    public string Subject { get; set; } = string.Empty;
 }
 
 /// <summary>One value-moving node's declared effect, for pre-run disclosure.</summary>

@@ -917,3 +917,11 @@ No fallback (X-8): `Applies` is true for any non-null `wtt` property, well-forme
 config whose `wtt` member does not parse as a typed `WttActionConfig` (`ActionNodeConfigRegistry.Validate`), and the legacy
 `BridgeNodeHandler` / `BackNodeHandler` fail any node that names `wtt`, so the trusted bridge never runs a node the author
 meant for WTT even if a registry path or options difference let it through.
+
+### Account effects (member authoring)
+
+The manifest also carries `AccountEffects` for steps that create, change, delete or move something in the runner's own account without
+moving value: `HolonCreate/Clone` (create), `HolonUpdate/Interact` (change), `HolonDelete`, `HolonMoveSubtree`,
+`WalletCreate/Update/Delete/SetDefault`, `ActionGraphBundleDeploy`. `AccountEffectsSummary` is the plain sentence the consent screen
+shows ("will create 2 records, delete 1 wallet entry"). A non-owner start needs `acknowledgeEconomicEffects` for these exactly as for a
+value-moving step, bound to the same `ExpectedPublishedHash`; see `Managers/AGENTS.md` §member-authoring.

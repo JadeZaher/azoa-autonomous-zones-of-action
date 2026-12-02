@@ -30,6 +30,8 @@ public sealed partial class CodeStyleDebtBudgetTests
             // BEGIN/COMMIT and the CAS guard that make a request state change and its audit row one transaction;
             // see Services/DeveloperAccess/AGENTS.md.
             ["SurrealDeveloperAccessStore.cs"] = 3,
+            // The version-CAS guard of the member authoring counter; see Managers/AGENTS.md §member-authoring.
+            ["SurrealMemberAuthoringCounterStore.cs"] = 1,
             ["SurrealConsentAuditStore.cs"] = 2,
             ["SurrealConsentGrantStore.cs"] = 6,
             ["SurrealConsentWebhookOutboxStore.cs"] = 5,

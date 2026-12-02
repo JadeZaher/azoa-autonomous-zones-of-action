@@ -41,6 +41,25 @@ public static class ActionEconomicManifestBuilder
         return handler.RequiresChainCapability;
     }
 
+    /// <summary>
+    /// Steps that act as the runner on their own records, wallet entries or bundles without moving value. A non-owner run discloses
+    /// each one and needs the same hash-bound acknowledgement as a value-moving step (§economic-manifest).
+    /// </summary>
+    private static readonly Dictionary<ActionNodeType, (string Effect, string Subject)> AccountEffectTypes = new()
+    {
+        [ActionNodeType.HolonCreate] = ("create", "record"),
+        [ActionNodeType.HolonClone] = ("create", "record"),
+        [ActionNodeType.HolonUpdate] = ("change", "record"),
+        [ActionNodeType.HolonInteract] = ("change", "record"),
+        [ActionNodeType.HolonDelete] = ("delete", "record"),
+        [ActionNodeType.HolonMoveSubtree] = ("move", "record tree"),
+        [ActionNodeType.WalletCreate] = ("create", "wallet entry"),
+        [ActionNodeType.WalletUpdate] = ("change", "wallet entry"),
+        [ActionNodeType.WalletDelete] = ("delete", "wallet entry"),
+        [ActionNodeType.WalletSetDefault] = ("change", "default wallet"),
+        [ActionNodeType.ActionGraphBundleDeploy] = ("deploy", "bundle"),
+    };
+
     /// <summary>Compute the manifest for an action in topological (ExecutionOrder) order.</summary>
     public static ActionEconomicManifest Build(ActionDef action, IActionNodeHandlerRegistry registry, string? versionHash)
     {
@@ -52,6 +71,11 @@ public static class ActionEconomicManifestBuilder
 
         foreach (var node in action.Nodes.OrderBy(n => n.ExecutionOrder))
         {
+            if (AccountEffectTypes.TryGetValue(node.NodeType, out var effect))
+                manifest.AccountEffects.Add(new ActionAccountEffect
+                {
+                    NodeId = node.Id, NodeName = node.Name, NodeType = node.NodeType, Effect = effect.Effect, Subject = effect.Subject,
+                });
             if (!IsEconomicNode(node, registry)) continue;
             var (destination, amount) = ExtractDisclosure(node);
             manifest.Entries.Add(new ActionEconomicManifestEntry
@@ -63,6 +87,11 @@ public static class ActionEconomicManifestBuilder
                 Amount = amount,
             });
         }
+
+        if (manifest.AccountEffects.Count > 0)
+            manifest.AccountEffectsSummary = "will " + string.Join(", ", manifest.AccountEffects
+                .GroupBy(item => (item.Effect, item.Subject))
+                .Select(group => $"{group.Key.Effect} {group.Count()} {(group.Count() == 1 ? group.Key.Subject : group.Key.Subject + "s")}"));
 
         return manifest;
     }

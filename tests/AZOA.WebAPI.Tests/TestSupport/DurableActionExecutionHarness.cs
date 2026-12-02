@@ -20,6 +20,7 @@ public sealed class DurableActionExecutionHarness
 {
     public ActionManager Manager { get; }
     private readonly IActionRunStore _runs;
+    private readonly IActionStore _actions;
     private readonly ActionNodeStepHandler _stepper;
     private readonly Admission _admission;
 
@@ -29,6 +30,7 @@ public sealed class DurableActionExecutionHarness
         IActionAccessRequestStore? accessRequests = null)
     {
         _runs = runs;
+        _actions = actions;
         _admission = new(runs, executions);
         Manager = new(actions, runs, executions, validator, executable, handlers, sagas, wallets, chains, bindings,
             accessRequestStore: accessRequests, workflowAdmission: _admission);
@@ -39,7 +41,10 @@ public sealed class DurableActionExecutionHarness
 
     public async Task<AZOAResult<ActionRun>> ExecuteAsync(Guid action, Guid actor)
     {
-        var started = await Manager.ExecuteAsync(action, actor, Request(actor));
+        // A non-owner start carries the revision the runner reviewed; the fixture reviews whatever is published right now.
+        var request = Request(actor);
+        request.ExpectedPublishedHash = (await _actions.GetActionAsync(action)).Result?.PublishedVersionHash;
+        var started = await Manager.ExecuteAsync(action, actor, request);
         if (started.IsError || started.Result is null) return started;
         for (var count = 0; _admission.Pending.Count > 0; count++)
         {

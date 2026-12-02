@@ -16,9 +16,10 @@ the observed role). It never downgrades a developer or manager, never touches th
 `operator:admin` or `tenant:provision` (the operator route for tenant keys is separate and untouched). The developer role itself also
 admits the other `DappDevelop` surfaces (holons, dApp series, fungible creation), exactly as an operator-assigned developer always has.
 
-`ApiKeyController` create and rotate now need that role: the member's LIVE stored role, or the role claim on the login token. The store
-is read because a role granted by approval is not on a token signed earlier. A member without it gets 403
-`DEVELOPER_ACCESS_REQUIRED`. Listing, revoking and deleting one's own keys stay open so a demoted member can clean up.
+`ApiKeyController` create needs that role as STORED right now (never the role claim on the token: a token outlives a demotion, and an
+approval is not on a token signed earlier). Without it: 403 `DEVELOPER_ACCESS_REQUIRED`, and `GET /api/apikey/scopes` answers an empty
+list with that code. A member who already holds a key but lost the role may still rotate THAT key (same scopes, no widening), and
+list, revoke and delete their own keys, so nobody is stranded. Approval refuses an inactive account.
 
 ## State
 
@@ -49,6 +50,7 @@ Auto-approval re-evaluates the posture per request; an unreadable posture is not
 
 ## Deferred
 
+- Author-level block (an operator barring one member from publishing or requesting access) is not built; only per-workflow takedown exists.
 - No operator UI row yet: the operator console has no screen for this queue, only the routes above.
 - No notification to the member on a decision; the Developer access page reads the state.
 - A revoked developer who re-requests is queued like anyone else; there is no "reinstate" shortcut.
