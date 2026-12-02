@@ -14,7 +14,9 @@ import {
   SHARE_IMAGE_META,
   SITE,
 } from '@/content/public-documents'
-import { resolveServerApiUrl } from '@/lib/runtime-config'
+import { resolveInternalApiUrl, resolveServerApiUrl } from '@/lib/runtime-config'
+import { readNodePosture, type NodePosture } from '@/lib/node-posture'
+import { NodePostureProvider } from '@/components/shared/node-posture'
 import './globals.css'
 
 // Self-hosted latin subsets: `next build` makes no network call (see frontend/src/app/fonts/AGENTS.md).
@@ -81,6 +83,15 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
+/** The node's own answer (GET /api/network); an unconfigured or unreachable API reads as `unknown`. */
+async function currentNodePosture(): Promise<NodePosture> {
+  try {
+    return await readNodePosture(resolveInternalApiUrl())
+  } catch {
+    return 'unknown'
+  }
+}
+
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
@@ -101,6 +112,7 @@ export default async function RootLayout({
   children: React.ReactNode
 }) {
   const path = requestPath((await headers()).get('x-azoa-path'))
+  const posture = await currentNodePosture()
   const jsonLd = JSON.stringify(jsonLdGraph(path))
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
@@ -126,7 +138,9 @@ export default async function RootLayout({
         <NetworkProvider>
           <DebugProvider>
             <AzoaProvider>
-              <TooltipProvider>{children}</TooltipProvider>
+              <TooltipProvider>
+                <NodePostureProvider posture={posture}>{children}</NodePostureProvider>
+              </TooltipProvider>
             </AzoaProvider>
           </DebugProvider>
         </NetworkProvider>

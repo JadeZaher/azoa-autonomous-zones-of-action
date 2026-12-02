@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { TestTag } from '@/components/shared/node-posture'
 import { AzoaMoneyProvider, AddFundsForm, BalanceSummary, CustodialAccountCard, WithdrawForm, type MoneySlots } from 'azoa-sdk/react'
 import { createDirectMoneyTransport, createKeyStore, MONEY_SCOPES, moneyRefusal } from 'azoa-sdk/money'
 import { AzoaApiClient } from 'azoa-sdk'
@@ -60,7 +61,10 @@ export function MemberMoneySurface({ kind, onRedirect }: { kind: 'funds' | 'cash
         </p>
       </div>
       <CustodialAccountCard />
-      <BalanceSummary />
+      <div className="space-y-2">
+        <TestTag />
+        <BalanceSummary />
+      </div>
       {kind === 'funds' ? <AddFundsForm currencyCode="USD" returnedIntentId={returnedIntent} /> : <WithdrawForm />}
     </main>
   </AzoaMoneyProvider>

@@ -11,6 +11,7 @@ import React, {
 } from 'react'
 import { azoa, isOk } from './azoa'
 import { userFacingMessage } from 'azoa-sdk'
+import { registrationErrorMessage, signInErrorMessage } from './account-messages'
 import type { AuthProfile } from './azoa'
 
 // ─── Types ───
@@ -144,7 +145,7 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
       if (isOk(profileResult)) setUser(profileResult.value)
       return { success: true }
     }
-    return { success: false, error: userFacingMessage(result.error) }
+    return { success: false, error: signInErrorMessage(result.error) }
   }, [])
 
   /**
@@ -161,7 +162,7 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
       if (isOk(profileResult)) setUser(profileResult.value)
       return { success: true }
     }
-    return { success: false, error: userFacingMessage(result.error) }
+    return { success: false, error: registrationErrorMessage(result.error) }
   }, [])
 
   const logout = useCallback(async () => {

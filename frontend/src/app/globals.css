@@ -86,6 +86,8 @@
 
   body {
     @apply bg-background text-foreground;
+    /* Room for the fixed network-status strip (components/shared/node-posture.tsx). */
+    padding-bottom: var(--node-banner-height, 0px);
   }
 
   html {

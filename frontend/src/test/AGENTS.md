@@ -72,7 +72,7 @@ id with a different command, as the store's command hash does), so a UI outcome 
 original change was accepted" proves the client resent the identical command. Slices so far: business verification (KYB),
 tenant KYC provider policy, webhook registration, verify identity, payout balance (the first slice on the
 `renderSliceWithAuth` variant), first-party money (cash-out, funds),
-NFT stage costs, and the operator console.
+NFT stage costs, the operator console, and walk-on access (network-status marker, sign-up messages, member navigation).
 
 - **Pages that read `useAzoaAuth`**: payout balance uses `renderSliceWithAuth` (real `AzoaAuthProvider` + session
   fakes); the money and NFT-lifecycle slices written alongside it use a hand-built `AzoaContext.Provider`

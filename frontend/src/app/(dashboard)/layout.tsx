@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
@@ -13,16 +13,17 @@ export default function DashboardLayout({
 }) {
   const { isAuthenticated, loading } = useAzoaAuth()
   const router = useRouter()
+  const pathname = usePathname()
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
-      router.replace('/login')
+      router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`)
     }
-  }, [loading, isAuthenticated, router])
+  }, [loading, isAuthenticated, router, pathname])
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-background">
+      <div className="flex h-[calc(100dvh-var(--node-banner-height,0px))] items-center justify-center bg-background">
         <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     )
@@ -31,7 +32,7 @@ export default function DashboardLayout({
   if (!isAuthenticated) return null
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-[calc(100dvh-var(--node-banner-height,0px))] overflow-hidden bg-background">
       <Sidebar />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />

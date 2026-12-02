@@ -30,7 +30,7 @@ const GATE_COPY: Record<
     primaryHref: '/architecture',
     primaryLabel: 'FULL ARCHITECTURE →',
     secondaryHref: '/login',
-    secondaryLabel: 'LOGIN →',
+    secondaryLabel: 'SIGN IN',
     pilotAction: 'try the workspace',
   },
   architecture: {
@@ -39,7 +39,7 @@ const GATE_COPY: Record<
     primaryHref: '/workflows',
     primaryLabel: 'EXPLORE USE CASES →',
     secondaryHref: '/login',
-    secondaryLabel: 'LOGIN →',
+    secondaryLabel: 'SIGN IN',
     pilotAction: 'explore the workspace',
   },
   blog: {
@@ -62,7 +62,7 @@ export function WorkflowFunnelGate({ context = 'workflow' }: { context?: GateCon
       <h2 className="az-gate-title">{copy.title}</h2>
       <p className="az-gate-body">
         Self-host the open-source engine, {copy.pilotAction} through{' '}
-        <Link href="/login">account sign-in</Link>, or see how shared creative work runs in the{' '}
+        <a href="/login">account sign-in</a>, or see how shared creative work runs in the{' '}
         <a href="https://ardanova.com" target="_blank" rel="noopener noreferrer">
           ArdaNova
         </a>{' '}
@@ -72,9 +72,16 @@ export function WorkflowFunnelGate({ context = 'workflow' }: { context?: GateCon
         <Link href={copy.primaryHref} className="az-btn az-btn--dark az-btn--sm">
           {copy.primaryLabel}
         </Link>
-        <Link href={copy.secondaryHref} className="az-btn az-btn--outline az-btn--sm">
-          {copy.secondaryLabel}
-        </Link>
+        {copy.secondaryHref === '/login' ? (
+          // Full-page navigation: the sign-in route needs the API origin public HTML omits.
+          <a href="/login" className="az-btn az-btn--outline az-btn--sm">
+            {copy.secondaryLabel}
+          </a>
+        ) : (
+          <Link href={copy.secondaryHref} className="az-btn az-btn--outline az-btn--sm">
+            {copy.secondaryLabel}
+          </Link>
+        )}
         <a
           href={GITHUB}
           target="_blank"

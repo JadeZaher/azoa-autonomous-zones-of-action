@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { OAuthProviderButtons } from '@/lib/oauth-buttons'
+import { PASSWORD_RULE, USERNAME_RULE, validateRegistration } from '@/lib/account-messages'
+import { TestNetworkNote } from '@/components/shared/node-posture'
 import { User, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react'
 
 export default function RegisterPage() {
@@ -22,12 +24,17 @@ export default function RegisterPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
+    const problem = validateRegistration({ username, email, password })
+    if (problem) {
+      setError(problem)
+      return
+    }
     setSubmitting(true)
     const result = await register({ username, email, password })
     if (result.success) {
       router.replace('/overview')
     } else {
-      setError(result.error ?? 'Registration failed')
+      setError(result.error ?? 'We could not create your account. Try again.')
     }
     setSubmitting(false)
   }
@@ -42,9 +49,9 @@ export default function RegisterPage() {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
         {error && (
-          <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
             <span className="mt-0.5 shrink-0 select-none text-base">!</span>
             <p>{error}</p>
           </div>
@@ -64,8 +71,10 @@ export default function RegisterPage() {
                 onChange={(e) => setUsername(e.target.value)}
                 required
                 autoComplete="username"
+                aria-describedby="username-rule"
               />
             </div>
+            <p id="username-rule" className="text-xs text-muted-foreground">{USERNAME_RULE}</p>
           </div>
 
           <div className="space-y-2">
@@ -92,17 +101,16 @@ export default function RegisterPage() {
               <Input
                 id="password"
                 type="password"
-                placeholder="Min. 8 chars, uppercase & digit"
+                placeholder="Choose a password"
                 className="h-11 pl-10"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={8}
                 autoComplete="new-password"
-                pattern="^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$"
-                title="Must be at least 8 characters with uppercase, lowercase, and a digit"
+                aria-describedby="password-rule"
               />
             </div>
+            <p id="password-rule" className="text-xs text-muted-foreground">{PASSWORD_RULE}</p>
           </div>
         </div>
 
@@ -123,6 +131,7 @@ export default function RegisterPage() {
             </span>
           )}
         </Button>
+        <TestNetworkNote />
       </form>
 
       {/*

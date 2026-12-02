@@ -248,7 +248,7 @@ export function LandingNav({ active }: { active?: 'architecture' | 'federation' 
   const [open, setOpen] = useState(false)
   const entered = !loading && isAuthenticated
   const enterHref = entered ? '/overview' : '/login'
-  const enterLabel = entered ? 'DASHBOARD →' : 'LOGIN →'
+  const enterLabel = entered ? 'DASHBOARD →' : 'SIGN IN'
   const close = () => setOpen(false)
 
   return (
@@ -260,8 +260,10 @@ export function LandingNav({ active }: { active?: 'architecture' | 'federation' 
           <Link href="/workflows" className={`az-link az-hide-sm${active === 'workflows' ? ' az-link--active' : ''}`}>WORKFLOWS</Link>
           <Link href="/federation" className={`az-link az-hide-sm${active === 'federation' ? ' az-link--active' : ''}`}>FEDERATION</Link>
           <Link href="/federation#ardanova" className="az-link az-hide-sm">ARDANOVA</Link>
-          <Link href={enterHref} className="az-btn az-btn--outline az-btn--sm az-hide-sm">{enterLabel}</Link>
-          <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="az-btn az-btn--dark az-btn--sm az-hide-sm">GITHUB ↗</a>
+          {/* Full-page navigation: public HTML carries no API origin, so the app route must load fresh (see lib/AGENTS.md §Runtime API origins). */}
+          <a href={enterHref} className="az-btn az-btn--outline az-btn--sm az-hide-sm">{enterLabel}</a>
+          {entered ? null : <a href="/register" className="az-btn az-btn--dark az-btn--sm az-hide-sm">SIGN UP</a>}
+          <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="az-link az-hide-sm">GITHUB ↗</a>
           <button
             type="button"
             className="az-burger"
@@ -279,7 +281,8 @@ export function LandingNav({ active }: { active?: 'architecture' | 'federation' 
           <Link href="/workflows" className="az-mobile-link" onClick={close}>WORKFLOWS</Link>
           <Link href="/federation" className="az-mobile-link" onClick={close}>FEDERATION</Link>
           <Link href="/federation#ardanova" className="az-mobile-link" onClick={close}>ARDANOVA</Link>
-          <Link href={enterHref} className="az-mobile-link az-mobile-link--cta" onClick={close}>{enterLabel}</Link>
+          {entered ? null : <a href="/register" className="az-mobile-link az-mobile-link--cta">SIGN UP</a>}
+          <a href={enterHref} className="az-mobile-link">{enterLabel}</a>
           <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="az-mobile-link" onClick={close}>GITHUB ↗</a>
         </div>
       )}

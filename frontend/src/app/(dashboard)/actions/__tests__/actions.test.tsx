@@ -51,7 +51,8 @@ describe('ActionsPage first-mile builder improvements', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Builder' }))
 
     expect(await screen.findByText(/Builder role needed to save actions/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open Role Assignment' })).toHaveAttribute('href', '/admin/roles')
+    // A baseline user cannot assign roles, so the page does not send them to the assignment console.
+    expect(screen.queryByRole('link', { name: 'Open Role Assignment' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Copy User ID' }))
     expect(writeText).toHaveBeenCalledWith('user-builder-42')

@@ -9,6 +9,8 @@ import type { Tenant } from '../support/api'
 test('a new tenant\'s member opens the KYC gate only through the vendor\'s authoritative result', async ({ page, api, vendors }) => {
   const suffix = Date.now().toString(36)
   await page.goto('/register')
+  // The node answers either "test" or "unavailable"; only a live mainnet node omits the strip.
+  await expect(page.getByRole('region', { name: 'Network status' })).toBeVisible()
   await page.getByLabel('Username').fill(`journey${suffix}`)
   await page.getByLabel('Email').fill(`journey-${suffix}@e2e.azoa.test`)
   await page.getByLabel('Password').fill(`Journey-${suffix}-Pass1`)

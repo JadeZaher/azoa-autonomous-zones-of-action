@@ -9,3 +9,17 @@
 Both origins reject credentials, non-HTTP(S) schemes, paths, query strings and fragments. Production requires public HTTPS. The existing `AZOA_ALLOW_INSECURE_LOCAL_API=true` opt-in permits only private/local HTTP for local container stacks; adding an internal origin does not bypass this requirement. Internal-origin values are never included in browser configuration.
 
 The module stays free of React/SDK imports to avoid a cycle when both the root layout and browser SDK singleton use it. Plain server environment values are read per request; public `NEXT_PUBLIC_*` values remain build-time constants. The installed Next.js environment-variable guide documents this distinction in `node_modules/next/dist/docs/01-app/02-guides/environment-variables.md`.
+
+## Node posture
+
+`node-posture.ts` classifies `GET /api/network` as `test`, `real` or `unknown`; the root layout reads it on the server (`resolveInternalApiUrl()`, 2.5 s timeout, 15 s revalidate) so public pages, which carry no browser API origin, can show it too. `real` requires `blockchainMode: "live"` AND `defaultNetwork: "mainnet"`. `test` is `simulated` OR a devnet/testnet default. A failed read, a node that omits its mode, or any unrecognised value is `unknown`, never `real`: the banner then says the status is unavailable. `components/shared/node-posture.tsx` renders the fixed bottom strip (absent only on `real`, never dismissible), publishes its height as `--node-banner-height` (body padding and the dashboard's full-height shell subtract it), and exports `TestTag` for amounts. The marker sits at the bottom so it never collides with the landing's fixed header or the operator console's sticky one.
+
+`noindex` is deliberately not applied: the canonical public domain may itself run simulated payloads, and a posture-driven `robots` rule would de-list the marketing site. Private routes are already `noindex` in `app/layout.tsx`.
+
+## Sign-up messages
+
+`account-messages.ts` holds the password and username rules shown up front, the pre-submit check (`validateRegistration`) and the ordered rule table that turns an `SdkError` into one sentence (`registrationErrorMessage`, `signInErrorMessage`). `azoa-context.tsx` applies them so forms never see a status line, field name or JSON. Add a new refusal as a row in the table, with a row in `walk-on.slice.test.tsx`.
+
+## Public pages and the API origin
+
+Public HTML omits the API origin (`injectsRuntimeApi`), and the SDK singleton reads its origin once at import. A client-side `Link` from a public page into `/login` or `/register` would therefore keep the production fallback origin for the whole session. Public entry points into the app (`LandingNav`, the landing CTAs, `WorkflowFunnelGate`) use plain `<a>` so the app route loads fresh with the injected origin.

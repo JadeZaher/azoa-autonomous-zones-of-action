@@ -108,8 +108,8 @@ export default function Home() {
               AZOA models financial workflows, circular economies, operational processes, and grant programs as living graphs of action. Built from the same primitives. Interoperable by default.
             </p>
             <div className="az-hero-cta">
-              <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="az-btn az-btn--dark az-btn--md">
-                VIEW ON GITHUB ↗
+              <a href="/register" className="az-btn az-btn--dark az-btn--md">
+                SIGN UP →
               </a>
               <a href="#domains" className="az-btn az-btn--outline az-btn--md">
                 HOW IT WORKS ↓
@@ -254,9 +254,12 @@ export default function Home() {
           <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="az-btn az-btn--dark az-btn--lg">
             VIEW ON GITHUB ↗
           </a>
-          <Link href="/login" className="az-btn az-btn--outline az-btn--lg">
-            LOGIN →
-          </Link>
+          <a href="/register" className="az-btn az-btn--outline az-btn--lg">
+            SIGN UP →
+          </a>
+          <a href="/login" className="az-btn az-btn--outline az-btn--lg">
+            SIGN IN
+          </a>
         </div>
       </section>
 
