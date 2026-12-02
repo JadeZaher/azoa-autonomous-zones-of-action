@@ -96,9 +96,9 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
         await store.SaveDeliveryAsync(row, previous, invite, memberId,
             member.OwnerTenantId is { } owner ? Link(owner) : null,
             member.AuthNotBefore is { } watermark ? new DateTimeOffset(DateTime.SpecifyKind(watermark, DateTimeKind.Utc)) : null,
-            bound.Result, ct);
-        // A new handoff supersedes any pending (approved, unconfirmed) link for the subject; a resend keeps it.
-        if (previous is null) await links.VoidPendingAsync(tenantId, external, "SUPERSEDED", ct);
+            bound.Result, ct,
+            // A new handoff supersedes any pending (approved, unconfirmed) link for the subject in the same transaction; a resend keeps it.
+            previous is null ? [SurrealTenantMemberLinkStore.VoidPendingStatement(tenantId, external, now)] : null);
         return AZOAResult<MemberHandoffReceipt>.Success(Receipt(row));
     }
 
@@ -223,7 +223,10 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
     private static AZOAResult<T> Failure<T>(string message, string code) => AZOAResult<T>.FailureWithCode(message, code);
     /// <summary>Optional plain-text member label shown on the review step: at most 80 characters, no control characters.</summary>
     public static bool ValidLabel(string? value)
-        => string.IsNullOrWhiteSpace(value) || (value.Trim().Length <= 80 && !value.Any(char.IsControl));
+        => string.IsNullOrWhiteSpace(value) || (value.Trim().Length <= 80 && !value.Any(IsHiddenOrControl));
+    // Control, format (bidirectional overrides, zero-width) and line/paragraph separator characters can disguise a label.
+    private static bool IsHiddenOrControl(char c) => char.IsControl(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)
+        is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator;
     public static bool ValidEmail(string? value)
         => value is { Length: > 3 and <= 254 } && !value.Any(char.IsControl)
             && MailAddress.TryCreate(value, out var address) && address.Address == value.Trim();

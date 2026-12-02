@@ -57,6 +57,9 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
     /// </summary>
     public async Task<bool> TryConsumeAttemptAsync(string key, int cap, TimeSpan window, CancellationToken ct)
     {
+        // raw: expiry sweep so no permanent digest table accumulates; rows past the longest window carry no information.
+        (await executor.ExecuteAsync(SurrealQuery.Of("DELETE tenant_member_link_throttle WHERE window_started_at < $_throttle_cutoff")
+            .WithParam("_throttle_cutoff", DateTimeOffset.UtcNow.AddHours(-1)), ct)).EnsureAllOk();
         for (var round = 0; round < 12; round++)
         {
             var now = DateTimeOffset.UtcNow;
@@ -129,18 +132,14 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
         }
     }
 
-    /// <summary>Voids pending links of a subject that a newer handoff supersedes or whose code lapsed; leaves the subject and child untouched.</summary>
-    public async Task VoidPendingAsync(Guid tenantId, string subject, string reason, CancellationToken ct)
-    {
-        foreach (var link in await PendingAsync(tenantId, subject, ct))
-        {
-            var now = DateTimeOffset.UtcNow;
-            var response = await executor.ExecuteAsync(SurrealWriter.UpdateOnly<Link>(link.Id)
-                .Where(row => row.RetiredAt == null && row.ConfirmedAt == null)
-                .Set(row => row.RetiredAt, now).Set(row => row.RetireKey, link.Id).Set(row => row.CodeDigest, "").Build(), ct);
-            response.EnsureAllOk();
-        }
-    }
+    /// <summary>
+    /// Voids the pending (approved, unconfirmed) links of a subject; the new handoff that supersedes them runs this in its own save transaction.
+    /// The subject and its child are left exactly as before.
+    /// </summary>
+    public static SurrealQuery VoidPendingStatement(Guid tenantId, string subject, DateTimeOffset now)
+        // raw: set-based void of the subject's pending rows, each taking its own id as retire key, inside the handoff save transaction.
+        => SurrealQuery.Of("UPDATE tenant_member_link SET retired_at = $_void_now, retire_key = record::id(id), code_digest = '' WHERE tenant_id = $_void_tenant AND external_subject = $_void_subject AND retired_at = NONE AND confirmed_at = NONE")
+            .WithParam("_void_now", now).WithParam("_void_tenant", UserLink(tenantId)).WithParam("_void_subject", subject);
 
     /// <summary>
     /// Reactivates the empty child a retired link replaced, so a new handoff can start from the pre-link state.

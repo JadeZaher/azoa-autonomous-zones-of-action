@@ -77,7 +77,8 @@ export function MemberLink({ descriptor, requestId, claimToken, scopeLabels, isS
       </div>
     </form>}
     {step === 'review' && <>
-      <p>Link your AZOA account to {descriptor.tenantName} {descriptor.memberLabel ? <>member &ldquo;{descriptor.memberLabel}&rdquo;</> : 'a member account'}.</p>
+      <p>Link your AZOA account to a {descriptor.tenantName} member account.</p>
+      {descriptor.memberLabel && <p>{descriptor.tenantName} calls this member &ldquo;{descriptor.memberLabel}&rdquo;. That name comes from {descriptor.tenantName}, not from AZOA.</p>}
       <p>Once you finish on {descriptor.tenantName}, they will be able to move funds and sign for this account, including its existing wallets, with these permissions until {new Date(descriptor.grantExpiresAt).toLocaleDateString()}.</p>
       <ul className="list-disc pl-6">{descriptor.scopes.map(scope => <li key={scope}>{scopeLabels[scope] ?? scope}</li>)}</ul>
       <p>If you do not recognise this member, decline. You can withdraw permission later. Declining closes this invitation and changes nothing else.</p>

@@ -477,7 +477,7 @@ public sealed class MemberLinkFlowTests(MemberHandoffWebApplicationFactory facto
         var view = await ReadOkAsync<MemberHandoffView>(await Anonymous.PostAsJsonAsync("api/user/handoffs/preview",
             new MemberHandoffPreview(begun.RequestId, begun.Token), JsonOptions));
         view.MemberLabel.Should().Be("Ada private-label-3d9");
-        foreach (var bad in new[] { new string('x', 81), "line\nbreak", "tab\there" })
+        foreach (var bad in new[] { new string('x', 81), "line\nbreak", "tab\there", "evil\u202Elabel", "zero\u200Bwidth", "sep\u2028arator" })
         {
             using var refused = await tenant.Client.PostAsJsonAsync($"api/tenant/custodial-accounts/{begun.Subject}/handoff",
                 Request with { MemberLabel = bad }, JsonOptions);
@@ -503,6 +503,10 @@ public sealed class MemberLinkFlowTests(MemberHandoffWebApplicationFactory facto
             await ShouldReturnAsync(await tenant.Client.GetAsync(AccountRoute(begun.Subject)), HttpStatusCode.NotFound);
         (await RowsAsync(SurrealQuery<Link>.From().Where(row => row.ExternalSubject == begun.Subject))).Single().RetiredAt.Should().NotBeNull();
         (await AuditFor(begun.Subject)).Should().ContainSingle(row => row.Action == "retired" && row.ReasonCode == "LINKED_PERSON_INELIGIBLE");
+        var grants = await RowsAsync(SurrealQuery<Grant>.From().Where(row => row.GrantorUserId == UserLink(person.Id)));
+        grants.Should().ContainSingle().Which.RevokedAt.Should().NotBeNull("the link and the grants it created retire together");
+        (await RowsAsync(SurrealQuery<Row.ConsentAudit>.From().Where(row => row.UserId == UserLink(person.Id))))
+            .Should().Contain(row => row.Action == "Revoked" && row.TenantId == UserLink(tenant.TenantId));
     }
 
     [Fact]
@@ -567,6 +571,42 @@ public sealed class MemberLinkFlowTests(MemberHandoffWebApplicationFactory facto
         await sameUser.Should().ThrowAsync<Exception>();
         await WriteAsync(SurrealWriter.Create(Make("subject-private-a1", user, "retired-1")));
         await WriteAsync(SurrealWriter.Create(Make("subject-private-a1", user, "retired-2")));
+    }
+
+    [Fact]
+    public async Task Two_pending_links_of_one_person_racing_to_confirm_leave_exactly_one_live_and_never_a_500()
+    {
+        using var tenant = await OnboardLinkTenantAsync();
+        var person = await RegisterPersonAsync();
+        var first = await BeginAsync(tenant);
+        var second = await BeginAsync(tenant);
+        using var client = Bearer(await LoginAsync(person));
+        var firstCode = (await ReadOkAsync<MemberLinkApproved>(await ApproveAsync(client, first))).LinkCode;
+        var secondCode = (await ReadOkAsync<MemberLinkApproved>(await ApproveAsync(client, second))).LinkCode;
+        var answers = await Task.WhenAll(
+            ConfirmAsync(tenant.Client, first.Subject, firstCode), ConfirmAsync(tenant.Client, second.Subject, secondCode));
+        answers.Select(answer => answer.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        (await RowsAsync(SurrealQuery<Link>.From().Where(row => row.UserId == UserLink(person.Id) && row.ConfirmedAt != null && row.RetiredAt == null)))
+            .Should().ContainSingle();
+        (await RowsAsync(SurrealQuery<Grant>.From().Where(row => row.GrantorUserId == UserLink(person.Id) && row.RevokedAt == null))).Should().ContainSingle();
+        foreach (var answer in answers) answer.Dispose();
+    }
+
+    [Fact]
+    public async Task The_identifier_throttle_is_keyed_by_a_peppered_digest_and_expired_rows_are_swept()
+    {
+        using var tenant = await OnboardLinkTenantAsync();
+        var person = await RegisterPersonAsync();
+        var begun = await BeginAsync(tenant);
+        var stale = Guid.NewGuid().ToString("N");
+        await WriteAsync(SurrealWriter.Create(new Row.TenantMemberLinkThrottle { Id = "i" + stale, Attempts = 3, WindowStartedAt = DateTimeOffset.UtcNow.AddHours(-3) }));
+        using var wrong = await SignInAsync(begun, person.Email, "not-the-private-password-sweep");
+        await ShouldReturnAsync(wrong, HttpStatusCode.Unauthorized);
+        var keys = (await RowsAsync(SurrealQuery<Row.TenantMemberLinkThrottle>.From())).Select(row => row.Id).ToList();
+        keys.Should().NotContain("i" + stale, "rows past their window are deleted");
+        var plain = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(person.Email.ToLowerInvariant()))).ToLowerInvariant();
+        keys.Should().NotContain("i" + plain, "the identifier digest is keyed, not a bare hash of the address");
+        keys.Should().Contain(key => key.StartsWith("i", StringComparison.Ordinal) && key.Length == 65);
     }
 
     // ── Arrangement through public routes ──────────────────────────────────────

@@ -18,7 +18,7 @@ public sealed class SurrealMemberHandoffStore(ISurrealExecutor executor)
 
     public async Task SaveDeliveryAsync(Handoff row, Handoff? previous, Invite? invite,
         Guid memberId, string? expectedOwner, DateTimeOffset? expectedWatermark,
-        SigningConsentWitness authority, CancellationToken ct)
+        SigningConsentWitness authority, CancellationToken ct, IReadOnlyList<SurrealQuery>? alsoCommit = null)
     {
         var guards = SigningAuthorityFence.ForConsent(authority, [AZOA.WebAPI.Core.AzoaScopes.TenantProvision], "handoff_authority")
             ?? throw new InvalidOperationException("HANDOFF_AUTHORITY_CHANGED");
@@ -56,6 +56,7 @@ public sealed class SurrealMemberHandoffStore(ISurrealExecutor executor)
             statements.Add(SurrealQuery.Of("IF $_handoff_resend = NONE OR $_handoff_resend = [] { THROW 'HANDOFF_CHANGED' }"));
         }
         if (invite is not null) statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(invite), "handoff_invite"));
+        if (alsoCommit is not null) statements.AddRange(alsoCommit);
         statements.Add(SurrealQuery.Of("COMMIT"));
         var result = await executor.ExecuteAsync(SurrealQuery.Combine(statements.ToArray()), ct);
         result.EnsureAllOk();

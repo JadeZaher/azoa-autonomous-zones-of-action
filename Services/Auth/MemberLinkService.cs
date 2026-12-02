@@ -55,6 +55,11 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static string Link(Guid id) => TenantMemberLinkReads.UserLink(id);
 
+    /// <summary>Throttle keys are an HMAC of the identifier under a key derived from the node's signing secret, so a leaked table reveals no address.</summary>
+    private byte[] ThrottleKey()
+        => HMACSHA256.HashData(Encoding.UTF8.GetBytes(configuration["Jwt:Key"] ?? throw new InvalidOperationException("JWT Key missing.")),
+            Encoding.UTF8.GetBytes("azoa:member-link:identifier-throttle:v1"));
+
     /// <summary>Fresh credential entry for the handoff; returns a login token only for an account that may be linked.</summary>
     public async Task<AZOAResult<string>> SignInAsync(MemberLinkSignIn request, CancellationToken ct)
     {
@@ -68,7 +73,7 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
         }
         // Counted before the credential check, by compare-and-set, so parallel guesses cannot overshoot either cap.
         var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
-        var identifier = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email))).ToLowerInvariant();
+        var identifier = Convert.ToHexString(HMACSHA256.HashData(ThrottleKey(), Encoding.UTF8.GetBytes(email))).ToLowerInvariant();
         if (!await links.TryConsumeAttemptAsync("h" + request.RequestId.ToString("N"), MaxAttemptsPerHandoff, LinkWindow, ct)
             || !await links.TryConsumeAttemptAsync("i" + identifier, MaxAttemptsPerIdentifier, IdentifierWindow, ct))
             return Failure<string>("Too many sign-in attempts. Wait a while, or ask your platform for a fresh invitation.", AttemptsExceeded);
@@ -117,9 +122,16 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
         var code = Crypto.GenerateNonce();
         var now = DateTimeOffset.UtcNow;
         var expires = now.Add(CodeLifetime);
-        if (!await links.ApprovePendingAsync(credential, row, descriptor, row.ExternalSubject, Guid.NewGuid(),
-                OpaqueTokenDigest.Compute(code), expires, JsonSerializer.Serialize(credential, Json), now, ct))
+        try
+        {
+            if (!await links.ApprovePendingAsync(credential, row, descriptor, row.ExternalSubject, Guid.NewGuid(),
+                    OpaqueTokenDigest.Compute(code), expires, JsonSerializer.Serialize(credential, Json), now, ct))
+                return Failure<MemberLinkApproved>("The invitation or account changed. Retry from your platform.", LinkConflict);
+        }
+        catch (SurrealStatementException exception) when (IsRaceLoss(exception))
+        {
             return Failure<MemberLinkApproved>("The invitation or account changed. Retry from your platform.", LinkConflict);
+        }
         var approved = (await handoffs.GetAsync(requestId, ct))!;
         return AZOAResult<MemberLinkApproved>.Success(new(View(approved, descriptor), code, expires));
     }
@@ -178,9 +190,9 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
                 SurrealTenantMemberLinkStore.ConfirmStatements(match, descriptor, userId, subject, authority.AuthNotBefore, now), ct);
             if (!granted.IsError) return AZOAResult<bool>.Success(true);
         }
-        catch (SurrealStatementException exception) when (exception.Message.Contains("HANDOFF_", StringComparison.Ordinal))
+        catch (SurrealStatementException exception) when (IsRaceLoss(exception))
         {
-            // A guard inside the transaction failed; nothing changed.
+            // A guard or a unique index inside the transaction failed (a competing confirm won); nothing changed.
         }
         if (await EvaluateAsync(row, descriptor, userId, ct) is { } raced)
         {
@@ -286,6 +298,11 @@ public sealed class MemberLinkService(SurrealMemberHandoffStore handoffs, Surrea
         => new(d.RequestId, d.TenantId, d.TenantName, d.TargetUserId, d.Ownership, d.Scopes, d.GrantExpiresAt, d.ReturnUrl, d.ExpiresAt, row.Status, d.MemberLabel);
 
     private static AZOAResult<T> Failure<T>(string message, string code) => AZOAResult<T>.FailureWithCode(message, code);
+
+    /// <summary>A lost race: a handoff guard marker or a unique-index violation raised inside the link transaction.</summary>
+    public static bool IsRaceLoss(SurrealStatementException exception)
+        => exception.Message.Contains("HANDOFF_", StringComparison.Ordinal)
+            || SurrealForge.Client.Idempotency.SurrealIdempotencyLedger.IsUniqueViolation(exception.Message);
 
     private sealed record LinkRefusal(string Code, string Message);
 }

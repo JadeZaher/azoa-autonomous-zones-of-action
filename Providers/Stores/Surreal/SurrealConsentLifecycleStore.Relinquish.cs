@@ -15,6 +15,7 @@ namespace AZOA.WebAPI.Providers.Stores.Surreal;
 public sealed partial class SurrealConsentLifecycleStore
 {
     private const string RelinquishDetail = "relinquished by tenant";
+    private const string IneligibleDetail = "link retired: the person is no longer eligible";
     private const string RelinquishableOrigin = "UserExplicit";
 
     /// <summary>Revokes every live UserExplicit grant from the tenant's claimed member to that tenant; see Services/Consent/AGENTS.md §relinquish.</summary>
@@ -108,5 +109,61 @@ public sealed partial class SurrealConsentLifecycleStore
             return AZOAResult<ConsentRelinquishReceipt>.FailureWithCode(
                 "The member's grants changed concurrently; retry the same request.", AzoaErrorCodes.Conflict);
         }
+    }
+
+    /// <summary>
+    /// A linked person stopped being eligible: in one transaction the link retires, every live UserExplicit grant the person gave this
+    /// tenant is revoked with the same revocation audit, event and proof rows relinquish writes, and the retirement is audited once.
+    /// </summary>
+    public async Task RetireIneligibleLinkAsync(TenantMemberLinkInfo link, CancellationToken ct = default)
+    {
+        var grantor = SurrealLink.ToLink("user", link.UserId.ToString("N"))!;
+        var tenant = SurrealLink.ToLink("user", link.TenantId.ToString("N"))!;
+        var selection = SurrealQuery<Grant>.From()
+            .Where(row => row.GrantorUserId == grantor && row.TenantId == tenant && row.Origin == RelinquishableOrigin && row.RevokedAt == null)
+            .OrderBy(row => row.Id);
+        var grants = await executor.QueryAsync<Grant>(selection, ct);
+        var now = DateTimeOffset.UtcNow;
+        var linkId = link.LinkId.ToString("N");
+        var authorityJson = CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(new { system = "member-link-ineligible", linkId }));
+        // raw: the link retirement, every grant revocation and each immutable notification commit together.
+        var statements = new List<SurrealQuery>
+        {
+            SurrealQuery.Of("BEGIN"),
+            SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<AZOA.WebAPI.Persistence.SurrealDb.Models.TenantMemberLink>(linkId)
+                .Where(row => row.RetiredAt == null && row.ConfirmedAt != null)
+                .Set(row => row.RetiredAt, now).Set(row => row.RetireKey, linkId).Build(), "link_ineligible", "_link_ineligible"),
+            SurrealGeneratedStatementScope.RequireResult("_link_ineligible", "CONSENT_LIFECYCLE_CHANGED"),
+        };
+        ConsentNotificationPlan? destination = null;
+        for (var index = 0; index < grants.Count; index++)
+        {
+            var grant = grants[index];
+            var original = Snapshot(grant);
+            var notification = destination is null
+                ? await ConsentNotificationPlan.PrepareAsync(executor, original, ConsentWebhookEventType.Revoked, now, IneligibleDetail, ct, "consent_ineligible")
+                : destination.ForTransition(original, ConsentWebhookEventType.Revoked, now, IneligibleDetail);
+            if (destination is null) statements.AddRange(notification.DestinationFence);
+            destination ??= notification;
+            statements.Add(SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<Grant>(SurrealRecordGuid.BareId(grant.Id))
+                .Where(row => row.Version == grant.Version && row.RevokedAt == null && row.GrantorUserId == grantor && row.TenantId == tenant)
+                .Set(row => row.Version, grant.Version + 1).Set(row => row.RevokedAt, now).Build(),
+                "consent_ineligible_grant_" + index, "_consent_ineligible_grant"));
+            statements.Add(SurrealQuery.Of("IF $_consent_ineligible_grant = NONE OR $_consent_ineligible_grant = [] { THROW 'CONSENT_LIFECYCLE_CHANGED' }"));
+            statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(notification.Audit), "consent_ineligible_audit_" + index));
+            statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(notification.Event), "consent_ineligible_event_" + index));
+            statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(notification.Evidence(original, authorityJson)), "consent_ineligible_proof_" + index));
+        }
+        statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(SurrealTenantMemberLinkStore.NewAudit("retired", link.TenantId,
+            link.ExternalSubject, link.UserId, "system", link.CreatedByHandoffId, "LINKED_PERSON_INELIGIBLE")), "link_ineligible_audit"));
+        statements.Add(SurrealQuery.Of("COMMIT"));
+        try
+        {
+            await SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                var response = await executor.ExecuteAsync(SurrealQuery.Combine(statements.ToArray()), ct); response.EnsureAllOk(); return response;
+            }, ct);
+        }
+        catch (SurrealStatementException exception) when (exception.Message.Contains(Conflict, StringComparison.Ordinal)) { /* already retired or grants changed: the next read retries */ }
     }
 }

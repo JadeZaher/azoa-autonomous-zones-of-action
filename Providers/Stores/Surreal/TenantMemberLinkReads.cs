@@ -1,8 +1,6 @@
 using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Services.Admin;
-using SurrealForge.Client;
 using SurrealForge.Client.Query;
-using Audit = AZOA.WebAPI.Persistence.SurrealDb.Models.TenantMemberLinkAudit;
 using Link = AZOA.WebAPI.Persistence.SurrealDb.Models.TenantMemberLink;
 using Member = AZOA.WebAPI.Persistence.SurrealDb.Models.User;
 using Rows = AZOA.WebAPI.Persistence.SurrealDb.Models;
@@ -57,29 +55,9 @@ public static class TenantMemberLinkReads
         return !await IsTenantOwnerAsync(executor, id, ct);
     }
 
-    /// <summary>Retires a link whose person stopped being eligible and audits it once (the retire is the once).</summary>
-    public static async Task RetireIneligibleAsync(ISurrealExecutor executor, TenantMemberLinkInfo info, CancellationToken ct)
-    {
-        var id = info.LinkId.ToString("N");
-        var now = DateTimeOffset.UtcNow;
-        var statements = new List<SurrealQuery>
-        {
-            SurrealQuery.Of("BEGIN"),
-            Core.Surreal.SurrealGeneratedStatementScope.Assign(SurrealWriter.UpdateOnly<Link>(id)
-                .Where(row => row.RetiredAt == null && row.ConfirmedAt != null)
-                .Set(row => row.RetiredAt, now).Set(row => row.RetireKey, id).Build(), "link_ineligible", "_link_ineligible"),
-            Core.Surreal.SurrealGeneratedStatementScope.RequireResult("_link_ineligible", "CONSENT_LIFECYCLE_CHANGED"),
-            Core.Surreal.SurrealGeneratedStatementScope.Apply(SurrealWriter.Create(new Audit
-            {
-                Id = Guid.NewGuid().ToString("N"), Action = "retired", TenantId = UserLink(info.TenantId), ExternalSubject = info.ExternalSubject,
-                UserId = UserLink(info.UserId), Actor = "system", HandoffId = info.CreatedByHandoffId.ToString("N"),
-                ReasonCode = "LINKED_PERSON_INELIGIBLE", OccurredAt = now,
-            }), "link_ineligible_audit"),
-            SurrealQuery.Of("COMMIT"),
-        };
-        try { (await executor.ExecuteAsync(SurrealQuery.Combine(statements.ToArray()), ct)).EnsureAllOk(); }
-        catch (SurrealStatementException exception) when (exception.Message.Contains("CONSENT_LIFECYCLE_CHANGED", StringComparison.Ordinal)) { }
-    }
+    /// <summary>Retires a link whose person stopped being eligible and revokes their grants to the tenant in the same transaction.</summary>
+    public static Task RetireIneligibleAsync(ISurrealExecutor executor, TenantMemberLinkInfo info, CancellationToken ct)
+        => new SurrealConsentLifecycleStore(executor).RetireIneligibleLinkAsync(info, ct);
 
     public static TenantMemberLinkInfo Info(Link row) => new(Guid.ParseExact(SurrealRecordGuid.BareId(row.Id), "N"),
         Guid.ParseExact(row.TenantId["user:".Length..], "N"), row.ExternalSubject, Guid.ParseExact(row.UserId["user:".Length..], "N"),
