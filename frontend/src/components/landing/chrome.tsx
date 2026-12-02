@@ -243,7 +243,7 @@ export function LandingHead() {
   )
 }
 
-export function LandingNav({ active }: { active?: 'architecture' | 'federation' | 'workflows' }) {
+export function LandingNav({ active }: { active?: 'architecture' | 'federation' | 'workflows' | 'developers' }) {
   const { isAuthenticated, loading } = useAzoaAuth()
   const [open, setOpen] = useState(false)
   const entered = !loading && isAuthenticated
@@ -258,6 +258,7 @@ export function LandingNav({ active }: { active?: 'architecture' | 'federation' 
         <div className="az-nav-right">
           <Link href="/architecture" className={`az-link az-hide-sm${active === 'architecture' ? ' az-link--active' : ''}`}>ARCHITECTURE</Link>
           <Link href="/workflows" className={`az-link az-hide-sm${active === 'workflows' ? ' az-link--active' : ''}`}>WORKFLOWS</Link>
+          <Link href="/developers" className={`az-link az-hide-sm${active === 'developers' ? ' az-link--active' : ''}`}>DEVELOPERS</Link>
           <Link href="/federation" className={`az-link az-hide-sm${active === 'federation' ? ' az-link--active' : ''}`}>FEDERATION</Link>
           <Link href="/federation#ardanova" className="az-link az-hide-sm">ARDANOVA</Link>
           {/* Full-page navigation: public HTML carries no API origin, so the app route must load fresh (see lib/AGENTS.md §Runtime API origins). */}
@@ -279,6 +280,7 @@ export function LandingNav({ active }: { active?: 'architecture' | 'federation' 
         <div className="az-mobile-menu">
           <Link href="/architecture" className="az-mobile-link" onClick={close}>ARCHITECTURE</Link>
           <Link href="/workflows" className="az-mobile-link" onClick={close}>WORKFLOWS</Link>
+          <Link href="/developers" className="az-mobile-link" onClick={close}>DEVELOPERS</Link>
           <Link href="/federation" className="az-mobile-link" onClick={close}>FEDERATION</Link>
           <Link href="/federation#ardanova" className="az-mobile-link" onClick={close}>ARDANOVA</Link>
           {entered ? null : <a href="/register" className="az-mobile-link az-mobile-link--cta">SIGN UP</a>}

@@ -1,0 +1,49 @@
+{
+  "prompts": [
+    {
+      "id": "01-deposit-and-refund",
+      "title": "Model a deposit and refund",
+      "text": "Use the azoa-orient and azoa-model-financial-event skills. I rent out equipment and take a 200.00 deposit up front. If the equipment comes back undamaged I refund the deposit, otherwise I keep it and note why. Pick the closest AZOA template, model this as a workflow on the test network, and tell me which parts the engine cannot do (for example an automatic refund after a deadline) and how you worked around them. Validate it, show me the steps in plain words, and do not publish until I say so."
+    },
+    {
+      "id": "02-invoice-process",
+      "title": "Turn this invoice process into a workflow",
+      "text": "Use the azoa-model-financial-event and azoa-template-walkthroughs skills. My process is: I send an invoice, the client pays part now and the rest later, and once nothing is owed I issue a receipt. Start from the nearest template, adapt the amounts and names, and validate it. Explain each step in one plain sentence and flag anything my process needs that AZOA cannot do."
+    },
+    {
+      "id": "03-publish-failed",
+      "title": "Why did my publish fail",
+      "text": "Use the azoa-rules-and-validator skill. My workflow failed to publish with this message: <paste the exact server message here>. Find the rule it matches, explain it in plain words, fix the workflow, validate it again, and tell me what you changed. If the message matches no known rule, say so instead of guessing."
+    },
+    {
+      "id": "04-split-revenue",
+      "title": "Split a sale between people",
+      "text": "Use the azoa-model-financial-event skill and the revenue-split template. A sale of <amount> is shared <percentages> between <names>. Work the amounts out in cents yourself (the engine does no arithmetic), build the workflow, check the amounts add up to the sale exactly, and validate it. Tell me which share is refused if the total is too high."
+    },
+    {
+      "id": "05-wait-for-delivery",
+      "title": "Pay only after delivery is confirmed",
+      "text": "Use the azoa-waits-and-signals skill and the escrow-confirmation template. I want an amount recorded as released to a seller only after an outside system confirms delivery. Build it with a signal wait, tell me the gate id to send, show me how to send the signal and continue the run, and be clear that it cannot refund automatically after a deadline."
+    },
+    {
+      "id": "06-instalments",
+      "title": "Collect payment in instalments",
+      "text": "Use the azoa-waits-and-signals skill and the instalment-plan template. A customer pays <total> in <number> instalments and I confirm each one arrived. Build it with one confirmation and one payment record per instalment, explain why there is no loop, and validate it."
+    },
+    {
+      "id": "07-test-run",
+      "title": "Run my workflow on the test network",
+      "text": "Use the azoa-test-a-run skill. Preview my published workflow <name or id>, tell me in plain words what it will do, and wait for my yes. Then start it with a freshly written-down idempotency key, read the run, and move it along if it pauses. Say \"recorded on the test network\", never \"paid\"."
+    },
+    {
+      "id": "08-share-workflow",
+      "title": "Share my workflow with a few people",
+      "text": "Use the azoa-publish-and-share skill. Publish <name or id>, make it invite-only, and invite these members: <user ids>. Before publishing, run it once yourself on the test network. Tell me exactly who can see and run it afterwards."
+    },
+    {
+      "id": "09-recover-failed-run",
+      "title": "Why did my run fail or skip steps",
+      "text": "Use the azoa-test-a-run and azoa-recovery-arms skills. Read run <run id> and its per-step results. Explain in plain words which step failed, which steps were skipped and why, and what I would change in the workflow so the failure is handled. Do not rerun anything until I ask."
+    }
+  ]
+}

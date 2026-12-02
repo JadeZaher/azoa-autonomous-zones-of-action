@@ -1,0 +1,1042 @@
+{
+  "templates": [
+    {
+      "id": "invoice-and-payment",
+      "name": "Invoice and part payment",
+      "outcome": "Open an invoice, record a payment against it and read what is still owed.",
+      "complexity": "starter",
+      "situation": "A freelancer invoices 120.00 and the client pays 50.00 up front.",
+      "financialEvents": [
+        "Invoice opened for 120.00",
+        "Payment of 50.00 recorded",
+        "Balance read: 70.00 outstanding"
+      ],
+      "adapt": [
+        "Change the invoice or payment amount in the step settings (amounts are in cents).",
+        "Add more payment steps before the balance check for further part payments."
+      ],
+      "rules": [
+        "no-cycles",
+        "entry-marked",
+        "terminal-marked",
+        "inputs-from-earlier-steps"
+      ],
+      "limits": "The ledger records facts; it does not move money.",
+      "steps": [
+        {
+          "name": "Open_invoice",
+          "label": "Open the invoice",
+          "nodeType": "LoanOpen",
+          "does": "Creates the invoice ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Record_payment",
+          "label": "Record the client's payment",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds a payment to the invoice ledger.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Check_balance",
+          "label": "Check what is still owed",
+          "nodeType": "LoanBalance",
+          "does": "Reads the ledger and reports what is paid and what is outstanding.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "Principal, total paid and outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_invoice",
+          "to": "Record_payment",
+          "type": "Control"
+        },
+        {
+          "from": "Record_payment",
+          "to": "Check_balance",
+          "type": "Control"
+        }
+      ]
+    },
+    {
+      "id": "paid-in-full-receipt",
+      "name": "Invoice paid in full, receipt issued",
+      "outcome": "Pay an invoice in full and issue a receipt; otherwise flag it as unpaid.",
+      "complexity": "starter",
+      "situation": "A shop invoices 80.00, the customer pays it, and a receipt is issued only when nothing is owed.",
+      "financialEvents": [
+        "Invoice opened for 80.00",
+        "Payment of 80.00 recorded",
+        "Receipt record created"
+      ],
+      "adapt": [
+        "Lower the payment amount to see the unpaid branch run instead.",
+        "Replace the receipt step with another record or event."
+      ],
+      "rules": [
+        "single-failure-arm",
+        "failure-needs-recovery-arm",
+        "inputs-from-earlier-steps",
+        "single-next-step"
+      ],
+      "limits": "The receipt is a record, not a token.",
+      "steps": [
+        {
+          "name": "Open_invoice",
+          "label": "Open the invoice",
+          "nodeType": "LoanOpen",
+          "does": "Creates the invoice ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Record_payment",
+          "label": "Record the customer's payment",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds the payment to the ledger.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Check_balance",
+          "label": "Check what is still owed",
+          "nodeType": "LoanBalance",
+          "does": "Reads the ledger and reports what is paid and what is outstanding.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "Principal, total paid and outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Fully_paid",
+          "label": "Is the invoice fully paid?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when nothing is outstanding.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Issue_receipt",
+          "label": "Issue the receipt",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        },
+        {
+          "name": "Flag_unpaid",
+          "label": "Flag the invoice as unpaid",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_invoice",
+          "to": "Record_payment",
+          "type": "Control"
+        },
+        {
+          "from": "Record_payment",
+          "to": "Check_balance",
+          "type": "Control"
+        },
+        {
+          "from": "Check_balance",
+          "to": "Fully_paid",
+          "type": "Control"
+        },
+        {
+          "from": "Fully_paid",
+          "to": "Issue_receipt",
+          "type": "Control"
+        },
+        {
+          "from": "Fully_paid",
+          "to": "Flag_unpaid",
+          "type": "OnFailure"
+        }
+      ]
+    },
+    {
+      "id": "instalment-plan",
+      "name": "Instalment plan",
+      "outcome": "Collect an invoice in three payments, each confirmed by you before it is recorded.",
+      "complexity": "intermediate",
+      "situation": "A customer pays 300.00 in three instalments of 100.00; you confirm each one arrived.",
+      "financialEvents": [
+        "Plan opened for 300.00",
+        "Three payments of 100.00 recorded, one after each confirmation",
+        "Plan closed when nothing is outstanding"
+      ],
+      "adapt": [
+        "Add or remove confirm and record pairs for more or fewer instalments.",
+        "Change each amount; the total of payments may never exceed the plan."
+      ],
+      "rules": [
+        "manual-wait",
+        "single-next-step",
+        "no-cycles",
+        "inputs-from-earlier-steps"
+      ],
+      "limits": "A pause waits for a person; it cannot wait for a date and a person at once.",
+      "steps": [
+        {
+          "name": "Open_plan",
+          "label": "Open the plan",
+          "nodeType": "LoanOpen",
+          "does": "Creates the plan ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Confirm_payment_1",
+          "label": "Confirm payment 1 arrived",
+          "nodeType": "Condition",
+          "does": "Pauses the run until the condition below is met.",
+          "reads": "Nothing.",
+          "makes": "Nothing; it only lets the run continue.",
+          "waitsFor": "You pressing Continue.",
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Record_payment_1",
+          "label": "Record payment 1",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds payment 1.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Confirm_payment_2",
+          "label": "Confirm payment 2 arrived",
+          "nodeType": "Condition",
+          "does": "Pauses the run until the condition below is met.",
+          "reads": "Nothing.",
+          "makes": "Nothing; it only lets the run continue.",
+          "waitsFor": "You pressing Continue.",
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Record_payment_2",
+          "label": "Record payment 2",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds payment 2.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Confirm_payment_3",
+          "label": "Confirm payment 3 arrived",
+          "nodeType": "Condition",
+          "does": "Pauses the run until the condition below is met.",
+          "reads": "Nothing.",
+          "makes": "Nothing; it only lets the run continue.",
+          "waitsFor": "You pressing Continue.",
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Record_payment_3",
+          "label": "Record payment 3",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds payment 3.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Check_balance",
+          "label": "Check what is still owed",
+          "nodeType": "LoanBalance",
+          "does": "Reads the ledger and reports what is paid and what is outstanding.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "Principal, total paid and outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Plan_complete",
+          "label": "Is the plan fully paid?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when nothing is outstanding.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Close_plan",
+          "label": "Close the plan",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        },
+        {
+          "name": "Flag_short",
+          "label": "Flag the plan as short",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_plan",
+          "to": "Confirm_payment_1",
+          "type": "Control"
+        },
+        {
+          "from": "Confirm_payment_1",
+          "to": "Record_payment_1",
+          "type": "Control"
+        },
+        {
+          "from": "Record_payment_1",
+          "to": "Confirm_payment_2",
+          "type": "Control"
+        },
+        {
+          "from": "Confirm_payment_2",
+          "to": "Record_payment_2",
+          "type": "Control"
+        },
+        {
+          "from": "Record_payment_2",
+          "to": "Confirm_payment_3",
+          "type": "Control"
+        },
+        {
+          "from": "Confirm_payment_3",
+          "to": "Record_payment_3",
+          "type": "Control"
+        },
+        {
+          "from": "Record_payment_3",
+          "to": "Check_balance",
+          "type": "Control"
+        },
+        {
+          "from": "Check_balance",
+          "to": "Plan_complete",
+          "type": "Control"
+        },
+        {
+          "from": "Plan_complete",
+          "to": "Close_plan",
+          "type": "Control"
+        },
+        {
+          "from": "Plan_complete",
+          "to": "Flag_short",
+          "type": "OnFailure"
+        }
+      ]
+    },
+    {
+      "id": "milestone-payout",
+      "name": "Milestone payout",
+      "outcome": "Pay a budget out in tranches as each milestone is approved; hold back a tranche whose evidence is rejected.",
+      "complexity": "intermediate",
+      "situation": "A 900.00 grant pays three tranches of 300.00. Milestones 1 and 2 are approved by you; milestone 3's evidence is rejected.",
+      "financialEvents": [
+        "Budget opened for 900.00",
+        "Tranche 1 and 2 of 300.00 recorded after approval",
+        "Tranche 3 held back; 300.00 stays outstanding"
+      ],
+      "adapt": [
+        "Set the evidence value to true to pay tranche 3 as well.",
+        "Add milestones by repeating an approve and pay pair."
+      ],
+      "rules": [
+        "manual-wait",
+        "failure-needs-recovery-arm",
+        "single-failure-arm",
+        "inputs-from-earlier-steps"
+      ],
+      "limits": "Approval is you pressing Continue; there is no separate approver role.",
+      "steps": [
+        {
+          "name": "Open_budget",
+          "label": "Open the budget",
+          "nodeType": "LoanOpen",
+          "does": "Creates the budget ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Approve_milestone_1",
+          "label": "Approve milestone 1",
+          "nodeType": "Condition",
+          "does": "Pauses the run until the condition below is met.",
+          "reads": "Nothing.",
+          "makes": "Nothing; it only lets the run continue.",
+          "waitsFor": "You pressing Continue.",
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_tranche_1",
+          "label": "Pay tranche 1",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records tranche 1 as paid.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Approve_milestone_2",
+          "label": "Approve milestone 2",
+          "nodeType": "Condition",
+          "does": "Pauses the run until the condition below is met.",
+          "reads": "Nothing.",
+          "makes": "Nothing; it only lets the run continue.",
+          "waitsFor": "You pressing Continue.",
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_tranche_2",
+          "label": "Pay tranche 2",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records tranche 2 as paid.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Evidence_accepted",
+          "label": "Is milestone 3 evidence accepted?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when the evidence value is true.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_tranche_3",
+          "label": "Pay tranche 3",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records tranche 3 as paid.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        },
+        {
+          "name": "Hold_back_tranche_3",
+          "label": "Hold back tranche 3",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_budget",
+          "to": "Approve_milestone_1",
+          "type": "Control"
+        },
+        {
+          "from": "Approve_milestone_1",
+          "to": "Pay_tranche_1",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_tranche_1",
+          "to": "Approve_milestone_2",
+          "type": "Control"
+        },
+        {
+          "from": "Approve_milestone_2",
+          "to": "Pay_tranche_2",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_tranche_2",
+          "to": "Evidence_accepted",
+          "type": "Control"
+        },
+        {
+          "from": "Evidence_accepted",
+          "to": "Pay_tranche_3",
+          "type": "Control"
+        },
+        {
+          "from": "Evidence_accepted",
+          "to": "Hold_back_tranche_3",
+          "type": "OnFailure"
+        }
+      ]
+    },
+    {
+      "id": "revenue-split",
+      "name": "Revenue split",
+      "outcome": "Share a sale among three people by percentage, and confirm nothing is left over.",
+      "complexity": "intermediate",
+      "situation": "A 1,000.00 sale is shared 60% creator, 30% editor, 10% platform.",
+      "financialEvents": [
+        "Sale opened for 1,000.00",
+        "600.00, 300.00 and 100.00 recorded as paid out",
+        "Balance of 0.00 confirmed"
+      ],
+      "adapt": [
+        "Edit the three amounts; they must add up to the sale or the last payout is refused.",
+        "Add a payee by repeating a payout step."
+      ],
+      "rules": [
+        "ordered-steps",
+        "single-next-step",
+        "inputs-from-earlier-steps"
+      ],
+      "limits": "Payouts run one after another. Percentages are worked out by you and typed as amounts; the engine does no arithmetic.",
+      "steps": [
+        {
+          "name": "Open_sale",
+          "label": "Open the sale",
+          "nodeType": "LoanOpen",
+          "does": "Creates the ledger of money to share.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_creator",
+          "label": "Pay the creator 60%",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records the creator's share.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_editor",
+          "label": "Pay the editor 30%",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records the editor's share.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_platform",
+          "label": "Pay the platform 10%",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records the platform's share.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Check_balance",
+          "label": "Check what is still owed",
+          "nodeType": "LoanBalance",
+          "does": "Reads the ledger and reports what is paid and what is outstanding.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "Principal, total paid and outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Fully_shared",
+          "label": "Is everything shared out?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when nothing is left over.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_sale",
+          "to": "Pay_creator",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_creator",
+          "to": "Pay_editor",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_editor",
+          "to": "Pay_platform",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_platform",
+          "to": "Check_balance",
+          "type": "Control"
+        },
+        {
+          "from": "Check_balance",
+          "to": "Fully_shared",
+          "type": "Control"
+        }
+      ]
+    },
+    {
+      "id": "escrow-confirmation",
+      "name": "Escrow released on confirmation",
+      "outcome": "Set an amount aside and pay it out only after delivery is confirmed.",
+      "complexity": "intermediate",
+      "situation": "A buyer places 500.00 in escrow; the seller is paid once delivery is confirmed.",
+      "financialEvents": [
+        "Escrow opened for 500.00",
+        "Run waits for the delivery signal",
+        "500.00 recorded as released to the seller"
+      ],
+      "adapt": [
+        "Rename the signal id to match what your outside system sends.",
+        "Add a gate after the wait to test the delivery details."
+      ],
+      "rules": [
+        "signal-wait",
+        "single-next-step",
+        "inputs-from-earlier-steps"
+      ],
+      "limits": "No refund-on-timeout: a wait cannot race a deadline. The ledger records the escrow; real held funds need the Hold steps, which need operator-registered reserves.",
+      "steps": [
+        {
+          "name": "Open_escrow",
+          "label": "Place funds in escrow",
+          "nodeType": "LoanOpen",
+          "does": "Creates the escrow ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Wait_for_delivery",
+          "label": "Wait for delivery confirmation",
+          "nodeType": "Condition",
+          "does": "Pauses the run until the condition below is met.",
+          "reads": "Nothing.",
+          "makes": "Nothing; it only lets the run continue.",
+          "waitsFor": "A signal named delivery-confirmed (use Send signal on the run).",
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Release_to_seller",
+          "label": "Release to the seller",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records the release.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Check_balance",
+          "label": "Check what is still owed",
+          "nodeType": "LoanBalance",
+          "does": "Reads the ledger and reports what is paid and what is outstanding.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "Principal, total paid and outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_escrow",
+          "to": "Wait_for_delivery",
+          "type": "Control"
+        },
+        {
+          "from": "Wait_for_delivery",
+          "to": "Release_to_seller",
+          "type": "Control"
+        },
+        {
+          "from": "Release_to_seller",
+          "to": "Check_balance",
+          "type": "Control"
+        }
+      ]
+    },
+    {
+      "id": "contributor-payroll",
+      "name": "Contributor payroll with verification",
+      "outcome": "Pay contributors one by one; a failed verification holds that payment for review and stops the batch.",
+      "complexity": "advanced",
+      "situation": "Three contributors are owed 300.00 each. The third has not passed verification.",
+      "financialEvents": [
+        "Payroll opened for 900.00",
+        "Contributors A and B verified and paid 300.00",
+        "Contributor C held for review; 300.00 stays outstanding"
+      ],
+      "adapt": [
+        "Set a verification value to true to pay that contributor.",
+        "Put the contributor most likely to fail last: steps after a failure are skipped."
+      ],
+      "rules": [
+        "failure-needs-recovery-arm",
+        "single-failure-arm",
+        "skip-cascade",
+        "ordered-steps"
+      ],
+      "limits": "No loop over recipients: each contributor is its own pair of steps.",
+      "steps": [
+        {
+          "name": "Open_payroll",
+          "label": "Open the payroll",
+          "nodeType": "LoanOpen",
+          "does": "Creates the payroll ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Verify_A",
+          "label": "Contributor A verified?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when the value is true.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_A",
+          "label": "Pay contributor A",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records A's payment.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Verify_B",
+          "label": "Contributor B verified?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when the value is true.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_B",
+          "label": "Pay contributor B",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records B's payment.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Verify_C",
+          "label": "Contributor C verified?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when the value is true.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pay_C",
+          "label": "Pay contributor C",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Records C's payment.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        },
+        {
+          "name": "Hold_C_for_review",
+          "label": "Hold C's payment for review",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_payroll",
+          "to": "Verify_A",
+          "type": "Control"
+        },
+        {
+          "from": "Verify_A",
+          "to": "Pay_A",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_A",
+          "to": "Verify_B",
+          "type": "Control"
+        },
+        {
+          "from": "Verify_B",
+          "to": "Pay_B",
+          "type": "Control"
+        },
+        {
+          "from": "Pay_B",
+          "to": "Verify_C",
+          "type": "Control"
+        },
+        {
+          "from": "Verify_C",
+          "to": "Pay_C",
+          "type": "Control"
+        },
+        {
+          "from": "Verify_C",
+          "to": "Hold_C_for_review",
+          "type": "OnFailure"
+        }
+      ]
+    },
+    {
+      "id": "crowdfunding-threshold",
+      "name": "Crowdfunding with a goal",
+      "outcome": "Collect pledges against a goal; capture them if the goal is met, otherwise record that they are returned.",
+      "complexity": "advanced",
+      "situation": "A campaign needs 1,000.00. Three backers pledge 400.00, 350.00 and 250.00.",
+      "financialEvents": [
+        "Campaign opened with a 1,000.00 goal",
+        "Pledges of 400.00, 350.00 and 250.00 recorded",
+        "Goal met: campaign marked funded"
+      ],
+      "adapt": [
+        "Lower a pledge to miss the goal and see the returned branch.",
+        "Add pledge steps for more backers."
+      ],
+      "rules": [
+        "failure-needs-recovery-arm",
+        "single-failure-arm",
+        "inputs-from-earlier-steps",
+        "ordered-steps"
+      ],
+      "limits": "Pledges are ledger entries, not held funds, so nothing is physically returned; the miss branch records the decision.",
+      "steps": [
+        {
+          "name": "Open_campaign",
+          "label": "Open the campaign",
+          "nodeType": "LoanOpen",
+          "does": "Creates the goal ledger.",
+          "reads": "Nothing; the amount is set in this step.",
+          "makes": "A ledger holding the amount owed. Later steps receive its id.",
+          "waitsFor": null,
+          "isEntry": true,
+          "isTerminal": false
+        },
+        {
+          "name": "Pledge_1",
+          "label": "Record pledge 1",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds pledge 1.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pledge_2",
+          "label": "Record pledge 2",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds pledge 2.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Pledge_3",
+          "label": "Record pledge 3",
+          "nodeType": "LoanRepaymentRecord",
+          "does": "Adds pledge 3.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "The same ledger with this amount recorded and the new outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Check_balance",
+          "label": "Check what is still owed",
+          "nodeType": "LoanBalance",
+          "does": "Reads the ledger and reports what is paid and what is outstanding.",
+          "reads": "The ledger id from an earlier step.",
+          "makes": "Principal, total paid and outstanding balance.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Goal_met",
+          "label": "Is the goal met?",
+          "nodeType": "GateCheck",
+          "does": "Passes only when nothing is left to raise.",
+          "reads": "A value from an earlier step or a fixed test value.",
+          "makes": "Passes, or fails so that the recovery step runs instead.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": false
+        },
+        {
+          "name": "Mark_funded",
+          "label": "Mark the campaign funded",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        },
+        {
+          "name": "Mark_returned",
+          "label": "Mark pledges returned",
+          "nodeType": "HolonCreate",
+          "does": "Creates a record of the outcome.",
+          "reads": "Nothing.",
+          "makes": "A new record you can find under your holons.",
+          "waitsFor": null,
+          "isEntry": false,
+          "isTerminal": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "Open_campaign",
+          "to": "Pledge_1",
+          "type": "Control"
+        },
+        {
+          "from": "Pledge_1",
+          "to": "Pledge_2",
+          "type": "Control"
+        },
+        {
+          "from": "Pledge_2",
+          "to": "Pledge_3",
+          "type": "Control"
+        },
+        {
+          "from": "Pledge_3",
+          "to": "Check_balance",
+          "type": "Control"
+        },
+        {
+          "from": "Check_balance",
+          "to": "Goal_met",
+          "type": "Control"
+        },
+        {
+          "from": "Goal_met",
+          "to": "Mark_funded",
+          "type": "Control"
+        },
+        {
+          "from": "Goal_met",
+          "to": "Mark_returned",
+          "type": "OnFailure"
+        }
+      ]
+    }
+  ]
+}

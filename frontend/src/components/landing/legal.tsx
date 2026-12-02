@@ -20,7 +20,7 @@ export function LegalDocument({
   eyebrow: string
   title: string
   lede: string
-  active?: 'architecture' | 'federation' | 'workflows'
+  active?: 'architecture' | 'federation' | 'workflows' | 'developers'
   children: ReactNode
 }) {
   return (

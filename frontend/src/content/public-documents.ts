@@ -1,4 +1,5 @@
 import { SISTER_SITES } from '@/components/landing/sisters'
+import { DEVELOPER_PAGES } from '@/app/developers/pages'
 import { WORKFLOW_INDEX, WORKFLOWS, workflowBySlug, workflowCitations } from '@/content/workflows'
 
 export { WORKFLOWS, workflowBySlug }
@@ -19,7 +20,7 @@ export const OPERATOR_EMAIL = 'contact@escherbridge.com'
 export const SIMULATION =
   'Hosted demo runs simulated payloads. Real-value bridging and fiat settlement are disabled; self-host Apache-2.0 source for production workloads.'
 
-const PUBLIC_PREFIXES = ['/architecture', '/federation', '/privacy', '/terms', '/contact', '/notes', '/blog', '/news', '/workflows']
+const PUBLIC_PREFIXES = ['/architecture', '/federation', '/privacy', '/terms', '/contact', '/notes', '/blog', '/news', '/workflows', '/developers']
 
 /** Private app routes. Public HTML must not point at these, and robots.txt disallows them. */
 export const PRIVATE_PREFIXES = [
@@ -250,6 +251,14 @@ const MARKETING: PublicDocument[] = [
     publishedAt: WORKFLOW_INDEX.publishedAt,
     modifiedAt: WORKFLOW_INDEX.lastReviewed,
   },
+  ...DEVELOPER_PAGES.map((page): PublicDocument => ({
+    path: page.path,
+    title: page.title,
+    description: page.description,
+    kind: 'website',
+    index: true,
+    inSitemap: true,
+  })),
 ]
 
 export function publicDocuments(): PublicDocument[] {
