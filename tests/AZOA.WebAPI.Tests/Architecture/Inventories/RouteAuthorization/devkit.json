@@ -1,0 +1,57 @@
+[
+  {
+    "route": "POST /api/devkit/pairings",
+    "controller": "DevKitController",
+    "action": "Start",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Anonymous by design (a tool has no credential yet); per-address devkit-pairing rate limit; test posture only; stores only hashes of the typed code and the PKCE challenge; grants nothing until a member approves and the tool redeems",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/devkit/pairings/approve",
+    "controller": "DevKitController",
+    "action": "Approve",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (no API key, no delegated token); the member types the code; refused unless the stored role (never the token claim) holds developer access and the deployment is a test posture; wrong codes spend an atomic per-member attempt budget",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/devkit/pairings/deny",
+    "controller": "DevKitController",
+    "action": "Deny",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy; any signed-in member may refuse a code they typed; same per-member attempt budget; grants nothing",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/devkit/pairings/{pairingId}/token",
+    "controller": "DevKitController",
+    "action": "Token",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Anonymous by design; authority is the PKCE verifier, compared in constant time before any status is revealed; single-use compare-and-set approved to redeemed; the key is minted at redeem time with fixed server-side scopes and a capped lifetime",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "DELETE /api/devkit/session",
+    "controller": "DevKitController",
+    "action": "EndSession",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "API key scheme only; the key revokes itself, the owner and key id come from the authenticated key claims, never from the request",
+    "policies": [
+      "authenticated"
+    ]
+  }
+]
