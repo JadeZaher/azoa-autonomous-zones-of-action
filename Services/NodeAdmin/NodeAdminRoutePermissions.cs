@@ -57,6 +57,14 @@ public static partial class NodeAdminRoutePermissions
         ["GET api/operator/kyc/audit"] = Read(NodeAdminPermissions.AuditRead),
         ["GET api/operator/kyc/aml-reviews"] = Read(NodeAdminPermissions.KycRead),
         ["POST api/operator/kyc/aml-reviews/{userid}/decision"] = Recent(NodeAdminPermissions.KycDecide),
+        ["GET api/operator/users/{userid}/kyc-attestation"] = Read(NodeAdminPermissions.KycRead),
+        ["POST api/operator/users/{userid}/kyc-attestation"] = Recent(NodeAdminPermissions.KycDecide),
+        ["DELETE api/operator/users/{userid}/kyc-attestation"] = Recent(NodeAdminPermissions.KycDecide),
+        ["GET api/operator/tenants/{tenantid}/kyb-attestation"] = Read(NodeAdminPermissions.KycRead),
+        ["POST api/operator/tenants/{tenantid}/kyb-attestation"] = Recent(NodeAdminPermissions.KycDecide),
+        ["DELETE api/operator/tenants/{tenantid}/kyb-attestation"] = Recent(NodeAdminPermissions.KycDecide),
+        ["GET api/operator/verification-attestations"] = Read(NodeAdminPermissions.KycRead),
+        ["GET api/operator/verification-attestations/audit"] = Read(NodeAdminPermissions.AuditRead),
 
         // Users (UserController, SearchController)
         ["GET api/user"] = Read(NodeAdminPermissions.UsersRead),

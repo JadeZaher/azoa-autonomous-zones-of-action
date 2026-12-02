@@ -364,6 +364,7 @@ table with a tag and a reason.
 | Services/Auth/ActionableAuthorizationResultHandler.cs | 1 | legacy-only | legacy step-up response; node-admin denials are written by `NodeAdminDenial` first |
 | Services/Auth/ApiKeyAuthenticationHandler.cs | 1 | legacy-only | the reserved user can never authenticate with an API key |
 | Services/Kyc/KycProviderRegistry.cs | 1 | legacy-only | tenant exclusion |
+| Services/OperatorAttestation/OperatorAttestationService.cs | 1 | legacy-only | the reserved operator identity can never be an attestation subject |
 | Services/Reserve/PlatformReserveService.cs | 1 | legacy-only | reserve declaration authority from the non-operator-policy reserve route |
 | Services/Reserve/ReserveDrawAuthority.cs | 4 | legacy-only | reserve draw authority flag (non-operator-policy routes) |
 | Services/NodeAdmin/OperatorActorResolver.cs | 1 | actor-aware | recognizes the legacy operator token when resolving the request's `OperatorActor` |

@@ -120,6 +120,8 @@ export type {
   MemberHandoffReceipt,
   MemberHandoffDescriptor,
   TenantCustodialAccountStatus,
+  TenantVerificationVerdict,
+  VerificationSource,
   TenantCustodialCapabilities,
   TenantKycSession,
   TenantKycDocumentReference,

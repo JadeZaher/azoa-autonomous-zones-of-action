@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 
+using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Stores;
+using AZOA.WebAPI.Models.OperatorAttestation;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Kyb;
@@ -36,7 +38,7 @@ public interface IKybGate
 
 /// <inheritdoc/>
 public sealed class KybGate(IKybVerificationStore store, IdentomatKybProvider provider, TimeProvider clock,
-    ILogger<KybGate> logger) : IKybGate
+    ILogger<KybGate> logger, IOperatorAttestationReader? attestations = null) : IKybGate
 {
     /// <summary>Stable refusal code; callers map it to HTTP 403.</summary>
     public const string RequiredCode = "KYB_REQUIRED";
@@ -58,6 +60,9 @@ public sealed class KybGate(IKybVerificationStore store, IdentomatKybProvider pr
             return AZOAResult<bool>.Success(true);
         // An early renewal in flight keeps the prior approval effective until it is decided (RV-L2 L2-7).
         if (current is not null && HasEffectiveCarriedApproval(current, provider.AuthorityRevision, now))
+            return AZOAResult<bool>.Success(true);
+        // Testing-only operator attestation: consulted only after the vendor evidence, never replaces it.
+        if (attestations is not null && await attestations.GetLiveAsync(AttestationKinds.Kyb, tenantId, ct) is not null)
             return AZOAResult<bool>.Success(true);
 
         logger.LogInformation("KYB gate denied {Capability} for tenant {TenantId}.", capability, tenantId);

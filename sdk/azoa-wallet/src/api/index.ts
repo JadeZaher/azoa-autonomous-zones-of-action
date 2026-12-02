@@ -38,6 +38,8 @@ export type {
   UserResponse,
   TenantKycStatus,
   TenantCustodialAccountStatus,
+  TenantVerificationVerdict,
+  VerificationSource,
   TenantCustodialCapabilities,
   TenantKycSession,
   TenantKycDocumentReference,

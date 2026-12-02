@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using AZOA.WebAPI.Models.OperatorAttestation;
 
 namespace AZOA.WebAPI.Models.Responses;
 
@@ -32,6 +33,9 @@ public sealed class TenantCustodialAccountStatusResponse
     public string? WalletId { get; set; }
     public string? WalletAddress { get; set; }
     public TenantKycStatus KycStatus { get; set; }
+
+    /// <summary>The node's identity verdict with provenance; null when the subject has no verdict. Additive: <see cref="KycStatus"/> and the readiness flags keep their meaning.</summary>
+    public VerificationVerdict? Verification { get; set; }
     public bool IdentityReady { get; set; }
     public bool KycReady { get; set; }
     public bool WalletReady { get; set; }

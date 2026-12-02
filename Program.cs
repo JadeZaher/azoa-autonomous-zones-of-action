@@ -1274,6 +1274,11 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IKybVerificationStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealKybVerificationStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKybService, AZOA.WebAPI.Services.Kyb.KybService>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Kyb.IKybGate, AZOA.WebAPI.Services.Kyb.KybGate>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IOperatorVerificationAttestationStore,
+    AZOA.WebAPI.Providers.Stores.Surreal.SurrealOperatorVerificationAttestationStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationService>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationReader>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());
 builder.Services.AddScoped<AZOA.WebAPI.Services.Users.NftLifecycleService>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.NftWorkflowCostConsentService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.INftLifecycleService>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.Users.NftLifecycleService>());

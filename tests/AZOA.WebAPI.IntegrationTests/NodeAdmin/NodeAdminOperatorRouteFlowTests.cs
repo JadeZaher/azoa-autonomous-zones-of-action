@@ -23,6 +23,7 @@ public sealed class NodeAdminOperatorRoutesFactory : NodeAdminWebApplicationFact
     [
         "node_fee_schedule", "node_fee_audit", "node_governance_parameters", "node_governance_audit",
         "kyc_provider_profile", "kyc_control_audit", "kyc_submission", "tenant_kyc_provider_selection",
+        "operator_verification_attestation", "operator_verification_attestation_audit",
     ];
 
     protected override IEnumerable<KeyValuePair<string, string>> ExtraSettings =>
@@ -30,6 +31,7 @@ public sealed class NodeAdminOperatorRoutesFactory : NodeAdminWebApplicationFact
         new("NodeOperator:Username", OperatorUsername),
         new("NodeOperator:Password", OperatorPassword),
         new("NodeOperator:CredentialRevision", "1"),
+        new("Kyc:OperatorAttestation:Enabled", "true"),
     ];
 }
 
@@ -93,6 +95,63 @@ public sealed class NodeAdminOperatorRouteFlowTests(NodeAdminOperatorRoutesFacto
             && row.GetProperty("action").GetString() == "PUT /api/node-governance/fee-schedule" && row.GetProperty("outcome").GetString() == "ok");
         chained.Should().Contain(row => row.GetProperty("actor").GetString() == "admin:" + compliance.Id
             && row.GetProperty("action").GetString() == "authz.denied");
+    }
+
+    [Fact]
+    public async Task Attestation_routes_enforce_their_mapped_permissions_for_named_admins()
+    {
+        var root = await RootLoginAsync();
+        var owner = await CreateActiveAdminAsync(root, root, "attest-owner", "node-owner");
+        async Task<string> RoleAsync(string name, params string[] permissions)
+        {
+            var role = await SendAsync(HttpMethod.Post, "/roles", new { name, permissions }, owner.Token);
+            role.Status.Should().Be(HttpStatusCode.OK, role.Body.ToString());
+            return role.Result.GetProperty("id").GetString()!;
+        }
+
+        var unrelated = await CreateActiveAdminAsync(root, root, "no-kyc", await RoleAsync("users-only", "users.read"));
+        var readers = await CreateActiveAdminAsync(root, root, "kyc-readers", await RoleAsync("kyc-audit-readers", "kyc.read", "audit.read"));
+        var deciders = await CreateActiveAdminAsync(root, root, "kyc-deciders", await RoleAsync("deciders", "kyc.decide"));
+        var kycOnly = await CreateActiveAdminAsync(root, root, "kyc-only", await RoleAsync("kyc-only", "kyc.read"));
+        var auditOnly = await CreateActiveAdminAsync(root, root, "audit-only", await RoleAsync("audit-only", "audit.read"));
+
+        var subject = Guid.NewGuid();
+        var user = $"/api/operator/users/{subject}/kyc-attestation";
+        var tenant = $"/api/operator/tenants/{subject}/kyb-attestation";
+        var body = new { reason = "permission enforcement probe" };
+
+        async Task Denied(HttpMethod method, string path, ActiveAdmin admin, object? payload = null)
+        {
+            var call = await SendToAsync(method, path, payload, admin.Token);
+            call.Status.Should().Be(HttpStatusCode.Forbidden, $"{method} {path}");
+            call.Code.Should().Be(NodeAdminErrorCodes.PermissionDenied);
+        }
+
+        // Writes need kyc.decide: neither an unrelated role nor a read-only role is admitted.
+        foreach (var admin in new[] { unrelated, readers })
+        {
+            await Denied(HttpMethod.Post, user, admin, body);
+            await Denied(HttpMethod.Delete, user, admin, body);
+            await Denied(HttpMethod.Post, tenant, admin, body);
+            await Denied(HttpMethod.Delete, tenant, admin, body);
+        }
+
+        // Reads need kyc.read (single reads and list) and audit.read (audit).
+        await Denied(HttpMethod.Get, user, unrelated);
+        await Denied(HttpMethod.Get, tenant, unrelated);
+        await Denied(HttpMethod.Get, "/api/operator/verification-attestations", unrelated);
+        await Denied(HttpMethod.Get, "/api/operator/verification-attestations/audit", unrelated);
+        await Denied(HttpMethod.Get, "/api/operator/verification-attestations/audit", deciders);
+        await Denied(HttpMethod.Get, user, deciders);
+        await Denied(HttpMethod.Get, "/api/operator/verification-attestations/audit", kycOnly);
+        await Denied(HttpMethod.Get, "/api/operator/verification-attestations", auditOnly);
+        await Denied(HttpMethod.Get, tenant, auditOnly);
+
+        // The mapped permissions admit: the domain answers (unknown subject), not the policy.
+        (await SendToAsync(HttpMethod.Post, user, body, deciders.Token)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await SendToAsync(HttpMethod.Get, user, token: readers.Token)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await SendToAsync(HttpMethod.Get, "/api/operator/verification-attestations", token: readers.Token)).Status.Should().Be(HttpStatusCode.OK);
+        (await SendToAsync(HttpMethod.Get, "/api/operator/verification-attestations/audit", token: readers.Token)).Status.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

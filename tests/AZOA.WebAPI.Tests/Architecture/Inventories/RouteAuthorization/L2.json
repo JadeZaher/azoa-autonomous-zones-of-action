@@ -206,6 +206,54 @@
     ]
   },
   {
+    "route": "POST /api/operator/tenants/{tenantid}/kyb-attestation",
+    "controller": "OperatorVerificationAttestationController",
+    "action": "AttestTenant",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession (class) + RecentNodeOperatorSession; testing-only operator attestation, off by default, refused and not honoured in a real-value posture (audited, refusals included); financial limiter",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "DELETE /api/operator/tenants/{tenantid}/kyb-attestation",
+    "controller": "OperatorVerificationAttestationController",
+    "action": "WithdrawTenant",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession (class) + RecentNodeOperatorSession; testing-only operator attestation, off by default, refused and not honoured in a real-value posture (audited, refusals included); financial limiter",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "POST /api/operator/users/{userid}/kyc-attestation",
+    "controller": "OperatorVerificationAttestationController",
+    "action": "AttestUser",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession (class) + RecentNodeOperatorSession; testing-only operator attestation, off by default, refused and not honoured in a real-value posture (audited, refusals included); financial limiter",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "DELETE /api/operator/users/{userid}/kyc-attestation",
+    "controller": "OperatorVerificationAttestationController",
+    "action": "WithdrawUser",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession (class) + RecentNodeOperatorSession; testing-only operator attestation, off by default, refused and not honoured in a real-value posture (audited, refusals included); financial limiter",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
     "route": "POST /auth/oauth/exchange",
     "controller": "ExternalAuthController",
     "action": "Exchange",

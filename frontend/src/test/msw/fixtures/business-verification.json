@@ -19,7 +19,9 @@
     "verified": false,
     "expiresAt": "2026-10-19T12:00:00+00:00",
     "reviewedAt": null,
-    "beneficiaryCount": 0
+    "beneficiaryCount": 0,
+    "source": null,
+    "attestedInTestPosture": false
   },
   "approved": {
     "attemptId": "6f1c2b0e-3d9a-4c47-9a51-2f8e0c7d4b11",
@@ -27,7 +29,9 @@
     "verified": true,
     "expiresAt": "2027-10-16T12:00:00+00:00",
     "reviewedAt": "2026-10-16T12:05:00+00:00",
-    "beneficiaryCount": 1
+    "beneficiaryCount": 1,
+    "source": "vendor",
+    "attestedInTestPosture": false
   },
   "sessionStarted": {
     "verification": {
@@ -36,7 +40,9 @@
       "verified": false,
       "expiresAt": "2026-10-19T12:00:00+00:00",
       "reviewedAt": null,
-      "beneficiaryCount": 0
+      "beneficiaryCount": 0,
+      "source": null,
+      "attestedInTestPosture": false
     },
     "verificationUrl": "https://widget.identomat.com/?session_token=fixture-child-session",
     "resumed": false

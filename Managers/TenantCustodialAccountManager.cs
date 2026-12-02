@@ -5,6 +5,8 @@ using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Kyc;
+using AZOA.WebAPI.Models.OperatorAttestation;
+using AZOA.WebAPI.Services.OperatorAttestation;
 using AZOA.WebAPI.Models.Idempotency;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
@@ -34,6 +36,7 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
     private readonly IConfiguration _configuration;
     private readonly IHostEnvironment _environment;
     private readonly IKycScreeningStore? _screening;
+    private readonly IOperatorAttestationReader? _attestations;
     private readonly ILogger<TenantCustodialAccountManager> _logger;
 
     public TenantCustodialAccountManager(
@@ -47,8 +50,10 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
         ITenantCustodialAccess access,
         IKybGate kyb,
         IKycScreeningStore? screening = null,
-        ILogger<TenantCustodialAccountManager>? logger = null)
+        ILogger<TenantCustodialAccountManager>? logger = null,
+        IOperatorAttestationReader? attestations = null)
     {
+        _attestations = attestations;
         _tenants = tenants;
         _access = access;
         _kyb = kyb;
@@ -492,7 +497,25 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
                 "TENANT_KYC_UNAVAILABLE: KYC status is temporarily unavailable.");
         }
 
-        var review = await ResolveAmlReviewAsync(userId, tenantId, kycStatus, kyc.Result?.AmlLineageKey, ct);
+        // Testing-only operator attestation stands in for an absent or non-approved vendor result; it never overrides an approved one.
+        var reading = kycStatus != TenantKycStatus.Approved && _attestations is not null
+            ? await _attestations.ReadAsync(AttestationKinds.Kyc, userId, ct)
+            : null;
+        if (reading is { Honoured: true } && await AmlHoldGuard.HasHoldAsync(_screening, userId, tenantId, ct))
+        {
+            // An attestation never masks an AML hold: the subject reads as under review, not verified.
+            reading = reading with { Honoured = false };
+            kycStatus = TenantKycStatus.UnderReview;
+        }
+
+        var attested = reading is { Honoured: true };
+        if (attested)
+            kycStatus = TenantKycStatus.Approved;
+
+        // The AML evaluation always runs: a vendor approval through its lineage, an attestation through the hold guard above.
+        var review = attested
+            ? AZOAResult<AmlReviewProjection>.Success(new AmlReviewProjection(false, null, null))
+            : await ResolveAmlReviewAsync(userId, tenantId, kycStatus, kyc.Result?.AmlLineageKey, ct);
         if (review.IsError)
             return AZOAResult<TenantCustodialAccountStatusResponse>.Failure(review.Message);
         if (review.Result!.UnderReview)
@@ -507,7 +530,9 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
             && !string.IsNullOrWhiteSpace(wallet.EncryptedPrivateKey);
         // Under review comes first: it is the one state the subject cannot resolve
         // themselves, so it is the one they must be told about by name.
-        var unavailableReason = capabilities.UnavailableReason
+        // An attested subject needs no vendor provider selection: only the identity/wallet blockers remain.
+        var providerlessAttested = attested && capabilities.IdentityReady && !capabilities.KycReady;
+        var unavailableReason = (providerlessAttested ? null : capabilities.UnavailableReason)
             ?? (kycStatus == TenantKycStatus.UnderReview
                     ? KycAmlClearance.ResolveUnderReviewReason(_configuration)
                 : !walletReady
@@ -527,10 +552,11 @@ public sealed class TenantCustodialAccountManager : ITenantCustodialAccountManag
             WalletAddress = wallet?.Address,
             KycStatus = kycStatus,
             IdentityReady = true,
-            KycReady = capabilities.KycReady,
+            Verification = VerificationVerdictBuilder.ForKyc(kycStatus, kyc.Result, reading),
+            KycReady = capabilities.KycReady || providerlessAttested,
             WalletReady = walletReady,
             Ready = capabilities.IdentityReady
-                && capabilities.KycReady
+                && (capabilities.KycReady || providerlessAttested)
                 && walletReady
                 && kycStatus == TenantKycStatus.Approved,
             UnavailableReason = unavailableReason,

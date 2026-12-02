@@ -98,6 +98,25 @@ export interface OperatorTenantKycSummaryResponse extends TenantKycSelectionResp
     username: string;
 }
 
+/** Testing-only operator attestation of a user's KYC or a tenant's KYB. */
+export interface OperatorAttestationView {
+    kind: "kyc" | "kyb";
+    subjectId: string;
+    source: "operator-attested";
+    state: "attested" | "withdrawn" | "expired";
+    honoured: boolean;
+    notHonouredReason: string | null;
+    reason: string;
+    attestedBy: string;
+    attestedAt: string;
+    expiresAt: string;
+    withdrawnAt: string | null;
+    version: number;
+    posture: string;
+    testingOnly: true;
+    message: string;
+}
+
 export interface OperatorKycSubmissionQueueItem {
     id: string;
     userId: string;

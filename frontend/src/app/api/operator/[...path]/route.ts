@@ -20,6 +20,10 @@ const GENESIS_MUTATION_PATH = /^platform-token\/creation\/[0-9a-f]{32}\/(quote|a
 const PROVIDER_PATH = /^kyc\/providers\/[a-z0-9][a-z0-9_-]{0,63}$/
 const WEBHOOK_PATH = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/webhook-registration$/i
 const WEBHOOK_WITHDRAW_PATH = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/webhook-registration\/withdraw$/i
+const GUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+/** Testing-only operator attestation (`Services/OperatorAttestation/AGENTS.md`); withdraw is a POST here and a DELETE upstream. */
+const ATTESTATION_PATH = new RegExp(`^(?:users/${GUID}/kyc|tenants/${GUID}/kyb)-attestation$`, 'i')
+const ATTESTATION_WITHDRAW_PATH = new RegExp(`^(?:users/${GUID}/kyc|tenants/${GUID}/kyb)-attestation/withdraw$`, 'i')
 const TENANT_PROVIDER_PATH = /^tenants\/[0-9a-f-]{36}\/kyc-provider$/i
 const DECISION_PATH = /^kyc\/submissions\/[0-9a-f-]{36}\/decision$/i
 const AML_REVIEW_DECISION_PATH = /^kyc\/aml-reviews\/[0-9a-f-]{36}\/decision$/i
@@ -88,6 +92,8 @@ function resolvePath(parts: string[], request: NextRequest, method: string): str
     return withAuditFilters(path, request)
   }
   if (method === 'PUT' && (PROVIDER_PATH.test(path) || TENANT_PROVIDER_PATH.test(path))) return path
+  if (method === 'GET' && ATTESTATION_PATH.test(path)) return path
+  if (method === 'POST' && (ATTESTATION_PATH.test(path) || ATTESTATION_WITHDRAW_PATH.test(path))) return path
   if (
     method === 'POST' &&
     (DECISION_PATH.test(path) || AML_REVIEW_DECISION_PATH.test(path) || SESSION_REVOKE_PATH.test(path)
@@ -226,6 +232,12 @@ function sanitizeMutationBody(
       expectedVersion: numberField(body, 'expectedVersion'),
     }
   }
+  if (ATTESTATION_PATH.test(path) || ATTESTATION_WITHDRAW_PATH.test(path)) {
+    const reason = stringField(body, 'reason', 500)
+    if (!reason) return null
+    const expiresAt = stringField(body, 'expiresAt', 40)
+    return { reason, ...(expiresAt && !Number.isNaN(Date.parse(expiresAt)) ? { expiresAt } : {}), expectedVersion: numberField(body, 'expectedVersion') }
+  }
   if (TENANT_PROVIDER_PATH.test(path)) {
     const providerKey = stringField(body, 'providerKey', 64)
     if (!providerKey) return null
@@ -339,8 +351,13 @@ async function proxy(
   if (method !== 'GET' && !body) {
     return NextResponse.json({ message: 'The request body was invalid.' }, { status: 400, headers: NO_STORE_HEADERS })
   }
+  const withdrawing = method === 'POST' && ATTESTATION_WITHDRAW_PATH.test(path)
   try {
-    return sanitizedOperatorResponse(await operatorUpstreamFetch(path, token, { method, body: body ?? undefined }))
+    return sanitizedOperatorResponse(await operatorUpstreamFetch(
+      withdrawing ? path.replace(/\/withdraw$/, '') : path,
+      token,
+      { method: withdrawing ? 'DELETE' : method, body: body ?? undefined },
+    ))
   } catch {
     return NextResponse.json({ message: 'The node operator service is unavailable.' }, { status: 503, headers: NO_STORE_HEADERS })
   }

@@ -114,13 +114,32 @@ export interface BusinessVerificationCapabilities {
   unavailableReason?: string | null;
 }
 
+/** Where a verification verdict came from. `operator-attested` is a testing-only node attestation, never vendor evidence. */
+export type VerificationSource = "vendor" | "operator-attested";
+
 export interface BusinessVerificationStatus {
   attemptId: string;
-  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "NEEDS_OPERATOR";
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "NEEDS_OPERATOR" | "UNVERIFIED";
   verified: boolean;
   expiresAt: string;
   reviewedAt?: string | null;
   beneficiaryCount: number;
+  /** `vendor` or `operator-attested` when the node reports a verdict source; absent while nothing is verified. */
+  source?: VerificationSource | null;
+  /** True only while the node honours an operator attestation (non-real-value posture); false once it is dropped. */
+  attestedInTestPosture?: boolean;
+}
+
+/** The node's identity verdict for a custodial member, with provenance; null when the subject has no verdict. No personal data. */
+export interface TenantVerificationVerdict {
+  status: "APPROVED" | "PENDING" | "REJECTED" | "UNDER_REVIEW" | "UNVERIFIED";
+  /** `identity` for an approved verdict; null otherwise. */
+  level: string | null;
+  source: VerificationSource;
+  verifiedAt: string | null;
+  expiresAt: string | null;
+  /** True only for an operator attestation the node is honouring in a non-real-value posture. The partner never decides this itself. */
+  attestedInTestPosture: boolean;
 }
 
 export interface OnRampLotView {
@@ -236,6 +255,8 @@ export interface TenantCustodialAccountStatus {
   unavailableReason: string | null;
   /** When an open compliance review is due a decision; null unless `UnderReview`. */
   reviewDueAt: string | null;
+  /** Additive: the node's verdict with provenance; null when the subject has none. `kycReady`/`ready` stay the node-computed gate. */
+  verification?: TenantVerificationVerdict | null;
 }
 
 export interface TenantCustodialCapabilities {

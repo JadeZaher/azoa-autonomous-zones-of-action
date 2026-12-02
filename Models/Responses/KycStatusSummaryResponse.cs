@@ -9,4 +9,10 @@ public sealed class KycStatusSummaryResponse
     public DateTime? SubmittedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
     public DateTime? ExpiresAt { get; init; }
+
+    /// <summary><c>vendor</c> or <c>operator-attested</c> (testing only) when verified; null otherwise.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>True when <see cref="IsVerified"/> rests on a testing-only operator attestation, never vendor evidence.</summary>
+    public bool AttestedInTestPosture { get; init; }
 }
