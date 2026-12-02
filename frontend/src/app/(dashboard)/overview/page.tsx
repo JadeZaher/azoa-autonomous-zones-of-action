@@ -178,7 +178,7 @@ export default function OverviewPage() {
             <span className="text-muted-foreground">DApp Role</span>
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="font-mono text-[11px]">{dappRole}</Badge>
-              {dappRole === 'dapp:user' && (
+              {dappRole === 'dapp:manager' && (
                 <Link href="/admin/roles" className="text-xs underline underline-offset-4">
                   Role assignment
                 </Link>

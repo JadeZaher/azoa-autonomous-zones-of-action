@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import { ChainBadge } from '@/components/shared/chain-badge'
 import { ErrorBanner } from '@/components/shared/error-banner'
+import { TestTag } from '@/components/shared/node-posture'
 import { WalletTypeBadge } from '@/components/wallet-type-badge'
 import { BrowserWalletConnectDialog } from '@/components/browser-wallet-connect'
 import { PlatformWalletGenerateDialog } from '@/components/platform-wallet-generate'
@@ -51,7 +52,7 @@ function PortfolioCard({ userId }: { userId: string }) {
             <Separator />
             {portfolio.chains?.length > 0 ? (
               <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase text-muted-foreground">Balances</p>
+                <p className="flex items-center gap-2 text-[11px] font-semibold uppercase text-muted-foreground">Balances <TestTag /></p>
                 {portfolio.chains.map((c: ChainBalance) => (
                   <div key={c.chain + c.address} className="flex items-center justify-between text-sm">
                     <ChainBadge chain={c.chain} />

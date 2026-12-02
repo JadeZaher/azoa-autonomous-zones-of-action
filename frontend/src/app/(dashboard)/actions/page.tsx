@@ -1,10 +1,9 @@
 'use client'
 
-import Link from 'next/link'
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import { Check, ChevronRight, Copy } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -515,9 +514,6 @@ function ActionBuilder({ onCreated }: { onCreated: () => void }) {
               {copiedUserId ? <Check className="mr-1 h-3.5 w-3.5 text-primary" aria-hidden="true" /> : <Copy className="mr-1 h-3.5 w-3.5" aria-hidden="true" />}
               {copiedUserId ? 'Copied ID' : 'Copy User ID'}
             </Button>
-            <Link href="/admin/roles" className={buttonVariants({ size: 'sm', variant: 'secondary' })}>
-              Open Role Assignment
-            </Link>
           </div>
         </div>
       )}

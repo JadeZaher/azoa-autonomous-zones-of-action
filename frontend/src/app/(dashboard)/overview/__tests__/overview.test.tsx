@@ -44,7 +44,7 @@ describe('OverviewPage first-mile launchpad', () => {
     expect(screen.getByRole('link', { name: /Open workflows/ })).toHaveAttribute('href', '/actions')
 
     expect(screen.getByText('dapp:user')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Role assignment' })).toHaveAttribute('href', '/admin/roles')
+    expect(screen.queryByRole('link', { name: 'Role assignment' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Copy user ID' }))
     expect(writeText).toHaveBeenCalledWith('user-abc-123')
