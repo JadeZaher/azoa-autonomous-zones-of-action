@@ -27,7 +27,7 @@ public sealed class SurrealWttStageKeyStore(ISurrealExecutor executor) : IWttSta
                 var response = await executor.ExecuteAsync(SurrealWriter.Create(candidate), ct);
                 response.EnsureAllOk();
                 return response.GetValues<WttStageKeyEnvelope>(0).Single();
-            }, ct);
+            }, ct, maxRetries: 16);
         }
         catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message))
         {

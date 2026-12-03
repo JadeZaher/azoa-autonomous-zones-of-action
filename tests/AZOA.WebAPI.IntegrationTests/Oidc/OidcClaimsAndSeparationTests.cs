@@ -72,7 +72,8 @@ public sealed class OidcTokenSeparationTests(OidcRealBearerFactory factory) : IC
         using var staleResponse = await CompleteAsync(DateTimeOffset.UtcNow.AddHours(-2));
         using var freshResponse = await CompleteAsync(null);
 
-        staleResponse.IsSuccessStatusCode.Should().BeFalse("a session older than the request cannot satisfy prompt=login");
+        staleResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a session older than the request cannot satisfy prompt=login");
+        (await staleResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString().Should().Be("reauthentication_required");
         freshResponse.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
@@ -129,7 +130,7 @@ public sealed class OidcKeyRotationTests(OidcTestFactory factory) : IClassFixtur
     [Fact]
     public async Task Jwks_ContainsNoPrivateMaterial()
     {
-        // The boot worker creates the first keys asynchronously; publish them first so an early JWKS read is never empty.
+        // Key publication by the boot worker is asserted in OidcBootKeysTests; here the keys are forced so the shape check never races it.
         await using (var scope = factory.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<IOidcSigningKeyService>().EnsureKeysAsync(CancellationToken.None);
         using var response = await _protocol.GetAsync(".well-known/jwks.json");
@@ -142,5 +143,24 @@ public sealed class OidcKeyRotationTests(OidcTestFactory factory) : IClassFixtur
             key.GetProperty("crv").GetString().Should().Be("P-256");
             key.TryGetProperty("d", out _).Should().BeFalse("the private scalar must never be served");
         }
+    }
+}
+
+/// <summary>The real boot worker (no manual EnsureKeysAsync) publishes signing keys; its own fixture so no other test can have created them.</summary>
+public sealed class OidcBootKeysTests(OidcTestFactory factory) : IClassFixture<OidcTestFactory>
+{
+    [Fact]
+    public async Task BootWorker_PublishesSigningKeys()
+    {
+        using var protocol = factory.CreateProtocolClient();
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var count = 0;
+        while (count == 0 && DateTime.UtcNow < deadline)
+        {
+            using var response = await protocol.GetAsync(".well-known/jwks.json");
+            count = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("keys").GetArrayLength();
+            if (count == 0) await Task.Delay(250);
+        }
+        count.Should().BeGreaterThan(0, "OidcKeyRotationWorker creates the first keys at boot");
     }
 }

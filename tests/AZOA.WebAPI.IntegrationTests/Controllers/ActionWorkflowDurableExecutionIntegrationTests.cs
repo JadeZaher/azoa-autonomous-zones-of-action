@@ -130,7 +130,7 @@ public class ActionWorkflowDurableExecutionIntegrationTests : DurableExecutionIn
         // to a terminal Succeeded once the processor drains both steps.
         // A follow-on step can become due after the drain gave up on idle ticks (run 46967452405: PendingNodes 1),
         // so keep draining until nothing is pending or a generous deadline passes; the assertions below then judge the end state.
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow.AddSeconds(5); // normal case needs no wait at all; 5 s still fails a regression that delays a due step
         ActionExecutionState state;
         while (true)
         {
