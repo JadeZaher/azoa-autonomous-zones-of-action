@@ -61,7 +61,7 @@
         "ForwardedHeaders__Enabled": "true",
         "ForwardedHeaders__TrustAll": "true",
         "ForwardedHeaders__EdgeOnlyDeploymentAcknowledged": "true",
-        "ForwardedHeaders__ForwardLimit": "2",
+        "ForwardedHeaders__ForwardLimit": "1",
         "ForwardedHeaders__RequireHeaderSymmetry": "false",
         "AZOA_SKIP_MIGRATIONS": "1",
         "DataProtection__ApplicationName": "AZOA.WebAPI.NodeTransparency.v1",

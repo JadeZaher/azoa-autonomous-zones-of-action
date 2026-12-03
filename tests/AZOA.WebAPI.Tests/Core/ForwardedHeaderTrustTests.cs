@@ -123,6 +123,51 @@ public sealed class ForwardedHeaderTrustTests
     }
 
     [Fact]
+    public async Task OneHopChain_WithLimit2_ResolvesAForgedClientEntry()
+    {
+        var settings = new Dictionary<string, string?>(RailwayTrustAll)
+        {
+            ["ForwardedHeaders:ForwardLimit"] = "2",
+            ["ForwardedHeaders:RequireHeaderSymmetry"] = "false",
+        };
+        // The edge adds only the real client; the caller prepended 198.51.100.7.
+        var context = ForwardedContext("100.64.0.3", "198.51.100.7, 203.0.113.9", "https");
+
+        await Pipeline(ForwardedHeaderTrust.Build(Build(settings))!)(context);
+
+        // Documents why a limit above the edge's own entry count is unsafe.
+        context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse("198.51.100.7"));
+    }
+
+    [Theory]
+    [InlineData("198.51.100.7, 203.0.113.9")]
+    [InlineData("198.51.100.7, 198.51.100.8, 203.0.113.9")]
+    public async Task OneHopChain_WithLimit1_IgnoresForgedEntries(string forwardedFor)
+    {
+        var settings = new Dictionary<string, string?>(RailwayTrustAll) { ["ForwardedHeaders:RequireHeaderSymmetry"] = "false" };
+        var context = ForwardedContext("100.64.0.3", forwardedFor, "https");
+
+        await Pipeline(ForwardedHeaderTrust.Build(Build(settings))!)(context);
+
+        context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse("203.0.113.9"));
+    }
+
+    [Fact]
+    public async Task ShortChain_WithLimit2_TakesWhatTheCallerWrote()
+    {
+        var settings = new Dictionary<string, string?>(RailwayTrustAll)
+        {
+            ["ForwardedHeaders:ForwardLimit"] = "2",
+            ["ForwardedHeaders:RequireHeaderSymmetry"] = "false",
+        };
+        var context = ForwardedContext("100.64.0.3", "198.51.100.7", "https");
+
+        await Pipeline(ForwardedHeaderTrust.Build(Build(settings))!)(context);
+
+        context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse("198.51.100.7"));
+    }
+
+    [Fact]
     public async Task RailwayShape_WithForwardLimit2AndNoSymmetry_ResolvesTheClient()
     {
         var settings = new Dictionary<string, string?>(RailwayTrustAll)
