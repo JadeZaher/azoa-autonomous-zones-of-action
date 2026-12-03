@@ -72,6 +72,7 @@ services:
       AZOA_SKIP_MIGRATIONS: "0"
       ASPNETCORE_ENVIRONMENT: "Development"
       ASPNETCORE_URLS: "http://+:5000"
+      DevKit__VerificationBaseUrl: "http://localhost:${AZOA_E2E_FRONTEND_PORT:-3200}"
       DataProtection__ApplicationName: "AZOA.WebAPI.NodeTransparency.v1"
       DataProtection__KeyRingPath: "/app/data/data-protection-keys"
 

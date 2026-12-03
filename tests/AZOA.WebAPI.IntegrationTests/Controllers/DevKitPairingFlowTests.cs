@@ -42,6 +42,7 @@ public class DevKitPairingFlowTests : IntegrationTestBase
         var server = _factory.WithWebHostBuilder(host =>
         {
             host.UseSetting("DeveloperAccess:AutoApprove", "true");
+            host.UseSetting("DevKit:VerificationBaseUrl", "https://devkit.example.org");
             foreach (var (key, value) in settings)
                 host.UseSetting(key, value);
             host.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock));
