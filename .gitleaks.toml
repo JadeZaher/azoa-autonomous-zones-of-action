@@ -55,7 +55,7 @@ regexes = [
   '''^HlodJLV9Kimzd4gu5t3dmY9o0eaZ3D6gdAHdQ1Js6cQ$''',                                # Ed25519 PUBLIC key B in the fake Railway root-env tests
   # Commerce credential seam fixtures (reviewed 2026-12-02, CI run 46981698593): self-describing sentinel literals, never real Stripe keys.
   '''^rk_test_[a-z]+_SENTINEL_[0-9]{4}$''',                                               # CredentialSeamHarness / CommerceCredentialResolverFlowTests fake restricted keys
-  '''^sk_test_SECRETKEY123$''',                                                           # StripeBrandAndAccountShapeTests: planted value that the refusal-log scrubber must not echo
+  '''^sk_test_SECRETKEY123( |")$''',                                                           # StripeBrandAndAccountShapeTests: planted value the refusal-log scrubber must not echo; v8.18.4 captures one trailing space or quote with it
   '''^sk_test_fixture$''',                                                                # StripeBrandAndAccountShapeTests fake gateway credential
   '''^Aq0gEdvjm7MkxSf32TegjyjzvzB-ciEUZRN5XEBqmwmu$''',                                  # ES256 PUBLIC key in the shared approval-vectors.json
   # Local-only SurrealDB default credentials (dev container / CI service container).
