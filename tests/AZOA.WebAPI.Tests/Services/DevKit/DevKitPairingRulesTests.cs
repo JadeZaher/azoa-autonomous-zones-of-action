@@ -28,7 +28,7 @@ public sealed class DevKitPairingRulesTests
     [InlineData("", "", "", "", null)]
     [InlineData("https://dev.example.org/", "https://auth.example.org", "", "", "https://dev.example.org/devkit-pair")]
     [InlineData("", "", "https://oidc.example.org", "", "https://oidc.example.org/devkit-pair")]
-    [InlineData("/x", "", "", "https://hosted.example.org/", "https://hosted.example.org/devkit-pair")]
+    [InlineData("/x", "", "", "https://hosted.example.org/", null)]
     [InlineData("", "http://localhost:3000", "", "", "http://localhost:3000/devkit-pair")]
     public void Verification_url_is_absolute_from_the_first_valid_origin_setting_or_absent(
         string? explicitBase, string? auth, string? oidc, string? hosted, string? expected)

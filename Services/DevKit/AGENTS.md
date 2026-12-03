@@ -56,7 +56,7 @@ requester hint, who decided, last poll time. `devkit_code_attempt`: one counter 
 | `KeyLifetimeDays` | 14 | 1-30 |
 | `WrongCodeCeiling` / `AttemptWindowMinutes` | 5 / 10 | per member |
 | `PairingsPerHour` | 30 | per client address |
-| `VerificationBaseUrl` | first valid of `Auth:FrontendBaseUrl`, `Oidc:FrontendBaseUrl`, `Tenant:ClaimInvites:HostedBaseUrl` | origin of the approval page (`/devkit-pair`). Only a bare absolute https origin counts (http on loopback for local dev); a path, query, userinfo or relative value is skipped. If none qualifies `POST api/devkit/pairings` answers 503 `DEVKIT_NOT_CONFIGURED` instead of a relative link: the login CLI (`judgeVerificationUrl`) rejects relative links, and the first live deploy broke on one |
+| `VerificationBaseUrl` | first valid of `Auth:FrontendBaseUrl`, `Oidc:FrontendBaseUrl` (never the claim-invite `HostedBaseUrl`: that is another page for another purpose, and its default would send a bare node to the project domain) | origin of the approval page (`/devkit-pair`). Only a bare absolute https origin counts (http on loopback for local dev); a path, query, userinfo or relative value is skipped. If none qualifies `POST api/devkit/pairings` answers 503 `DEVKIT_NOT_CONFIGURED` instead of a relative link: the login CLI (`judgeVerificationUrl`) rejects relative links, and the first live deploy broke on one |
 
 ## Reserved key names
 

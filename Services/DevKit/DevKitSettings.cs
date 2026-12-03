@@ -33,7 +33,7 @@ public sealed class DevKitSettings(IConfiguration configuration)
     /// <summary>Settings that may name the public frontend origin, first valid one wins; see <c>Services/DevKit/AGENTS.md</c> §settings.</summary>
     public static readonly string[] OriginSettingKeys =
     [
-        $"{Section}:VerificationBaseUrl", "Auth:FrontendBaseUrl", "Oidc:FrontendBaseUrl", "Tenant:ClaimInvites:HostedBaseUrl",
+        $"{Section}:VerificationBaseUrl", "Auth:FrontendBaseUrl", "Oidc:FrontendBaseUrl",
     ];
 
     /// <summary>Absolute URL of the member approval page, or null when no setting names a usable origin (never a relative link).</summary>
