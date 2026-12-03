@@ -13,6 +13,9 @@ public sealed class ForwardedHeaderTrustOptions
 
     public int ForwardLimit { get; set; } = 1;
 
+    /// <summary>Ignore forwarded headers whose X-Forwarded-For and X-Forwarded-Proto entry counts differ; see Core/Networking/AGENTS.md.</summary>
+    public bool RequireHeaderSymmetry { get; set; } = true;
+
     public IReadOnlyList<string> KnownProxies { get; set; } = [];
 
     public IReadOnlyList<string> KnownNetworks { get; set; } = [];
@@ -34,7 +37,7 @@ public static class ForwardedHeaderTrust
         {
             ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
             ForwardLimit = trust.ForwardLimit,
-            RequireHeaderSymmetry = true,
+            RequireHeaderSymmetry = trust.RequireHeaderSymmetry,
         };
         options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();

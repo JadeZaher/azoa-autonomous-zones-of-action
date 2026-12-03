@@ -102,6 +102,52 @@ public sealed class ForwardedHeaderTrustTests
             .Should().Be("198.51.100.7");
     }
 
+    // Railway shape: the peer is a CGNAT proxy address; X-Forwarded-For lists the client then a proxy hop; one proto value.
+    private static readonly Dictionary<string, string?> RailwayTrustAll = new()
+    {
+        ["ForwardedHeaders:Enabled"] = "true",
+        ["ForwardedHeaders:TrustAll"] = "true",
+        ["ForwardedHeaders:EdgeOnlyDeploymentAcknowledged"] = "true",
+    };
+
+    [Fact]
+    public async Task RailwayShape_WithTheShippedDefaults_KeepsTheProxyAddress()
+    {
+        var options = ForwardedHeaderTrust.Build(Build(RailwayTrustAll))!;
+        var context = ForwardedContext("100.64.0.3", "203.0.113.9, 100.64.0.2", "https");
+
+        await Pipeline(options)(context);
+
+        // Header symmetry fails (2 addresses, 1 proto) so every forwarded header is ignored: this is the live fault.
+        context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse("100.64.0.3"));
+    }
+
+    [Fact]
+    public async Task RailwayShape_WithForwardLimit2AndNoSymmetry_ResolvesTheClient()
+    {
+        var settings = new Dictionary<string, string?>(RailwayTrustAll)
+        {
+            ["ForwardedHeaders:ForwardLimit"] = "2",
+            ["ForwardedHeaders:RequireHeaderSymmetry"] = "false",
+        };
+        var context = ForwardedContext("100.64.0.3", "203.0.113.9, 100.64.0.2", "https");
+
+        await Pipeline(ForwardedHeaderTrust.Build(Build(settings))!)(context);
+
+        context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse("203.0.113.9"));
+    }
+
+    [Fact]
+    public async Task RailwayShape_WithLimit1AndNoSymmetry_ResolvesOnlyTheProxyHop()
+    {
+        var settings = new Dictionary<string, string?>(RailwayTrustAll) { ["ForwardedHeaders:RequireHeaderSymmetry"] = "false" };
+        var context = ForwardedContext("100.64.0.3", "203.0.113.9, 100.64.0.2", "https");
+
+        await Pipeline(ForwardedHeaderTrust.Build(Build(settings))!)(context);
+
+        context.Connection.RemoteIpAddress.Should().Be(IPAddress.Parse("100.64.0.2"));
+    }
+
     private static IConfiguration Build(IReadOnlyDictionary<string, string?> values)
         => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 

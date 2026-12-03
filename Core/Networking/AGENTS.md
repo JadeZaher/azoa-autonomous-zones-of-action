@@ -33,3 +33,7 @@ IPv6 buckets let one attacker rotate through 2^64 fresh buckets. The policy is s
 `POST /api/operator/session` and the node-admin `auth/challenge`, `auth/session`, `enroll/*` routes; for both,
 coarser IPv6 buckets only make throttling more conservative (a shared /64 shares 20 attempts per 15 min). The
 global and financial limiters keep their identity/IP partitioning unchanged.
+
+## Railway forwarded headers
+
+`ForwardLimit` (default 1) applies only the rightmost `X-Forwarded-For` entry, and `RequireHeaderSymmetry` (default true) drops ALL forwarded headers when the `X-Forwarded-For` and `X-Forwarded-Proto` entry counts differ. Railway sends two addresses (client, proxy hop) with one proto, so the defaults leave `RemoteIpAddress` at the `100.64.0.x` proxy and every client shares one rate-limit and DevKit address. Set `ForwardedHeaders__ForwardLimit=2` and `ForwardedHeaders__RequireHeaderSymmetry=false` (pinned by `ForwardedHeaderTrustTests`). Raise the limit only to the real hop count: entries beyond it are client-controlled.
