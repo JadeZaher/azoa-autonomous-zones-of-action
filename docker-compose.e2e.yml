@@ -113,6 +113,8 @@ services:
 
       Fiat__Environment: "test"
       Fiat__ApiBaseUrl: "https://${AZOA_E2E_VENDOR_HOST:-host.docker.internal}:${AZOA_E2E_STRIPE_UPSTREAM_PORT:-9444}"
+      # Stamping live from the epoch: the fake Stripe refuses an unstamped create (Providers/Fiat/AGENTS.md brand-stamp; unset = stamping off)
+      Fiat__BrandStampingStartedAt: "2020-01-01T00:00:00Z"
       Fiat__Test__SecretKey: "${AZOA_E2E_STRIPE_SECRET_KEY:?run frontend/e2e/scripts/e2e-stack.mjs prepare}"
       Fiat__Test__WebhookSecret: "${AZOA_E2E_STRIPE_WEBHOOK_SECRET:?run frontend/e2e/scripts/e2e-stack.mjs prepare}"
       Fiat__Checkout__AllowedReturnOrigins__0: "http://localhost:${AZOA_E2E_FRONTEND_PORT:-3200}"
