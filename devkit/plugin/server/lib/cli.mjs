@@ -60,9 +60,9 @@ function expiryText(expiresAt) {
   return Number.isNaN(time) ? '' : ` Key expires ${new Date(time).toISOString().slice(0, 10)} (UTC).`
 }
 
-/** Shown on the approval-page review card; the server keeps ASCII letters, digits, space, hyphen and underscore only. */
+/** Shown on the approval-page review card and in the key name; the host name is sent only when AZOA_DEVKIT_INCLUDE_HOSTNAME=1. The server keeps ASCII letters, digits, space, hyphen and underscore only. */
 function clientName(env) {
-  const chosen = env.AZOA_DEVKIT_CLIENT_NAME || `Coding tool on ${os.hostname()}`
+  const chosen = env.AZOA_DEVKIT_CLIENT_NAME || (env.AZOA_DEVKIT_INCLUDE_HOSTNAME === '1' ? `Coding tool on ${os.hostname()}` : 'Coding tool')
   return chosen.replace(/[^A-Za-z0-9 _-]+/g, '-').slice(0, 40).trim() || 'Coding harness'
 }
 

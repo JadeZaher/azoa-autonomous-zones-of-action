@@ -213,3 +213,18 @@ test('whoami and logout exit non-zero with one clear line when nobody is signed 
     }
   }
 })
+
+test('login sends a generic client name unless the host name is opted in', async () => {
+  for (const [env, expected] of [[{}, 'Coding tool'], [{ AZOA_DEVKIT_CLIENT_NAME: 'Rana laptop' }, 'Rana laptop']]) {
+    const fake = await startFakeAzoa()
+    Object.assign(fake.routes, pairingRoutes(() => fake.url, { key: newKey() }))
+    const { context, cleanup } = testContext({ env: { AZOA_API_URL: fake.url, ...env } })
+    try {
+      assert.equal(await runCli(['login'], { context, stdout: capture(), stderr: capture() }), 0)
+      assert.equal(fake.requests.find((request) => request.path === '/api/devkit/pairings').body.clientName, expected)
+    } finally {
+      await fake.close()
+      cleanup()
+    }
+  }
+})

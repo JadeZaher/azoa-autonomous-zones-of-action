@@ -141,10 +141,12 @@ function ReviewStep({
         </ul>
       </div>
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+        <dt className="text-muted-foreground">Tool name</dt>
+        <dd className="break-words">{pairing.clientName} <span className="text-xs text-muted-foreground">(chosen by the tool, not verified)</span></dd>
         {pairing.requestedFrom && (
           <>
             <dt className="text-muted-foreground">Requested from</dt>
-            <dd className="break-words">{pairing.requestedFrom}</dd>
+            <dd className="break-words">{pairing.requestedFrom} <span className="text-xs text-muted-foreground">(as reported to the server, not verified)</span></dd>
           </>
         )}
         <dt className="text-muted-foreground">Key lifetime</dt>
