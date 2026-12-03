@@ -110,9 +110,14 @@ export function buildRunView(template: WorkflowTemplate, snapshot: ExecutionSnap
   for (const node of template.nodes) {
     const row = rowByNode.get(node.id)
     const event = template.steps[node.name]?.event
-    if (row?.state !== 'Succeeded' || !event) continue
+    if (row?.state !== 'Succeeded') continue
     const output = readOutput(row.output)
     const outstanding = typeof output?.outstanding === 'string' ? formatAmount(output.outstanding, template.currency) : undefined
+    // A step with no written event that still reports a balance (the balance check) is recorded as its own line.
+    if (!event) {
+      if (outstanding) events.push({ stepName: node.name, text: template.steps[node.name]?.label ?? node.name, outstanding })
+      continue
+    }
     events.push({
       stepName: node.name,
       text: event.text,

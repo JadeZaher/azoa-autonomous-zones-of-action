@@ -288,6 +288,7 @@ function ScopedRunPanel({ action, scope }: { action: RunPanelAction; scope: stri
         window.localStorage.setItem(runKey(scope), res.value.id)
         window.localStorage.removeItem(startKey(scope))
         setPendingStart(null)
+        setAcknowledged(false) // consent is per run: the next run asks again
         setStarting(false)
         selection.current = { generation: expected.generation + 1, runId: res.value.id }
         setUnresolvedRunId(null)
@@ -463,6 +464,7 @@ function ScopedRunPanel({ action, scope }: { action: RunPanelAction; scope: stri
         <p className="text-sm">A saved start request is awaiting confirmation. Retry sends its original consent and published version.</p>
       ) : preview && (
         <div className="space-y-2 rounded-md border p-3 text-sm">
+          <p className="font-medium">Starting runs {action.nodes.length} step{action.nodes.length === 1 ? '' : 's'} in order, once, as you.{preview.hasEconomicNodes ? ' It records the payments and balance changes listed below.' : ' It moves no money.'}</p>
           <p>Published version <code className="break-all">{preview.publishedVersionHash ?? 'unavailable'}</code></p>
           {preview.entries.map((entry) => (
             <p key={entry.nodeId}>{entry.nodeName}: {entry.nodeType}{entry.amount ? ` - ${entry.amount}` : ''}{entry.destination ? ` to ${entry.destination}` : ''}</p>
