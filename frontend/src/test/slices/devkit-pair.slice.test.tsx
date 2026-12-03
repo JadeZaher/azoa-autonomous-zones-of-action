@@ -79,16 +79,15 @@ describe('approving a coding tool sign-in', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many wrong codes. Try again in a few minutes.')
   })
 
-  it('without developer access, approving is refused and the member is sent to request it', async () => {
+  it('without developer access, the member is told up front, cannot approve, and can still deny', async () => {
     const api = devKitPairingApi({ ...waiting, withoutDeveloperAccess: true })
     const { user } = await renderSlice(<DevKitPairPage />, { apis: [api] })
 
+    expect(await screen.findByRole('link', { name: 'Request developer access' })).toHaveAttribute('href', '/developer-access')
     await user.type(screen.getByLabelText('Code from your tool'), 'ABCDEFGH')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(await screen.findByRole('button', { name: 'Approve' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('needs developer access')
-    expect(screen.getByRole('link', { name: 'Request developer access' })).toHaveAttribute('href', '/developer-access')
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled()
     expect(api.decisions).toEqual([])
   })

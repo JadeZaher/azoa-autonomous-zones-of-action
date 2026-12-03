@@ -26,7 +26,9 @@ test('a new member picks a starter template, runs it, and sees what was recorded
 
   const result = page.getByRole('region', { name: 'Run result' })
   await expect(result.getByText('Finished')).toBeVisible({ timeout: 60_000 })
-  await expect(result.getByText('Still owed: 70.00 USD')).toBeVisible()
+  // The payment step and the balance check each report what is still owed.
+  await expect(result.getByText('Still owed: 70.00 USD')).toHaveCount(2)
+  await expect(result.getByText('Check what is still owed')).toBeVisible()
 
   await page.getByRole('button', { name: 'All templates' }).click()
   await expect(page.getByRole('region', { name: 'Your runs' }).getByRole('button', { name: /Invoice and part payment/ })).toBeVisible()
