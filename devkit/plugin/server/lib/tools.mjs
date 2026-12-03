@@ -15,6 +15,7 @@ function uuid(value, name) {
   return value
 }
 
+/** Bytes (UTF-8). The API itself sets no signal-payload cap beyond the server request-size default, so this is the only guard. */
 const MAX_SIGNAL_PAYLOAD = 16384
 
 /** The API takes the payload as text: pass strings through, serialise objects and lists, refuse anything else readably. */
@@ -25,7 +26,7 @@ function signalPayload(payload) {
       : typeof payload === 'number' || typeof payload === 'boolean' ? String(payload)
         : null
   if (text === null) throw new AzoaError('payload must be text or a JSON object or list.')
-  if (text.length > MAX_SIGNAL_PAYLOAD) throw new AzoaError(`payload is too large (limit ${MAX_SIGNAL_PAYLOAD} characters).`)
+  if (Buffer.byteLength(text, 'utf8') > MAX_SIGNAL_PAYLOAD) throw new AzoaError(`payload is too large (limit ${MAX_SIGNAL_PAYLOAD} bytes).`)
   return text
 }
 

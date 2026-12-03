@@ -266,6 +266,8 @@ test('send_signal sends objects as JSON text, passes strings through and refuses
     const refused = await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: 'x'.repeat(20000) }, context)
     assert.equal(refused.isError, true)
     assert.match(refused.text, /too large/)
+    const multibyte = await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: '€'.repeat(6000) }, context)
+    assert.equal(multibyte.isError, true, '6000 characters are 18000 bytes')
   } finally {
     await done()
   }

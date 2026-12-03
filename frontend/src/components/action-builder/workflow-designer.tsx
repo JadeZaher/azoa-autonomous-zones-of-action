@@ -58,7 +58,7 @@ export function WorkflowDesigner({ onImport }: { onImport: (draft: DesignerDraft
   // The assistant route needs the developer role; a member without it is told so without a request that can only answer 403.
   const member = useContext(AzoaContext)?.member
   const memberStatus = member?.status
-  const lacksDeveloperRole = member?.status === 'ready' && !/^dapp:(developer|manager)$/.test(member.dappRole)
+  const lacksDeveloperRole = member?.status === 'ready' && !/^dapp:(developer|manager)$/i.test(member.dappRole.trim())
 
   useEffect(() => {
     if (memberStatus === 'loading') return
