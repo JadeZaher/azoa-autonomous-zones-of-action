@@ -22,6 +22,7 @@ import {
     Banknote,
     Undo2,
     Clock,
+    UserCheck,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -48,6 +49,7 @@ const OPERATOR_LINKS = [
     { href: "/operator/sagas", label: "Sagas", icon: GitMerge },
     { href: "/operator/fees", label: "Fees", icon: Percent },
     { href: "/operator/member-deliveries", label: "Member deliveries", icon: ClipboardCheck },
+    { href: "/operator/developer-access", label: "Developer access", icon: UserCheck },
     { href: "/operator/audit", label: "Audit", icon: History },
 ];
 

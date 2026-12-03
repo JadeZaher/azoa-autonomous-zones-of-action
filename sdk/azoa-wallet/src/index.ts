@@ -160,6 +160,9 @@ export type {
   ApiKeyCreateParams,
   ApiKeyCreateResult,
   ApiKeyInfo,
+  DeveloperAccessRequest,
+  DeveloperAccessStatus,
+  DevKitWhoAmI,
   ApiKeyScope,
   ApiKeyScopeInfo,
   // DappSeries CRUD (DappSeriesController)

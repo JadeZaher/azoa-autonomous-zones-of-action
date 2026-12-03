@@ -30,15 +30,25 @@ public sealed class DevKitSettings(IConfiguration configuration)
 
     public int PairingsPerHour => Math.Clamp(configuration.GetValue($"{Section}:PairingsPerHour", 30), 1, 1000);
 
-    /// <summary>Absolute or relative URL of the member approval page.</summary>
-    public string VerificationUrl
+    /// <summary>Settings that may name the public frontend origin, first valid one wins; see <c>Services/DevKit/AGENTS.md</c> §settings.</summary>
+    public static readonly string[] OriginSettingKeys =
+    [
+        $"{Section}:VerificationBaseUrl", "Auth:FrontendBaseUrl", "Oidc:FrontendBaseUrl", "Tenant:ClaimInvites:HostedBaseUrl",
+    ];
+
+    /// <summary>Absolute URL of the member approval page, or null when no setting names a usable origin (never a relative link).</summary>
+    public string? VerificationUrl
+        => OriginSettingKeys.Select(key => AbsoluteOrigin(configuration[key])).FirstOrDefault(origin => origin is not null) is { } found
+            ? found + "/devkit-pair"
+            : null;
+
+    /// <summary>The value as a bare origin when it is a single absolute https origin (http only on loopback); otherwise null.</summary>
+    internal static string? AbsoluteOrigin(string? value)
     {
-        get
-        {
-            var baseUrl = configuration[$"{Section}:VerificationBaseUrl"];
-            if (string.IsNullOrWhiteSpace(baseUrl))
-                baseUrl = configuration["Auth:FrontendBaseUrl"];
-            return (baseUrl?.Trim().TrimEnd('/') ?? string.Empty) + "/devkit-pair";
-        }
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) || uri.AbsolutePath != "/")
+            return null;
+        var secure = uri.Scheme == Uri.UriSchemeHttps;
+        return secure || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback) ? uri.GetLeftPart(UriPartial.Authority) : null;
     }
 }

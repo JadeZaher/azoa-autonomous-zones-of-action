@@ -187,3 +187,7 @@ Member deliveries are an explicit operator-only stub, not an email provider. The
 metadata only; a deliberate detail read retrieves/decrypts the protected message over the
 operator BFF. The view never logs the content or auto-opens the member link. Send only to its
 recorded recipient. The node requires RecoveryOperate and a recent operator session.
+
+## §developer-access
+
+`/operator/developer-access` lists developer-access requests by status (pending, approved, declined) through two allowlisted console routes (`lib/operator-routes.ts`: `GET developer-access`, `POST developer-access/{userId}/decision`). The decision body is rebuilt to `{ approve, reason? }`; a decline needs a reason (1-500 characters) because the member reads it on `/developer-access`. The decision route is `RecentNodeOperatorSession`: a stale login answers `RECENT_OPERATOR_LOGIN_REQUIRED`, the shell redirects to sign-in and the page also says why. Queue rows carry the member id only (no profile lookup).

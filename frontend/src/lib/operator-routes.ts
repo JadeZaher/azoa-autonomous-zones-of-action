@@ -103,6 +103,17 @@ function publishApprovalsQuery(params: URLSearchParams): string | null {
   return status ? `status=${status}&${limit}` : limit
 }
 
+/** Developer-access queue: optional status + bounded limit. */
+function developerAccessQuery(params: URLSearchParams): string | null {
+  if ([...params.keys()].some(key => key !== 'status' && key !== 'limit')) return null
+  if (params.getAll('status').length > 1 || params.getAll('limit').length > 1) return null
+  const status = params.get('status')
+  if (status !== null && !['pending', 'approved', 'declined'].includes(status)) return null
+  const limit = limitQuery(100, 50)(new URLSearchParams(params.has('limit') ? { limit: params.get('limit')! } : {}))
+  if (!limit) return null
+  return status ? `status=${status}&${limit}` : limit
+}
+
 export const CONSOLE_ROUTES: ConsoleRoute[] = [
   { method: 'GET', pattern: /^member-handoff-deliveries$/, upstream: () => '/api/operator/member-handoff-deliveries' },
   { method: 'GET', pattern: new RegExp(`^member-handoff-deliveries/(${UUID})$`), upstream: (_path, match) => `/api/operator/member-handoff-deliveries/${match[1]}` },
@@ -276,6 +287,19 @@ export const CONSOLE_ROUTES: ConsoleRoute[] = [
     body: body => {
       if (typeof body.approve !== 'boolean' || !onlyKeys(body, ['approve', 'reason'])) return null
       const reason = body.reason === undefined || body.reason === '' ? undefined : text(body, 'reason', 1, 1000)
+      if (body.reason !== undefined && body.reason !== '' && !reason) return null
+      if (!body.approve && !reason) return null
+      return reason ? { approve: body.approve, reason } : { approve: body.approve }
+    },
+  },
+  // Developer-access requests (member self-serve path to API keys); decline needs a reason shown to the member.
+  { method: 'GET', pattern: /^developer-access$/, upstream: () => '/api/operator/developer-access', query: developerAccessQuery },
+  {
+    method: 'POST', pattern: new RegExp(`^developer-access/(${UUID})/decision$`, 'i'),
+    upstream: (_path, match) => `/api/operator/developer-access/${match[1].toLowerCase()}/decision`,
+    body: body => {
+      if (typeof body.approve !== 'boolean' || !onlyKeys(body, ['approve', 'reason'])) return null
+      const reason = body.reason === undefined || body.reason === '' ? undefined : text(body, 'reason', 1, 500)
       if (body.reason !== undefined && body.reason !== '' && !reason) return null
       if (!body.approve && !reason) return null
       return reason ? { approve: body.approve, reason } : { approve: body.approve }
