@@ -177,6 +177,11 @@ export default function OverviewPage() {
             )
           })}
         </div>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>Building with a coding tool?</span>
+          <Link href="/developer-access" className="underline underline-offset-4">Developer access</Link>
+          <Link href="/devkit-pair" className="underline underline-offset-4">Sign in a coding tool</Link>
+        </p>
       </section>
 
       <Card>

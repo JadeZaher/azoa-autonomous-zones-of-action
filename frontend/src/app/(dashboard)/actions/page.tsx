@@ -128,14 +128,14 @@ function ValidationErrorList({ message }: { message: string }) {
   )
 }
 
-function ActionList() {
+function ActionList({ onLifecycleChange }: { onLifecycleChange?: () => void }) {
   const { userId } = useAzoa()
   const [actions, setActions] = useState<ActionDefinition[]>([])
   const [selected, setSelected] = useState<ActionDefinition | null>(null)
   const [loading, setLoading] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [actionResult, setActionResult] = useState<unknown>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
   const [detailTab, setDetailTab] = useState<'dag' | 'runs' | 'actions' | 'raw'>('dag')
   const [copiedActionId, setCopiedActionId] = useState<string | null>(null)
@@ -173,15 +173,16 @@ function ActionList() {
 
   const runAction = async (label: string, fn: () => Promise<unknown>) => {
     setActionLoading(true)
-    setActionResult(null)
+    setActionNotice(null)
     setActionError(null)
     try {
       const result = (await fn()) as { ok: boolean; value?: unknown; error?: { message: string; status?: number } }
       if (result.ok) {
-        setActionResult(result.value)
+        setActionNotice(`${label} done.`)
         if (selected) await loadAction(selected.id)
         // Reload list to reflect status changes (e.g. publish flips Draft→Active).
         await loadActions()
+        onLifecycleChange?.()
       } else {
         setActionError(result.error ? authoringRefusal(result.error) : `${label} failed`)
       }
@@ -300,7 +301,7 @@ function ActionList() {
                               )
                             }
                           />
-                          Publish to marketplace (let other users start this action)
+                          Share in the marketplace (let other users start this action)
                         </label>
                         <Separator />
                         {/* ─── Run-access: Open ↔ InviteOnly + invites + approval queue ─── */}
@@ -366,12 +367,7 @@ function ActionList() {
                         )}
                         {/* Render server validation errors as a readable list (G1) */}
                         {actionError && <ValidationErrorList message={actionError} />}
-                        {actionResult !== null && actionResult !== undefined && (
-                          <div>
-                            <Separator />
-                            <ResultDisplay result={actionResult} />
-                          </div>
-                        )}
+                        {actionNotice && <p role="status" className="text-sm">{actionNotice} This workflow is {selected.status}.</p>}
                       </div>
                     )}
 
@@ -1010,7 +1006,7 @@ export default function ActionsPage() {
       <div>
         {tab === 'templates-home' && userId && <WorkflowsHome userId={userId} onStartFromScratch={() => setTab('create')} />}
         {tab === 'actions' && createdNotice && <p role="status" className="text-sm">{createdNotice}</p>}
-        {tab === 'actions' && <ActionList key={refreshKey} />}
+        {tab === 'actions' && <ActionList key={refreshKey} onLifecycleChange={() => setCreatedNotice(null)} />}
         {tab === 'create' && <ActionBuilder key={userId ?? 'anonymous'} onCreated={onActionCreated} />}
         {tab === 'start-public' && <StartPublicAction />}
         {tab === 'my-requests' && <MyRequestsPanel />}
