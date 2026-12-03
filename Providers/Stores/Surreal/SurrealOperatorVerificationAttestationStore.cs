@@ -75,8 +75,12 @@ public sealed class SurrealOperatorVerificationAttestationStore(ISurrealExecutor
             SurrealQuery.Of("COMMIT"));
         try
         {
-            var response = await executor.ExecuteAsync(transaction, ct);
-            response.EnsureAllOk();
+            // SurrealDB aborts every contender at COMMIT on a write conflict; retry so the loser re-reads and reports a lost race.
+            await SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                (await executor.ExecuteAsync(transaction, ct)).EnsureAllOk();
+                return true;
+            }, ct);
             return true;
         }
         catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message)

@@ -62,7 +62,7 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
         // raw: expiry sweep so no permanent digest table accumulates; rows past the longest window carry no information.
         (await executor.ExecuteAsync(SurrealQuery.Of("DELETE tenant_member_link_throttle WHERE window_started_at < $_throttle_cutoff")
             .WithParam("_throttle_cutoff", DateTimeOffset.UtcNow.AddHours(-1)), ct)).EnsureAllOk();
-        for (var round = 0; round < 12; round++)
+        for (var round = 0; round < 40; round++)
         {
             var now = DateTimeOffset.UtcNow;
             var row = await executor.QuerySingleAsync<Rows.TenantMemberLinkThrottle>(SurrealQuery<Rows.TenantMemberLinkThrottle>.Key(key), ct);
@@ -79,10 +79,15 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
             if (!fresh && row.Attempts >= cap) return false;
             var next = fresh ? 1 : row.Attempts + 1;
             var started = fresh ? now : row.WindowStartedAt;
-            var response = await executor.ExecuteAsync(SurrealWriter.UpdateOnly<Rows.TenantMemberLinkThrottle>(key)
-                .Where(item => item.Attempts == row.Attempts && item.WindowStartedAt == row.WindowStartedAt)
-                .Set(item => item.Attempts, next).Set(item => item.WindowStartedAt, started).Build(), ct);
-            response.EnsureAllOk();
+            SurrealResponse response;
+            try
+            {
+                response = await executor.ExecuteAsync(SurrealWriter.UpdateOnly<Rows.TenantMemberLinkThrottle>(key)
+                    .Where(item => item.Attempts == row.Attempts && item.WindowStartedAt == row.WindowStartedAt)
+                    .Set(item => item.Attempts, next).Set(item => item.WindowStartedAt, started).Build(), ct);
+                response.EnsureAllOk();
+            }
+            catch (SurrealStatementException) { continue; } // a write conflict means another caller moved the counter: re-read and retry
             if (response.GetValues<Rows.TenantMemberLinkThrottle>(0).Any()) return true;
         }
         return false;
