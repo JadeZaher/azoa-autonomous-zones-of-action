@@ -18,7 +18,7 @@ namespace AZOA.WebAPI.IntegrationTests.Persistence.Surreal;
 
 internal static class SurrealTestSchema
 {
-    private static readonly TimeSpan SchemaHttpTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan SchemaHttpTimeout = TimeSpan.FromSeconds(60); // schema DDL stalls past 8s when the shared CI SurrealDB is busy (run 46958545238)
 
     /// <summary>
     /// Create <paramref name="testNamespace"/> (+ database "test") and apply the

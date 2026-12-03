@@ -128,9 +128,19 @@ public class ActionWorkflowDurableExecutionIntegrationTests : DurableExecutionIn
 
         // The run must have advanced past its entry node. Emit→Emit auto-advances
         // to a terminal Succeeded once the processor drains both steps.
-        var stateResp = await Client.GetAsync($"api/action/runs/{run.Id}/execution-state");
-        stateResp.StatusCode.Should().Be(HttpStatusCode.OK, $"execution-state failed: {await stateResp.Content.ReadAsStringAsync()}");
-        var state = (await ReadResultAsync<ActionExecutionState>(stateResp))!.Result!;
+        // A follow-on step can become due after the drain gave up on idle ticks (run 46967452405: PendingNodes 1),
+        // so keep draining until nothing is pending or a generous deadline passes; the assertions below then judge the end state.
+        var deadline = DateTime.UtcNow.AddSeconds(5); // normal case needs no wait at all; 5 s still fails a regression that delays a due step
+        ActionExecutionState state;
+        while (true)
+        {
+            var stateResp = await Client.GetAsync($"api/action/runs/{run.Id}/execution-state");
+            stateResp.StatusCode.Should().Be(HttpStatusCode.OK, $"execution-state failed: {await stateResp.Content.ReadAsStringAsync()}");
+            state = (await ReadResultAsync<ActionExecutionState>(stateResp))!.Result!;
+            if (state.PendingNodes == 0 || DateTime.UtcNow > deadline) break;
+            await Task.Delay(200);
+            await DrainSagaStepsAsync();
+        }
 
         state.CompletedNodes.Should().BeGreaterThan(0, "the entry node must have actually executed once the processor ticked");
         state.PendingNodes.Should().Be(0, "no node should remain Pending after the outbox drains");

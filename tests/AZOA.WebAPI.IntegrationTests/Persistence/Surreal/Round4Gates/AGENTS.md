@@ -6,7 +6,7 @@ Interleaving fixtures (helper) are documented in `Interleaving/AGENTS.md`.
 
 ## §model-valid-rows
 `ModelValidRow.Fill` builds a row every column attribute admits: `[Inside]` first member, `[References]` →
-`<target table>:<hex>`, the `[Assert]` regex families (hex64, digits, decimal, `[A-Z]{3}`, network), `[Required]` →
+`<target table>:<hex>`, the `[Assert]` regex families and single-literal pins (`$value = "USD"`) (hex64, digits, decimal, `[A-Z]{3}`, network), `[Required]` →
 non-empty, optional columns left NONE, JSON `{}`. Tests then overwrite only the fields their scenario is about, so a
 seed never drifts from the schema again (the round-4 seed failures were all missing ASSERT/link shapes).
 

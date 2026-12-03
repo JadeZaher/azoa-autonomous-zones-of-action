@@ -37,6 +37,7 @@ internal static class ModelValidRow
         {
             if (property.GetCustomAttribute<ReferencesAttribute>() is { } reference)
                 return $"{TableName(reference.Target)}:{Guid.NewGuid():N}";
+            if (System.Text.RegularExpressions.Regex.Match(assert, @"^\$value = ""([^""]*)""$") is { Success: true } exact) return exact.Groups[1].Value; // single-literal pin, e.g. CommerceAsserts.Usd
             if (inside is { Values.Length: > 0 }) return inside.Values[0];
             if (assert.Contains("{64}", StringComparison.Ordinal)) return new string('a', 64);
             if (assert.Contains("[A-Z]{3}", StringComparison.Ordinal)) return "USD";

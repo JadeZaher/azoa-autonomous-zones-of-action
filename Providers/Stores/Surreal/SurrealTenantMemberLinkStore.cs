@@ -3,6 +3,7 @@ using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Signing;
 using SurrealForge.Client;
+using SurrealForge.Client.Idempotency;
 using SurrealForge.Client.Query;
 using Audit = AZOA.WebAPI.Persistence.SurrealDb.Models.TenantMemberLinkAudit;
 using Handoff = AZOA.WebAPI.Persistence.SurrealDb.Models.MemberHandoff;
@@ -62,8 +63,11 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
         // raw: expiry sweep so no permanent digest table accumulates; rows past the longest window carry no information.
         (await executor.ExecuteAsync(SurrealQuery.Of("DELETE tenant_member_link_throttle WHERE window_started_at < $_throttle_cutoff")
             .WithParam("_throttle_cutoff", DateTimeOffset.UtcNow.AddHours(-1)), ct)).EnsureAllOk();
-        for (var round = 0; round < 12; round++)
+        SurrealStatementException? lastConflict = null;
+        for (var round = 0; round < MaxThrottleRounds; round++)
         {
+            ct.ThrowIfCancellationRequested();
+            if (round > 0) await Task.Delay(Random.Shared.Next(1, 5 + 10 * round), ct); // jittered backoff breaks the contending herd
             var now = DateTimeOffset.UtcNow;
             var row = await executor.QuerySingleAsync<Rows.TenantMemberLinkThrottle>(SurrealQuery<Rows.TenantMemberLinkThrottle>.Key(key), ct);
             if (row is null)
@@ -73,20 +77,35 @@ public sealed class SurrealTenantMemberLinkStore(ISurrealExecutor executor) : IT
                     (await executor.ExecuteAsync(SurrealWriter.Create(new Rows.TenantMemberLinkThrottle { Id = key, Attempts = 1, WindowStartedAt = now }), ct)).EnsureAllOk();
                     return true;
                 }
-                catch (SurrealStatementException) { continue; }
+                catch (SurrealStatementException error) when (IsContentionLoss(error.Message)) { lastConflict = error; continue; }
             }
-            var fresh = now - row.WindowStartedAt >= window;
-            if (!fresh && row.Attempts >= cap) return false;
-            var next = fresh ? 1 : row.Attempts + 1;
-            var started = fresh ? now : row.WindowStartedAt;
-            var response = await executor.ExecuteAsync(SurrealWriter.UpdateOnly<Rows.TenantMemberLinkThrottle>(key)
-                .Where(item => item.Attempts == row.Attempts && item.WindowStartedAt == row.WindowStartedAt)
-                .Set(item => item.Attempts, next).Set(item => item.WindowStartedAt, started).Build(), ct);
-            response.EnsureAllOk();
-            if (response.GetValues<Rows.TenantMemberLinkThrottle>(0).Any()) return true;
+            else
+            {
+                var fresh = now - row.WindowStartedAt >= window;
+                if (!fresh && row.Attempts >= cap) return false;
+                var next = fresh ? 1 : row.Attempts + 1;
+                var started = fresh ? now : row.WindowStartedAt;
+                try
+                {
+                    var response = await executor.ExecuteAsync(SurrealWriter.UpdateOnly<Rows.TenantMemberLinkThrottle>(key)
+                        .Where(item => item.Attempts == row.Attempts && item.WindowStartedAt == row.WindowStartedAt)
+                        .Set(item => item.Attempts, next).Set(item => item.WindowStartedAt, started).Build(), ct);
+                    response.EnsureAllOk();
+                    if (response.GetValues<Rows.TenantMemberLinkThrottle>(0).Any()) return true;
+                }
+                catch (SurrealStatementException error) when (IsContentionLoss(error.Message)) { lastConflict = error; }
+            }
         }
-        return false;
+        // Budget spent: a run that only ever lost CAS races fails closed (false); a run that ended on an engine conflict is a fault, not a lockout.
+        return lastConflict is null ? false : throw lastConflict;
     }
+
+    /// <summary>16 rounds covers the 14-way parallel guess test with margin; each round re-reads, so the cap itself is never overshot.</summary>
+    private const int MaxThrottleRounds = 16;
+
+    /// <summary>True only for a lost race: the unique-violation of a concurrent first create, or SurrealDB's retryable transaction conflict. Anything else must surface.</summary>
+    public static bool IsContentionLoss(string message)
+        => SurrealIdempotencyLedger.IsUniqueViolation(message) || SurrealTransientConflict.IsRetryableConflict(new Exception(message));
 
     public async Task AuditAsync(string action, Guid tenantId, string subject, Guid? userId, string actor, Guid? handoffId, string? reason, CancellationToken ct)
     {

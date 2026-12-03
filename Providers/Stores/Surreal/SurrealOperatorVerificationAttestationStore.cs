@@ -10,6 +10,9 @@ namespace AZOA.WebAPI.Providers.Stores.Surreal;
 /// <inheritdoc/>
 public sealed class SurrealOperatorVerificationAttestationStore(ISurrealExecutor executor) : IOperatorVerificationAttestationStore
 {
+    /// <summary>Retry budget for engine write conflicts: above the library default of 8 so a 6-way first-attestation race always resolves.</summary>
+    private const int ConflictRetries = 16;
+
     private const string ConflictMarker = "OPERATOR_ATTESTATION_CONFLICT";
     private const string ConflictGuard = "IF $_attest_state = NONE OR $_attest_state = [] { THROW 'OPERATOR_ATTESTATION_CONFLICT' }";
 
@@ -75,8 +78,12 @@ public sealed class SurrealOperatorVerificationAttestationStore(ISurrealExecutor
             SurrealQuery.Of("COMMIT"));
         try
         {
-            var response = await executor.ExecuteAsync(transaction, ct);
-            response.EnsureAllOk();
+            // SurrealDB aborts every contender at COMMIT on a write conflict; retry so the loser re-reads and reports a lost race.
+            await SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                (await executor.ExecuteAsync(transaction, ct)).EnsureAllOk();
+                return true;
+            }, ct, ConflictRetries);
             return true;
         }
         catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message)

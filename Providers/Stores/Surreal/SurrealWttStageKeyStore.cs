@@ -21,9 +21,13 @@ public sealed class SurrealWttStageKeyStore(ISurrealExecutor executor) : IWttSta
             throw new ArgumentException("Invalid immutable WTT stage key candidate.", nameof(candidate));
         try
         {
-            var response = await executor.ExecuteAsync(SurrealWriter.Create(candidate), ct);
-            response.EnsureAllOk();
-            return response.GetValues<WttStageKeyEnvelope>(0).Single();
+            // A write conflict between racing claimers retries into the unique-violation path below (the winner is read back).
+            return await SurrealTransientConflict.RetryOnConflictAsync(async () =>
+            {
+                var response = await executor.ExecuteAsync(SurrealWriter.Create(candidate), ct);
+                response.EnsureAllOk();
+                return response.GetValues<WttStageKeyEnvelope>(0).Single();
+            }, ct, maxRetries: 16);
         }
         catch (SurrealStatementException exception) when (SurrealIdempotencyLedger.IsUniqueViolation(exception.Message))
         {

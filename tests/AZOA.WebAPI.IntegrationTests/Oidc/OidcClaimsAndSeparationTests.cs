@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AZOA.WebAPI.Services.Oidc;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AZOA.WebAPI.IntegrationTests.Oidc;
 
@@ -58,19 +60,20 @@ public sealed class OidcTokenSeparationTests(OidcRealBearerFactory factory) : IC
     public async Task PromptLogin_RequiresFreshAuthTime()
     {
         var clientId = await OidcFlow.SeedClientAsync(factory.Services);
-        var stale = await LoggedInAsync(authTime: DateTimeOffset.UtcNow.AddHours(-2));
-        var fresh = await LoggedInAsync();
-
-        async Task<HttpResponseMessage> CompleteAsync(HttpClient session)
+        // The session is minted AFTER the request is parked: auth_time is whole seconds and the server
+        // compares it with the request's creation second, so a session minted first can land one second early.
+        async Task<HttpResponseMessage> CompleteAsync(DateTimeOffset? authTime)
         {
             var parked = await OidcFlow.AuthorizeAsync(_protocol, OidcFlow.Query(clientId, OidcFlow.NewVerifier(), extra: "prompt=login"));
+            var (_, session) = await LoggedInAsync(authTime);
             return await session.PostAsJsonAsync($"connect/authorize/{OidcFlow.Param(parked, "request")}/complete", new { consent = true });
         }
 
-        using var staleResponse = await CompleteAsync(stale.Session);
-        using var freshResponse = await CompleteAsync(fresh.Session);
+        using var staleResponse = await CompleteAsync(DateTimeOffset.UtcNow.AddHours(-2));
+        using var freshResponse = await CompleteAsync(null);
 
-        staleResponse.IsSuccessStatusCode.Should().BeFalse("a session older than the request cannot satisfy prompt=login");
+        staleResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a session older than the request cannot satisfy prompt=login");
+        (await staleResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString().Should().Be("reauthentication_required");
         freshResponse.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
@@ -127,6 +130,9 @@ public sealed class OidcKeyRotationTests(OidcTestFactory factory) : IClassFixtur
     [Fact]
     public async Task Jwks_ContainsNoPrivateMaterial()
     {
+        // Key publication by the boot worker is asserted in OidcBootKeysTests; here the keys are forced so the shape check never races it.
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IOidcSigningKeyService>().EnsureKeysAsync(CancellationToken.None);
         using var response = await _protocol.GetAsync(".well-known/jwks.json");
         var keys = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("keys").EnumerateArray().ToList();
 
@@ -137,5 +143,24 @@ public sealed class OidcKeyRotationTests(OidcTestFactory factory) : IClassFixtur
             key.GetProperty("crv").GetString().Should().Be("P-256");
             key.TryGetProperty("d", out _).Should().BeFalse("the private scalar must never be served");
         }
+    }
+}
+
+/// <summary>The real boot worker (no manual EnsureKeysAsync) publishes signing keys; its own fixture so no other test can have created them.</summary>
+public sealed class OidcBootKeysTests(OidcTestFactory factory) : IClassFixture<OidcTestFactory>
+{
+    [Fact]
+    public async Task BootWorker_PublishesSigningKeys()
+    {
+        using var protocol = factory.CreateProtocolClient();
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var count = 0;
+        while (count == 0 && DateTime.UtcNow < deadline)
+        {
+            using var response = await protocol.GetAsync(".well-known/jwks.json");
+            count = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("keys").GetArrayLength();
+            if (count == 0) await Task.Delay(250);
+        }
+        count.Should().BeGreaterThan(0, "OidcKeyRotationWorker creates the first keys at boot");
     }
 }
