@@ -53,7 +53,9 @@ export async function completePairing(context, apiUrl, pairing) {
     }
     if (res.status === 429 || code === 'slow_down') intervalMs = Math.min(intervalMs + 5000, MAX_INTERVAL_SECONDS * 1000)
     else if (code === 'expired_token' || res.status === 410) throw new AzoaError('The sign-in code expired. Run /azoa:login again.')
-    else if (code === 'access_denied' || res.status === 403) throw new AzoaError('The sign-in was refused: the request was denied, the account lacks developer access, or this node is not a test network.')
+    else if (code === 'DEVKIT_UNAVAILABLE') throw new AzoaError('This node does not allow coding tool sign-in: it is not a test network, or the feature is switched off.')
+    else if (code === 'access_denied' && /developer access/i.test(serverMessageOf(res))) throw new AzoaError('Your account no longer has developer access. Request it on the Developer access page, then run /azoa:login again.')
+    else if (code === 'access_denied' || res.status === 403) throw new AzoaError('The sign-in was denied on the approval page. Run /azoa:login again if that was a mistake.')
     else if (code !== 'authorization_pending') throw new AzoaError(`Sign-in failed (HTTP ${res.status}): ${serverMessageOf(res)}`)
     await context.sleep(intervalMs)
   }

@@ -39,6 +39,13 @@ function formatDate(dateStr: string | null | undefined): string {
   })
 }
 
+/** Expiry as a UTC calendar date, matching the coding-tool CLI. */
+function formatExpiry(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—'
+  const time = new Date(dateStr)
+  return Number.isNaN(time.getTime()) ? '—' : `${time.toISOString().slice(0, 10)} UTC`
+}
+
 function getKeyStatus(key: ApiKeyInfo): 'active' | 'revoked' | 'expired' {
   if (!key.isActive || key.revokedAt) return 'revoked'
   if (key.expiresAt && new Date(key.expiresAt) < new Date()) return 'expired'
@@ -419,7 +426,7 @@ function KeyList({
                     </TableCell>
                     <TableCell className="text-xs">{formatDate(key.createdDate)}</TableCell>
                     <TableCell className="text-xs">{formatDate(key.lastUsedAt)}</TableCell>
-                    <TableCell className="text-xs">{formatDate(key.expiresAt)}</TableCell>
+                    <TableCell className="text-xs">{formatExpiry(key.expiresAt)}</TableCell>
                     <TableCell>
                       <Badge variant={statusBadgeVariant(status)} className="capitalize text-xs">
                         {status}

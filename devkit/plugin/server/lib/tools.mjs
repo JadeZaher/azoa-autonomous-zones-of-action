@@ -15,6 +15,20 @@ function uuid(value, name) {
   return value
 }
 
+const MAX_SIGNAL_PAYLOAD = 16384
+
+/** The API takes the payload as text: pass strings through, serialise objects and lists, refuse anything else readably. */
+function signalPayload(payload) {
+  if (payload === undefined || payload === null) return null
+  const text = typeof payload === 'string' ? payload
+    : typeof payload === 'object' ? JSON.stringify(payload)
+      : typeof payload === 'number' || typeof payload === 'boolean' ? String(payload)
+        : null
+  if (text === null) throw new AzoaError('payload must be text or a JSON object or list.')
+  if (text.length > MAX_SIGNAL_PAYLOAD) throw new AzoaError(`payload is too large (limit ${MAX_SIGNAL_PAYLOAD} characters).`)
+  return text
+}
+
 const uuidProperty = (description) => ({ type: 'string', description })
 
 /** Server-written text, one clipped line, no control characters: safe to show a member as a quotation. */
@@ -183,12 +197,12 @@ const tools = [
     description: 'Deliver a signal to a run that is waiting for one. No confirmation gate: do this only when the member asked.',
     inputSchema: {
       type: 'object',
-      properties: { runId: uuidProperty('The run.'), gateId: { type: 'string', description: 'The waiting step id or gate name.' }, payload: { type: 'string' } },
+      properties: { runId: uuidProperty('The run.'), gateId: { type: 'string', description: 'The waiting step id or gate name.' }, payload: { description: 'Signal data: text, or any JSON object or list (sent as JSON text).', oneOf: [{ type: 'string' }, { type: 'object' }, { type: 'array' }] } },
       required: ['runId', 'gateId'],
     },
     handler: async ({ runId, gateId, payload }, context) => {
       if (typeof gateId !== 'string' || !gateId.trim()) throw new AzoaError('gateId is required.')
-      return { untrusted_server_text: await signedCall(context, 'POST', `/api/action/runs/${uuid(runId, 'runId')}/signal`, { body: { gateId, payload: payload ?? null } }) }
+      return { untrusted_server_text: await signedCall(context, 'POST', `/api/action/runs/${uuid(runId, 'runId')}/signal`, { body: { gateId, payload: signalPayload(payload) } }) }
     },
   },
   {

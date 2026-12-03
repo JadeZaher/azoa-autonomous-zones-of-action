@@ -1,5 +1,6 @@
+import os from 'node:os'
 import readline from 'node:readline'
-import { AzoaError, signedCall } from './api.mjs'
+import { AzoaError, NOT_SIGNED_IN, signedCall } from './api.mjs'
 import { DEFAULT_API_URL, isLoopback, isTrustedOrigin, requestedApiUrl } from './config.mjs'
 import { completePairing, startPairing } from './pairing.mjs'
 import { registerSecret, scrub } from './scrub.mjs'
@@ -53,10 +54,16 @@ async function whoamiLine(context) {
   return { who, name: String(who.displayName || who.keyName || 'your AZOA account') }
 }
 
-/** A bad date from the server must never throw after the key is saved. */
+/** A bad date from the server must never throw after the key is saved. The date is UTC, like the API keys page. */
 function expiryText(expiresAt) {
   const time = Date.parse(expiresAt)
-  return Number.isNaN(time) ? '' : ` Key expires ${new Date(time).toISOString().slice(0, 10)}.`
+  return Number.isNaN(time) ? '' : ` Key expires ${new Date(time).toISOString().slice(0, 10)} (UTC).`
+}
+
+/** Shown on the approval-page review card; the server keeps ASCII letters, digits, space, hyphen and underscore only. */
+function clientName(env) {
+  const chosen = env.AZOA_DEVKIT_CLIENT_NAME || `Coding tool on ${os.hostname()}`
+  return chosen.replace(/[^A-Za-z0-9 _-]+/g, '-').slice(0, 40).trim() || 'Coding harness'
 }
 
 /** Origin is fixed by the launching environment (AZOA_API_URL); there is no flag. */
@@ -90,7 +97,7 @@ async function login({ context, flags, stdin, stdout, emit, confirm }) {
     }
   }
 
-  const pairing = await startPairing(context, apiUrl, 'Coding harness')
+  const pairing = await startPairing(context, apiUrl, clientName(context.env))
   emit(`Open ${pairing.verificationUrl}`)
   if (pairing.pageCheck === 'check') emit(`This is not the standard AZOA address. Check that ${new URL(pairing.verificationUrl).origin} is the node you expect before typing the code.`)
   emit(`Type this code there: ${pairing.userCode}`)
@@ -105,7 +112,7 @@ async function login({ context, flags, stdin, stdout, emit, confirm }) {
 }
 
 async function logout({ context }) {
-  if (!context.store.loadSession()) return 'Not signed in.'
+  if (!context.store.loadSession()) throw new AzoaError('Not signed in, so there is nothing to sign out of.')
   let revoked = true
   try {
     await signedCall(context, 'DELETE', '/api/devkit/session')
@@ -120,7 +127,7 @@ async function logout({ context }) {
 }
 
 async function whoami({ context }) {
-  if (!context.store.loadSession()) return 'Not signed in. Run /azoa:login.'
+  if (!context.store.loadSession()) throw new AzoaError(NOT_SIGNED_IN)
   const { who, name } = await whoamiLine(context)
   return `Signed in as ${name}. Scopes: ${(Array.isArray(who.scopes) ? who.scopes : []).join(', ')}.${expiryText(who.expiresAt)} ${who.isTestEnvironment ? 'Test network.' : 'NOT a test network.'}`
 }

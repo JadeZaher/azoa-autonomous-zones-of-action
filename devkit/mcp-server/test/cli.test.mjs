@@ -20,7 +20,7 @@ test('login: pending, slow_down, approved stores the key and prints neither key 
     assert.equal(context.store.loadSession().key, key, 'the key lands in the store')
     assert.equal(context.store.loadSession().apiUrl, fake.url)
     assert.match(stdout.text, /Type this code there: ABCD2345/)
-    assert.match(stdout.text, /Signed in as Rana Example\. Key expires 2026-12-16\./)
+    assert.match(stdout.text, /Signed in as Rana Example\. Key expires 2026-12-16 \(UTC\)\./)
     assert.deepEqual(sleeps, [1000, 6000], 'a zero interval is raised to one second; slow_down adds five')
 
     const verifier = fake.requests.find((request) => request.path.endsWith('/token')).body.codeVerifier
@@ -197,4 +197,19 @@ test('API URL must be https except loopback', () => {
   for (const refused of ['http://azoa.example.com', 'ftp://localhost', 'not a url']) assert.throws(() => normalizeApiUrl(refused), undefined, refused)
   for (const accepted of ['https://azoa.example.com/path', 'http://localhost:5000', 'http://127.0.0.1:8080']) assert.doesNotThrow(() => normalizeApiUrl(accepted), accepted)
   assert.equal(normalizeApiUrl('https://azoa.example.com/api/x'), 'https://azoa.example.com')
+})
+
+test('whoami and logout exit non-zero with one clear line when nobody is signed in', async () => {
+  for (const command of ['whoami', 'logout']) {
+    const { context, cleanup } = testContext()
+    const stdout = capture()
+    const stderr = capture()
+    try {
+      assert.equal(await runCli([command], { context, stdout, stderr }), 1, command)
+      assert.match(stderr.text, /Not signed in/, command)
+      assert.equal(stdout.text, '', command)
+    } finally {
+      cleanup()
+    }
+  }
 })
