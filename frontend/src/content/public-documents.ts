@@ -45,6 +45,8 @@ export const PRIVATE_PREFIXES = [
   '/bridge',
   '/business-verification',
   '/cash-out',
+  '/developer-access',
+  '/devkit-pair',
   '/funds',
   '/fungible-mint',
   '/holds',

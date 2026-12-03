@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { hasWorkflowPlanningDraft, type WorkflowAgentSpec, type WorkflowDesignerRequest } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
+import { AzoaContext } from '@/lib/azoa-context'
 import { INTAKE_FIELDS, type DesignerAvailability, type DesignerDraft, type DesignerMessage, type DesignerReply, type WorkflowIntake } from './workflow-designer-types'
 
 function AgentSpecCard({ spec }: { spec: WorkflowAgentSpec }) {
@@ -54,7 +55,17 @@ export function WorkflowDesigner({ onImport }: { onImport: (draft: DesignerDraft
   const [reviewed, setReviewed] = useState(false)
   const [imported, setImported] = useState(false)
 
+  // The assistant route needs the developer role; a member without it is told so without a request that can only answer 403.
+  const member = useContext(AzoaContext)?.member
+  const memberStatus = member?.status
+  const lacksDeveloperRole = member?.status === 'ready' && !/^dapp:(developer|manager)$/i.test(member.dappRole.trim())
+
   useEffect(() => {
+    if (memberStatus === 'loading') return
+    if (lacksDeveloperRole) {
+      setError('The AI assistant is for members with developer access. You can still use the visual builder.')
+      return
+    }
     active.current = true
     void azoa.api.request<DesignerAvailability>('GET', '/api/action-designer').then(result => {
       if (!active.current) return
@@ -66,7 +77,7 @@ export function WorkflowDesigner({ onImport }: { onImport: (draft: DesignerDraft
       }
     }).catch(() => { if (active.current) setError('Unable to check assistant availability. You can still use the visual builder.') })
     return () => { active.current = false }
-  }, [])
+  }, [memberStatus, lacksDeveloperRole])
 
   const updateIntake = (key: keyof WorkflowIntake, value: string) => {
     setIntake(current => ({ ...current, [key]: value }))

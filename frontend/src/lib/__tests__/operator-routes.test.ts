@@ -25,6 +25,8 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['publish approval policy write', 'action-recovery/publish-policy', 'PUT', '', { requireOperatorApprovalForPublish: true }, '/api/operator/action-recovery/publish-policy'],
     ['publish approvals queue read', 'action-recovery/publish-approvals', 'GET', '?status=PendingApproval', null, '/api/operator/action-recovery/publish-approvals?status=PendingApproval&limit=50'],
     ['publish approval decision', `action-recovery/publish-approvals/${uuid}/decision`, 'POST', '', { approve: true, reason: 'Reviewed DAG' }, `/api/operator/action-recovery/publish-approvals/${uuid}/decision`],
+    ['developer access queue read', 'developer-access', 'GET', '?status=pending', null, '/api/operator/developer-access?status=pending&limit=50'],
+    ['developer access decline', `developer-access/${uuid}/decision`, 'POST', '', { approve: false, reason: 'Too vague' }, `/api/operator/developer-access/${uuid}/decision`],
   ] as const)('%s', (_name, path, method, query, body, upstream) => {
     const resolved = resolveConsoleRoute(path, method, q(query), body ? { ...body } : null)
     expect(resolved).not.toBeNull()
@@ -42,6 +44,7 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['payout id that is not the ledger hex32', 'admin/fiat-payouts/not-an-id/advance', 'POST', ''],
     ['reversal board above the page bound', 'admin/fiat-reversals', 'GET', '?limit=501'],
     ['unknown publish-approvals status', 'action-recovery/publish-approvals', 'GET', '?status=Draft'],
+    ['unknown developer-access status', 'developer-access', 'GET', '?status=open'],
   ] as const)('refuses %s', (_name, path, method, query) => {
     expect(resolveConsoleRoute(path, method, q(query), {})).toBeNull()
   })
@@ -55,6 +58,7 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['reversal recover with a body', `admin/fiat-reversals/${'cd'.repeat(32)}/recover`, { reason: 'unexpected' }],
     ['ethereum sender not an address', 'ethereum/recovery/Devnet/activate', { sender: '0x123' }],
     ['reject publish approval without reason', `action-recovery/publish-approvals/${uuid}/decision`, { approve: false }],
+    ['decline developer access without reason', `developer-access/${uuid}/decision`, { approve: false }],
   ] as const)('rejects a body with %s', (_name, path, body) => {
     const method = path.startsWith('node-governance') ? 'PUT' : 'POST'
     expect(resolveConsoleRoute(path, method, q(), { ...body })).toBe('invalid-body')

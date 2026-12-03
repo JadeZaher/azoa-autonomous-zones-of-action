@@ -31,6 +31,9 @@ export function devKitPairingApi(options: DevKitPairingApiOptions): DevKitPairin
   const tooMany = () => HttpResponse.json(azoaError('Too many wrong codes. Try again in a few minutes.', 'DEVKIT_TOO_MANY_ATTEMPTS'), { status: 429 })
 
   const handlers = [
+    // The page reads the member's access up front to gate Approve.
+    http.get(apiUrl('/api/developer-access'), ({ request }) =>
+      requireBearer(request) ?? HttpResponse.json(azoaOk({ canCreateKeys: !options.withoutDeveloperAccess, request: null }, 'OK'))),
     http.post(apiUrl('/api/devkit/pairings/lookup'), async ({ request }) => {
       const denied = requireBearer(request)
       if (denied) return denied

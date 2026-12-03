@@ -61,6 +61,8 @@
         "ForwardedHeaders__Enabled": "true",
         "ForwardedHeaders__TrustAll": "true",
         "ForwardedHeaders__EdgeOnlyDeploymentAcknowledged": "true",
+        "ForwardedHeaders__ForwardLimit": "1",
+        "ForwardedHeaders__RequireHeaderSymmetry": "false",
         "AZOA_SKIP_MIGRATIONS": "1",
         "DataProtection__ApplicationName": "AZOA.WebAPI.NodeTransparency.v1",
         "DataProtection__KeyRingPath": "/app/data/data-protection-keys",
@@ -101,6 +103,7 @@
         "Cors__AllowedOrigins__0": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}",
         "Oidc__Issuer": "https://${{azoa-api.RAILWAY_PUBLIC_DOMAIN}}",
         "Oidc__FrontendBaseUrl": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}",
+        "DevKit__VerificationBaseUrl": "https://${{azoa-frontend.RAILWAY_PUBLIC_DOMAIN}}",
         "Oidc__PairwiseSecret": "${{secret(48)}}"
       },
       "volume": { "mountPath": "/app/data" },

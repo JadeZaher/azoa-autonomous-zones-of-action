@@ -92,11 +92,21 @@ export default function DeveloperAccessPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {status.canCreateKeys ? (
-            <Link href="/api-keys" className={buttonVariants()}>Create an API key</Link>
+            <>
+              <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+                <li>Create an API key for your own scripts.</li>
+                <li>
+                  Or sign in a coding tool: start the sign-in in the tool, then type its code on the{' '}
+                  <Link href="/devkit-pair" className="underline underline-offset-4">coding tool sign-in</Link> page.{' '}
+                  <Link href="/developers" className="underline underline-offset-4">Developer guide</Link>
+                </li>
+              </ol>
+              <Link href="/api-keys" className={buttonVariants()}>Create an API key</Link>
+            </>
           ) : (
             <>
               {waiting && request && <p className="text-sm text-muted-foreground">{request.purpose}</p>}
-              {declined && request?.decisionReason && <p className="text-sm text-muted-foreground">{request.decisionReason}</p>}
+              {declined && request?.decisionReason && <p className="text-sm text-muted-foreground">Reason: {request.decisionReason}</p>}
               {coolingDown && request?.retryAfter && (
                 <p className="text-sm text-muted-foreground">You can ask again after {new Date(request.retryAfter).toLocaleString()}.</p>
               )}

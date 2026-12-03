@@ -55,6 +55,10 @@ CLI: there is no `--api-url` flag; the origin is `AZOA_API_URL` or the default. 
 
 Default API origin: `https://azoa-api-production.up.railway.app`; change `DEFAULT_API_URL` and `PAGE_ORIGINS` together if the canonical origin differs.
 
+## client-name
+
+The name the member sees on the approval card (and in the key name `AZOA DevKit (<name>)`, visible on the API keys page) is chosen by the tool and never verified: the page says so, and the typed code is the real binding. Default is the generic `Coding tool`. To tell two machines apart set `AZOA_DEVKIT_CLIENT_NAME` (your own label) or `AZOA_DEVKIT_INCLUDE_HOSTNAME=1`, which sends `Coding tool on <host name>`: the host name then leaves your machine, is stored with the pairing and shown in the key list, and host names often contain real names. The server keeps 40 ASCII characters (letters, digits, space, hyphen, underscore); anything longer becomes `Unnamed tool`, so the CLI trims first.
+
 ## consent
 
 `run_workflow` and `publish_workflow` share `confirmWithMember` (`lib/tools.mjs`). If the client declared the `elicitation` capability (empty object or `form`; spec 2025-11-25, client/elicitation), the server sends `elicitation/create` with a message marked as coming from the tool, not the assistant, naming the workflow, and proceeds only on `action: "accept"` with `confirm: true`. Decline, cancel, error or a 120 s timeout all mean "not confirmed", and the model-set `agreed` is ignored. If the client did not declare it, `agreed: true` is required and the result carries a note that the confirmation came from the assistant. `acknowledgeEconomicEffects` is `true` only after one of those paths.

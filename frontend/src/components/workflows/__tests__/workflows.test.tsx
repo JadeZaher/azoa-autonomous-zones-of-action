@@ -142,7 +142,9 @@ describe('workflow templates', () => {
     const result = await screen.findByRole('region', { name: 'Run result' })
     expect(await within(result).findByText('Finished')).toBeInTheDocument()
     expect(within(result).getByText('50.00 USD')).toBeInTheDocument()
-    expect(within(result).getByText('Still owed: 70.00 USD')).toBeInTheDocument()
+    // The payment step and the balance check both report what is still owed.
+    expect(within(result).getAllByText('Still owed: 70.00 USD')).toHaveLength(2)
+    expect(within(result).getByText('Check the balance')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'All templates' }))
     const runs = await screen.findByRole('region', { name: 'Your runs' })

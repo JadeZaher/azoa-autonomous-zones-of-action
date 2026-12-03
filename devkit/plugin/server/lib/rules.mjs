@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 
 const rules = JSON.parse(readFileSync(new URL('../data/rules.json', import.meta.url), 'utf8')).rules
-const compiled = rules.map((rule) => ({ rule, regex: new RegExp(rule.pattern) }))
+/** Only rules with a message pattern can match server text; run-time rules have none, and `new RegExp(undefined)` would match everything. */
+const compiled = rules
+  .filter((rule) => typeof rule.pattern === 'string' && rule.pattern !== '')
+  .map((rule) => ({ rule, regex: new RegExp(rule.pattern) }))
 
 /** Split a joined server message into the pieces the validators produced. */
 function pieces(message) {

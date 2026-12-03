@@ -71,6 +71,12 @@ export interface WorkflowTemplate {
 
 const GUIDE_KEY = 'template.guide'
 
+/** The seeder writes enum names in camelCase ("starter"); the UI vocabulary is capitalised. Unknown values sort last as Advanced. */
+export function normalizeComplexity(value: unknown): Complexity {
+  const lower = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return lower === 'starter' ? 'Starter' : lower === 'intermediate' ? 'Intermediate' : 'Advanced'
+}
+
 /** Keeps only seeded templates; a malformed guide hides that template rather than breaking the page. */
 export function parseTemplates(actions: PublicAction[]): WorkflowTemplate[] {
   const templates: WorkflowTemplate[] = []
@@ -81,6 +87,7 @@ export function parseTemplates(actions: PublicAction[]): WorkflowTemplate[] {
       const guide = JSON.parse(raw) as Omit<WorkflowTemplate, 'actionId' | 'templateId' | 'name' | 'nodes' | 'edges'> & { id: string }
       templates.push({
         ...guide,
+        complexity: normalizeComplexity(guide.complexity),
         actionId: action.id,
         templateId: guide.id,
         name: action.name,

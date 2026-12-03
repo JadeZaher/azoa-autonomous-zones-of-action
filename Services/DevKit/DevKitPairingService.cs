@@ -55,6 +55,11 @@ public sealed class DevKitPairingService(
         if (body is null || !string.Equals(body.Preset, DevKitPresets.Author, StringComparison.Ordinal) || !DevKitCrypto.IsChallenge(body.CodeChallenge))
             return Refuse<DevKitPairingStarted>("Send preset \"author\" and an S256 code challenge.", DevKitCodes.InvalidRequest);
 
+        if (settings.VerificationUrl is not { } verificationUrl)
+            return Refuse<DevKitPairingStarted>(
+                "Developer tool sign-in is not set up on this server yet: the operator must configure the public site address. Nothing was started.",
+                DevKitCodes.NotConfigured);
+
         var now = clock.GetUtcNow();
         for (var attempt = 0; attempt < CodeCollisionRetries; attempt++)
         {
@@ -73,7 +78,7 @@ public sealed class DevKitPairingService(
             };
             if (await store.TryCreateAsync(row, ct))
                 return AZOAResult<DevKitPairingStarted>.Success(new DevKitPairingStarted(
-                    row.Id, code, settings.VerificationUrl, settings.PollIntervalSeconds, (int)settings.PairingLifetime.TotalSeconds));
+                    row.Id, code, verificationUrl, settings.PollIntervalSeconds, (int)settings.PairingLifetime.TotalSeconds));
         }
         return Refuse<DevKitPairingStarted>("Could not start a pairing; try again.", DevKitCodes.TemporarilyUnavailable);
     }

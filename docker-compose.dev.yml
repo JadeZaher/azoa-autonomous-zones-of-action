@@ -112,6 +112,7 @@ services:
       SurrealRuntime__G1DurabilityAcknowledged: "true"
       ASPNETCORE_ENVIRONMENT: "Development"
       ASPNETCORE_URLS: "http://+:5000"
+      DevKit__VerificationBaseUrl: "http://localhost:${AZOA_FRONTEND_HOST_PORT:-3000}"
       DataProtection__ApplicationName: "AZOA.WebAPI.NodeTransparency.v1"
       DataProtection__KeyRingPath: "/app/data/data-protection-keys"
       # Mirror env-var aliases used by the surrealforge CLI so the on-boot

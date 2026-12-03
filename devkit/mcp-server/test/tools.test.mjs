@@ -133,7 +133,7 @@ test('an oversized server response is dropped, and a large result is truncated w
 })
 
 test('every rule sample maps back to its rule id with the fix', () => {
-  for (const rule of rules) {
+  for (const rule of rules.filter((candidate) => candidate.pattern)) {
     const found = matchRules(`DAG validation failed: ${rule.sample}`).find((match) => match.ruleId === rule.id)
     assert.ok(found, `${rule.id}: sample "${rule.sample}" was not recognised`)
     assert.equal(found.fix, rule.fix)
@@ -250,6 +250,24 @@ test('signedCall maps a revoked key to a plain sign-in hint', async () => {
   const { context, done } = await signedIn({ 'GET /api/devkit/whoami': () => ({ status: 401, json: undefined }) })
   try {
     await assert.rejects(signedCall(context, 'GET', '/api/devkit/whoami'), /Run \/azoa:login/)
+  } finally {
+    await done()
+  }
+})
+
+test('send_signal sends objects as JSON text, passes strings through and refuses the unserialisable', async () => {
+  const { context, fake, done } = await signedIn({ [`POST /api/action/runs/${UUID_A}/signal`]: () => ({ status: 200, json: ENVELOPE(true) }) })
+  const sent = () => fake.requests.filter((request) => request.path.endsWith('/signal')).map((request) => request.body.payload)
+  try {
+    assert.equal((await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: {} }, context)).isError, false)
+    assert.equal((await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: { ok: true } }, context)).isError, false)
+    assert.equal((await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: 'plain' }, context)).isError, false)
+    assert.deepEqual(sent(), ['{}', '{"ok":true}', 'plain'])
+    const refused = await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: 'x'.repeat(20000) }, context)
+    assert.equal(refused.isError, true)
+    assert.match(refused.text, /too large/)
+    const multibyte = await callTool('send_signal', { runId: UUID_A, gateId: 'g', payload: '€'.repeat(6000) }, context)
+    assert.equal(multibyte.isError, true, '6000 characters are 18000 bytes')
   } finally {
     await done()
   }

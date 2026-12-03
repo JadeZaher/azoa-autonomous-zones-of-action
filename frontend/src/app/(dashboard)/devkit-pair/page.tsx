@@ -95,7 +95,7 @@ function CodeStep({ onFound, onProblem }: { onFound: (code: string, pairing: Pai
           className="h-12 max-w-xs text-center font-mono text-xl uppercase tracking-[0.3em]"
         />
       </div>
-      <Button type="submit" disabled={busy || code.length !== CODE_LENGTH}>
+      <Button type="submit" className="min-h-11" disabled={busy || code.length !== CODE_LENGTH}>
         {busy ? 'Checking...' : 'Continue'}
       </Button>
     </form>
@@ -105,11 +105,14 @@ function CodeStep({ onFound, onProblem }: { onFound: (code: string, pairing: Pai
 function ReviewStep({
   code,
   pairing,
+  canApprove,
   onDone,
   onProblem,
 }: {
   code: string
   pairing: PairingView
+  /** False when the member lacks developer access: the server would refuse, so say so before the click. */
+  canApprove: boolean
   onDone: (outcome: 'approved' | 'denied', clientName: string) => void
   onProblem: (problem: Problem | null) => void
 }) {
@@ -138,10 +141,12 @@ function ReviewStep({
         </ul>
       </div>
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+        <dt className="text-muted-foreground">Tool name</dt>
+        <dd className="break-words">{pairing.clientName} <span className="text-xs text-muted-foreground">(chosen by the tool, not verified)</span></dd>
         {pairing.requestedFrom && (
           <>
             <dt className="text-muted-foreground">Requested from</dt>
-            <dd className="break-words">{pairing.requestedFrom}</dd>
+            <dd className="break-words">{pairing.requestedFrom} <span className="text-xs text-muted-foreground">(as reported to the server, not verified)</span></dd>
           </>
         )}
         <dt className="text-muted-foreground">Key lifetime</dt>
@@ -149,10 +154,10 @@ function ReviewStep({
       </dl>
       <p className="text-sm font-medium">Approve only if you just started this sign-in yourself.</p>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => void decide('approve')} disabled={deciding !== null}>
+        <Button className="min-h-11" onClick={() => void decide('approve')} disabled={deciding !== null || !canApprove}>
           {deciding === 'approve' ? 'Approving...' : 'Approve'}
         </Button>
-        <Button variant="outline" onClick={() => void decide('deny')} disabled={deciding !== null}>
+        <Button variant="outline" className="min-h-11" onClick={() => void decide('deny')} disabled={deciding !== null}>
           {deciding === 'deny' ? 'Denying...' : 'Deny'}
         </Button>
       </div>
@@ -179,6 +184,13 @@ function DoneStep({ outcome, clientName }: { outcome: 'approved' | 'denied'; cli
 export default function DevKitPairPage() {
   const [step, setStep] = useState<Step>({ name: 'code' })
   const [problem, setProblem] = useState<Problem | null>(null)
+  // null until known; a failed read leaves approval enabled and the server stays the authority.
+  const [hasAccess, setHasAccess] = useState<boolean | null>(null)
+  useEffect(() => {
+    void azoa.api.request<{ canCreateKeys: boolean }>('GET', '/api/developer-access').then((result) => {
+      if (isOk(result)) setHasAccess(result.value.canCreateKeys)
+    })
+  }, [])
 
   const reportProblem = (next: Problem | null) => {
     setProblem(next)
@@ -193,6 +205,12 @@ export default function DevKitPairPage() {
           <CardTitle className="text-sm">{step.name === 'done' ? 'Done' : step.name === 'review' ? 'Review the request' : 'Enter the code'}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {hasAccess === false && step.name !== 'done' && (
+            <div role="status" className="space-y-2 text-sm">
+              <p>You need developer access to approve a coding tool. You can still deny a sign-in you did not start.</p>
+              <Link href="/developer-access" className={buttonVariants({ variant: 'outline', size: 'sm' })}>Request developer access</Link>
+            </div>
+          )}
           {step.name === 'code' && (
             <CodeStep onFound={(code, pairing) => setStep({ name: 'review', code, pairing })} onProblem={reportProblem} />
           )}
@@ -200,6 +218,7 @@ export default function DevKitPairPage() {
             <ReviewStep
               code={step.code}
               pairing={step.pairing}
+              canApprove={hasAccess !== false}
               onDone={(outcome, clientName) => { setProblem(null); setStep({ name: 'done', outcome, clientName }) }}
               onProblem={reportProblem}
             />

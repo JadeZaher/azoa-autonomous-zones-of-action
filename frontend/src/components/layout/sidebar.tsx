@@ -131,6 +131,7 @@ const navGroups: NavGroup[] = [
 
 const advancedNavItems: NavItem[] = [
   { href: '/api-keys', label: 'API Keys', icon: KeyRound },
+  { href: '/developer-access', label: 'Developer access', icon: ShieldCheck },
   { href: '/devkit-pair', label: 'Approve a coding tool', icon: Terminal },
   { href: '/action-graph-bundle', label: 'Action Graph Bundles', icon: Package },
   { href: '/holons', label: 'Holons', icon: Box },

@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Separator } from '@/components/ui/separator'
 import { JsonViewer } from '@/components/shared/json-viewer'
+import { readStoredRuns, type StoredRun } from '@/components/workflows/run-model'
 import { ResultDisplay } from '@/components/shared/result-display'
 import { ErrorBanner } from '@/components/shared/error-banner'
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton'
@@ -128,14 +129,15 @@ function ValidationErrorList({ message }: { message: string }) {
   )
 }
 
-function ActionList() {
+function ActionList({ onLifecycleChange, onOpenTemplateRuns }: { onLifecycleChange?: () => void; onOpenTemplateRuns?: () => void }) {
   const { userId } = useAzoa()
+  const [templateRuns] = useState<StoredRun[]>(() => (userId && typeof window !== 'undefined' ? readStoredRuns(userId) : []))
   const [actions, setActions] = useState<ActionDefinition[]>([])
   const [selected, setSelected] = useState<ActionDefinition | null>(null)
   const [loading, setLoading] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [actionResult, setActionResult] = useState<unknown>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
   const [detailTab, setDetailTab] = useState<'dag' | 'runs' | 'actions' | 'raw'>('dag')
   const [copiedActionId, setCopiedActionId] = useState<string | null>(null)
@@ -173,15 +175,16 @@ function ActionList() {
 
   const runAction = async (label: string, fn: () => Promise<unknown>) => {
     setActionLoading(true)
-    setActionResult(null)
+    setActionNotice(null)
     setActionError(null)
     try {
       const result = (await fn()) as { ok: boolean; value?: unknown; error?: { message: string; status?: number } }
       if (result.ok) {
-        setActionResult(result.value)
+        setActionNotice(`${label} done.`)
         if (selected) await loadAction(selected.id)
         // Reload list to reflect status changes (e.g. publish flips Draft→Active).
         await loadActions()
+        onLifecycleChange?.()
       } else {
         setActionError(result.error ? authoringRefusal(result.error) : `${label} failed`)
       }
@@ -212,6 +215,23 @@ function ActionList() {
 
       {listError ? <ErrorBanner message={listError} onRetry={loadActions} /> : null}
       {loading ? <LoadingSkeleton /> : null}
+
+      {templateRuns.length > 0 && (
+        <section aria-label="Runs from templates" className="space-y-1 rounded-md border p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-medium">Runs from templates ({templateRuns.length})</h3>
+            {onOpenTemplateRuns && <Button size="sm" variant="outline" onClick={onOpenTemplateRuns}>Open in Templates</Button>}
+          </div>
+          <ul className="divide-y">
+            {templateRuns.slice(0, 5).map((item) => (
+              <li key={item.runId} className="flex items-center justify-between gap-2 py-1">
+                <span>{item.name}</span>
+                <span className="text-xs text-muted-foreground">{new Date(item.startedAt).toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Full-width list with inline-expanding detail */}
       <div className="divide-y rounded-md border">
@@ -300,7 +320,7 @@ function ActionList() {
                               )
                             }
                           />
-                          Publish to marketplace (let other users start this action)
+                          Share in the marketplace (let other users start this action)
                         </label>
                         <Separator />
                         {/* ─── Run-access: Open ↔ InviteOnly + invites + approval queue ─── */}
@@ -366,12 +386,7 @@ function ActionList() {
                         )}
                         {/* Render server validation errors as a readable list (G1) */}
                         {actionError && <ValidationErrorList message={actionError} />}
-                        {actionResult !== null && actionResult !== undefined && (
-                          <div>
-                            <Separator />
-                            <ResultDisplay result={actionResult} />
-                          </div>
-                        )}
+                        {actionNotice && <p role="status" className="text-sm">{actionNotice} This workflow is {selected.status}.</p>}
                       </div>
                     )}
 
@@ -1010,7 +1025,7 @@ export default function ActionsPage() {
       <div>
         {tab === 'templates-home' && userId && <WorkflowsHome userId={userId} onStartFromScratch={() => setTab('create')} />}
         {tab === 'actions' && createdNotice && <p role="status" className="text-sm">{createdNotice}</p>}
-        {tab === 'actions' && <ActionList key={refreshKey} />}
+        {tab === 'actions' && <ActionList key={refreshKey} onLifecycleChange={() => setCreatedNotice(null)} onOpenTemplateRuns={() => setTab('templates-home')} />}
         {tab === 'create' && <ActionBuilder key={userId ?? 'anonymous'} onCreated={onActionCreated} />}
         {tab === 'start-public' && <StartPublicAction />}
         {tab === 'my-requests' && <MyRequestsPanel />}

@@ -133,6 +133,7 @@ family so schema-owner authority cannot enter the API process.
 | `AZOA_SKIP_MIGRATIONS` | yes (prod) | Must be `1`; Production API boot never applies schema. |
 | `ASPNETCORE_ENVIRONMENT` | yes | `Production` gates Swagger off and enforces the secret guards + G1 ack. |
 | `ForwardedHeaders__Enabled` | proxy deploys | Disabled by default. Enable only with explicit `KnownProxies`/`KnownNetworks`, or with both trust-all and edge-only acknowledgement on a platform whose edge is the sole ingress. |
+| `ForwardedHeaders__ForwardLimit` / `ForwardedHeaders__RequireHeaderSymmetry` | Railway template | `1` / `false`: the fail-safe pair. The limit is the number of `X-Forwarded-For` entries the edge itself appends; raise it only after the probe in `Core/Networking/AGENTS.md` §Railway forwarded headers proves the count. A limit above the proven count lets any caller choose the address every rate limiter and the DevKit approval card use. |
 | `ForwardedHeaders__TrustAll` / `ForwardedHeaders__EdgeOnlyDeploymentAcknowledged` | Railway template | Both are `true` in the Railway edge-only template. They are unsafe on a directly reachable self-hosted port. |
 | `Jwt__Key` | yes (**SECRET**) | JWT signing key, ≥32 chars. No default — boot fails without it outside Development/IntegrationTest. |
 | `Jwt__Issuer` / `Jwt__Audience` | optional | Default `AZOA.WebAPI` / `AZOA.Client`. |

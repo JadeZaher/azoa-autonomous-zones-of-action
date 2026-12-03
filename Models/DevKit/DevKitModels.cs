@@ -12,6 +12,7 @@ public static class DevKitCodes
     public const string CodeNotFound = "DEVKIT_CODE_NOT_FOUND";
     public const string TooManyAttempts = "DEVKIT_TOO_MANY_ATTEMPTS";
     public const string Unavailable = "DEVKIT_UNAVAILABLE";
+    public const string NotConfigured = "DEVKIT_NOT_CONFIGURED";
     public const string TemporarilyUnavailable = "DEVKIT_TEMPORARILY_UNAVAILABLE";
 }
 

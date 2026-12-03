@@ -1320,6 +1320,36 @@ export interface ActionNodeTemplateCreateParams {
   tags?: string[];
 }
 
+// ─── Developer access and DevKit (Services/DeveloperAccess, Services/DevKit) ───
+
+/** A member's latest developer-access request (`DeveloperAccessRequestView`). */
+export interface DeveloperAccessRequest {
+  purpose: string;
+  status: "pending" | "approved" | "declined";
+  requestedAt?: string;
+  decidedAt?: string | null;
+  /** The operator's reason; set when declined. */
+  decisionReason?: string | null;
+  /** Set only on a declined request still in its cooldown. */
+  retryAfter?: string | null;
+}
+
+/** `GET /api/developer-access`: whether the member can create API keys now, and their latest request. */
+export interface DeveloperAccessStatus {
+  canCreateKeys: boolean;
+  request: DeveloperAccessRequest | null;
+}
+
+/** `GET /api/devkit/whoami`: who the calling DevKit key is. */
+export interface DevKitWhoAmI {
+  memberId: string;
+  displayName?: string | null;
+  keyName: string;
+  scopes: string[];
+  expiresAt?: string | null;
+  isTestEnvironment: boolean;
+}
+
 // ─── ApiKey types matching .NET DTOs ───
 
 export interface ApiKeyCreateParams {
@@ -4243,6 +4273,21 @@ export class AzoaApiClient {
     if (!Array.isArray(result.value))
       return this.fail(new SdkError(SdkErrorCode.API_ERROR, "GET /api/apikey: unexpected response shape", { method: "GET", path: "/api/apikey" }));
     return ok(result.value.map(withNormalizedScopes));
+  }
+
+  /** The member's developer-access state (maps to `GET /api/developer-access`). */
+  async getDeveloperAccess(): Promise<Result<DeveloperAccessStatus, SdkError>> {
+    return this.request<DeveloperAccessStatus>("GET", "/api/developer-access");
+  }
+
+  /** Ask for developer access (maps to `POST /api/developer-access/requests`); `purpose` is 1-500 characters. */
+  async requestDeveloperAccess(purpose: string): Promise<Result<DeveloperAccessRequest, SdkError>> {
+    return this.request<DeveloperAccessRequest>("POST", "/api/developer-access/requests", { purpose });
+  }
+
+  /** Who the calling DevKit key is (maps to `GET /api/devkit/whoami`; API-key auth only). */
+  async devKitWhoAmI(): Promise<Result<DevKitWhoAmI, SdkError>> {
+    return this.request<DevKitWhoAmI>("GET", "/api/devkit/whoami");
   }
 
   /** Revoke an API key (soft-delete — deactivated but record retained). */

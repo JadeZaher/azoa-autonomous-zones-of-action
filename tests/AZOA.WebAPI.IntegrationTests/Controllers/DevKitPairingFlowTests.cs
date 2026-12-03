@@ -42,6 +42,7 @@ public class DevKitPairingFlowTests : IntegrationTestBase
         var server = _factory.WithWebHostBuilder(host =>
         {
             host.UseSetting("DeveloperAccess:AutoApprove", "true");
+            host.UseSetting("DevKit:VerificationBaseUrl", "https://devkit.example.org");
             foreach (var (key, value) in settings)
                 host.UseSetting(key, value);
             host.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock));
@@ -345,5 +346,20 @@ public class DevKitPairingFlowTests : IntegrationTestBase
             var response = await anonymous.PostAsJsonAsync("api/devkit/pairings", body);
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{body.Preset}/{body.CodeChallenge}");
         }
+    }
+
+    [Fact]
+    public async Task Start_refuses_without_a_public_origin_and_links_absolutely_from_any_fallback()
+    {
+        Skip.IfNot(await SkipIfSurrealDbUnavailableAsync(), "SurrealDB unavailable");
+        var none = NewHost(("DevKit:VerificationBaseUrl", ""), ("Auth:FrontendBaseUrl", ""), ("Oidc:FrontendBaseUrl", ""));
+        using var anonymous = none.Server.CreateClient();
+        var refused = await anonymous.PostAsJsonAsync("api/devkit/pairings",
+            new DevKitPairingStartBody { ClientName = "T", Preset = "author", CodeChallenge = NewTool().Challenge });
+        refused.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await CodeOfAsync(refused)).Should().Be(DevKitCodes.NotConfigured);
+
+        var viaOidc = NewHost(("DevKit:VerificationBaseUrl", "/relative"), ("Auth:FrontendBaseUrl", ""), ("Oidc:FrontendBaseUrl", "https://app.example.org/"));
+        (await StartAsync(viaOidc, NewTool())).VerificationUrl.Should().Be("https://app.example.org/devkit-pair");
     }
 }
