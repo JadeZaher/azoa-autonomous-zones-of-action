@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AZOA.WebAPI.Services.Oidc;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AZOA.WebAPI.IntegrationTests.Oidc;
 
@@ -58,17 +60,17 @@ public sealed class OidcTokenSeparationTests(OidcRealBearerFactory factory) : IC
     public async Task PromptLogin_RequiresFreshAuthTime()
     {
         var clientId = await OidcFlow.SeedClientAsync(factory.Services);
-        var stale = await LoggedInAsync(authTime: DateTimeOffset.UtcNow.AddHours(-2));
-        var fresh = await LoggedInAsync();
-
-        async Task<HttpResponseMessage> CompleteAsync(HttpClient session)
+        // The session is minted AFTER the request is parked: auth_time is whole seconds and the server
+        // compares it with the request's creation second, so a session minted first can land one second early.
+        async Task<HttpResponseMessage> CompleteAsync(DateTimeOffset? authTime)
         {
             var parked = await OidcFlow.AuthorizeAsync(_protocol, OidcFlow.Query(clientId, OidcFlow.NewVerifier(), extra: "prompt=login"));
+            var (_, session) = await LoggedInAsync(authTime);
             return await session.PostAsJsonAsync($"connect/authorize/{OidcFlow.Param(parked, "request")}/complete", new { consent = true });
         }
 
-        using var staleResponse = await CompleteAsync(stale.Session);
-        using var freshResponse = await CompleteAsync(fresh.Session);
+        using var staleResponse = await CompleteAsync(DateTimeOffset.UtcNow.AddHours(-2));
+        using var freshResponse = await CompleteAsync(null);
 
         staleResponse.IsSuccessStatusCode.Should().BeFalse("a session older than the request cannot satisfy prompt=login");
         freshResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -127,6 +129,9 @@ public sealed class OidcKeyRotationTests(OidcTestFactory factory) : IClassFixtur
     [Fact]
     public async Task Jwks_ContainsNoPrivateMaterial()
     {
+        // The boot worker creates the first keys asynchronously; publish them first so an early JWKS read is never empty.
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IOidcSigningKeyService>().EnsureKeysAsync(CancellationToken.None);
         using var response = await _protocol.GetAsync(".well-known/jwks.json");
         var keys = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("keys").EnumerateArray().ToList();
 
