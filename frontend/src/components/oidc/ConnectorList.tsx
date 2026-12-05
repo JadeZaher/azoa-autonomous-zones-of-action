@@ -17,10 +17,12 @@ export function ConnectorList() {
   const [connectors, setConnectors] = useState<ConnectorView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
 
+  // A failed list is a backend outage, not the member's doing: show a neutral state, never the raw error.
   const refresh = useCallback(async () => {
     const result = await oidcApi.listConnectors()
-    if (result.ok) { setConnectors(result.value); setError(null) } else setError(result.message)
+    if (result.ok) { setConnectors(result.value); setUnavailable(false) } else setUnavailable(true)
   }, [])
 
   useEffect(() => { void refresh() }, [refresh])
@@ -43,7 +45,8 @@ export function ConnectorList() {
     <section aria-labelledby="connected-tools" className="space-y-2">
       <h2 id="connected-tools" className="text-lg font-semibold">Connected AI tools</h2>
       <ErrorNotice message={error} />
-      {!connectors && !error && <p role="status">Loading…</p>}
+      {unavailable && !connectors && <p className="text-sm text-muted-foreground">Unavailable right now.</p>}
+      {!connectors && !unavailable && <p role="status">Loading…</p>}
       {connectors?.length === 0 && <p className="text-sm text-muted-foreground">No AI tool is connected.</p>}
       {connectors && connectors.length > 0 && (
         <ul aria-label="Connected AI tools">

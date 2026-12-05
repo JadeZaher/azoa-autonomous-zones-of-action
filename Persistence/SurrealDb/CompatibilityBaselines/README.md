@@ -67,3 +67,15 @@ with the existing `kyc_submission` baseline. Pinned by
 | `kyc_identity.surql` | `3fe81f5ed93668445d8cb9f340c4a979de33b802dea55742fe92c8438fecb835` |
 | `kyc_screening_result.surql` | `5b07165569bdb5344f20a646592beb5a4132b39316d4f28958c50eba52520120` |
 | `kyc_screening_monitor.surql` | `034b97fff1786fe5cc399d72d854dac37fda564559bfa33443919a6a67942171` |
+
+## OIDC tables (2026-12-05, MCP connector recovery)
+
+PR #70 edited these three shipped goldens in place and the production schema job stopped on checksum mismatch. Each
+file here is the byte-for-byte content at `854d5a7c` (equal to the ledger `prior` checksums in the failed job log);
+`../Migrations/20261205_230000__add_mcp_connector_oidc_fields.surql` adds the connector fields. See `../AGENTS.md` §shipped-files.
+
+| File | SHA-256 |
+|---|---|
+| `oidc_authorization_code.surql` | `19b7c77e24a375e763885004b22e0d0f6f1ec6af4de93ca9b226b581fcc1ff6d` |
+| `oidc_client.surql` | `e60e14cec63d199f14a2c07a65b8b286972445d151648fd159b155c723535b98` |
+| `oidc_pending_request.surql` | `96aeedffce75fec3e959fc5e3bb08c79d7709a5fd04ca6fa44f5f478b9bb1793` |
