@@ -8,6 +8,7 @@ import { runKeysAdd, runKeysRevoke } from "./commands/keysCmd.js";
 import { runLogin } from "./commands/login.js";
 import { runLogout } from "./commands/logout.js";
 import { runMfaReset } from "./commands/mfa.js";
+import { OPERATOR_ROLES, runOperatorCreate } from "./commands/operator.js";
 import { runProfileAdd, runProfileList, runProfileUse } from "./commands/profile.js";
 import { runRolesCreate, runRolesDelete, runRolesList, runRolesUpdate } from "./commands/roles.js";
 import { runRootEnv } from "./commands/rootEnv.js";
@@ -197,6 +198,16 @@ adminsCmd
   .command("roles <id>")
   .requiredOption("--set <roleIds>", "comma-separated role ids to set")
   .action(action(async (id: string, opts: { set: string }, cmd: Command) => runAdminsSetRoles(id, opts.set.split(",").map((s) => s.trim()).filter(Boolean), { profile: profileFlag(cmd), json: jsonFlag(cmd) })));
+
+const operatorCmd = program.command("operator").description("platform operator accounts (named admins with a single operator role)");
+operatorCmd
+  .command("create")
+  .requiredOption("--username <username>")
+  .requiredOption("--display-name <name>")
+  .requiredOption("--role <role>", `operator role (${OPERATOR_ROLES.join(" | ")})`)
+  .action(action(async (opts: { username: string; displayName: string; role: string }, cmd: Command) => {
+    await runOperatorCreate({ username: opts.username, displayName: opts.displayName, role: opts.role }, { profile: profileFlag(cmd), json: jsonFlag(cmd) });
+  }));
 
 const keysCmd = program.command("keys").description("admin credential (key) management");
 keysCmd

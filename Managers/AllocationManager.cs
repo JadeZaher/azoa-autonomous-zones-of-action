@@ -479,6 +479,7 @@ public sealed class AllocationManager : IAllocationManager
         if (!generateIfAbsent)
             return (null, false, ClaimedMemberWithoutWallet);
 
+        // KYC-gate exemption (tenant child-user flow): see Services/Custody/AGENTS.md section "KYC coverage of custodial minting".
         var gen = await _walletManager.GenerateWalletAsync(
             new WalletGenerateRequest { ChainType = chainType }, userId);
         if (gen.IsError || gen.Result is null)

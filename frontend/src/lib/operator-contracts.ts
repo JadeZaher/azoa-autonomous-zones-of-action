@@ -201,3 +201,27 @@ export function operatorErrorMessage(status: number): string {
     if (status === 503) return "The node is not ready for this action yet.";
     return "The node could not complete the request. Try again.";
 }
+
+/** `GET /api/operator/custody/status`: the node's custody predicate. */
+export interface CustodyStatusView {
+    custodyMode: string;
+    available: boolean;
+    reason?: string | null;
+}
+
+/** One platform-held wallet; the API never returns key material. */
+export interface SystemCustodialWallet {
+    id: string;
+    chain: string;
+    address: string;
+    label: string;
+    purpose?: string | null;
+    status: "active" | "archived";
+    /** Admin id (UUID) or `legacy-operator`. */
+    custodianAdminId: string;
+    createdAt: string;
+}
+
+export interface SystemCustodialWalletList {
+    items: SystemCustodialWallet[];
+}

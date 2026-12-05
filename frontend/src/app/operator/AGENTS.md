@@ -187,3 +187,11 @@ Member deliveries are an explicit operator-only stub, not an email provider. The
 metadata only; a deliberate detail read retrieves/decrypts the protected message over the
 operator BFF. The view never logs the content or auto-opens the member link. Send only to its
 recorded recipient. The node requires RecoveryOperate and a recent operator session.
+
+## §custody
+
+`/operator/custody` lists system custodial wallets (`custody/status`, `custody/wallets?status=`) and creates, renames,
+transfers and archives them through `CONSOLE_ROUTES`. The console's BFF only speaks GET/PUT/POST, so rename is the
+console path `custody/wallets/{id}/relabel` (POST) mapped onto the upstream `PATCH` by the route's `upstreamMethod`.
+`CUSTODY_DISABLED` is a forwarded code with fixed copy; the create button is disabled with the node's own reason when
+custody is unavailable. Nothing on this page signs or spends. Backend: `Services/Custody/AGENTS.md` §system-wallets.

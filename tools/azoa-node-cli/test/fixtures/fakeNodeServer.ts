@@ -114,6 +114,7 @@ const ROOT_PERMISSIONS = ["admins.read", "admins.manage", "roles.read", "roles.m
 const BUILT_IN_ROLES: Record<string, string[]> = {
   "node-owner": ["admins.read", "admins.manage", "roles.read", "roles.manage", "audit.read"],
   auditor: ["audit.read"],
+  "custody-operator": ["audit.read", "custody.wallets.read", "custody.wallets.create", "custody.wallets.manage"],
 };
 const SECOND_FACTOR_LOCK_THRESHOLD = 5;
 

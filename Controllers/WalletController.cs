@@ -17,13 +17,16 @@ namespace AZOA.WebAPI.Controllers;
 public class WalletController : ControllerBase
 {
     private readonly IWalletManager _walletManager;
+    private readonly IRealValueKycGate? _kycGate;
     private readonly ILogger<WalletController> _logger;
 
     public WalletController(
         IWalletManager walletManager,
-        ILogger<WalletController>? logger = null)
+        ILogger<WalletController>? logger = null,
+        IRealValueKycGate? kycGate = null)
     {
         _walletManager = walletManager;
+        _kycGate = kycGate;
         _logger = logger ?? NullLogger<WalletController>.Instance;
     }
 
@@ -123,6 +126,13 @@ public class WalletController : ControllerBase
         var userId = GetUserIdFromClaims();
         if (userId == null)
             return Unauthorized(new AZOAResult<IWallet> { IsError = true, Message = "Invalid token." });
+
+        // A platform-custodied key is minted only for a member past the risk-hold-wrapped KYC gate (IRealValueKycGate) (absent gate = closed).
+        var verified = _kycGate is null
+            ? new AZOAResult<bool> { IsError = true, Message = KycAuthorizationError.Forbidden + KycAuthorizationError.VerificationRequiredMessage }
+            : await _kycGate.RequireCurrentApprovalAsync(userId.Value);
+        if (verified.IsError || !verified.Result)
+            return StatusCode(StatusCodes.Status403Forbidden, new AZOAResult<IWallet> { IsError = true, Message = verified.Message });
 
         var result = await _walletManager.GenerateWalletAsync(model, userId.Value, request);
         if (result.IsError) return BadRequest(result);

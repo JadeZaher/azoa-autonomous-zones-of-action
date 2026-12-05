@@ -1187,6 +1187,8 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKeyCustodyService,
 // IKeyCustodyService.RewrapAsync. Scoped to match IWalletStore / IKeyCustodyService.
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKeyRotationService,
     AZOA.WebAPI.Services.Custody.KeyRotationService>();
+// System custodial wallets (platform-held, operator-managed); see Services/Custody/AGENTS.md §system-wallets.
+builder.Services.AddScoped<AZOA.WebAPI.Services.Custody.SystemCustodialWalletService>();
 // security-review HIGH-1: durable, out-of-DB pending-rotation marker (verifier token
 // only, never the raw key) so a discarded-new-key scenario after a partial rotation is
 // recoverable. Singleton — thin stateless wrapper over one on-disk file.

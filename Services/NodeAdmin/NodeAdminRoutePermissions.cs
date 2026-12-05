@@ -184,6 +184,14 @@ public static partial class NodeAdminRoutePermissions
         ["POST api/operator/wtt/operations/{id}/refetch-proof"] = Recent(NodeAdminPermissions.RecoveryOperate),
         ["POST api/operator/wtt/operations/{id}/resume-proof"] = Recent(NodeAdminPermissions.RecoveryOperate),
 
+        // System custodial wallets (SystemCustodialWalletOperatorController); signing/spend stays on treasury paths.
+        ["GET api/operator/custody/status"] = Read(NodeAdminPermissions.CustodyWalletsRead),
+        ["GET api/operator/custody/wallets"] = Read(NodeAdminPermissions.CustodyWalletsRead),
+        ["POST api/operator/custody/wallets"] = Recent(NodeAdminPermissions.CustodyWalletsCreate),
+        ["PATCH api/operator/custody/wallets/{id}"] = Recent(NodeAdminPermissions.CustodyWalletsManage),
+        ["POST api/operator/custody/wallets/{id}/archive"] = Recent(NodeAdminPermissions.CustodyWalletsManage),
+        ["POST api/operator/custody/wallets/{id}/transfer-custodian"] = Recent(NodeAdminPermissions.CustodyWalletsManage),
+
         // Legacy operator only: its own password login and session revocation.
         ["POST api/operator/session"] = new(null, false),
         ["POST api/operator/session/revoke"] = new(null, true),

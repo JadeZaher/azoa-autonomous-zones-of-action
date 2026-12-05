@@ -27,6 +27,14 @@ public interface IWalletManager
     /// </summary>
     Task<AZOAResult<IWallet>> BootstrapWalletAsync(WalletGenerateRequest model, Guid userId, AZOARequest? request = null);
 
+    /// <summary>
+    /// Mints a fresh platform-held wallet row under <paramref name="walletId"/> for <paramref name="ownerUserId"/>
+    /// (system custodial wallets use a platform owner id no user holds). Refuses with <c>WalletManager.WalletCustodyUnavailable</c> when this node may
+    /// hold no signing key; the custody predicate is answered here, at the mint (OI-12).
+    /// </summary>
+    Task<AZOAResult<IWallet>> MintSystemWalletAsync(Guid walletId, string chainType, string label, Guid ownerUserId,
+        CancellationToken ct = default);
+
     /// <summary>Bootstraps a child wallet under current tenant ownership and provisioning consent.</summary>
     Task<AZOAResult<IWallet>> BootstrapTenantWalletAsync(WalletGenerateRequest model, Guid userId,
         string externalUserId, SigningConsentWitness authority, CancellationToken ct = default);

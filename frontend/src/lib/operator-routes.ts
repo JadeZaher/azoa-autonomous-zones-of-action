@@ -16,12 +16,15 @@ export interface ConsoleRoute {
   body?: (body: Body) => Body | null
   /** Upstream answers a bare JSON body instead of an `AZOAResult` envelope. */
   bare?: boolean
+  /** Upstream verb when it differs from the console verb (the console sends only GET/PUT/POST). */
+  upstreamMethod?: 'PATCH'
 }
 
 export interface ResolvedConsoleRoute {
   upstreamPath: string
   body?: Body
   bare: boolean
+  upstreamMethod?: 'PATCH'
 }
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -46,6 +49,23 @@ function version(body: Body, key: string): number | undefined {
 
 function onlyKeys(body: Body, allowed: string[]): boolean {
   return Object.keys(body).every(key => allowed.includes(key))
+}
+
+/** Optional bounded text: absent stays absent, present must fit. Returns null when present but invalid. */
+function optionalText(body: Body, key: string, max: number): string | undefined | null {
+  if (body[key] === undefined) return undefined
+  const value = body[key]
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length <= max ? trimmed : null
+}
+
+/** System custodial wallet list filter: optional `status=active|archived`. */
+function custodyStatusQuery(params: URLSearchParams): string | null {
+  if ([...params.keys()].some(key => key !== 'status') || params.getAll('status').length > 1) return null
+  const status = params.get('status')
+  if (status === null) return ''
+  return status === 'active' || status === 'archived' ? `status=${status}` : null
 }
 
 const emptyBody = (body: Body) => (Object.keys(body).length === 0 ? {} : null)
@@ -104,6 +124,44 @@ function publishApprovalsQuery(params: URLSearchParams): string | null {
 }
 
 export const CONSOLE_ROUTES: ConsoleRoute[] = [
+  // System custodial wallets (holding and managing only; no signing route exists).
+  { method: 'GET', pattern: /^custody\/status$/, upstream: () => '/api/operator/custody/status' },
+  { method: 'GET', pattern: /^custody\/wallets$/, upstream: () => '/api/operator/custody/wallets', query: custodyStatusQuery },
+  {
+    method: 'POST', pattern: /^custody\/wallets$/, upstream: () => '/api/operator/custody/wallets',
+    body: body => {
+      const chain = text(body, 'chain', 1, 32)
+      const label = text(body, 'label', 1, 80)
+      const purpose = optionalText(body, 'purpose', 280)
+      if (!chain || !/^[A-Za-z]+$/.test(chain) || !label || purpose === null || !onlyKeys(body, ['chain', 'label', 'purpose'])) return null
+      return purpose ? { chain, label, purpose } : { chain, label }
+    },
+  },
+  {
+    // The console has no PATCH verb; the BFF maps this POST onto the upstream PATCH.
+    method: 'POST', pattern: new RegExp(`^custody/wallets/(${UUID})/relabel$`, 'i'), upstreamMethod: 'PATCH',
+    upstream: (_path, match) => `/api/operator/custody/wallets/${match[1].toLowerCase()}`,
+    body: body => {
+      const label = optionalText(body, 'label', 80)
+      const purpose = optionalText(body, 'purpose', 280)
+      if (label === null || label === '' || purpose === null || (label === undefined && purpose === undefined)
+        || !onlyKeys(body, ['label', 'purpose'])) return null
+      return { ...(label !== undefined ? { label } : {}), ...(purpose !== undefined ? { purpose } : {}) }
+    },
+  },
+  {
+    method: 'POST', pattern: new RegExp(`^custody/wallets/(${UUID})/archive$`, 'i'),
+    upstream: (_path, match) => `/api/operator/custody/wallets/${match[1].toLowerCase()}/archive`, body: emptyBody,
+  },
+  {
+    method: 'POST', pattern: new RegExp(`^custody/wallets/(${UUID})/transfer-custodian$`, 'i'),
+    upstream: (_path, match) => `/api/operator/custody/wallets/${match[1].toLowerCase()}/transfer-custodian`,
+    body: body => {
+      const toAdminId = text(body, 'toAdminId', 36, 36)
+      return toAdminId && new RegExp(`^${UUID}$`, 'i').test(toAdminId) && onlyKeys(body, ['toAdminId'])
+        ? { toAdminId: toAdminId.toLowerCase() } : null
+    },
+  },
   { method: 'GET', pattern: /^member-handoff-deliveries$/, upstream: () => '/api/operator/member-handoff-deliveries' },
   { method: 'GET', pattern: new RegExp(`^member-handoff-deliveries/(${UUID})$`), upstream: (_path, match) => `/api/operator/member-handoff-deliveries/${match[1]}` },
   // D-3 stuck client-signed operations.
@@ -301,7 +359,7 @@ export function resolveConsoleRoute(path: string, method: Method, params: URLSea
     if (method === 'GET') return { upstreamPath, bare: route.bare === true }
     const rebuilt = body && route.body ? route.body(body) : null
     if (!rebuilt) return 'invalid-body'
-    return { upstreamPath, body: rebuilt, bare: route.bare === true }
+    return { upstreamPath, body: rebuilt, bare: route.bare === true, ...(route.upstreamMethod ? { upstreamMethod: route.upstreamMethod } : {}) }
   }
   return null
 }

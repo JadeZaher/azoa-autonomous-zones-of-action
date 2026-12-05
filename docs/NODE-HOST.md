@@ -145,7 +145,7 @@ family so schema-owner authority cannot enter the API process.
 | `Registration__AllowPublicSelfServiceInProduction` | yes (prod) | Production-only acknowledgement. Absent or `false` refuses anonymous account creation in Production **even when `Registration__Enabled` is true** — see §8.10. Setting it `true` is a deliberate open-node decision (the 2026-10-18 Railway QA node runs with it `true`; a node that custodies another product's users should not). |
 | `Kyc__Provider` | yes (prod) | Node identity provider. Base ships `identomat`. A Production host **refuses to boot** on `manual`/`mock`/`unavailable`/unknown (`KycRuntimeSafety.GuardProductionProviderIsReal`). |
 | `Kyc__ApprovalValidityDays` | optional | How long a granted approval stays current; default `365`, clamped 1–3650. Distinct from `Kyc__SubmissionExpiryDays` (how long an unfinished attempt may sit). |
-| `CustodialAccounts__CustodyMode` | yes for wallets | `Disabled`, `DevelopmentOnly`, or the production mode the node recognises — see §8.2. |
+| `CustodialAccounts__CustodyMode` | yes for wallets | `Disabled`, `DevelopmentOnly`, or the production mode the node recognises — see §8.2. Members mint a platform-held wallet (`POST /api/wallet/generate`) only once they pass the KYC gate (403 `KYC_FORBIDDEN` otherwise). |
 | `PORT` | injected | On Railway the entrypoint binds `ASPNETCORE_URLS=http://0.0.0.0:$PORT` (falls back to 5000). Do not also pin `ASPNETCORE_URLS`. |
 
 Only the separate schema job receives `SURREALFORGE_*` (`_URL`, `_NS`, `_DB`,
@@ -846,7 +846,8 @@ critical log line. Boot is never refused for these.
 **Roles** (built in, immutable): `node-owner` (everything), `governance` (governance params,
 fee schedule, treasury, plus every read), `compliance` (KYC read/decide/configure, user
 directory, audits), `operations` (money and recovery, plus every read), `auditor` (every read
-plus audits). Custom roles are any subset of the catalog. No one can create or assign a role
+plus audits), `custody-operator` (system custodial wallets and audits only: `audit.read`,
+`custody.wallets.read|create|manage`). Custom roles are any subset of the catalog. No one can create or assign a role
 with more than they hold. The last owner-capable admin cannot be removed. Admins cannot
 suspend, revoke or MFA-reset themselves. Every existing operator route maps to exactly one
 permission (`Services/NodeAdmin/NodeAdminRoutePermissions.cs`). Routes that need a recent
@@ -882,6 +883,25 @@ it does not prevent them. External signed checkpoints are deferred.
 had, and its behaviour is unchanged. The operator web console still uses it, and named admins
 have no web console yet. Both principals can be active at once. Prefer named admins for
 day-to-day work, and keep the legacy password in the owner's vault for the console.
+
+**Platform operator accounts.** A platform operator is a named admin holding a single
+operator role. Create one with
+`azoa-node operator create --username carol --display-name "Carol" --role custody-operator`.
+It is the same enrollment as `admins create` (token printed once, `enroll`, `activate`), but
+the CLI refuses any role other than a platform operator role before calling the node, so this
+command can never mint a `node-owner`. Whoever runs it still needs `admins.manage` and must hold
+every permission the role grants (root always may).
+
+**System custodial wallets.** Wallets the platform itself holds, created and managed by
+custody operators at `/operator/custody` in the console, or through
+`/api/operator/custody/*` (`azoa-node api ...`). Creating one answers
+`CustodialAccounts__CustodyMode` first: on a node where custody is unavailable (the shipped
+`Disabled` included) the answer is 409 `CUSTODY_DISABLED` and nothing is generated. The key
+is stored like every custodial key (encrypted wallet row, rewrapped by key rotation, decrypted
+only inside `IKeyCustodyService`). Every create, rename, archive and custodian transfer is
+chained in `node_admin_audit` with the acting operator and the wallet id. No route signs or
+spends from these wallets; spending stays on the treasury paths. Design:
+`Services/Custody/AGENTS.md` §system-wallets.
 
 **Verify:** `azoa-node whoami` shows your principal and permissions. A `compliance` admin
 gets 403 `PERMISSION_DENIED` on `PUT /api/node-governance/fee-schedule`. A root session gets
