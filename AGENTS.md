@@ -84,6 +84,7 @@ dotnet test tests/AZOA.WebAPI.IntegrationTests/AZOA.WebAPI.IntegrationTests.cspr
 dotnet test tests/AZOA.WebAPI.Tests/AZOA.WebAPI.Tests.csproj -c Debug --filter "FullyQualifiedName~AttributePocoByteEquivalenceTests|FullyQualifiedName~FlowchartRegenerationTests" # Schema/flowchart goldens
 ```
 
+- Test sources (`*.test.*`, `*.spec.*`) must never be git-ignored: `node scripts/check-ignored-tests.mjs` (also a CI step) fails if any under `tools/ frontend/ sdk/ devkit/ tests/` is. Run it before merging.
 - Integration tests require dev-up SurrealDB instance.
 - **SurrealDB namespace isolation**: Resolved. `AZOATestWebApplicationFactory.cs` isolates namespaces per-class (216 passing). Do not paper over the residual pre-existing failures documented in `INTEGRATION-TEST-PASSOFF.md`.
 

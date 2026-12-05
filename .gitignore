@@ -184,29 +184,12 @@ package-lock.json
 !sdk/azoa-wallet/package-lock.json
 !tools/azoa-node-cli/package-lock.json
 !contracts/ethereum/package-lock.json
-!contracts/ethereum/test/*.test.mjs
 appsettings.EthereumLocal.json
 yarn.lock
 pnpm-lock.yaml
 
-# Test files
-*.test.js
-*.test.ts
-*.spec.js
-*.spec.ts
-# The SDK's executable test suite is part of the published-client contract and
-# must remain visible to its CI vitest job.
-!sdk/azoa-wallet/**/*.test.ts
-# The frontend's vitest suite is likewise executable contract, not scratch.
-# Without this the action-builder drift guard (node-catalog-mirror.test.ts) is
-# silently untrackable, which is exactly how the mirrors lagged the backend enum
-# by seven node types unnoticed.
-!frontend/src/**/*.test.ts
-# The azoa-node CLI's vitest suite (golden Ed25519 vectors, audit-chain
-# recompute, the fake-node e2e flows, the root-env injection regression tests)
-# is the primary evidence this package works — not scratch either.
-!tools/azoa-node-cli/test/**/*.test.ts
-!tools/azoa-node-mcp/test/**/*.test.ts
+# Test sources (*.test.*, *.spec.*) are tracked: never ignore them. Compiled output
+# is covered by the dist/ build/ out/ rules below; scripts/check-ignored-tests.mjs enforces this.
 
 # Build artifacts
 dist/

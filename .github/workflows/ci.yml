@@ -40,6 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
+      - name: Test sources are not git-ignored
+        run: node scripts/check-ignored-tests.mjs
+
       - name: Load Surreal release contract
         run: python3 deploy/railway/surreal_contract.py --github-env >> "$GITHUB_ENV"
 
