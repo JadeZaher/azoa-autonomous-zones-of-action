@@ -114,7 +114,7 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         (await client.ListToolsAsync()).Select(tool => tool.Name).Should().NotContain(name => name.Contains("complete") || name.Contains("approve") || name.Contains("continue"));
 
         var step = await ApprovalViewAsync(_host.Session(member), runId);
-        step.GetProperty("title").GetString().Should().StartWith("Delete wallet Savings");
+        step.GetProperty("title").GetString().Should().StartWith("Delete empty wallet Savings");
         step.GetProperty("facts").EnumerateArray().Select(f => f.GetProperty("value").GetString()).Should().Contain(value => value!.StartsWith("sim"));
 
         // The connector token cannot approve, and neither can a stale digest.
@@ -428,9 +428,9 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         var (_, step) = await ParkedAsync(client, member, Body("Add", ("WalletCreate", JsonSerializer.Serialize(new { chainType = "Simulated", address = "simexternal1", isDefault = true }))));
         step.GetProperty("approvable").GetBoolean().Should().BeFalse("the node cannot prove a key for an author-supplied address");
 
-        var (voteAction, voteHash) = await PublishAsync(client, Body("Vote", ("GovernanceVote", JsonSerializer.Serialize(new { proposalHolonId = Guid.NewGuid(), option = "Yes" }))));
-        var voteRun = (await RunAsync(client, voteAction, voteHash)).GetProperty("run").GetProperty("runId").GetGuid();
-        (await SettleRunAsync(_host.Session(member), voteRun, _host.Services)).Status.Should().NotBe(ActionRunStatus.Succeeded);
+        // Governance steps are switched off on this node: such a workflow cannot even be published.
+        var vote = Json(await client.CallToolAsync("publish_workflow", new Dictionary<string, object?> { ["body"] = JsonSerializer.SerializeToElement(Body("Vote", ("GovernanceVote", JsonSerializer.Serialize(new { proposalHolonId = Guid.NewGuid(), option = "Yes" })))), ["agreed"] = true }));
+        vote.GetProperty("published").GetBoolean().Should().BeFalse();
     }
 
     [Fact]

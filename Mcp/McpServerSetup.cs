@@ -13,6 +13,9 @@ namespace AZOA.WebAPI.Mcp;
 /// <summary>The public MCP connector: OAuth-protected Streamable HTTP at the configured MCP URL; see Mcp/AGENTS.md.</summary>
 public static class McpServerSetup
 {
+    /// <summary>Largest /mcp request body accepted (one JSON-RPC message).</summary>
+    public const long MaxBodyBytes = 256 * 1024;
+
     /// <summary>Registers the connector's stores, OAuth pieces, auth scheme and the SDK server with its tools, prompts and skill resources.</summary>
     public static IServiceCollection AddMcpConnector(this IServiceCollection services, IConfiguration configuration)
     {
@@ -61,13 +64,25 @@ public static class McpServerSetup
     {
         var options = app.Services.GetRequiredService<IOptions<McpConnectorOptions>>().Value;
         if (!options.Enabled) return app;
+        // Body cap enforced here as well as by endpoint metadata: Kestrel's ~30 MB default would let one call pin memory.
+        app.UseWhen(context => context.Request.Path.StartsWithSegments(options.Path), branch => branch.Use(async (context, next) =>
+        {
+            if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                limit.MaxRequestBodySize = MaxBodyBytes;
+            if (context.Request.ContentLength > MaxBodyBytes)
+            {
+                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                return;
+            }
+            await next(context);
+        }));
         app.MapMcp(options.Path)
             .RequireAuthorization(McpAccessAuthentication.PolicyName)
             .RequireRateLimiting(McpAccessAuthentication.RateLimitPolicy)
             // The default multi-scheme must not try the login JWT or API-key handlers on this path.
             .WithMetadata(new CredentialFreePublicEndpointAttribute())
             // One JSON-RPC message never needs more than this; Kestrel's ~30 MB default would let one call pin memory.
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(256 * 1024));
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxBodyBytes));
         return app;
     }
 

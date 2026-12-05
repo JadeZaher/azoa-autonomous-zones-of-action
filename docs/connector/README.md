@@ -54,7 +54,7 @@ The discovery documents are public:
 1. AZOA asks you to sign in (skipped if you already are).
 2. The next screen names the tool by the **web address its details came from** — for Claude that is `claude.ai`. The name below it
    is what the tool calls itself. If the address is not one you expect, select **Cancel**.
-3. It lists what the tool will be able to do, one sentence per permission. **Start test runs and send signals** is unticked; tick it
+3. It lists what the tool will be able to do, one sentence per permission. **Run workflows for you on this test node** is unticked; tick it
    only if you want the assistant to run workflows.
 4. Select **Connect**. You return to your client, connected.
 
@@ -118,3 +118,16 @@ AZOA themselves, and Claude asks the viewer before the artifact uses it. An arti
 - Rate limits apply per connection.
 
 Security details: [security.md](security.md).
+
+## Phase 1 limits (live on api.azoa.ardanova.com)
+
+- **Test node only.** Runs and signals work only while the node is a test network (simulated or testnet value).
+- **Assistant-published workflows are private.** `publish_workflow` refuses public workflows; each one is marked "Published via
+  <app>" on the node and listed under your connection (at most 10 per connection per day). Make one public yourself if you want to.
+- **Steps that change your account pause for you.** Of those, only 7 kinds can be approved on the run's page today, each shown from
+  what AZOA will actually do: delete a wallet (with what it still holds), make a wallet your default, delete or move a record (with
+  how many records under it are affected), open a loan ledger, send an NFT you own (with the destination address and fees), and a
+  governance vote (governance steps are switched off on this node). Every other such step — creating a wallet from a given address,
+  refunds, swaps, minting and the rest — pauses and can only be stopped.
+- **Another member's workflow** starts only after you allow it — once, or always for that version and app for 30 days.
+- **The assistant sees only runs it started** on its own connection.
