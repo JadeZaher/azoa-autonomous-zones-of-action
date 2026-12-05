@@ -28,6 +28,7 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
     private readonly KycSettings _settings;
     private readonly IHostEnvironment _environment;
     private readonly IOperatorAttestationReader? _attestations;
+    private readonly IPlatformInviteAttestationReader? _inviteAttestations;
 
     public KycGateService(
         IKycStore store,
@@ -52,9 +53,11 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
         IKycProviderRegistry registry,
         IOptions<KycSettings> settings,
         IHostEnvironment environment,
-        IOperatorAttestationReader? attestations = null)
+        IOperatorAttestationReader? attestations = null,
+        IPlatformInviteAttestationReader? inviteAttestations = null)
     {
         _attestations = attestations;
+        _inviteAttestations = inviteAttestations;
         _store = store;
         _screeningStore = screeningStore;
         _provider = provider;
@@ -108,8 +111,18 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
         }
 
         // Testing-only operator attestation: consulted after the vendor evidence, before any provider selection is required.
-        return await HasUsableAttestationAsync(userId, tenantId, ct) ? AZOAResult<bool>.Success(true) : Denied();
+        if (await HasUsableAttestationAsync(userId, tenantId, ct))
+            return AZOAResult<bool>.Success(true);
+        // Invite attestation (every posture): never over a vendor REJECTED verdict or an AML hold; see Services/PlatformInvitations/AGENTS.md §gate.
+        return await HasUsableInviteAttestationAsync(userId, tenantId, ct)
+            ? AZOAResult<bool>.Success(true) : Denied();
     }
+
+    /// <summary>A live invite attestation that no AML review is holding.</summary>
+    private async Task<bool> HasUsableInviteAttestationAsync(Guid userId, Guid? tenantId, CancellationToken ct)
+        => _inviteAttestations is not null
+            && await _inviteAttestations.IsUsableAsync(userId, tenantId, ct)
+            && !await AmlHoldGuard.HasHoldAsync(_screeningStore, userId, tenantId, ct);
 
     /// <summary>A live attestation that no AML review is holding.</summary>
     private async Task<bool> HasUsableAttestationAsync(Guid userId, Guid? tenantId, CancellationToken ct)
@@ -142,6 +155,8 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
 
         var vendorStatus = await VendorStatusAsync(latest.Result, tenantId, ct);
         if (vendorStatus is not KycStatus.APPROVED && await HasUsableAttestationAsync(userId, tenantId, ct))
+            return new AZOAResult<KycStatus> { Result = KycStatus.APPROVED, Message = "Success" };
+        if (vendorStatus is not KycStatus.APPROVED && await HasUsableInviteAttestationAsync(userId, tenantId, ct))
             return new AZOAResult<KycStatus> { Result = KycStatus.APPROVED, Message = "Success" };
         return vendorStatus is { } status
             ? new AZOAResult<KycStatus> { Result = status, Message = "Success" }

@@ -1,3 +1,4 @@
+using AZOA.WebAPI.Core;
 // SPDX-License-Identifier: UNLICENSED
 
 using Microsoft.AspNetCore.Authorization;
@@ -40,11 +41,11 @@ public class WalletAuthController : ControllerBase
     public async Task<ActionResult<AZOAResult<WalletAuthTokenResponse>>> Verify([FromBody] WalletVerifyRequest request)
     {
         var result = await _manager.VerifyAsync(
-            request.Address, request.ChainType, request.Signature, request.Message, HttpContext.RequestAborted);
+            request.Address, request.ChainType, request.Signature, request.Message, request.InviteToken, HttpContext.RequestAborted);
         // A closed node refuses a NEW wallet account with 403 (a node fact, issued only after a
         // valid proof); every auth failure stays a generic 401 so "no challenge" and
         // "bad signature" remain indistinguishable.
-        if (result.IsError && result.Code == SelfRegistrationPolicy.DisabledCode)
+        if (result.IsError && (result.Code == SelfRegistrationPolicy.DisabledCode || PlatformInvitationErrorCodes.IsInvitationRefusal(result.Code)))
             return StatusCode(StatusCodes.Status403Forbidden, result);
         if (result.IsError) return Unauthorized(result);
         return Ok(result);

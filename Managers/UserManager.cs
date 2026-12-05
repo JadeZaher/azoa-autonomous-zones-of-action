@@ -19,6 +19,7 @@ public class UserManager : IUserManager
     private readonly IHostEnvironment? _environment;
     private readonly IOidcStore? _oidcStore;
     private readonly TimeProvider _clock;
+    private readonly AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? _invitations;
 
     public UserManager(
         IUserStore userStore,
@@ -26,8 +27,10 @@ public class UserManager : IUserManager
         IAdminBootstrapStateStore? adminBootstrapStateStore = null,
         IHostEnvironment? environment = null,
         IOidcStore? oidcStore = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? invitations = null)
     {
+        _invitations = invitations;
         _oidcStore = oidcStore;
         _clock = clock ?? TimeProvider.System;
         _userStore = userStore;
@@ -40,10 +43,22 @@ public class UserManager : IUserManager
     {
         // Second of the two seams. The controller refuses first; this one is what a
         // future non-HTTP caller inherits, so the gate cannot be routed around.
-        if (!SelfRegistrationPolicy.IsAllowed(_config, _environment))
+        var mode = SelfRegistrationPolicy.ModeOf(_config, _environment);
+        if (mode == RegistrationMode.Closed)
             return AZOAResult<IUser>.FailureWithCode(SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
+        if (!string.IsNullOrWhiteSpace(model.InviteToken))
+            return _invitations is null
+                ? AZOAResult<IUser>.FailureWithCode(InvitationInvalidMessage, PlatformInvitationErrorCodes.Invalid)
+                : await CreateAccountAsync(model, user => _invitations.CreateInvitedAccountAsync(model.InviteToken, user, user.Email, default));
+        if (mode == RegistrationMode.InviteOnly)
+            return AZOAResult<IUser>.FailureWithCode(InvitationRequiredMessage, PlatformInvitationErrorCodes.Required);
         return await CreateAccountAsync(model);
     }
+
+    /// <summary>Refusal when an invite-only node receives no invitation.</summary>
+    public const string InvitationRequiredMessage = "This node creates accounts by invitation only.";
+
+    private const string InvitationInvalidMessage = "This invitation is not valid. It may be unknown, expired, already used or revoked.";
 
     /// <inheritdoc/>
     public async Task<AZOAResult<IUser>> RegisterForClientAsync(UserRegisterModel model, ClientSignupAuthorization authorization)
@@ -74,7 +89,8 @@ public class UserManager : IUserManager
             && await _oidcStore.GetClientAsync(pending.ClientId, default) is { Status: "active", AllowSignup: true };
     }
 
-    private async Task<AZOAResult<IUser>> CreateAccountAsync(UserRegisterModel model)
+    private async Task<AZOAResult<IUser>> CreateAccountAsync(UserRegisterModel model,
+        Func<IUser, Task<AZOAResult<IUser>>>? invitedCreate = null)
     {
         var email = NormalizeIdentityValue(model.Email);
         var username = NormalizeIdentityValue(model.Username);
@@ -100,6 +116,13 @@ public class UserManager : IUserManager
         // Schemas/user.surql). The old O(n) GetAllAsync scan loaded every user on
         // every registration AND still let two concurrent registrations both pass it.
         // The write below carries a fresh id, so it is a create the index adjudicates.
+        if (invitedCreate is not null)
+        {
+            var invited = await invitedCreate(user);
+            return invited.IsError && !PlatformInvitationErrorCodes.IsInvitationRefusal(invited.Code)
+                ? new AZOAResult<IUser> { IsError = true, Message = RegistrationRefusedMessage, Code = invited.Code }
+                : invited;
+        }
         var saved = await _userStore.UpsertAsync(user, default);
         if (!saved.IsError)
             return saved;
@@ -458,8 +481,31 @@ public static class SelfRegistrationPolicy
         return switchValue is null || (bool.TryParse(switchValue, out var enabled) && enabled);
     }
 
-    /// <summary>True only when the node allows anonymous account creation right now.</summary>
+    /// <summary>Explicit onboarding mode: <c>Open</c> | <c>InviteOnly</c> | <c>Closed</c>; see <c>Services/PlatformInvitations/AGENTS.md</c> §mode.</summary>
+    public const string ModeKey = "Registration:Mode";
+
+    /// <summary>The node's onboarding mode for anonymous account creation (password, first wallet and first federated sign-in).</summary>
+    public static RegistrationMode ModeOf(IConfiguration? configuration, IHostEnvironment? environment)
+    {
+        var legacy = IsLegacyAllowed(configuration, environment);
+        var configured = configuration?[ModeKey];
+        if (string.IsNullOrWhiteSpace(configured))
+            return legacy ? RegistrationMode.Open : RegistrationMode.Closed;
+        // An explicit Enabled=false (or a typo on it) is the kill switch whatever Mode says; a typo on Mode reads as Closed.
+        var switchValue = configuration![EnabledKey];
+        if (switchValue is not null && (!bool.TryParse(switchValue, out var enabled) || !enabled))
+            return RegistrationMode.Closed;
+        if (!Enum.TryParse<RegistrationMode>(configured.Trim(), ignoreCase: true, out var mode) || !Enum.IsDefined(mode))
+            return RegistrationMode.Closed;
+        // Open in Production still needs the explicit acknowledgement; without it strangers need an invitation.
+        return mode == RegistrationMode.Open && !legacy ? RegistrationMode.InviteOnly : mode;
+    }
+
+    /// <summary>True only when the node allows anonymous account creation WITHOUT an invitation right now.</summary>
     public static bool IsAllowed(IConfiguration? configuration, IHostEnvironment? environment)
+        => ModeOf(configuration, environment) == RegistrationMode.Open;
+
+    private static bool IsLegacyAllowed(IConfiguration? configuration, IHostEnvironment? environment)
     {
         if (configuration is null)
             return environment?.IsProduction() != true;
@@ -475,6 +521,14 @@ public static class SelfRegistrationPolicy
         return bool.TryParse(configuration[ProductionAcknowledgementKey], out var acknowledged)
             && acknowledged;
     }
+}
+
+/// <summary>Onboarding mode of a node (<c>Registration:Mode</c>).</summary>
+public enum RegistrationMode
+{
+    Open,
+    InviteOnly,
+    Closed,
 }
 
 /// <summary>

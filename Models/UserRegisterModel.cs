@@ -8,4 +8,6 @@ public class UserRegisterModel
     public string? Title { get; set; }
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
+    /// <summary>Platform invitation token; required when <c>Registration:Mode</c> is InviteOnly.</summary>
+    public string? InviteToken { get; set; }
 }

@@ -23,6 +23,7 @@ import {
     Undo2,
     Clock,
     KeyRound,
+    MailPlus,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -50,6 +51,7 @@ const OPERATOR_LINKS = [
     { href: "/operator/sagas", label: "Sagas", icon: GitMerge },
     { href: "/operator/fees", label: "Fees", icon: Percent },
     { href: "/operator/member-deliveries", label: "Member deliveries", icon: ClipboardCheck },
+    { href: "/operator/invitations", label: "Invitations", icon: MailPlus },
     { href: "/operator/audit", label: "Audit", icon: History },
 ];
 

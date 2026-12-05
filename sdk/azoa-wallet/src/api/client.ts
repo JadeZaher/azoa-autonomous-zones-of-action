@@ -201,8 +201,23 @@ export interface WalletAuthenticationProof {
   chainType: WalletAuthenticationChain;
   signature: string;
   message: string;
+  /** Platform invitation token for a first-time wallet sign-up on an invitation-only node. */
+  inviteToken?: string;
 }
 export interface WalletAuthenticationToken { token: string; userId: string }
+export type PlatformInvitationKind = "dapp-builder" | "node-admin";
+/** Public, secret-free view of an invitation, answered by {@link AzoaApiClient.previewInvitation}. */
+export interface InvitationPreview {
+  kind: PlatformInvitationKind;
+  /** True when the invite names an email; the person must type the full address (never returned). */
+  emailBound: boolean;
+  /** Masked address such as `a***@e******.com`, or null when the invite is not email-bound. */
+  emailHint: string | null;
+  displayName?: string | null;
+  nodeAdminRole?: string | null;
+  verified: boolean;
+  expiresAt: string;
+}
 export type WalletOwnershipClaim = { targetUserId: string; claimToken: string } & (
   { newPassword: string; address?: never; chainType?: never; signature?: never; message?: never }
   | (WalletAuthenticationProof & { newPassword?: never })
@@ -2359,6 +2374,14 @@ export class AzoaApiClient {
     return this.request("GET", `/api/operator/fiat-events?limit=${Math.max(1, Math.min(100, Math.trunc(limit)))}`);
   }
 
+  /** Reads what an invitation token grants; an unusable token answers 404 `INVITATION_INVALID`. */
+  async previewInvitation(token: string): Promise<Result<InvitationPreview, SdkError>> {
+    const result = await this.requestBare<InvitationPreview | { result: InvitationPreview }>("POST", "/api/invitations/preview", { token });
+    if (!result.ok) return result;
+    const value = result.value;
+    return ok(value && typeof value === "object" && "result" in value ? value.result : (value as InvitationPreview));
+  }
+
   async createWalletAuthenticationChallenge(address: string, chainType: WalletAuthenticationChain): Promise<Result<WalletAuthenticationChallenge, SdkError>> {
     return this.request("POST", "/api/user/auth/challenge", { address, chainType }, false, undefined, true);
   }
@@ -2534,6 +2557,8 @@ export class AzoaApiClient {
     title?: string;
     firstName?: string;
     lastName?: string;
+    /** Platform invitation token; required when the node is invitation-only. */
+    inviteToken?: string;
   }): Promise<Result<UserResponse, SdkError>> {
     // .NET returns AZOAResult<IUser>
     return this.request("POST", API_PATHS.USER_REGISTER, params, false, undefined, true);

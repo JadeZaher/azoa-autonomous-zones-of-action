@@ -24,4 +24,7 @@ public class WalletVerifyRequest
     /// Omitting it is fine — the server resolves the canonical message itself.
     /// </summary>
     public string? Message { get; set; }
+
+    /// <summary>OPTIONAL platform invitation token, spent only when this sign-in creates the account.</summary>
+    public string? InviteToken { get; set; }
 }

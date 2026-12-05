@@ -28,9 +28,12 @@ public sealed class KycController : ControllerBase
 {
     private readonly IKycManager _manager;
     private readonly IOperatorAttestationReader? _attestations;
+    private readonly IPlatformInviteAttestationReader? _inviteAttestations;
 
-    public KycController(IKycManager manager, IOperatorAttestationReader? attestations = null)
+    public KycController(IKycManager manager, IOperatorAttestationReader? attestations = null,
+        IPlatformInviteAttestationReader? inviteAttestations = null)
     {
+        _inviteAttestations = inviteAttestations;
         _manager = manager;
         _attestations = attestations;
     }
@@ -113,6 +116,17 @@ public sealed class KycController : ControllerBase
         var attestation = !vendorVerified && _attestations is not null
             ? await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId.Value, ct)
             : null;
+        // Invite-granted verification (Services/PlatformInvitations/AGENTS.md §gate): never over a vendor APPROVED or REJECTED verdict.
+        var invited = attestation is null && !vendorVerified && actingTenant is null && _inviteAttestations is not null
+            && await _inviteAttestations.IsUsableAsync(userId.Value, null, ct);
+        if (invited)
+            return Ok(AZOAResult<KycStatusSummaryResponse>.Success(new KycStatusSummaryResponse
+            {
+                HasSubmission = !result.IsError,
+                IsVerified = true,
+                Status = KycStatus.APPROVED.ToString(),
+                Source = InvitationSource,
+            }));
         if (result.IsError)
         {
             if (result.Message?.StartsWith(KycAuthorizationError.NotFound, StringComparison.Ordinal) == true)
@@ -137,6 +151,9 @@ public sealed class KycController : ControllerBase
             Source = vendorVerified ? VerificationSources.Vendor : null,
         }));
     }
+
+    /// <summary>Summary <c>source</c> for invite-granted verification.</summary>
+    public const string InvitationSource = "invitation";
 
     private static KycStatusSummaryResponse AttestedSummary(LiveOperatorAttestation attestation, KycSubmissionModel? vendorSubmission)
         => new()

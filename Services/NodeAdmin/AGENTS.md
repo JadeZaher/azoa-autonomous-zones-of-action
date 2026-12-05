@@ -370,6 +370,7 @@ table with a tag and a reason.
 | Providers/Stores/Surreal/TenantMemberLinkReads.cs | 1 | legacy-only | the reserved operator user can never be linked to a tenant member |
 | Services/Kyc/KycProviderRegistry.cs | 1 | legacy-only | tenant exclusion |
 | Services/OperatorAttestation/OperatorAttestationService.cs | 1 | legacy-only | the reserved operator identity can never be an attestation subject |
+| Services/PlatformInvitations/PlatformInvitationService.cs | 1 | legacy-only | an invitation can never be bound to the reserved operator email |
 | Services/DeveloperAccess/DeveloperAccessService.cs | 2 | legacy-only | the reserved operator identity can neither request developer access nor be granted the developer role |
 | Services/Reserve/PlatformReserveService.cs | 1 | legacy-only | reserve declaration authority from the non-operator-policy reserve route |
 | Services/Reserve/ReserveDrawAuthority.cs | 4 | legacy-only | reserve draw authority flag (non-operator-policy routes) |

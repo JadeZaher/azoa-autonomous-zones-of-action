@@ -43,6 +43,7 @@ public interface IExternalLoginService
     Task<AZOAResult<IUser>> ResolveOrCreateAsync(
         ExternalIdentity identity,
         Guid? tenantId,
+        string? inviteToken = null,
         CancellationToken ct = default);
 
     /// <summary>

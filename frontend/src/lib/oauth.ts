@@ -89,13 +89,14 @@ export async function fetchEnabledProviders(): Promise<OAuthProvider[]> {
  */
 export function buildSignInStartUrl(
   provider: OAuthProvider,
-  options?: { returnTo?: string | null; tenant?: string | null; ticket?: string | null }
+  options?: { returnTo?: string | null; tenant?: string | null; ticket?: string | null; inviteToken?: string | null }
 ): string {
   const params = new URLSearchParams()
   const returnTo = safeReturnTo(options?.returnTo)
   if (returnTo) params.set('returnTo', returnTo)
   if (options?.tenant) params.set('tenant', options.tenant)
   if (options?.ticket) params.set('ticket', options.ticket)
+  if (options?.inviteToken) params.set('inviteToken', options.inviteToken)
 
   const query = params.toString()
   return `${apiBase()}/auth/oauth/${provider}/start${query ? `?${query}` : ''}`
@@ -108,7 +109,7 @@ export function buildSignInStartUrl(
  */
 export function beginProviderSignIn(
   provider: OAuthProvider,
-  options?: { returnTo?: string | null; tenant?: string | null }
+  options?: { returnTo?: string | null; tenant?: string | null; inviteToken?: string | null }
 ): void {
   window.location.assign(buildSignInStartUrl(provider, options))
 }

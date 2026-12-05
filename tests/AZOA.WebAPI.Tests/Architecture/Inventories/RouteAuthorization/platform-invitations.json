@@ -1,0 +1,57 @@
+[
+  {
+    "route": "POST /api/operator/invitations",
+    "controller": "PlatformInvitationOperatorController",
+    "action": "Create",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (legacy operator JWT or node admin holding invites.manage with recent login); no-escalation for node-admin invites; token returned once, stored as a v1 digest; chained in node_admin_audit; financial limiter",
+    "policies": [
+      "Operator"
+    ]
+  },
+  {
+    "route": "POST /api/operator/invitations/{id}/revoke",
+    "controller": "PlatformInvitationOperatorController",
+    "action": "Revoke",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (node admin: invites.manage + recent login); CAS to revoked, never deletes an accepted account; chained in node_admin_audit",
+    "policies": [
+      "Operator"
+    ]
+  },
+  {
+    "route": "POST /api/operator/users/{userid}/invite-attestation/revoke",
+    "controller": "PlatformInvitationOperatorController",
+    "action": "RevokeAttestation",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (node admin: invites.manage + recent login); audit row appended before the change (503 when the audit is down); gates fall back to vendor KYC",
+    "policies": [
+      "Operator"
+    ]
+  },
+  {
+    "route": "POST /api/invitations/preview",
+    "controller": "PlatformInvitationController",
+    "action": "Preview",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Anonymous read-only preview by design; the token travels in the JSON body (never the URL, so it stays out of access logs); one 404 INVITATION_INVALID for every failure; masked email hint only; no-store; financial limiter",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/invitations/node-admin/accept",
+    "controller": "PlatformInvitationController",
+    "action": "AcceptNodeAdmin",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Anonymous by design; authority is the single-use invitation token, spent in the same transaction as the pending admin; the key is bound through the normal enroll/start and the admin still needs TOTP completion and activation; operator-login limiter",
+    "policies": [
+      "anonymous"
+    ]
+  }
+]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 
 using System.Security.Cryptography;
+using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Managers;
@@ -49,6 +50,7 @@ public sealed class ExternalLoginService : IExternalLoginService
     private readonly TimeProvider _clock;
     private readonly IConfiguration? _configuration;
     private readonly IHostEnvironment? _environment;
+    private readonly AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? _invitations;
 
     public ExternalLoginService(
         IUserStore userStore,
@@ -56,8 +58,10 @@ public sealed class ExternalLoginService : IExternalLoginService
         ILogger<ExternalLoginService> logger,
         TimeProvider? clock = null,
         IConfiguration? configuration = null,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? invitations = null)
     {
+        _invitations = invitations;
         _userStore = userStore ?? throw new ArgumentNullException(nameof(userStore));
         _loginStore = loginStore ?? throw new ArgumentNullException(nameof(loginStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -70,6 +74,7 @@ public sealed class ExternalLoginService : IExternalLoginService
     public async Task<AZOAResult<IUser>> ResolveOrCreateAsync(
         ExternalIdentity identity,
         Guid? tenantId,
+        string? inviteToken = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -98,7 +103,7 @@ public sealed class ExternalLoginService : IExternalLoginService
             return AZOAResult<IUser>.Success(boundResult.Result, "Signed in.");
         }
 
-        return await CreateUserForIdentityAsync(identity, tenantId, scope, ct);
+        return await CreateUserForIdentityAsync(identity, tenantId, scope, inviteToken, ct);
     }
 
     /// <inheritdoc />
@@ -245,14 +250,19 @@ public sealed class ExternalLoginService : IExternalLoginService
         ExternalIdentity identity,
         Guid? tenantId,
         string scope,
+        string? inviteToken,
         CancellationToken ct)
     {
         // A first federated sign-in creates an account, so it asks the same switch as
         // password registration and first wallet sign-in (QA H-A).
-        if (!SelfRegistrationPolicy.IsAllowed(_configuration, _environment))
+        var mode = SelfRegistrationPolicy.ModeOf(_configuration, _environment);
+        if (mode == RegistrationMode.Closed)
             return AZOAResult<IUser>.FailureWithCode(
                 SelfRegistrationPolicy.DisabledMessage,
                 SelfRegistrationPolicy.DisabledCode);
+        var invited = !string.IsNullOrWhiteSpace(inviteToken);
+        if (!invited && mode == RegistrationMode.InviteOnly)
+            return AZOAResult<IUser>.FailureWithCode(UserManager.InvitationRequiredMessage, PlatformInvitationErrorCodes.Required);
 
         var seed = DeterministicSeed(scope, identity.Provider, identity.Subject);
         var userId = DeterministicUserId(seed);
@@ -288,7 +298,14 @@ public sealed class ExternalLoginService : IExternalLoginService
             ExternalRef = $"oauth:{ExternalAuthProviderNames.ToRouteSegment(identity.Provider)}",
         };
 
-        var created = await _userStore.CreateIfAbsentAsync(candidate, ct);
+        // An email-bound invitation is matched against the provider-asserted address.
+        var created = invited && _invitations is not null
+            ? await _invitations.CreateInvitedAccountAsync(inviteToken!, candidate, identity.Email, ct)
+            : invited
+                ? AZOAResult<IUser>.FailureWithCode("This invitation is not valid.", PlatformInvitationErrorCodes.Invalid)
+                : await _userStore.CreateIfAbsentAsync(candidate, ct);
+        if (created.IsError && PlatformInvitationErrorCodes.IsInvitationRefusal(created.Code))
+            return created;
         if (created.IsError || created.Result is null)
         {
             return AZOAResult<IUser>.FailureWithCode(
