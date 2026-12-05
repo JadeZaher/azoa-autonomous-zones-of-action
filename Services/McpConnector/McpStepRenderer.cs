@@ -39,7 +39,7 @@ public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons
             [typeof(WalletSetDefaultNodeConfig)] = (["WalletId"], []),
             [typeof(WalletCreateModel)] = (["ChainType", "Address", "PublicKey", "Label", "IsDefault"], []),
             [typeof(HolonMoveNodeConfig)] = (["HolonId", "NewParentId"], []),
-            [typeof(LoanOpenNodeConfig)] = (["Principal", "CurrencyCode", "CurrencyKind", "Name"], []),
+            [typeof(LoanOpenNodeConfig)] = (["Principal", "CurrencyCode", "CurrencyKind", "Name", "Description", "ParentHolonId", "BorrowerUserId", "LenderUserId", "Reference"], []),
             [typeof(GovernanceVoteNodeConfig)] = (["ProposalHolonId", "Option"], []),
             // A present FeeAuthorization makes the step not approvable here (see NftTransferAsync), so it is covered.
             [typeof(TransferNodeConfig)] = (["NftId", "Request.TargetUserId", "Request.WalletId", "Request.Memo", "Request.FeeAuthorization"], []),
@@ -58,11 +58,7 @@ public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons
             !string.IsNullOrWhiteSpace(c.ChainType) && !string.IsNullOrWhiteSpace(c.Address)))),
         [ActionNodeType.HolonDelete] = (self, member, json) => Typed<IdConfig>(ActionNodeType.HolonDelete, json, c => self.HolonAsync("Delete", member, c.Id, null)),
         [ActionNodeType.HolonMoveSubtree] = (self, member, json) => Typed<HolonMoveNodeConfig>(ActionNodeType.HolonMoveSubtree, json, c => self.HolonAsync("Move", member, c.HolonId, c.NewParentId)),
-        [ActionNodeType.LoanOpen] = (_, _, json) => Typed<LoanOpenNodeConfig>(ActionNodeType.LoanOpen, json, c => Task.FromResult(new RenderedStep(
-            $"Open a ledger owing {c.Principal} base units of {c.CurrencyCode}",
-            [new("Amount owed (base units)", c.Principal), new("Currency", c.CurrencyCode), new("Currency kind", c.CurrencyKind ?? "not set"),
-             new("Ledger name (as written in the workflow)", c.Name ?? "none"), new("Recorded in", "your account")],
-            !string.IsNullOrWhiteSpace(c.Principal) && !string.IsNullOrWhiteSpace(c.CurrencyCode)))),
+        [ActionNodeType.LoanOpen] = (self, member, json) => Typed<LoanOpenNodeConfig>(ActionNodeType.LoanOpen, json, c => self.LoanOpenAsync(member, c)),
         [ActionNodeType.GovernanceVote] = (self, member, json) => Typed<GovernanceVoteNodeConfig>(ActionNodeType.GovernanceVote, json, c => self.VoteAsync(member, c)),
         [ActionNodeType.Transfer] = (self, member, json) => Typed<TransferNodeConfig>(ActionNodeType.Transfer, json, c => self.NftTransferAsync(member, c)),
     };
@@ -127,6 +123,25 @@ public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons
             new("To", $"{recipient.Username} ({(toYou ? "you" : "not you")})"),
             new("From wallet", $"{from.Label ?? "unnamed"} · {Chain(from)} · {from.Address}"),
             new("Memo", request.Memo ?? "none"),
+        ], true);
+    }
+
+    private async Task<RenderedStep> LoanOpenAsync(Guid member, LoanOpenNodeConfig c)
+    {
+        if (string.IsNullOrWhiteSpace(c.Principal) || string.IsNullOrWhiteSpace(c.CurrencyCode)) return RenderedStep.Undescribable;
+        async Task<string?> PartyAsync(Guid? id) => id is null ? "not set"
+            : (await users.GetByIdAsync(id.Value)).Result is { } user ? $"{user.Username} ({(id == member ? "you" : "not you")})" : null;
+        var borrower = await PartyAsync(c.BorrowerUserId);
+        var lender = await PartyAsync(c.LenderUserId);
+        string? parent = c.ParentHolonId is null ? "none"
+            : (await holons.GetAsync(c.ParentHolonId.Value, member)).Result is { } holon ? $"{c.ParentHolonId} ({holon.Name})" : null;
+        if (borrower is null || lender is null || parent is null) return RenderedStep.Undescribable;
+        return new($"Open a ledger owing {c.Principal} base units of {c.CurrencyCode}",
+        [
+            new("Amount owed (base units)", c.Principal), new("Currency", c.CurrencyCode), new("Currency kind", c.CurrencyKind ?? "not set"),
+            new("Borrower", borrower), new("Lender", lender), new("Filed under record", parent),
+            new("Ledger name (as written in the workflow)", c.Name ?? "none"), new("Description (as written in the workflow)", c.Description ?? "none"),
+            new("Reference (as written in the workflow)", c.Reference ?? "none"),
         ], true);
     }
 
