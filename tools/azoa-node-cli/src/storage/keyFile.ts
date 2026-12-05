@@ -74,8 +74,13 @@ export interface KeyFileMeta {
 
 /** Reads only the public metadata (no decryption, no private key exposure). */
 export function readKeyFileMeta(name: string): KeyFileMeta {
-  const file = readJsonFile<KeyFile>(keyPath(name));
-  if (!file) throw AzoaCliError.usage(`Key file not found: ${keyPath(name)}`);
+  return readKeyFileMetaAtPath(keyPath(name));
+}
+
+/** Same as {@link readKeyFileMeta} for a key file at an explicit path (used by the node-admin MCP server). */
+export function readKeyFileMetaAtPath(path: string): KeyFileMeta {
+  const file = readJsonFile<KeyFile>(path);
+  if (!file) throw AzoaCliError.usage(`Key file not found: ${path}`);
   return {
     publicKey: file.publicKey,
     fingerprint: file.fingerprint,
@@ -88,8 +93,16 @@ export async function readKeyFile(
   name: string,
   passphrase: string | null,
 ): Promise<Ed25519KeyPair> {
-  const file = readJsonFile<KeyFile>(keyPath(name));
-  if (!file) throw AzoaCliError.usage(`Key file not found: ${keyPath(name)}`);
+  return readKeyFileAtPath(keyPath(name), passphrase);
+}
+
+/** Same as {@link readKeyFile} for a key file at an explicit path (used by the node-admin MCP server). */
+export async function readKeyFileAtPath(
+  path: string,
+  passphrase: string | null,
+): Promise<Ed25519KeyPair> {
+  const file = readJsonFile<KeyFile>(path);
+  if (!file) throw AzoaCliError.usage(`Key file not found: ${path}`);
   let der: Buffer;
   if (file.encryption) {
     if (passphrase === null) {
@@ -105,7 +118,7 @@ export async function readKeyFile(
       // node:crypto's AES-GCM auth-tag check throws a generic Error on any wrong key — map it to
       // the AUTH exit class (3) with an actionable message instead of a bare crypto error at the
       // default NETWORK exit class.
-      throw new AzoaCliError(`Wrong passphrase or corrupted key file: ${keyPath(name)}`, 3, "AUTH_FAILED");
+      throw new AzoaCliError(`Wrong passphrase or corrupted key file: ${path}`, 3, "AUTH_FAILED");
     }
   } else {
     der = Buffer.from(file.privateKey, "base64");
