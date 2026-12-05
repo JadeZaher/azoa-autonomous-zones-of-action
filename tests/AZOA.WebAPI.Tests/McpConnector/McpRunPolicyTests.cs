@@ -39,57 +39,101 @@ public sealed class McpRunPolicyTests
         McpStepRenderer.DescribableKinds.Intersect(McpStepRenderer.NotApprovableHere).Should().BeEmpty();
     }
 
+    /// <summary>Every property path of a config type: nested objects and collection elements recursed, whatever their namespace.</summary>
+    private static IEnumerable<string> Paths(Type type, string prefix = "", int depth = 0)
+    {
+        foreach (var property in type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).Where(p => p.CanWrite))
+        {
+            var target = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (target != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(target))
+                target = target.IsArray ? target.GetElementType()! : target.GetGenericArguments().LastOrDefault() ?? typeof(object);
+            var leaf = target.IsPrimitive || target.IsEnum || target == typeof(string) || target == typeof(Guid) || target == typeof(decimal)
+                || target == typeof(DateTime) || target == typeof(DateTimeOffset) || target == typeof(object) || depth >= 3;
+            if (leaf) yield return prefix + property.Name;
+            else foreach (var nested in Paths(target, prefix + property.Name + ".", depth + 1)) yield return nested;
+        }
+    }
+
     [Fact]
     public void Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant()
     {
-        static IEnumerable<string> Paths(Type type, string prefix, int depth) => type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-            .Where(p => p.CanWrite)
-            .SelectMany(p => depth < 1 && p.PropertyType.Namespace?.StartsWith("AZOA.WebAPI.Models.Requests") == true && p.PropertyType.IsClass
-                ? Paths(p.PropertyType, prefix + p.Name + ".", depth + 1)
-                : [prefix + p.Name]);
-
+        foreach (var kind in McpStepRenderer.DescribableKinds)
+        {
+            var type = AZOA.WebAPI.Services.Actions.ActionNodeConfigRegistry.GetConfigType(kind);
+            type.Should().NotBeNull($"{kind} is approvable, so its config type must be registered");
+            McpStepRenderer.Coverage.Should().ContainKey(type!, $"{kind} is approvable, so its config type needs a coverage entry");
+        }
         foreach (var (type, (rendered, irrelevant)) in McpStepRenderer.Coverage)
-            Paths(type, "", 0).Except(rendered).Except(irrelevant).Should().BeEmpty($"every property of {type.Name} must be rendered or declared not to affect the action");
+            Paths(type).Should().BeEquivalentTo(rendered.Concat(irrelevant).Distinct().Where(path => !path.EndsWith(".FeeAuthorization", StringComparison.Ordinal))
+                .Concat(Paths(type).Where(path => path.StartsWith("Request.FeeAuthorization.", StringComparison.Ordinal))),
+                $"every property of {type.Name} must be rendered or declared not to affect the action");
     }
 
-    private static McpStepRenderer Renderer(Guid member, out Guid walletId, out Guid otherMember)
+    private sealed record Fixture(McpStepRenderer Renderer, Guid Member, Guid WalletId, Guid Other, Guid NftId, Guid HolonId, Guid ParentId);
+
+    private static Fixture Setup(bool nftOwnedByMember = true, decimal balance = 0)
     {
-        var id = walletId = Guid.NewGuid();
-        var other = otherMember = Guid.NewGuid();
-        var wallets = new Moq.Mock<AZOA.WebAPI.Interfaces.Managers.IWalletManager>();
-        wallets.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IWallet>
-            { Result = new AZOA.WebAPI.Models.Wallet { Id = id, UserId = member, ChainType = "Simulated", Address = "sim:simulated:abc123", Label = "Savings" } });
-        var users = new Moq.Mock<AZOA.WebAPI.Interfaces.Stores.IUserStore>();
-        users.Setup(m => m.GetByIdAsync(other, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUser>
-            { Result = new AZOA.WebAPI.Models.User { Id = other, Username = "stranger" } });
-        return new McpStepRenderer(wallets.Object, Moq.Mock.Of<AZOA.WebAPI.Interfaces.Managers.IHolonManager>(), users.Object);
+        Guid member = Guid.NewGuid(), walletId = Guid.NewGuid(), other = Guid.NewGuid(), nftId = Guid.NewGuid(), holonId = Guid.NewGuid(), parentId = Guid.NewGuid();
+        var wallet = new AZOA.WebAPI.Models.Wallet { Id = walletId, UserId = member, ChainType = "Simulated", Address = "simabc123", Label = "Savings", EncryptedPrivateKey = "sealed" };
+        var otherWallet = new AZOA.WebAPI.Models.Wallet { Id = Guid.NewGuid(), UserId = other, ChainType = "Simulated", Address = "simrecipient" };
+        var wallets = new Mock<AZOA.WebAPI.Interfaces.Managers.IWalletManager>();
+        wallets.Setup(m => m.GetAsync(walletId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IWallet> { Result = wallet });
+        wallets.Setup(m => m.GetPortfolioAsync(walletId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Models.Responses.PortfolioResult>
+            { Result = new() { WalletId = walletId, Balance = balance, Symbol = "SIM" } });
+        var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IWalletStore>();
+        store.Setup(m => m.GetByIdAsync(walletId, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IWallet> { Result = wallet });
+        store.Setup(m => m.GetByUserAsync(other, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IWallet>> { Result = [otherWallet] });
+        var users = new Mock<AZOA.WebAPI.Interfaces.Stores.IUserStore>();
+        foreach (var (id, name) in new[] { (other, "stranger"), (member, "me") })
+            users.Setup(m => m.GetByIdAsync(id, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUser> { Result = new AZOA.WebAPI.Models.User { Id = id, Username = name } });
+        var nfts = new Mock<AZOA.WebAPI.Interfaces.Stores.INftStore>();
+        nfts.Setup(m => m.GetUserNFTByIdAsync(nftId, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUserNFT>
+            { Result = new AZOA.WebAPI.Models.UserNFT { Id = nftId, UserId = nftOwnedByMember ? member : other, ChainType = "Simulated", Name = "Badge", TokenId = "7", NFTContractAddress = "coll1" } });
+        var holons = new Mock<AZOA.WebAPI.Interfaces.Managers.IHolonManager>();
+        foreach (var id in new[] { holonId, parentId })
+            holons.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon> { Result = new AZOA.WebAPI.Models.Holon { Id = id, Name = "Rec", UserId = member } });
+        holons.Setup(m => m.GetDescendantsAsync(holonId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>> { Result = [new AZOA.WebAPI.Models.Holon(), new AZOA.WebAPI.Models.Holon()] });
+        return new(new McpStepRenderer(wallets.Object, holons.Object, users.Object, nfts.Object, store.Object), member, walletId, other, nftId, holonId, parentId);
     }
 
     private static string Frozen(ActionNodeType kind, string config)
         => System.Text.Json.JsonSerializer.Serialize(new ActionFrozenNodeInput(1, Guid.NewGuid(), Guid.NewGuid(), kind, Guid.NewGuid(), null,
             System.Text.Json.JsonDocument.Parse(config).RootElement.Clone(), new Dictionary<Guid, ActionNodeExecution>(), new Dictionary<Guid, ActionNodeExecution>()));
 
-    [Fact]
-    public async Task Rendered_facts_are_the_values_the_handler_parses()
+    private static string Sample(ActionNodeType kind, Fixture f) => kind switch
     {
-        var member = Guid.NewGuid();
-        var renderer = Renderer(member, out var walletId, out var other);
+        ActionNodeType.WalletDelete or ActionNodeType.HolonDelete => System.Text.Json.JsonSerializer.Serialize(new { id = kind == ActionNodeType.WalletDelete ? f.WalletId : f.HolonId }),
+        ActionNodeType.WalletSetDefault => System.Text.Json.JsonSerializer.Serialize(new { walletId = f.WalletId }),
+        ActionNodeType.HolonMoveSubtree => System.Text.Json.JsonSerializer.Serialize(new { holonId = f.HolonId, newParentId = f.ParentId }),
+        ActionNodeType.LoanOpen => System.Text.Json.JsonSerializer.Serialize(new { principal = "12000", currencyCode = "USD", currencyKind = "FiatCurrency", name = "Inv", description = "D1",
+            parentHolonId = f.ParentId, borrowerUserId = f.Other, lenderUserId = f.Member, reference = "R1" }),
+        ActionNodeType.GovernanceVote => System.Text.Json.JsonSerializer.Serialize(new { proposalHolonId = f.HolonId, option = "Yes" }),
+        ActionNodeType.Transfer => System.Text.Json.JsonSerializer.Serialize(new { nftId = f.NftId, request = new { targetUserId = f.Other, walletId = f.WalletId, memo = "m1" } }),
+        _ => throw new InvalidOperationException($"no sample for {kind}"),
+    };
 
-        var loan = """{"principal":"12000","currencyCode":"USD","currencyKind":"FiatCurrency","name":"Invoice 7"}""";
-        AZOA.WebAPI.Services.Actions.ActionNodeConfig.TryDeserialize<LoanOpenNodeConfig>(loan, "LoanOpen", out var parsedLoan, out _).Should().BeTrue();
-        var loanFacts = (await renderer.RenderAsync(member, ActionNodeType.LoanOpen, Frozen(ActionNodeType.LoanOpen, loan))).Facts.Select(f => f.Value).ToList();
-        loanFacts.Should().Contain([parsedLoan.Principal, parsedLoan.CurrencyCode, parsedLoan.CurrencyKind!, parsedLoan.Name!]);
-
-        var transfer = System.Text.Json.JsonSerializer.Serialize(new { nftId = Guid.NewGuid(), request = new { targetUserId = other, walletId, memo = "m1" } });
-        AZOA.WebAPI.Services.Actions.ActionNodeConfig.TryDeserialize<TransferNodeConfig>(transfer, "Transfer", out var parsedTransfer, out _).Should().BeTrue();
-        var rendered = await renderer.RenderAsync(member, ActionNodeType.Transfer, Frozen(ActionNodeType.Transfer, transfer));
-        rendered.Approvable.Should().BeTrue();
-        string.Join("|", rendered.Facts.Select(f => f.Value)).Should().Contain(parsedTransfer.NftId.ToString()).And.Contain("stranger (not you)")
-            .And.Contain("sim:simulated:abc123").And.Contain(parsedTransfer.Request.Memo!);
-
-        var delete = $$"""{"id":"{{walletId}}"}""";
-        (await renderer.RenderAsync(member, ActionNodeType.WalletDelete, Frozen(ActionNodeType.WalletDelete, delete))).Facts.Select(f => f.Value)
-            .Should().Contain("sim:simulated:abc123");
+    /// <summary>For each approvable kind: parse the sample with the handler's own parser, render it, and require every rendered
+    /// property's value (when set) to appear in the facts.</summary>
+    [Fact]
+    public async Task Every_rendered_property_appears_as_a_fact_with_the_value_the_handler_parses()
+    {
+        var f = Setup();
+        foreach (var kind in McpStepRenderer.DescribableKinds)
+        {
+            var json = Sample(kind, f);
+            var type = AZOA.WebAPI.Services.Actions.ActionNodeConfigRegistry.GetConfigType(kind)!;
+            var parsed = System.Text.Json.JsonSerializer.Deserialize(json, type, AZOA.WebAPI.Services.Actions.ActionNodeConfig.StrictOptions)!;
+            var rendered = await f.Renderer.RenderAsync(f.Member, kind, Frozen(kind, json));
+            rendered.Approvable.Should().BeTrue(kind.ToString());
+            var text = string.Join(" | ", rendered.Facts.Select(fact => fact.Value)) + rendered.Title;
+            foreach (var path in McpStepRenderer.Coverage[type].Rendered)
+            {
+                object? value = parsed;
+                foreach (var part in path.Split('.')) value = value?.GetType().GetProperty(part)!.GetValue(value);
+                if (value is null) continue;
+                text.Should().Contain(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), $"{kind}: {path}");
+            }
+        }
     }
 
     [Theory]
@@ -97,28 +141,55 @@ public sealed class McpRunPolicyTests
     [InlineData("""{"principal":"100","currencyCode":"USD","surprise":"x"}""")]
     public async Task A_config_with_a_repeated_or_unknown_property_is_not_approvable_and_not_publishable(string config)
     {
-        var member = Guid.NewGuid();
-        var rendered = await Renderer(member, out _, out _).RenderAsync(member, ActionNodeType.LoanOpen, Frozen(ActionNodeType.LoanOpen, config));
-
-        rendered.Approvable.Should().BeFalse();
+        var f = Setup();
+        (await f.Renderer.RenderAsync(f.Member, ActionNodeType.LoanOpen, Frozen(ActionNodeType.LoanOpen, config))).Approvable.Should().BeFalse();
         AZOA.WebAPI.Services.Actions.ActionNodeConfigRegistry.Validate(ActionNodeType.LoanOpen, config).Should().NotBeNull();
     }
 
     [Fact]
-    public async Task Refund_is_not_approvable_until_it_has_a_renderer_of_its_own()
+    public async Task Refund_and_wallet_create_are_not_approvable_and_an_nft_you_do_not_own_cannot_be_sent()
     {
-        var member = Guid.NewGuid();
-        var renderer = Renderer(member, out var walletId, out var other);
-        var refund = System.Text.Json.JsonSerializer.Serialize(new { nftId = Guid.NewGuid(), request = new { targetUserId = other, walletId } });
+        var f = Setup();
+        (await f.Renderer.RenderAsync(f.Member, ActionNodeType.Refund, Frozen(ActionNodeType.Refund, Sample(ActionNodeType.Transfer, f)))).Approvable.Should().BeFalse();
+        (await f.Renderer.RenderAsync(f.Member, ActionNodeType.WalletCreate, Frozen(ActionNodeType.WalletCreate, """{"chainType":"Simulated","address":"x","isDefault":true}"""))).Approvable.Should().BeFalse();
+        var notMine = Setup(nftOwnedByMember: false);
+        (await notMine.Renderer.RenderAsync(notMine.Member, ActionNodeType.Transfer, Frozen(ActionNodeType.Transfer, Sample(ActionNodeType.Transfer, notMine)))).Approvable.Should().BeFalse();
+    }
 
-        (await renderer.RenderAsync(member, ActionNodeType.Refund, Frozen(ActionNodeType.Refund, refund))).Approvable.Should().BeFalse();
+    [Fact]
+    public async Task A_transfer_names_the_asset_the_real_destination_and_who_pays_fees()
+    {
+        var f = Setup();
+        var rendered = await f.Renderer.RenderAsync(f.Member, ActionNodeType.Transfer, Frozen(ActionNodeType.Transfer, Sample(ActionNodeType.Transfer, f)));
+        var facts = rendered.Facts.ToDictionary(fact => fact.Label, fact => fact.Value);
+        rendered.Title.Should().Contain("Badge").And.Contain("stranger");
+        facts["Destination address"].Should().Be("simrecipient");
+        facts["Chain"].Should().Contain("simulated");
+        facts["Owned by you"].Should().Be("yes");
+        facts.Should().ContainKey("Fees paid by");
+    }
+
+    [Fact]
+    public async Task Deleting_a_wallet_that_still_holds_value_says_so_in_the_title()
+    {
+        var f = Setup(balance: 12.5m);
+        var rendered = await f.Renderer.RenderAsync(f.Member, ActionNodeType.WalletDelete, Frozen(ActionNodeType.WalletDelete, Sample(ActionNodeType.WalletDelete, f)));
+        rendered.Title.Should().StartWith("This wallet still holds 12.5 SIM");
+        rendered.Facts.Single(fact => fact.Label == "Key").Value.Should().Contain("deletes the key");
+    }
+
+    [Fact]
+    public void A_connector_run_may_create_only_ordinary_records()
+    {
+        McpRunPolicy.ConnectorStepRefusal(ActionNodeType.HolonCreate, """{"name":"x","assetType":"LoanLedgerEntry"}""").Should().NotBeNull();
+        McpRunPolicy.ConnectorStepRefusal(ActionNodeType.HolonCreate, """{"name":"x","assetType":"SomethingNew"}""").Should().NotBeNull();
+        McpRunPolicy.ConnectorStepRefusal(ActionNodeType.HolonCreate, """{"name":"Receipt","description":"d","providerName":"AZOA"}""").Should().BeNull();
     }
 
     [Fact]
     public async Task A_kind_without_a_renderer_is_not_approvable()
     {
-        var renderer = new McpStepRenderer(Moq.Mock.Of<AZOA.WebAPI.Interfaces.Managers.IWalletManager>(),
-            Moq.Mock.Of<AZOA.WebAPI.Interfaces.Managers.IHolonManager>(), Moq.Mock.Of<AZOA.WebAPI.Interfaces.Stores.IUserStore>());
+        var renderer = Setup().Renderer;
         var frozen = System.Text.Json.JsonSerializer.Serialize(new ActionFrozenNodeInput(1, Guid.NewGuid(), Guid.NewGuid(), ActionNodeType.Condition,
             Guid.NewGuid(), null, System.Text.Json.JsonDocument.Parse("{}").RootElement, new Dictionary<Guid, ActionNodeExecution>(), new Dictionary<Guid, ActionNodeExecution>()));
 

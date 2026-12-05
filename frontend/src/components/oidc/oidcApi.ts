@@ -33,6 +33,7 @@ export interface ConnectorView {
   lastUsedAt?: string | null
   expiresAt: string
   alwaysAllowed: { confirmationId: string; workflowName: string; versionHash: string; expiresAt: string }[]
+  publishedWorkflows?: { workflowId: string; name: string; status: string; publishedAt?: string | null }[]
 }
 
 export interface AuthorizeContext {

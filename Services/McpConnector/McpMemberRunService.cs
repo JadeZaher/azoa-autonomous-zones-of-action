@@ -85,7 +85,7 @@ public sealed class McpMemberRunService(
         if (string.IsNullOrEmpty(digest) || !string.Equals(digest, step.Digest, StringComparison.Ordinal))
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("The step changed since this page was shown. Reload it and check again.");
         return await authorization.AuthorizeAsync(executionId, new ActionSigningAuthorizationRequest(Guid.NewGuid(), step.ExpectedVersion, step.IntentHash,
-            $"Member approved {step.StepKind} on the node: {step.Title}"), member, ct, memberApproval: true);
+            $"digest:{step.Digest} Member approved {step.StepKind} on the node: {(step.Title.Length > 300 ? step.Title[..300] : step.Title)}"), member, ct, memberApproval: true);
     }
 
     public async Task<bool> CancelRunAsync(Guid userId, Guid runId, CancellationToken ct)

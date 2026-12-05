@@ -52,6 +52,9 @@ export function ConnectorList() {
               <div className="space-y-1">
                 <p className="break-all font-mono text-sm font-semibold">{connector.clientHost}</p>
                 <p className="text-sm text-muted-foreground">{connector.clientName} · {connector.scopes.map(scope => SCOPE_LABEL[scope] ?? scope).join(', ')}</p>
+                {(connector.publishedWorkflows ?? []).map(workflow => (
+                  <p key={workflow.workflowId} className="text-sm">Published “{workflow.name}” ({workflow.status}) · <a className="underline underline-offset-4" href="/actions">manage or unpublish</a></p>
+                ))}
                 {(connector.alwaysAllowed ?? []).map(allowed => (
                   <p key={allowed.confirmationId} className="flex items-center gap-2 text-sm">
                     <span>Always allowed: “{allowed.workflowName}” ({allowed.versionHash.slice(0, 8)}) until {new Date(allowed.expiresAt).toLocaleDateString()}</span>

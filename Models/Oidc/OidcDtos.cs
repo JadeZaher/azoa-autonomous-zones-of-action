@@ -29,7 +29,11 @@ public sealed class CompleteAuthorizeRequest
 
 /// <summary>One live connector grant on the member's account page.</summary>
 public sealed record ConnectorGrantView(string GrantId, string ClientName, string ClientHost, IReadOnlyList<string> Scopes,
-    DateTimeOffset ConnectedAt, DateTimeOffset? LastUsedAt, DateTimeOffset ExpiresAt, IReadOnlyList<StandingRunView> AlwaysAllowed);
+    DateTimeOffset ConnectedAt, DateTimeOffset? LastUsedAt, DateTimeOffset ExpiresAt, IReadOnlyList<StandingRunView> AlwaysAllowed,
+    IReadOnlyList<PublishedWorkflowView> PublishedWorkflows);
+
+/// <summary>A workflow this connection published (the member can unpublish it on the node).</summary>
+public sealed record PublishedWorkflowView(Guid WorkflowId, string Name, string Status, string? PublishedAt);
 
 /// <summary>"Always allow this version for this app": one workflow version a connection may run without asking, until it expires or is revoked.</summary>
 public sealed record StandingRunView(string ConfirmationId, string WorkflowName, string VersionHash, DateTimeOffset ExpiresAt);

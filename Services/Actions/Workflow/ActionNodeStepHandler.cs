@@ -20,6 +20,8 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
 
     private readonly IActionStore _actionStore;
     private readonly AZOA.WebAPI.Services.McpConnector.IMcpGrantStore? _connectorGrants;
+    private readonly AZOA.WebAPI.Services.McpConnector.McpStepRenderer? _memberStepRenderer;
+    private readonly AZOA.WebAPI.Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore? _memberApprovals;
     private readonly IActionRunStore _runStore;
     private readonly IActionNodeExecutionStore _executionStore;
     private readonly IActionNodeHandlerRegistry _registry;
@@ -45,7 +47,9 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
         IEnumerable<IActionExternalOperationResolver>? operationResolvers = null,
         IActionWorkflowAdmissionStore? workflowAdmission = null,
         SigningAdmissionAuthorityFactory? signingAuthority = null,
-        AZOA.WebAPI.Services.McpConnector.IMcpGrantStore? connectorGrants = null)
+        AZOA.WebAPI.Services.McpConnector.IMcpGrantStore? connectorGrants = null,
+        AZOA.WebAPI.Services.McpConnector.McpStepRenderer? memberStepRenderer = null,
+        AZOA.WebAPI.Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore? memberApprovals = null)
     {
         _actionStore = actionStore;
         _runStore = runStore;
@@ -57,6 +61,8 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
         _workflowAdmission = workflowAdmission;
         _signingAuthority = signingAuthority;
         _connectorGrants = connectorGrants;
+        _memberStepRenderer = memberStepRenderer;
+        _memberApprovals = memberApprovals;
         _railGate = new ValueRailCapabilityGate(
             walletManager, chainFactory.DefaultRailId, railDestinationDirectories, accountPauseLedger);
     }
@@ -68,6 +74,20 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
            || (_connectorGrants is not null && await _connectorGrants.GetGrantAsync(grantId, ct) is { RevokedAt: null })
             ? null
             : ActionNodeHandlerResult.Invalid("The MCP connection that started this run was revoked or the member signed out everywhere.");
+
+    /// <summary>True when the member's approval (its digest is the first token of the approval reason) still matches a fresh render.</summary>
+    private async Task<bool> MemberApprovalStillHoldsAsync(Models.Actions.ActionRun run, Models.Actions.ActionNode node, ActionNodeExecution candidate, CancellationToken ct)
+    {
+        if (_memberStepRenderer is null || _memberApprovals is null || candidate.FrozenInput is null) return false;
+        var witness = JsonSerializer.Deserialize<Models.Signing.WorkflowSigningWitness>(candidate.SigningAuthorityJson!);
+        if (witness?.AuthorizationId is not { } authorizationId
+            || await _memberApprovals.GetAsync(authorizationId.ToString("N"), ct) is not { Reason: { } reason }
+            || !reason.StartsWith("digest:", StringComparison.Ordinal) || reason.Length < 71) return false;
+        var rendered = await _memberStepRenderer.RenderAsync(run.UserId, node.NodeType, candidate.FrozenInput);
+        return rendered.Approvable && string.Equals(reason[7..71],
+            AZOA.WebAPI.Services.McpConnector.McpStepRenderer.Digest(run.Id, node.Id, node.NodeType, CanonicalJson.HashCanonical(candidate.FrozenInput), rendered),
+            StringComparison.Ordinal);
+    }
 
     /// <summary>The connector grant behind a run's credential, or null for any other run.</summary>
     private static string? ConnectorGrantId(Models.Actions.ActionRun run)
@@ -196,6 +216,9 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
             refusal = ActionNodeHandlerResult.Invalid(NotEnabledActionNodeTypes.RefusalMessage(node.NodeType));
         else if (!binding.Ok) refusal = ActionNodeHandlerResult.Invalid($"Node input binding failed: {binding.Error}");
         if (refusal is null) refusal = await ConnectorRefusalAsync(run, ct);
+        if (refusal is null && ConnectorGrantId(run) is not null
+            && AZOA.WebAPI.Services.McpConnector.McpRunPolicy.ConnectorStepRefusal(node.NodeType, binding.ResolvedJson) is { } reserved)
+            refusal = ActionNodeHandlerResult.Invalid(reserved);
         var handlerRequiresChain = handler?.RequiresChainCapability == true;
         node.Config = binding.Ok ? binding.ResolvedJson! : originalConfig;
         ActionNodeExecution execution;
@@ -219,9 +242,17 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
             if (refusal is null)
             {
                 // Connector-started run: a member-class step waits for the member on the node (Services/McpConnector/AGENTS.md §run-policy).
-                if (candidate.SigningAuthorityJson is null && ConnectorGrantId(run) is not null
+                if (ConnectorGrantId(run) is not null
                     && AZOA.WebAPI.Services.McpConnector.McpRunPolicy.Classify(node.NodeType) == AZOA.WebAPI.Services.McpConnector.McpStepClass.Member)
-                    return await ParkForMemberAsync(candidate, node, ct);
+                {
+                    if (candidate.SigningAuthorityJson is null) return await ParkForMemberAsync(candidate, node, ct);
+                    // Re-render what the member approved; anything changed since (e.g. a subtree grew) parks it again with a fresh view.
+                    if (!await MemberApprovalStillHoldsAsync(run, node, candidate, ct))
+                    {
+                        candidate.SigningAuthorityJson = null;
+                        return await ParkForMemberAsync(candidate, node, ct);
+                    }
+                }
                 var scopes = handler!.ResolveSigningScopes(node);
                 if (scopes is null)
                     return await ParkForParticipantAsync(candidate, "The frozen node has no supported signing authorization contract.", ct);

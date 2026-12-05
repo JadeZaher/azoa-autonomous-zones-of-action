@@ -85,4 +85,19 @@ public static class McpRunPolicy
     };
 
     public static McpStepClass Classify(ActionNodeType type) => Classes.TryGetValue(type, out var value) ? value : McpStepClass.Member;
+
+    /// <summary>
+    /// Auto kinds that could forge what a Member kind owns: a connector-started run may create only ordinary records. Any non-empty
+    /// holon asset type (loan trackers and ledger entries written by LoanOpen/LoanRepaymentRecord, governance proposals, credentials,
+    /// and every system type known or not) is refused, as is a config the handler would parse differently (repeated keys).
+    /// </summary>
+    public static string? ConnectorStepRefusal(ActionNodeType kind, string? resolvedConfig)
+    {
+        if (kind != ActionNodeType.HolonCreate) return null;
+        if (AZOA.WebAPI.Services.Actions.ActionNodeConfigRegistry.HasDuplicateKeys(resolvedConfig)
+            || !AZOA.WebAPI.Services.Actions.ActionNodeConfig.TryDeserialize<AZOA.WebAPI.Models.HolonCreateModel>(resolvedConfig, nameof(ActionNodeType.HolonCreate), out var model, out _))
+            return "This record cannot be read the way the step would create it.";
+        return string.IsNullOrWhiteSpace(model.AssetType) ? null
+            : $"A run started through the MCP connector cannot create a record of system type \"{model.AssetType}\"; only ordinary records.";
+    }
 }

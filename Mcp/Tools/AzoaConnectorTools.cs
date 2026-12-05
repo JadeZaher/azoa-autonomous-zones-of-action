@@ -25,6 +25,7 @@ namespace AZOA.WebAPI.Mcp.Tools;
 public sealed class AzoaConnectorTools
 {
     private const int MaxResultChars = 20_000;
+    private const int PublishesPerGrantPerDay = 10;
     private static readonly System.Text.RegularExpressions.Regex IdempotencyKeyPattern = new("^[A-Za-z0-9._:-]{1,200}$");
     private static readonly JsonSerializerOptions Output = new(JsonSerializerDefaults.Web)
     {
@@ -169,9 +170,14 @@ public sealed class AzoaConnectorTools
         if (body is { ValueKind: JsonValueKind.Object } payload)
         {
             if ((model = ReadModel(context, payload)) is null) return await audit.RefusedAsync(Refuse("body is not a workflow create payload."), "body", ct);
+            if (model.IsPublic) return await audit.RefusedAsync(PublicRefusal(), "public", ct);
             name = model.Name;
         }
-        else if (actionId is { } id && await manager.GetAsync(id, caller.UserId) is { IsError: false, Result: { } existing }) name = existing.Name;
+        else if (actionId is { } id && await manager.GetAsync(id, caller.UserId) is { IsError: false, Result: { } existing } && existing.UserId == caller.UserId)
+        {
+            if (existing.IsPublic) return await audit.RefusedAsync(PublicRefusal(), "public", ct);
+            name = existing.Name;
+        }
         else return await audit.RefusedAsync(Refuse("Pass actionId (one of your drafts) or body."), "target", ct);
 
         var confirmation = await ConfirmAsync(context, agreed, $"Publish the workflow \"{Clip(name, 80)}\" as you?", ct);
@@ -186,6 +192,11 @@ public sealed class AzoaConnectorTools
         }
         // Publishing is allowed on any posture: connector-started runs park every consequential step for the member (§run-policy).
         audit.Detail = OperatorAttestationPosture.Evaluate(services.GetRequiredService<IConfiguration>()).Allowed ? "posture=test" : "posture=real-value";
+        if (!services.GetRequiredService<McpBudget>().TryTake("publish:grant:" + caller.GrantId, PublishesPerGrantPerDay, TimeSpan.FromDays(1)))
+            return await audit.RefusedAsync(Refuse($"This connection has published {PublishesPerGrantPerDay} workflows today; try again tomorrow."), "publish_limit", ct);
+        // Provenance on the definition itself, before publishing, so the published version carries it (shown on the node).
+        if (!await McpProvenance.StampAsync(services, actionId!.Value, caller.UserId, caller.GrantId, ct))
+            return await audit.FailedAsync(Refuse("Not published: the draft could not be marked with this connection."), confirmation.By, ct);
         var published = await manager.PublishAsync(actionId!.Value, caller.UserId);
         if (published.IsError) return await audit.FailedAsync(Ok(new { published = false, actionId, confirmedBy = confirmation.By, untrusted_server_text = published.Message }, isError: true), confirmation.By, ct);
         return await audit.OkAsync(Ok(new
@@ -366,6 +377,9 @@ public sealed class AzoaConnectorTools
     }
 
     /// <summary>A refusal; any server wording rides under untrusted_server_text.</summary>
+    private static CallToolResult PublicRefusal()
+        => Refuse("Workflows published through the connector stay private to you. Make one public yourself on the node if you want to share it.");
+
     private static CallToolResult Refuse(string message, string? serverText = null)
         => Ok(new { refused = message, untrusted_server_text = string.IsNullOrWhiteSpace(serverText) ? null : Clip(serverText, 2000) }, isError: true);
 

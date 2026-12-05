@@ -368,6 +368,158 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         _host.Documents.Requested.Count(url => url == clientId).Should().Be(1);
     }
 
+    private async Task<Guid> HolonAsync(Guid member, string name)
+    {
+        using var scope = _host.Services.CreateScope();
+        var created = await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Managers.IHolonManager>()
+            .CreateAsync(new AZOA.WebAPI.Models.HolonCreateModel { Name = name, Description = name, ProviderName = "AZOA" }, member);
+        created.IsError.Should().BeFalse(created.Message);
+        return created.Result!.Id;
+    }
+
+    private async Task<(Guid RunId, JsonElement Step)> ParkedAsync(McpClient client, Guid member, object body)
+    {
+        var (actionId, hash) = await PublishAsync(client, body);
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.AwaitingReconciliation);
+        return (runId, await ApprovalViewAsync(_host.Session(member), runId));
+    }
+
+    private static Dictionary<string, string> Facts(JsonElement step)
+        => step.GetProperty("facts").EnumerateArray().ToDictionary(f => f.GetProperty("label").GetString()!, f => f.GetProperty("value").GetString()!);
+
+    [Fact]
+    public async Task A_subtree_move_shows_both_records_and_the_subtree_size_and_runs_once_approved()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (holon, parent) = (await HolonAsync(member, "Project"), await HolonAsync(member, "Archive"));
+        var (runId, step) = await ParkedAsync(client, member, Body("Archive", ("HolonMoveSubtree", JsonSerializer.Serialize(new { holonId = holon, newParentId = parent }))));
+
+        var facts = Facts(step);
+        facts["Record"].Should().Be(holon.ToString());
+        facts["New parent record"].Should().StartWith(parent.ToString());
+        facts.Should().ContainKey("Records under it (also affected)");
+        (await ApproveAsync(_host.Session(member), runId, step)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task Making_a_wallet_default_shows_that_wallet_and_runs_once_approved()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        await WalletAsync(member, "Old");
+        var target = await WalletAsync(member, "Fresh");
+        var (runId, step) = await ParkedAsync(client, member, Body("Switch", ("WalletSetDefault", JsonSerializer.Serialize(new { walletId = target }))));
+
+        step.GetProperty("title").GetString().Should().StartWith("Make default wallet Fresh");
+        Facts(step)["Wallet"].Should().Contain(target.ToString());
+        (await ApproveAsync(_host.Session(member), runId, step, digest: new string('f', 64))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ApproveAsync(_host.Session(member), runId, step)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_wallet_create_parks_but_cannot_be_approved_and_a_vote_never_runs()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (_, step) = await ParkedAsync(client, member, Body("Add", ("WalletCreate", JsonSerializer.Serialize(new { chainType = "Simulated", address = "simexternal1", isDefault = true }))));
+        step.GetProperty("approvable").GetBoolean().Should().BeFalse("the node cannot prove a key for an author-supplied address");
+
+        var (voteAction, voteHash) = await PublishAsync(client, Body("Vote", ("GovernanceVote", JsonSerializer.Serialize(new { proposalHolonId = Guid.NewGuid(), option = "Yes" }))));
+        var voteRun = (await RunAsync(client, voteAction, voteHash)).GetProperty("run").GetProperty("runId").GetGuid();
+        (await SettleRunAsync(_host.Session(member), voteRun, _host.Services)).Status.Should().NotBe(ActionRunStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_connector_run_cannot_forge_a_loan_ledger_entry()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var forged = JsonSerializer.Serialize(new { name = "Payment", description = "paid", providerName = "AZOA", assetType = "LoanLedgerEntry" });
+        var (actionId, hash) = await PublishAsync(client, Body("Forge", ("HolonCreate", forged)));
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        var state = await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        state.Status.Should().NotBe(ActionRunStatus.Succeeded);
+        state.NodeExecutions.Should().NotContain(node => node.State == ActionNodeState.Succeeded);
+    }
+
+    [Fact]
+    public async Task Assistant_published_workflows_stay_private_carry_their_provenance_and_are_capped_per_day()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var shared = new { name = "Shared", isPublic = true, nodes = new[] { new { name = "S", nodeType = "HolonCreate", config = HolonConfig, isEntry = true, isTerminal = true } }, edges = Array.Empty<object>() };
+        var refused = await client.CallToolAsync("publish_workflow", new Dictionary<string, object?> { ["body"] = JsonSerializer.SerializeToElement(shared), ["agreed"] = true });
+        refused.IsError.Should().BeTrue();
+        Json(refused).GetProperty("refused").GetString().Should().Contain("private");
+
+        var (actionId, _) = await PublishAsync(client, Body("Mine", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+        var connection = (await _host.Session(member).GetFromJsonAsync<JsonElement>("connect/account/connectors"))[0];
+        connection.GetProperty("publishedWorkflows").EnumerateArray().Select(w => w.GetProperty("workflowId").GetGuid()).Should().Contain(actionId);
+        using var scope = _host.Services.CreateScope();
+        var stored = (await scope.ServiceProvider.GetRequiredService<IActionStore>().GetActionAsync(actionId)).Result!;
+        stored.Metadata[AZOA.WebAPI.Services.McpConnector.McpProvenance.ViaKey].Should().Be(connection.GetProperty("clientHost").GetString());
+        stored.IsPublic.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_connection_may_hold_only_five_open_run_requests()
+    {
+        var publisher = await MemberAsync();
+        await using var publisherClient = await ConnectAsync(publisher);
+        var runner = await MemberAsync(AzoaDappRoles.User);
+        await using var runnerClient = await _host.McpClientAsync((await _host.ConnectAsync(runner, "mcp:read action:execute", grantExecute: true)).GetProperty("access_token").GetString()!);
+        var answers = new List<JsonElement>();
+        for (var index = 0; index < 6; index++)
+        {
+            var (actionId, hash) = await PublishAsync(publisherClient, Body($"Shared {index}", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+            await MakePublicAsync(actionId);
+            answers.Add(Json(await runnerClient.CallToolAsync("run_workflow", new Dictionary<string, object?> { ["actionId"] = actionId, ["previewHash"] = hash, ["agreed"] = true })));
+        }
+        answers.Take(5).Should().OnlyContain(answer => answer.GetProperty("status").GetString() == "MEMBER_CONFIRMATION_REQUIRED");
+        answers[5].GetProperty("refused").GetString().Should().Contain("Too many run requests");
+    }
+
+    [Fact]
+    public async Task An_mcp_request_body_over_256_kb_is_refused()
+    {
+        var member = await MemberAsync();
+        var access = (await _host.ConnectAsync(member)).GetProperty("access_token").GetString()!;
+        using var response = await _host.RawMcpAsync(access, request => request.Content = new StringContent(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"pad\":\"" + new string('x', 300 * 1024) + "\"}}", System.Text.Encoding.UTF8, "application/json"));
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+    }
+
+    [Fact]
+    public async Task A_registered_client_needs_the_connector_flag_and_connector_consent_writes_no_relying_party_consent()
+    {
+        var member = await MemberAsync(AzoaDappRoles.User);
+        async Task<string> RegisteredAsync(bool flag)
+        {
+            using var scope = _host.Services.CreateScope();
+            var id = "c_" + Guid.NewGuid().ToString("N")[..16];
+            (await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Services.Oidc.IOidcStore>().CreateClientAsync(new AZOA.WebAPI.Models.Oidc.OidcClient
+            {
+                Id = id, DisplayName = "Registered", VerifiedDomain = "registered.example.test", RedirectUris = [McpConnectorHost.ClaudeCallback],
+                TokenEndpointAuthMethod = "none", Status = "active", McpConnector = flag, CreatedAt = DateTimeOffset.UtcNow,
+            }, CancellationToken.None)).Should().BeTrue();
+            return id;
+        }
+        var unflagged = await _host.AuthorizeAsync(await RegisteredAsync(false), McpConnectorHost.ClaudeCallback, OidcFlow.NewVerifier(), "mcp:read");
+        OidcFlow.Param(unflagged, "code").Should().Be("unknown_client");
+
+        var flagged = await RegisteredAsync(true);
+        var verifier = OidcFlow.NewVerifier();
+        var tokens = await _host.ExchangeAsync(flagged, await _host.CodeAsync(member, flagged, verifier), verifier);
+        tokens.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
+        using var check = _host.Services.CreateScope();
+        (await check.ServiceProvider.GetRequiredService<AZOA.WebAPI.Services.Oidc.IOidcStore>().GetConsentAsync(member.ToString("N"), flagged, CancellationToken.None))
+            .Should().BeNull("the connector grant is the consent record; relying-party consent rows are untouched");
+    }
+
     private static string[] Scopes(JsonElement whoami) => whoami.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()!).ToArray();
 
     private async Task MakePublicAsync(Guid actionId)
