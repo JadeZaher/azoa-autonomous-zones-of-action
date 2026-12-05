@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
 
 namespace AZOA.WebAPI.Interfaces.Managers;
@@ -26,17 +25,6 @@ public interface IKycGateService
     Task<AZOAResult<bool>> RequireVerifiedAsync(Guid userId);
 
     Task<AZOAResult<bool>> RequireVerifiedAsync(
-        Guid userId,
-        Guid tenantId,
-        CancellationToken ct = default);
-
-    /// <summary>
-    /// The user's current effective KYC status (the most-recent submission's
-    /// status). Returns an error when the user has no submission.
-    /// </summary>
-    Task<AZOAResult<KycStatus>> GetKycStatusAsync(Guid userId);
-
-    Task<AZOAResult<KycStatus>> GetKycStatusAsync(
         Guid userId,
         Guid tenantId,
         CancellationToken ct = default);

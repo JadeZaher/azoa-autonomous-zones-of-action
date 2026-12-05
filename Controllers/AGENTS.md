@@ -452,3 +452,20 @@ Authoring is open to every signed-in member; API keys are not. Two separate gate
 an absent gate refuses too. The gate is called, never re-implemented, so every verification source it honours (vendor
 approval, operator attestation, invite-granted verification) applies unchanged. The internal callers of
 `GenerateWalletAsync` (`AllocationManager`, `FungibleTokenManager`) keep their own value gates.
+
+## §kyc-summary
+
+`GET /api/kyc/status/summary` sets `isVerified` to a gate verdict, so it never disagrees with a value route in the caller's scope:
+
+- **First-party session:** the full money-route verdict (`IRealValueKycGate`: the KYC evaluation plus the user-global reversal risk hold).
+- **Delegated (acting tenant, or an API-key principal):** `IKycGateDiagnostics.DiagnoseKycAsync` only: the plain KYC verdict, with AML
+  holds read in the tenant's own scope (an API key without an acting tenant reads the key owner's own node scope). No reversal flag and,
+  for a tenant, no node-scope screening reaches the answer.
+
+When the verdict refuses something the summary would otherwise call verified, it returns `isVerified: false, status: "IN_REVIEW"`
+with no `source` and no reason, the same shape for every caller (no tipping-off). Reasons are operator-only (`Services/Kyc/AGENTS.md`
+§gate-diagnosis).
+
+Unavoidable one-bit observation: a tenant's own money calls for this member go through the full gate, so a global hold (a reversal
+flag raised under another tenant, a node-scope AML hold) still makes them fail with `KYC_FORBIDDEN`. The summary adds nothing to that
+and cannot hide it either.

@@ -48,6 +48,11 @@ public sealed class PlatformInvitationService(
     public async Task<bool> IsAwaitingEmailProofAsync(Guid userId, CancellationToken ct = default)
         => await store.GetAttestationAsync(userId, ct) is { RevokedAt: null, AwaitingEmailProof: true };
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Guid>> ListVerifiedInviteeIdsAsync(CancellationToken ct = default)
+        => (await store.ListAsync(ct)).Where(row => row.Verified && row.Status == AZOA.WebAPI.Persistence.SurrealDb.Models.PlatformInvitation.StatusAccepted)
+            .Select(row => Guid.TryParse(row.AcceptedByUserId, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList();
+
     public async Task<AZOAResult<PlatformInvitationCreatedView>> CreateAsync(CreatePlatformInvitationRequest request, OperatorActor actor,
         NodeAdminCaller? caller, NodeAdminRequestInfo info, CancellationToken ct)
     {

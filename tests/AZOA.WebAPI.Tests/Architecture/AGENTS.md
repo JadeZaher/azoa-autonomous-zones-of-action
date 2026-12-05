@@ -86,6 +86,11 @@ dependency. That interface is the bare KYC decision; value paths use `IValueAcce
 §Value-access decision). Before the round-4 fix batch every `IValueAccessService` path skipped the
 hold this way.
 
+The second test pins the implementations of `IRealValueKycGate`, `IKycGateService` and `IValueAccessService` to
+`KycGateService` (the one evaluation: vendor, operator attestation, invite attestation, AML guard), its `RiskHoldValueGate`
+decorator and `ValueAccessService`. A new gate implementation is a new KYC entry point that could skip the invite rule; route it
+through `KycGateService` instead (`Services/PlatformInvitations/AGENTS.md` §gate).
+
 ## Gate inventories
 
 `RouteAuthorizationGateTests` and `CrossTenantGateTests` load every lane's

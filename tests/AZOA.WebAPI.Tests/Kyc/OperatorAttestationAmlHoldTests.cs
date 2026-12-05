@@ -103,7 +103,7 @@ public sealed class OperatorAttestationAmlHoldTests
         var gate = Gate(userId, null, screening, attested: true);
 
         (await gate.RequireVerifiedAsync(userId)).IsError.Should().BeTrue();
-        (await gate.GetKycStatusAsync(userId)).IsError.Should().BeTrue("the attested status must not read APPROVED over an AML hold");
+        (await gate.DiagnoseKycAsync(userId, null, true)).Should().Be(KycGateDiagnosis.Kyc(false, KycGateFactors.AmlHold, KycGateFactors.OperatorAttestation, "unresolved-hit"));
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class OperatorAttestationAmlHoldTests
         var gate = Gate(userId, null, new InMemoryKycScreeningStore(), attested: true);
 
         (await gate.RequireVerifiedAsync(userId)).IsError.Should().BeFalse();
-        (await gate.GetKycStatusAsync(userId)).Result.Should().Be(KycStatus.APPROVED);
+        (await gate.DiagnoseKycAsync(userId, null, true)).Factor.Should().Be(KycGateFactors.OperatorAttestation);
     }
 
     [Fact]
@@ -123,5 +123,41 @@ public sealed class OperatorAttestationAmlHoldTests
         var screening = new InMemoryKycScreeningStore { FailReads = true };
 
         (await Gate(userId, null, screening, attested: true).RequireVerifiedAsync(userId)).IsError.Should().BeTrue();
+    }
+
+    /// <summary>Vendor-approved rows of the diagnosis invariant: the diagnosis verdict is the gate verdict, with the cause named.</summary>
+    [Theory]
+    [InlineData(null, false, true, "vendor-approved", null)]
+    [InlineData(KycScreeningDecision.HIT, false, false, "aml-hold", "unresolved-hit")]
+    [InlineData(KycScreeningDecision.MANUAL_REVIEW, false, false, "aml-hold", "lineage-not-cleared")]
+    [InlineData(null, true, false, "aml-hold", "lineage-not-cleared")]
+    public async Task A_vendor_approval_is_diagnosed_exactly_as_the_gate_decides(
+        KycScreeningDecision? screening, bool nullLineage, bool allowed, string factor, string? cause)
+    {
+        var userId = Guid.NewGuid();
+        var store = new InMemoryKycScreeningStore();
+        store.SeedResult(userId, null, screening ?? KycScreeningDecision.NO_HIT, lineageKey: Lineage);
+        var submission = Approved(userId);
+        if (nullLineage) submission.AmlLineageKey = null;
+        var gate = Gate(userId, submission, store, attested: false);
+
+        var diagnosis = await gate.DiagnoseKycAsync(userId, null, true);
+        diagnosis.Allowed.Should().Be(!(await gate.RequireCurrentApprovalAsync(userId)).IsError);
+        diagnosis.Should().Be(allowed
+            ? KycGateDiagnosis.Kyc(true, factor)
+            : KycGateDiagnosis.Kyc(false, factor, KycGateFactors.VendorApproved, cause));
+    }
+
+    [Fact]
+    public async Task An_unreadable_kyc_store_refuses_as_store_unreadable_not_as_an_aml_hold()
+    {
+        var store = new Mock<IKycStore>();
+        store.Setup(item => item.GetLatestSubmissionAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<KycSubmission>.Failure("down"));
+        var settings = new KycSettings { Provider = ProviderKey };
+        var gate = new KycGateService(store.Object, new InMemoryKycScreeningStore(), Mock.Of<IKycProviderService>(), Mock.Of<IKycProviderRegistry>(),
+            Options.Create(settings), Mock.Of<IHostEnvironment>(), new FixedReader(true));
+
+        (await gate.DiagnoseKycAsync(Guid.NewGuid(), null, true)).Should().Be(KycGateDiagnosis.Kyc(false, KycGateFactors.StoreUnreadable));
     }
 }

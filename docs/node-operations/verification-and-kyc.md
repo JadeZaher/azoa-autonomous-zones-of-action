@@ -27,7 +27,9 @@ Facts per source:
   REJECTED or expired verdict, never an APPROVED one and never an AML hold (§Deferred). It is a **test tool**: use it to exercise tenants
   and members before the vendor path is exercised, not as a standing substitute.
 - **Invite attestation.** Separate row (`platform_invite_attestation`, id = user id). `User.IsVerified` is never set by it. The status
-  summary reports `source: "invitation"` but does not re-run the AML guard; the gate is authoritative (`§gate`).
+  summary's `isVerified` is the value gate's verdict; when the gate refuses it says a neutral `status: "IN_REVIEW"` with no source
+  or reason (no tipping-off). Operators read the reason at `GET /api/operator/users/{userId}/verification-diagnosis`. Keyed by
+  user, so it covers every tenant lineage (`§gate`).
 
 ## AML hold
 

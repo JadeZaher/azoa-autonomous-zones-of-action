@@ -660,3 +660,23 @@ after which the next callback restores it.
 it read to `SaveResultIfLineageHeadAsync`; a row that landed in between aborts the decision inside the write
 transaction (`AML_LINEAGE_CHANGED`) and the operator is told to reload. Any unsequenced row in that subject/tenant/lineage also aborts it: the heal
 would otherwise number the unseen row just below the decision. The governance vote guard refuses on the same condition.
+
+## §gate-diagnosis
+
+`KycGateService.DiagnoseCoreAsync` is the one KYC evaluation: every `Require*` entry point (and through it `RiskHoldValueGate` and
+`IValueAccessService`), the summary and the operator diagnosis read it, so a verdict and its explanation cannot drift. Order: KYC store
+read (`store-unreadable` on failure) → vendor approval (decided by its own AML lineage) → operator attestation → invite attestation →
+refused (`vendor-rejected` or `no-verification`). Either attestation is then held by `AmlHoldGuard.HoldCauseAsync`, which names the
+cause: `unresolved-hit`, `lineage-not-cleared`, `ledger-unreadable` (store fault or no store) or `row-limit-reached` (≥500 rows:
+truncated history is not evidence of absence). The former second evaluator `GetKycStatusAsync` is removed (it had no caller).
+
+`ValueGateDiagnostics` (`IKycGateDiagnostics`) reports two layers as the money routes see them: the KYC verdict (`kycAllowed`,
+`kycFactor`) and the reversal risk hold (`reversalRiskHold`, same ledger read and fail-closed rule as `RiskHoldValueGate`). `allowed`
+and `factor` (`reversal-risk-hold` when that layer refuses) are the money-route answer. Operator read:
+`GET /api/operator/users/{userId}/verification-diagnosis?tenantId=` (`kyc.read`, chained as a `read` audit row). Members and tenants
+never see a cause: telling a subject about an AML review is tipping-off.
+
+Review desk: `ListAmlReviewsAsync` lists vendor-APPROVED subjects and, on its last page, members whose usable verification is an invite
+or operator attestation and whom an AML hold refuses (node scope). `DecideAmlReviewAsync` accepts such a member's held lineage as the
+case, so an attestation-only hold is resolvable with the same `kyc.decide` route, not just visible. A ledger that cannot be read lists
+the member with no screening row; that needs the ledger fixed, not a decision.
