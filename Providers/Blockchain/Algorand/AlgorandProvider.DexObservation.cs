@@ -95,8 +95,7 @@ public partial class AlgorandProvider
         if (root is null || !TinymanSwapReceipt.Number(root.Value, "current-round", out var round) ||
             !root.Value.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array ||
             transactions.GetArrayLength() > 1 ||
-            root.Value.TryGetProperty("next-token", out var next) && next.ValueKind != JsonValueKind.Null &&
-                (next.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(next.GetString()))) return null;
+            AlgorandIndexerTxidLookup.IsInconclusive(root.Value, transactions.GetArrayLength())) return null;
         if (transactions.GetArrayLength() == 0) return (round, null);
         return TinymanSwapReceipt.Text(transactions[0], "id", id) ? (round, transactions[0].Clone()) : null;
     }

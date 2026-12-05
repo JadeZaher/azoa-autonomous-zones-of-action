@@ -69,8 +69,8 @@ platform users (members, dapp roles) · tenants (API keys) · OIDC relying parti
 
 ## Environment name matters
 
-The API runs as `ASPNETCORE_ENVIRONMENT=Staging` (observed). Several guards test `IsProduction()` and are therefore
-inert on this node, and `appsettings.Production.json` is not loaded. See [configuration.md](configuration.md#environment-staging-vs-production).
+The API runs as `ASPNETCORE_ENVIRONMENT=Production` (since 2026-12-05): the `IsProduction()` guards apply and
+`appsettings.Production.json` is loaded. See [configuration.md](configuration.md#environment-production).
 
 **Verify:** `curl -s -o /dev/null -w '%{http_code}\n' https://api.azoa.ardanova.com/health` returns `200`, and
 `https://azoa.ardanova.com/api/health` returns `200` with `"status":"ready"`.

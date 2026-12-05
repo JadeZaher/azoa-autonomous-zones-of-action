@@ -21,8 +21,7 @@ public partial class AlgorandProvider
         var root = document.RootElement;
         if (!ValueUnsigned(root, "current-round", out var indexedRound)
             || !root.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array
-            || (root.TryGetProperty("next-token", out var continuation) && continuation.ValueKind != JsonValueKind.Null
-                && (continuation.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(continuation.GetString())))) return unknown;
+            || AlgorandIndexerTxidLookup.IsInconclusive(root, transactions.GetArrayLength())) return unknown;
         var found = transactions.EnumerateArray().ToArray();
         if (found.Length > 1) return AZOAResult<ChainConfirmation>.Failure("Acceptance transaction evidence is not unique.");
         var evidenceRound = transaction.LastValid!.Value;

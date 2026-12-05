@@ -124,8 +124,7 @@ public partial class AlgorandProvider
         var page = await ReadWttAlgoIndexerAsync("/v2/transactions?txid=" + Uri.EscapeDataString(id), ct);
         if (page is null || !page.Value.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array
             || transactions.GetArrayLength() > 1) return null;
-        if (page.Value.TryGetProperty("next-token", out var next) && next.ValueKind != JsonValueKind.Null
-            && (next.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(next.GetString()))) return null;
+        if (AlgorandIndexerTxidLookup.IsInconclusive(page.Value, transactions.GetArrayLength())) return null;
         var round = WttAlgoUnsigned(page.Value, "current-round");
         if (transactions.GetArrayLength() == 0) return (round, null);
         return WttAlgoText(transactions[0], "id") == id ? (round, transactions[0].Clone()) : null;

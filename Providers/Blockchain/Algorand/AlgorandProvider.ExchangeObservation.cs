@@ -49,7 +49,7 @@ public partial class AlgorandProvider
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("current-round", out var indexed)
                 || indexed.ValueKind != JsonValueKind.Number || !indexed.TryGetUInt64(out var currentRound)
                 || !root.TryGetProperty("transactions", out var found) || found.ValueKind != JsonValueKind.Array
-                || found.GetArrayLength() > 1 || HasExchangeContinuation(root)) return unknown;
+                || found.GetArrayLength() > 1 || AlgorandIndexerTxidLookup.IsInconclusive(root, found.GetArrayLength())) return unknown;
             minimumIndexedRound = Math.Min(minimumIndexedRound, currentRound);
             if (found.GetArrayLength() == 1)
             {
@@ -97,10 +97,6 @@ public partial class AlgorandProvider
             || transactions.Any(transaction => transaction.GenesisId != parameters.GenesisId))
             throw new InvalidOperationException("Exchange endpoint is on another physical network.");
     }
-
-    private static bool HasExchangeContinuation(JsonElement root)
-        => root.TryGetProperty("next-token", out var token) && token.ValueKind != JsonValueKind.Null
-            && (token.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(token.GetString()));
 
     private static bool ExchangeBlockMatches(JsonElement block, PreparedExchangeWire prepared, ulong round)
         => AlgorandReceiptFields.Number(block, "round", round)

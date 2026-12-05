@@ -105,6 +105,7 @@ public partial class AlgorandProvider
         using var content = new ByteArrayContent(Convert.FromBase64String(prepared.SignedTransactionBase64));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-binary");
         using var response = await AlgodHttpClient.PostAsync("/v2/transactions", content, ct);
+        if (await AlgodSubmission.IsAlreadyInLedgerAsync(response, ct)) return Ok(prepared.TransactionId);
         response.EnsureSuccessStatusCode();
         using var submitted = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (!submitted.RootElement.TryGetProperty("txId", out var id) || id.GetString() != prepared.TransactionId)
