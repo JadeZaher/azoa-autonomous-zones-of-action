@@ -92,7 +92,7 @@ public partial class AlgorandProvider : IClientSignedTransferModule
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("current-round", out var round) || !round.TryGetUInt64(out var indexedRound)
             || !root.TryGetProperty("transactions", out var found) || found.ValueKind != JsonValueKind.Array || found.GetArrayLength() > 1
-            || root.TryGetProperty("next-token", out var token) && token.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(token.GetString()))
+            || AlgorandIndexerTxidLookup.IsInconclusive(root, found.GetArrayLength()))
             return pending;
         if (found.GetArrayLength() == 0)
             return indexedRound > transaction.LastValid && (ulong)parameters.LastRound > transaction.LastValid

@@ -49,7 +49,7 @@ The `real-value-configuration` check reports on the posture; an unhealthy result
 
 ## Logs
 
-Console logs on Railway (`Logging__LogLevel__Default`; note `appsettings.Production.json` is not applied on Staging, so the default is `Information`).
+Console logs on Railway (`Logging__LogLevel__Default`; `appsettings.Production.json` sets Critical; the live node overrides it to `Information` so application logs stay visible).
 Optional JSONL exception log (`Diagnostics__JsonlExceptionLogger__*`) and OTLP export (`OpenTelemetry__Otlp__Endpoint`)
 (`RUNBOOK.md:201-215`). Critical lines worth alerting on: `NodeAdminRepeatedLock`, `NodeAdminRootCreatedOwner`,
 `NodeAdminReadAuditUnavailable`, `PlatformInvitationAuditUnavailable`, `NodeAdminAnonymousFailure` (`Services/NodeAdmin/AGENTS.md`,

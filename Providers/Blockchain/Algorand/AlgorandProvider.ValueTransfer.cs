@@ -113,6 +113,7 @@ public partial class AlgorandProvider : IValueTransferTransactionModule
         using var content = new ByteArrayContent(Convert.FromBase64String(prepared.SignedTransactionBase64));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-binary");
         using var response = await AlgodHttpClient.PostAsync("/v2/transactions", content, ct);
+        if (await AlgodSubmission.IsAlreadyInLedgerAsync(response, ct)) return;
         response.EnsureSuccessStatusCode();
         using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (!result.RootElement.TryGetProperty("txId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != prepared.TransactionId)
@@ -134,9 +135,7 @@ public partial class AlgorandProvider : IValueTransferTransactionModule
             || !root.TryGetProperty("current-round", out var round) || round.ValueKind != JsonValueKind.Number || !round.TryGetUInt64(out var indexedRound)
             || !root.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array)
             return unknown;
-        if (root.TryGetProperty("next-token", out var continuation)
-            && continuation.ValueKind != JsonValueKind.Null
-            && (continuation.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(continuation.GetString()))) return unknown;
+        if (AlgorandIndexerTxidLookup.IsInconclusive(root, transactions.GetArrayLength())) return unknown;
         var found = transactions.EnumerateArray().ToArray();
         if (found.Length > 1) return AZOAResult<ChainConfirmation>.Failure("Non-unique transaction evidence.");
         var evidenceRound = transaction.LastValid!.Value;

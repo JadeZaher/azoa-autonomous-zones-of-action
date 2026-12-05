@@ -10,24 +10,25 @@ scope: docs/node-operations
 `default` (shipped default is right), `observed` (value stated by the owner on 2026-12-05).
 Defaults are from `appsettings.json` unless another source is given. Fuller descriptions: `docs/NODE-HOST.md` section 3.
 
-## Environment: Staging vs Production
+## Environment: Production
 
-The live API runs as `ASPNETCORE_ENVIRONMENT=Staging` (observed). Consequences, each checked in code:
+The API runs as `ASPNETCORE_ENVIRONMENT=Production` since 2026-12-05 (deployment `e0b3b48b`; it was `Staging` before). Consequences, each checked in code:
 
-| What | Behaviour on Staging | Source |
+| What | Behaviour on Production | Source |
 |---|---|---|
-| `appsettings.Production.json` | not loaded (it sets log level Critical, `DataProtection:KeyRingPath`, `Registration:Mode=InviteOnly`, JSONL exception log); everything must come from env vars | `appsettings.Production.json:1-26` |
-| Surreal runtime-credential guard, Simulated-chain guard | skipped (`IsProduction()` is false) | `Program.cs:147-150` |
-| Production KYC-provider-must-be-real guard | skipped; `manual`/`mock` providers are still refused outside Development/Local/Test/CI/Testnet/IntegrationTest | `Services/Kyc/KycRuntimeSafety.cs:72`, `:118` |
-| Verbose debug errors | not force-disabled; off only because `AZOA:DebugErrors` is unset (defaults to Development only) | `Program.cs:2083` |
-| Legacy registration switches | read as non-Production (open) unless `Registration:Mode` is set | `Managers/UserManager.cs:511-518` |
-| Seeded-admin and federated-login safety | `IsProduction()` branches skipped | `Services/Admin/SeedAdminHostedService.cs:49`, `Services/Auth/ExternalAuthRuntimeSafety.cs:72` |
-| Providers that deny missing custody services | still deny on Staging | `Providers/Blockchain/Algorand/AlgorandProvider.cs:2512` |
+| `appsettings.Production.json` | loaded: log level Critical, `DataProtection:KeyRingPath`, `Registration:Mode=InviteOnly`, JSONL exception log. Env vars still win | `appsettings.Production.json:1-26` |
+| `Logging__LogLevel__Default=Information` | companion variable set with the switch: the Production file would silence every application log (Critical), leaving deploy watching and incident work blind. `Microsoft.AspNetCore` stays Critical | Railway variable, set 2026-12-05 |
+| Surreal runtime-credential guard, Simulated-chain guard | enforced: runtime user must be database-scoped (not root), no legacy `SurrealDb__User/Password`, `AZOA_SKIP_MIGRATIONS=1`, `Blockchain:Mode` not Simulated | `Program.cs:147-157`, `Core/Surreal/SurrealRuntimeConfigurationGuard.cs` |
+| KYC provider must be real | enforced (`identomat`); `manual`/`mock` and `Kyc:AdminOverride` refused | `Services/Kyc/KycRuntimeSafety.cs:72`, `:118` |
+| Verbose debug errors | force-disabled whatever `AZOA:DebugErrors` says | `Program.cs:2083` |
+| Registration | `Registration__Mode=InviteOnly` governs; `Registration__AllowPublicSelfServiceInProduction=true` would only matter if Mode became Open (it would then allow Open) | `Managers/UserManager.cs:488-518` |
+| Seeded admin / node operator | boot refuses incomplete `NodeOperator__*` or AdminBootstrap seeds | `Services/Admin/SeedAdminHostedService.cs:49`, `:81` |
+| Federated-login redirect origin | must be https when a provider is enabled (none are) | `Services/Auth/ExternalAuthRuntimeSafety.cs:72` |
+| Posture-gated features | NOT environment-gated, unchanged: operator KYC/KYB attestation (testnet + test fiat), custody Platform mode, DevKit | `Services/OperatorAttestation/OperatorAttestationPosture.cs` |
+| Swagger | off (only Development/IntegrationTest enable it; unchanged) | `Program.cs:2108` |
 | `ReturnTokenToTenant` guard | enforced (deliberately not `IsProduction()`) | `Program.cs:2045-2051` |
 
-Net: on Staging, safety rests on explicit settings, not on the Production name. Do not rely on a guard without checking it
-against this table. Whether to rename the environment to `Production` is an owner decision (it also changes the guards
-above); it is in [known-gaps.md](known-gaps.md).
+Rollback: set `ASPNETCORE_ENVIRONMENT=Staging` (one variable change, redeploys).
 
 ## Data store and boot
 

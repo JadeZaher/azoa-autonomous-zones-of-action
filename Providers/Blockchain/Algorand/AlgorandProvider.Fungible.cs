@@ -91,6 +91,7 @@ public partial class AlgorandProvider : IFungibleCreationModule
         using var content = new ByteArrayContent(Convert.FromBase64String(prepared.SignedTransactionBase64));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-binary");
         using var response = await AlgodHttpClient.PostAsync("/v2/transactions", content, ct);
+        if (await AlgodSubmission.IsAlreadyInLedgerAsync(response, ct)) return;
         response.EnsureSuccessStatusCode();
         using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (!result.RootElement.TryGetProperty("txId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != prepared.TransactionId)

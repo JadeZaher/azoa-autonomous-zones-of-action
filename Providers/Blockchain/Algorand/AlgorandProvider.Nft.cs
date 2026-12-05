@@ -164,6 +164,7 @@ public partial class AlgorandProvider
         using var content = new ByteArrayContent(JoinSignedTransactions(payloads));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-binary");
         using var response = await AlgodHttpClient.PostAsync("/v2/transactions", content, ct);
+        if (await AlgodSubmission.IsAlreadyInLedgerAsync(response, ct)) return;
         response.EnsureSuccessStatusCode();
     }
 

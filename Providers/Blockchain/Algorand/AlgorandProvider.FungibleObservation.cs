@@ -25,8 +25,7 @@ public partial class AlgorandProvider
         if (root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("current-round", out var current) || current.ValueKind != JsonValueKind.Number || !current.TryGetUInt64(out var indexedRound)
             || !root.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array
-            || (root.TryGetProperty("next-token", out var continuation) && continuation.ValueKind != JsonValueKind.Null
-                && (continuation.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(continuation.GetString()))))
+            || AlgorandIndexerTxidLookup.IsInconclusive(root, transactions.GetArrayLength()))
             return AZOAResult<FungibleCreationObservation>.Success(unresolved);
         var candidates = transactions.EnumerateArray().ToArray();
         if (candidates.Length > 1) return AZOAResult<FungibleCreationObservation>.Failure("Creation evidence is not unique.");

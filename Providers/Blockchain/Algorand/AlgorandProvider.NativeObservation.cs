@@ -62,11 +62,9 @@ public partial class AlgorandProvider
         response.EnsureSuccessStatusCode();
         using var indexed = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         var found = indexed.RootElement;
-        if (found.TryGetProperty("next-token", out var continuation) && continuation.ValueKind != JsonValueKind.Null
-                && (continuation.ValueKind != JsonValueKind.String || !string.IsNullOrEmpty(continuation.GetString()))
-            || !found.TryGetProperty("current-round", out var current) || !current.TryGetUInt64(out var indexedRound)
+        if (!found.TryGetProperty("current-round", out var current) || !current.TryGetUInt64(out var indexedRound)
             || !found.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array
-            || transactions.GetArrayLength() > 1)
+            || transactions.GetArrayLength() > 1 || AlgorandIndexerTxidLookup.IsInconclusive(found, transactions.GetArrayLength()))
             return Ok(new NativeStageObservation("Unknown", prepared.TransactionId, prepared.ProtocolIdentity,
                 Detail: "Preserve the original wire until complete authoritative transaction history is available."));
         if (transactions.GetArrayLength() == 1)

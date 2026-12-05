@@ -165,6 +165,33 @@ public sealed class AlgorandFungibleCreationTests
         f.Rpc.Submissions.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ConfirmedCreationOnARealIndexerPageWithNextTokenIsConfirmed()
+    {
+        using var f = new Fixture();
+        var prepared = (await f.Provider.PrepareFungibleCreationAsync(await f.Quoted())).Result!;
+        f.Rpc.RealIndexerShape = true;
+        f.Rpc.Continuation = AlgorandIndexerFixtures.AlgonodeTxidNextToken;
+        (await f.Provider.ObserveFungibleCreationAsync(prepared)).Result!.Verdict.Should().Be("Pending", "nothing is indexed yet");
+        await f.Provider.SubmitFungibleCreationAsync(prepared);
+        var observed = await f.Provider.ObserveFungibleCreationAsync(prepared);
+        observed.IsError.Should().BeFalse(observed.Message);
+        observed.Result!.Verdict.Should().Be("Confirmed");
+        observed.Result.AssetId.Should().Be("18446744073709551615");
+    }
+
+    [Fact]
+    public async Task AlreadyInLedgerRejectionIsTreatedAsSubmittedAndObservationCompletes()
+    {
+        using var f = new Fixture();
+        var prepared = (await f.Provider.PrepareFungibleCreationAsync(await f.Quoted())).Result!;
+        await f.Provider.SubmitFungibleCreationAsync(prepared);
+        f.Rpc.RejectAsInLedger = true;
+        f.Rpc.Continuation = AlgorandIndexerFixtures.AlgonodeTxidNextToken;
+        await FluentActions.Awaiting(() => f.Provider.SubmitFungibleCreationAsync(prepared)).Should().NotThrowAsync();
+        (await f.Provider.ObserveFungibleCreationAsync(prepared)).Result!.Verdict.Should().Be("Confirmed");
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly AlgoAccount _account = new();
@@ -236,6 +263,8 @@ public sealed class AlgorandFungibleCreationTests
         public bool LoseResponse;
         public string? Continuation;
         public string? Tamper;
+        public bool RealIndexerShape;
+        public bool RejectAsInLedger;
         public readonly List<byte[]> Submissions = [];
         private AssetCreateTransaction? _confirmed;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -247,6 +276,9 @@ public sealed class AlgorandFungibleCreationTests
                 Submissions.Add(wire);
                 _confirmed = (AssetCreateTransaction)Encoder.DecodeFromMsgPack<SignedTransaction>(wire).Tx;
                 if (LoseResponse) throw new HttpRequestException("Lost successful RPC response.");
+                // Real algod body for a re-broadcast of a confirmed transaction.
+                if (RejectAsInLedger) return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    { Content = new StringContent(JsonSerializer.Serialize(new { message = $"transaction already in ledger: {_confirmed.TxID()}" })) };
                 return Reply(new { txId = _confirmed.TxID() });
             }
             if (path == "/v2/transactions/params") return Reply(new Dictionary<string, object>
@@ -260,7 +292,15 @@ public sealed class AlgorandFungibleCreationTests
             return Reply(new Dictionary<string, object?> { ["current-round"] = Round + 10,
                 ["next-token"] = Continuation, ["transactions"] = _confirmed is null ? Array.Empty<object>() : [Receipt(_confirmed)] });
         }
-        private Dictionary<string, object> Receipt(AssetCreateTransaction tx) => new()
+        private Dictionary<string, object> Receipt(AssetCreateTransaction tx)
+        {
+            var receipt = BaseReceipt(tx);
+            if (!RealIndexerShape) return receipt;
+            // Extra fields testnet-idx.algonode.cloud returns for tx ZQRERI4C…VBFA (captured 2026-12-05; see AlgorandIndexerFixtures).
+            foreach (var (key, value) in AlgorandIndexerFixtures.AlgonodeReceiptExtras) receipt[key] = value;
+            return receipt;
+        }
+        private Dictionary<string, object> BaseReceipt(AssetCreateTransaction tx) => new()
         {
             ["id"] = tx.TxID(), ["tx-type"] = "acfg", ["sender"] = tx.Sender.EncodeAsString(),
             ["fee"] = Tamper == "malformed-fee" ? "not-a-number" : Tamper == "fee" ? 999UL : tx.Fee!.Value,

@@ -362,3 +362,7 @@ does not offer a verified NFT lifecycle".
 - **In-process ledger.** Holdings live in memory like the balance ledger; after a restart `ReadNftOwnershipAsync`
   reports the asset absent, so transfer/burn of a pre-restart asset refuses ("ownership could not be proven") rather
   than trusting the database row.
+
+## §indexer-txid — a txid lookup is decided by its transactions, not its next-token
+
+A `/v2/transactions?txid=` page is complete once it returns the transaction: real indexers (algonode) attach a non-empty `next-token` even then, so only an EMPTY page with a continuation is inconclusive (`Algorand/AlgorandIndexerTxidLookup.cs`); list queries (`address=`, `application-id=`) still treat any `next-token` as incomplete. An algod 400 "transaction already in ledger" on re-broadcast means "already submitted, go observe" (`Algorand/AlgodSubmission.cs`), never a retryable failure. Found on testnet genesis 2026-12-05 (asset 778954680).

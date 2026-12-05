@@ -64,10 +64,10 @@ project**), or revert the commit on `main` and let it redeploy. Rules:
 
 ## Environment name
 
-The live API is `Staging`; the committed template says `Production` (`deploy/railway/template.json`, `azoa-api` variable
-`ASPNETCORE_ENVIRONMENT`). The entrypoint refuses API-boot migrations only when the name is `production`
-(`docker-entrypoint.sh:158-162`), so on `Staging` that guard does not fire. Keep `AZOA_SKIP_MIGRATIONS=1` set on `azoa-api`
-(live value unverified). See [configuration.md](configuration.md#environment-staging-vs-production).
+The live API is `Production` since 2026-12-05, matching the committed template (`deploy/railway/template.json`). The
+entrypoint now refuses API-boot migrations unless `AZOA_SKIP_MIGRATIONS=1` (`docker-entrypoint.sh:158-162`); it is set.
+`Logging__LogLevel__Default=Information` is set alongside so application logs survive the Production file's Critical
+level. Rollback of the switch: set `ASPNETCORE_ENVIRONMENT=Staging`. See [configuration.md](configuration.md#environment-production).
 
 ## Stale text to ignore
 
