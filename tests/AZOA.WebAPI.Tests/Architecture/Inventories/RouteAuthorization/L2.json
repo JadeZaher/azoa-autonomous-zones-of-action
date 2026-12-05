@@ -265,6 +265,17 @@
     ]
   },
   {
+    "route": "POST /auth/oauth/{provider}/start",
+    "controller": "ExternalAuthController",
+    "action": "StartWithInvite",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "anonymous; only begins a provider challenge, never acts on a session; invite token read from the form body into the encrypted state; financial limiter",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
     "route": "POST /auth/oauth/{provider}/link/start",
     "controller": "ExternalAuthController",
     "action": "StartLink",

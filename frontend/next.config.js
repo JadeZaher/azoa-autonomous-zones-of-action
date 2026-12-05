@@ -41,6 +41,11 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Android App Links file: must be application/json and unredirected on the canonical host.
+        source: '/.well-known/assetlinks.json',
+        headers: [{ key: 'Content-Type', value: 'application/json' }],
+      },
+      {
         source: '/(.*)',
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },

@@ -18,6 +18,7 @@ public class CustodyEnabledFactory : NodeAdminWebApplicationFactory
     [
         "wallet", "system_custodial_wallet", "fiat_reversal", "kyc_submission", "kyc_provider_profile", "tenant_kyc_provider_selection",
         "kyc_screening_result", "operator_verification_attestation", "operator_verification_attestation_audit",
+        "platform_invitation", "platform_invite_attestation",
     ];
 
     protected override IEnumerable<KeyValuePair<string, string>> ExtraSettings =>
@@ -193,6 +194,37 @@ public sealed class CustodyOperatorFlowTests(CustodyEnabledFactory factory)
         var allowed = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "Algorand" }, token);
         allowed.Status.Should().Be(HttpStatusCode.OK, allowed.Body.ToString());
         allowed.Result.GetProperty("address").GetString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task Wallet_generate_honours_a_verified_invite_and_refuses_an_unverified_one()
+    {
+        var root = await RootLoginAsync();
+        var inviter = await CreateActiveAdminAsync(root, root, "inviter", "node-owner");
+
+        var verifiedMember = await RegisterWithInviteAsync(inviter.Token, verified: true);
+        var allowed = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "Algorand" }, verifiedMember);
+        allowed.Status.Should().Be(HttpStatusCode.OK, allowed.Body.ToString());
+
+        var unverifiedMember = await RegisterWithInviteAsync(inviter.Token, verified: false);
+        var refused = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "Algorand" }, unverifiedMember);
+        refused.Status.Should().Be(HttpStatusCode.Forbidden, refused.Body.ToString());
+        refused.Body.GetProperty("message").GetString().Should().StartWith("KYC_FORBIDDEN");
+    }
+
+    private async Task<string> RegisterWithInviteAsync(string operatorToken, bool verified)
+    {
+        var invite = await SendToAsync(HttpMethod.Post, "/api/operator/invitations", new { kind = "dapp-builder", verified }, operatorToken);
+        invite.Status.Should().Be(HttpStatusCode.Created, invite.Body.ToString());
+        var inviteToken = invite.Body.GetProperty("token").GetString()!;
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var email = $"invitee-{suffix}@example.test";
+        const string password = "Correct-Horse-Battery-9!";
+        var registered = await SendToAsync(HttpMethod.Post, "/api/user/register", new { username = $"invitee{suffix}", email, password, inviteToken });
+        registered.Status.Should().Be(HttpStatusCode.OK, registered.Body.ToString());
+        var login = await SendToAsync(HttpMethod.Post, "/api/user/login", new { email, password });
+        login.Status.Should().Be(HttpStatusCode.OK, login.Body.ToString());
+        return login.Result.GetString()!;
     }
 
     private async Task<(Guid Id, string Token)> RegisterAndLoginAsync()
