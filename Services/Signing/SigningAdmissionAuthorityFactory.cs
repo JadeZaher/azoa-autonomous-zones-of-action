@@ -54,7 +54,7 @@ public sealed class SigningAdmissionAuthorityFactory(IUserStore users, IWalletSt
         if (!ValidatedTokenTime.TryRead(principal, out var issued, out var expires) || issued > DateTimeOffset.UtcNow
             || expires <= DateTimeOffset.UtcNow || AuthWatermark.IsTokenStale(issued.UtcDateTime, user.Result.AuthNotBefore)
             || (kind == AzoaClaims.TokenUseChild) != (tenant is not null)
-            || kind is not (AzoaClaims.TokenUseLogin or AzoaClaims.TokenUseChild or AzoaClaims.TokenUseNodeOperator))
+            || kind is not (AzoaClaims.TokenUseLogin or AzoaClaims.TokenUseChild or AzoaClaims.TokenUseNodeOperator or AZOA.WebAPI.Services.McpConnector.McpClaims.TokenUseMcpAccess))
             return AZOAResult<SigningCredentialWitness>.Failure("The JWT signing authority is incomplete, expired or revoked.");
         long? operatorRevision = null, operatorSession = null;
         if (kind == AzoaClaims.TokenUseNodeOperator)

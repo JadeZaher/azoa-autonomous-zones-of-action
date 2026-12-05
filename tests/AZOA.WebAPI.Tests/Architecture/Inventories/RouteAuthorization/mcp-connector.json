@@ -1,0 +1,13 @@
+[
+  {
+    "route": "DELETE /connect/account/connectors/{grantid}",
+    "controller": "McpConnectionsController",
+    "action": "Revoke",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only: never an API key, child credential or mcp_access token); the member comes from claims; a grant that is not the caller's answers 404; revokes the connector grant (its refresh family and live access tokens) and the client consent; no value movement.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  }
+]

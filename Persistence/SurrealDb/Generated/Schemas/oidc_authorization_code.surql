@@ -21,6 +21,7 @@ DEFINE FIELD IF NOT EXISTS nonce ON TABLE oidc_authorization_code TYPE string;
 DEFINE FIELD IF NOT EXISTS scope ON TABLE oidc_authorization_code TYPE string;
 DEFINE FIELD IF NOT EXISTS auth_time ON TABLE oidc_authorization_code TYPE int;
 DEFINE FIELD IF NOT EXISTS share_azoa_id ON TABLE oidc_authorization_code TYPE bool;
+DEFINE FIELD IF NOT EXISTS resource ON TABLE oidc_authorization_code TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS created_at ON TABLE oidc_authorization_code TYPE datetime;
 DEFINE FIELD IF NOT EXISTS expires_at ON TABLE oidc_authorization_code TYPE datetime;
 DEFINE FIELD IF NOT EXISTS consumed_at ON TABLE oidc_authorization_code TYPE option<datetime>;

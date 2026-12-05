@@ -31,6 +31,13 @@
     <None Remove="StrykerOutput\**\*" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Public MCP connector: the DevKit skills, prompts and template catalogue travel with /mcp, embedded at build
+         from devkit/plugin (one source of truth). Operator material is never included; see Mcp/AGENTS.md. -->
+    <EmbeddedResource Include="devkit\plugin\skills\**\*.md" LogicalName="devkit/skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="devkit\plugin\prompts\*.md" LogicalName="devkit/prompts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="devkit/plugin/server/data/templates.json" LogicalName="devkit/templates.json" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />

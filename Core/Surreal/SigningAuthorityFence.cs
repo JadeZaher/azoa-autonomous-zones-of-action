@@ -74,7 +74,8 @@ public static class SigningAuthorityFence
             || value.Kind is not ("Jwt" or "ApiKey") || value.Scopes is null || value.Scopes.Any(string.IsNullOrWhiteSpace)) return null;
         if (value.Kind == "Jwt" && (value.IssuedAt is null || value.ExpiresAt is null || value.IssuedAt >= value.ExpiresAt
             || value.ApiKeyId is not null || value.ApiKeyIdentityHash is not null || value.StoredApiKeyScopes is not null
-            || value.TokenUse is not (AzoaClaims.TokenUseLogin or AzoaClaims.TokenUseChild or AzoaClaims.TokenUseNodeOperator or NodeAdminClaims.TokenUseNodeAdmin)
+            || value.TokenUse is not (AzoaClaims.TokenUseLogin or AzoaClaims.TokenUseChild or AzoaClaims.TokenUseNodeOperator or NodeAdminClaims.TokenUseNodeAdmin
+                or AZOA.WebAPI.Services.McpConnector.McpClaims.TokenUseMcpAccess)
             || (value.TokenUse == AzoaClaims.TokenUseChild) != (value.TenantId is not null)
             || value.OwnerAuthority != (value.TokenUse == AzoaClaims.TokenUseLogin))) return null;
         if (value.Kind == "ApiKey" && (value.ApiKeyId is null || value.ApiKeyId == Guid.Empty

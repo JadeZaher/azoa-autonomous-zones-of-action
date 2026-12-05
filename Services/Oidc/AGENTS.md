@@ -5,6 +5,9 @@ Plan: `docs/design/oidc-provider.md` §2. AZOA is an OpenID Provider (code + PKC
 ## §token-separation
 OIDC tokens are ES256 with `kid`; `OidcTokenValidator` pins `ValidAlgorithms=[ES256]`, `ValidTypes`, keys from `IOidcSigningKeyService` only, so a login JWT can never pass it. Reverse direction: the first statement of `OnTokenValidated` in `Program.cs` fails any principal with `token_use ∈ {oidc_access, oidc_id}` (`OidcClaims.IsOidcToken`). `Jwt:Key` is read by no class here.
 
+## §mcp-connector
+A third token kind, `mcp_access`, is issued from these endpoints for the public MCP connector when an authorize request carries the RFC 8707 `resource`; refresh tokens exist only for it. Rules and stores: `Services/McpConnector/AGENTS.md`. `OnTokenValidated` refuses `mcp_access` on API routes exactly as it refuses `oidc_*`.
+
 ## §single-use-and-replay
 `oidc_authorization_code` id is the hex SHA-256 of the code. `TryConsumeCodeAsync` is one conditional UPDATE (`consumed_at = NONE AND expires_at > now`); `ExchangeAsync` spends the code BEFORE checking verifier/redirect/client, so a wrong verifier burns it. A code seen already consumed (or a lost CAS race) marks that code's `revoked_at`; userinfo refuses any jti whose code is revoked or unknown.
 

@@ -1,0 +1,359 @@
+using System.ComponentModel;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AZOA.WebAPI.Interfaces.Managers;
+using AZOA.WebAPI.Models.Oidc;
+using AZOA.WebAPI.Models.Requests;
+using AZOA.WebAPI.Services.Actions;
+using AZOA.WebAPI.Services.DeveloperAccess;
+using AZOA.WebAPI.Services.McpConnector;
+using AZOA.WebAPI.Services.OperatorAttestation;
+using AZOA.WebAPI.Services.Signing;
+using Microsoft.Extensions.Options;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace AZOA.WebAPI.Mcp.Tools;
+
+/// <summary>
+/// The connector's eight tools: five reads, three confirmed writes. Every handler acts in-process as the member named by the
+/// validated <c>mcp_access</c> principal; no token is ever forwarded. See Mcp/AGENTS.md §tools.
+/// </summary>
+[McpServerToolType]
+public sealed class AzoaConnectorTools
+{
+    private const int MaxResultChars = 20_000;
+    private static readonly System.Text.RegularExpressions.Regex IdempotencyKeyPattern = new("^[A-Za-z0-9._:-]{1,200}$");
+    private static readonly JsonSerializerOptions Output = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    [McpServerTool(Name = "whoami", Title = "Who am I", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The signed-in member, the scopes this connection holds, when it expires and whether the node is a test network.")]
+    public static async Task<CallToolResult> WhoAmI(RequestContext<CallToolRequestParams> context, CancellationToken ct)
+    {
+        var caller = Caller(context);
+        var services = Services(context);
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var user = (await services.GetRequiredService<AZOA.WebAPI.Interfaces.Stores.IUserStore>().GetByIdAsync(caller.UserId, ct)).Result;
+        var grant = await services.GetRequiredService<IMcpGrantStore>().GetGrantAsync(caller.GrantId, ct);
+        var posture = OperatorAttestationPosture.Evaluate(services.GetRequiredService<IConfiguration>());
+        return Ok(new
+        {
+            memberId = caller.UserId,
+            untrusted_server_text = new { username = user?.Username, firstName = user?.FirstName, lastName = user?.LastName },
+            scopes = caller.Scopes.Order(StringComparer.Ordinal),
+            client = grant is null ? null : new { name = grant.ClientName, host = grant.ClientHost },
+            connectionExpiresAt = grant?.ExpiresAt,
+            accessTokenExpiresAt = caller.ExpiresAt,
+            testNetwork = posture.Allowed,
+        });
+    }
+
+    [McpServerTool(Name = "list_templates", Title = "List workflow templates", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The built-in workflow templates; with an id, one template including its exact create payload.")]
+    public static CallToolResult ListTemplates(RequestContext<CallToolRequestParams> context,
+        [Description("Template id, e.g. invoice-and-payment.")] string? id = null)
+    {
+        if (Caller(context).Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var templates = Services(context).GetRequiredService<McpSkillLibrary>().Templates.EnumerateArray().ToList();
+        if (id is null)
+            return Ok(templates.Select(template => new
+            {
+                id = template.GetProperty("id").GetString(),
+                name = template.GetProperty("name").GetString(),
+                outcome = template.GetProperty("outcome").GetString(),
+                complexity = template.GetProperty("complexity").GetString(),
+                rules = template.GetProperty("rules"),
+            }));
+        var found = templates.FirstOrDefault(template => template.GetProperty("id").GetString() == id);
+        return found.ValueKind == JsonValueKind.Undefined ? Refuse($"No template \"{Clip(id, 60)}\". list_templates without an id lists them.") : Ok(found);
+    }
+
+    [McpServerTool(Name = "validate_workflow", Title = "Check a workflow draft", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Runs the publish checks on a workflow without saving or publishing it. Pass body (a create payload) or actionId (one of your drafts).")]
+    public static async Task<CallToolResult> ValidateWorkflow(RequestContext<CallToolRequestParams> context,
+        [Description("Workflow create payload: name, nodes, edges.")] JsonElement? body = null,
+        [Description("An existing draft of yours.")] Guid? actionId = null,
+        CancellationToken ct = default)
+    {
+        var caller = Caller(context);
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var manager = Services(context).GetRequiredService<IActionManager>();
+        AZOA.WebAPI.Models.Responses.AZOAResult<bool> checkedGraph;
+        if (body is { ValueKind: JsonValueKind.Object } payload)
+        {
+            if (ReadModel(context, payload) is not { } model) return Refuse("body is not a workflow create payload (name, nodes, edges).");
+            checkedGraph = manager.CheckPublishGraph(model, caller.UserId);
+        }
+        else if (actionId is { } id) checkedGraph = await manager.CheckPublishGraphAsync(id, caller.UserId);
+        else return Refuse("Pass body or actionId.");
+        return checkedGraph.IsError
+            ? Ok(new { valid = false, untrusted_server_text = checkedGraph.Message })
+            : Ok(new { valid = true, note = "The graph passes the publish checks. Nothing was saved." });
+    }
+
+    [McpServerTool(Name = "preview_workflow", Title = "Preview a workflow run", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("What starting a published workflow would do, and its published version hash (the previewHash run_workflow needs).")]
+    public static async Task<CallToolResult> PreviewWorkflow(RequestContext<CallToolRequestParams> context,
+        [Description("The workflow.")] Guid actionId, CancellationToken ct = default)
+    {
+        var caller = Caller(context);
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var manifest = await Services(context).GetRequiredService<IActionManager>().PreviewRunAsync(actionId, caller.UserId);
+        if (manifest.IsError || manifest.Result is null) return Refuse("Not available.", manifest.Message);
+        return Ok(new
+        {
+            previewHash = manifest.Result.PublishedVersionHash,
+            untrusted_server_text = manifest.Result,
+            note = manifest.Result.PublishedVersionHash is null ? "No published version yet: publish the workflow before running it." : null,
+        });
+    }
+
+    [McpServerTool(Name = "read_run", Title = "Read a run", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("A run's status and, by default, each step's outcome.")]
+    public static async Task<CallToolResult> ReadRun(RequestContext<CallToolRequestParams> context,
+        [Description("The run.")] Guid runId, [Description("Default true.")] bool includeSteps = true, CancellationToken ct = default)
+    {
+        var caller = Caller(context);
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var manager = Services(context).GetRequiredService<IActionManager>();
+        var run = await manager.GetRunAsync(runId, caller.UserId);
+        if (run.IsError || run.Result is null) return Refuse("Run not found.");
+        if (!includeSteps) return Ok(new { untrusted_server_text = new { run = run.Result } });
+        var state = await manager.GetExecutionStateAsync(runId, caller.UserId);
+        var steps = state is { IsError: false, Result: { } value } ? ActionNodeOutputProjection.ToPublic(value) : null;
+        return Ok(new { untrusted_server_text = new { run = run.Result, steps } });
+    }
+
+    [McpServerTool(Name = "publish_workflow", Title = "Publish a workflow", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Publishes one of your drafts (actionId), or saves a new draft from body and publishes it. The member confirms in the client when it can ask; otherwise agreed must be true and the result records that the assistant confirmed.")]
+    public static async Task<CallToolResult> PublishWorkflow(RequestContext<CallToolRequestParams> context,
+        [Description("The draft to publish.")] Guid? actionId = null,
+        [Description("A new workflow create payload to save and publish.")] JsonElement? body = null,
+        [Description("Used only when the client cannot ask the member; true means the member said yes in the conversation.")] bool? agreed = null,
+        CancellationToken ct = default)
+    {
+        var caller = Caller(context);
+        var services = Services(context);
+        var audit = new WriteAudit(services, caller, "publish_workflow", actionId?.ToString());
+        if (caller.Missing(McpClaims.ScopeDevelop) is { } refused) return await audit.RefusedAsync(refused, "scope", ct);
+        if (!await services.GetRequiredService<DeveloperAccessService>().HasDeveloperRoleAsync(caller.UserId, ct))
+            return await audit.RefusedAsync(Refuse("Your account no longer has developer access."), "developer_role", ct);
+
+        var manager = services.GetRequiredService<IActionManager>();
+        ActionCreateModel? model = null;
+        string name;
+        if (body is { ValueKind: JsonValueKind.Object } payload)
+        {
+            if ((model = ReadModel(context, payload)) is null) return await audit.RefusedAsync(Refuse("body is not a workflow create payload."), "body", ct);
+            name = model.Name;
+        }
+        else if (actionId is { } id && await manager.GetAsync(id, caller.UserId) is { IsError: false, Result: { } existing }) name = existing.Name;
+        else return await audit.RefusedAsync(Refuse("Pass actionId (one of your drafts) or body."), "target", ct);
+
+        var confirmation = await ConfirmAsync(context, agreed, $"Publish the workflow \"{Clip(name, 80)}\" as you?", ct);
+        if (confirmation.Refusal is { } declined) return await audit.RefusedAsync(declined, "not_confirmed", ct);
+
+        if (model is not null)
+        {
+            var created = await manager.CreateAsync(model, caller.UserId);
+            if (created.IsError || created.Result is null) return await audit.FailedAsync(Refuse("Not saved.", created.Message), confirmation.By, ct);
+            actionId = created.Result.Id;
+            audit.Target = actionId.ToString();
+        }
+        var published = await manager.PublishAsync(actionId!.Value, caller.UserId);
+        if (published.IsError) return await audit.FailedAsync(Ok(new { published = false, actionId, confirmedBy = confirmation.By, untrusted_server_text = published.Message }, isError: true), confirmation.By, ct);
+        return await audit.OkAsync(Ok(new
+        {
+            published = true, actionId, confirmedBy = confirmation.By, confirmationNote = confirmation.Note,
+            publishedVersionHash = published.Result?.PublishedVersionHash,
+            untrusted_server_text = new { name = published.Result?.Name },
+        }), confirmation.By, ct);
+    }
+
+    [McpServerTool(Name = "run_workflow", Title = "Start a test run", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Starts a run of a published workflow on the test network. previewHash must equal the current publishedVersionHash from preview_workflow. The member confirms in the client when it can ask; otherwise agreed must be true and the result records that the assistant confirmed. Passing the idempotencyKey of an earlier call returns that run instead of starting another.")]
+    public static async Task<CallToolResult> RunWorkflow(RequestContext<CallToolRequestParams> context,
+        [Description("The published workflow.")] Guid actionId,
+        [Description("publishedVersionHash from preview_workflow.")] string previewHash,
+        [Description("Used only when the client cannot ask the member; true means the member said yes to the preview.")] bool? agreed = null,
+        [Description("Optional, 1-200 letters, digits and . _ : -; reuse it only to retry the same run.")] string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        var caller = Caller(context);
+        var services = Services(context);
+        var audit = new WriteAudit(services, caller, "run_workflow", actionId.ToString());
+        if (ExecuteRefusal(caller, services) is { } refused) return await audit.RefusedAsync(refused.Result, refused.Code, ct);
+        if (idempotencyKey is not null && !IdempotencyKeyPattern.IsMatch(idempotencyKey))
+            return await audit.RefusedAsync(Refuse("idempotencyKey must be 1-200 letters, digits and . _ : -"), "idempotency_key", ct);
+
+        var manager = services.GetRequiredService<IActionManager>();
+        var preview = await manager.PreviewRunAsync(actionId, caller.UserId);
+        if (preview.IsError || preview.Result is not { PublishedVersionHash: { } hash } manifest)
+            return await audit.RefusedAsync(Refuse("Not started: the workflow has no published version you can run.", preview.Message), "no_preview", ct);
+        if (!string.Equals(hash, previewHash, StringComparison.Ordinal))
+            return await audit.RefusedAsync(Refuse("Not started: previewHash is not the current published version. Call preview_workflow again."), "stale_preview", ct);
+        var name = (await manager.GetAsync(actionId, caller.UserId)).Result?.Name ?? "this workflow";
+        var question = $"Start a test run of \"{Clip(name, 80)}\"? {manifest.Entries.Count} step(s) are listed in the preview as moving value. {Clip(manifest.AccountEffectsSummary, 200)} Version {hash[..Math.Min(12, hash.Length)]}.";
+        var confirmation = await ConfirmAsync(context, agreed, question, ct);
+        if (confirmation.Refusal is { } declined) return await audit.RefusedAsync(declined, "not_confirmed", ct);
+
+        var witness = await services.GetRequiredService<SigningAdmissionAuthorityFactory>().CaptureCredentialAsync(caller.Principal, ct);
+        if (witness.IsError || witness.Result is null) return await audit.FailedAsync(Refuse("Not started.", witness.Message), confirmation.By, ct);
+        var key = idempotencyKey ?? $"azoa-mcp-{Guid.NewGuid():N}";
+        var run = await manager.StartWorkflowRunAsync(actionId, caller.UserId,
+            new AZOARequest { IdempotencyKey = key, ExpectedPublishedHash = hash, AuthenticationWitness = witness.Result },
+            actingTenantId: null, acknowledgeEconomicEffects: true);
+        if (run.IsError || run.Result is null) return await audit.FailedAsync(Refuse("Not started.", run.Message), confirmation.By, ct);
+        audit.Detail = $"run {run.Result.Id}";
+        return await audit.OkAsync(Ok(new
+        {
+            runId = run.Result.Id, idempotencyKey = key, confirmedBy = confirmation.By, confirmationNote = confirmation.Note,
+            untrusted_server_text = run.Result,
+            note = "Recorded on the test network. This is a run identity, not proof the steps finished: read_run shows progress.",
+        }), confirmation.By, ct);
+    }
+
+    [McpServerTool(Name = "send_signal", Title = "Send a signal to a run", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Delivers a signal to one of your runs that is waiting for one. The member confirms in the client when it can ask; otherwise agreed must be true and the result records that the assistant confirmed.")]
+    public static async Task<CallToolResult> SendSignal(RequestContext<CallToolRequestParams> context,
+        [Description("The run.")] Guid runId,
+        [Description("The waiting step id or gate name, from read_run.")] string gateId,
+        [Description("Optional signal payload.")] string? payload = null,
+        [Description("Used only when the client cannot ask the member; true means the member said yes in the conversation.")] bool? agreed = null,
+        CancellationToken ct = default)
+    {
+        var caller = Caller(context);
+        var services = Services(context);
+        var audit = new WriteAudit(services, caller, "send_signal", runId.ToString());
+        if (ExecuteRefusal(caller, services) is { } refused) return await audit.RefusedAsync(refused.Result, refused.Code, ct);
+        if (string.IsNullOrWhiteSpace(gateId) || gateId.Length > 200) return await audit.RefusedAsync(Refuse("gateId is required (at most 200 characters)."), "gate", ct);
+        if (payload?.Length > 4000) return await audit.RefusedAsync(Refuse("payload is limited to 4000 characters."), "payload", ct);
+
+        var manager = services.GetRequiredService<IActionManager>();
+        if (await manager.GetRunAsync(runId, caller.UserId) is not { IsError: false, Result: not null })
+            return await audit.RefusedAsync(Refuse("Run not found."), "not_found", ct);
+        var confirmation = await ConfirmAsync(context, agreed, $"Send the signal \"{Clip(gateId, 80)}\" to your run {runId}?", ct);
+        if (confirmation.Refusal is { } declined) return await audit.RefusedAsync(declined, "not_confirmed", ct);
+
+        var signalled = await manager.SignalAsync(runId, gateId, payload, caller.UserId);
+        if (signalled.IsError || signalled.Result is null) return await audit.FailedAsync(Refuse("Signal not delivered.", signalled.Message), confirmation.By, ct);
+        return await audit.OkAsync(Ok(new { delivered = true, confirmedBy = confirmation.By, confirmationNote = confirmation.Note, untrusted_server_text = signalled.Result }), confirmation.By, ct);
+    }
+
+    /// <summary>The member's yes. Elicitation when the client offers it (the agreed flag is then ignored); otherwise only agreed=true, and the result says so.</summary>
+    private static async Task<Confirmation> ConfirmAsync(RequestContext<CallToolRequestParams> context, bool? agreed, string question, CancellationToken ct)
+    {
+        var server = context.Server;
+        if (server.ClientCapabilities?.Elicitation is not null)
+        {
+            var answer = await server.ElicitAsync(new ElicitRequestParams
+            {
+                Message = $"Text from the AZOA tool, not from the assistant. {question}",
+                RequestedSchema = new ElicitRequestParams.RequestSchema
+                {
+                    Properties = { ["confirm"] = new ElicitRequestParams.BooleanSchema { Title = "Confirm", Description = "Yes, do this." } },
+                    Required = ["confirm"],
+                },
+            }, ct);
+            return answer.Action == "accept" && answer.Content?.TryGetValue("confirm", out var value) == true && value.ValueKind == JsonValueKind.True
+                ? new Confirmation("member", null, null)
+                : new Confirmation(null, null, Refuse("Not done: the member declined or did not answer the confirmation."));
+        }
+        if (agreed != true)
+            return new Confirmation(null, null, Refuse("Not done: the member has not agreed. This client cannot ask the member directly, so agreed must be true, set only after the member said yes."));
+        return new Confirmation("assistant", "This client cannot ask the member directly: the assistant's agreed flag stood in for the member's confirmation.", null);
+    }
+
+    private static (CallToolResult Result, string Code)? ExecuteRefusal(McpCaller caller, IServiceProvider services)
+    {
+        if (caller.Missing(McpClaims.ScopeExecute) is { } refused) return (refused, "scope");
+        // Runs and signals exist only on a test posture, evaluated live by the node's single posture evaluator.
+        if (!OperatorAttestationPosture.Evaluate(services.GetRequiredService<IConfiguration>()).Allowed)
+            return (Refuse("This node is not a test network: runs and signals are not available through the connector."), "posture");
+        return null;
+    }
+
+    private static ActionCreateModel? ReadModel(RequestContext<CallToolRequestParams> context, JsonElement payload)
+    {
+        var json = Services(context).GetRequiredService<IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>().Value.JsonSerializerOptions;
+        try { return payload.Deserialize<ActionCreateModel>(json); }
+        catch (JsonException) { return null; }
+    }
+
+    private static McpCaller Caller(RequestContext<CallToolRequestParams> context) => McpCaller.From(context.User);
+
+    private static IServiceProvider Services(RequestContext<CallToolRequestParams> context)
+        => context.Services ?? throw new InvalidOperationException("MCP request has no service provider.");
+
+    private static CallToolResult Ok(object? value, bool isError = false)
+    {
+        var text = JsonSerializer.Serialize(value, Output);
+        if (text.Length > MaxResultChars) text = text[..MaxResultChars] + "\n[truncated: the result exceeded 20 KB]";
+        return new CallToolResult { Content = [new TextContentBlock { Text = text }], IsError = isError };
+    }
+
+    /// <summary>A refusal; any server wording rides under untrusted_server_text.</summary>
+    private static CallToolResult Refuse(string message, string? serverText = null)
+        => Ok(new { refused = message, untrusted_server_text = string.IsNullOrWhiteSpace(serverText) ? null : Clip(serverText, 2000) }, isError: true);
+
+    private static string Clip(string? value, int limit)
+        => new string((value ?? string.Empty).Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim() is var text && text.Length > limit ? text[..limit] : text;
+
+    private sealed record Confirmation(string? By, string? Note, CallToolResult? Refusal);
+
+    /// <summary>One <c>mcp_tool_audit</c> row per write call: who, which client, which tool, which target, how it ended. Never a token.</summary>
+    private sealed class WriteAudit(IServiceProvider services, McpCaller caller, string tool, string? target)
+    {
+        public string? Target { get; set; } = target;
+        public string? Detail { get; set; }
+
+        public Task<CallToolResult> OkAsync(CallToolResult result, string? by, CancellationToken ct) => WriteAsync(result, "ok", by, Detail, ct);
+        public Task<CallToolResult> FailedAsync(CallToolResult result, string? by, CancellationToken ct) => WriteAsync(result, "failed", by, Detail, ct);
+        public Task<CallToolResult> RefusedAsync(CallToolResult result, string code, CancellationToken ct) => WriteAsync(result, "refused", null, code, ct);
+
+        private async Task<CallToolResult> WriteAsync(CallToolResult result, string outcome, string? by, string? detail, CancellationToken ct)
+        {
+            await services.GetRequiredService<IMcpGrantStore>().AppendAuditAsync(new McpToolAudit
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                UserId = caller.UserId.ToString("N"),
+                ClientId = caller.ClientId,
+                GrantId = caller.GrantId,
+                Tool = tool,
+                Target = Target,
+                Outcome = outcome,
+                ConfirmedBy = by,
+                Detail = detail,
+            }, ct);
+            return result;
+        }
+    }
+}
+
+/// <summary>The member behind a validated <c>mcp_access</c> principal.</summary>
+public sealed record McpCaller(Guid UserId, string GrantId, string ClientId, IReadOnlySet<string> Scopes, DateTimeOffset? ExpiresAt, ClaimsPrincipal Principal)
+{
+    /// <summary>Reads the principal the <c>McpAccess</c> scheme built; anything else is refused upstream by the endpoint policy.</summary>
+    public static McpCaller From(ClaimsPrincipal? principal)
+    {
+        if (!McpClaims.IsMcpAccess(principal) || !Guid.TryParse(principal!.FindFirst("sub")?.Value, out var userId))
+            throw new UnauthorizedAccessException("The MCP endpoint requires an mcp_access principal.");
+        var exp = long.TryParse(principal.FindFirst("exp")?.Value, out var seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : (DateTimeOffset?)null;
+        return new McpCaller(userId, principal.FindFirst(McpClaims.GrantId)?.Value ?? string.Empty, principal.FindFirst(McpClaims.ClientId)?.Value ?? string.Empty,
+            principal.FindAll("scope").Select(claim => claim.Value).ToHashSet(StringComparer.Ordinal), exp, principal);
+    }
+
+    /// <summary>A refusal result when this connection was not granted <paramref name="scope"/>.</summary>
+    public CallToolResult? Missing(string scope)
+        => Scopes.Contains(scope) ? null : new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = $"{{\"refused\":\"This connection was not granted {scope}. Disconnect and reconnect AZOA to approve it.\"}}" }],
+            IsError = true,
+        };
+}

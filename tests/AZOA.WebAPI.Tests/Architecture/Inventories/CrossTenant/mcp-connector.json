@@ -1,0 +1,47 @@
+[
+  {
+    "store": "IMcpGrantStore",
+    "method": "CreateGrantAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "GetGrantAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "ListLiveGrantsAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "RevokeGrantAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "TouchGrantAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "CreateRefreshAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "GetRefreshAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "TryConsumeRefreshAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "AppendAuditAsync",
+    "tenantCheck": "Connector grants, refresh tokens and audit rows are keyed by the member id taken from a validated session or mcp_access principal, or by a single-use secret's digest (refresh token) whose grant is then re-checked against the presenting client; no caller-supplied tenant or user id selects another member's rows; revocation re-checks grant.user_id against the session."
+  }
+]

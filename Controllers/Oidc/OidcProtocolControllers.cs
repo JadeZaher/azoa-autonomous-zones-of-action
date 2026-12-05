@@ -110,7 +110,7 @@ public sealed class OidcAuthorizeController(IOidcAuthorizeService authorize, IOi
     }
 }
 
-/// <summary>Token endpoint (authorization_code + PKCE; form-encoded only).</summary>
+/// <summary>Token endpoint (authorization_code + PKCE, and refresh_token for connector grants; form-encoded only).</summary>
 [ApiController]
 [AllowAnonymous]
 [CredentialFreePublicEndpoint]
@@ -130,9 +130,12 @@ public sealed class OidcTokenController(IOidcTokenService tokens) : ControllerBa
         string? Field(string name) => form.TryGetValue(name, out var values) && values.Count == 1 ? values[0] : null;
 
         var (basicId, basicSecret) = ReadBasicCredentials();
+        if (form.TryGetValue("resource", out var resources) && resources.Count > 1)
+            return BadRequest(new OidcErrorResponse { Error = "invalid_target", ErrorDescription = "One resource per token request." });
         var request = new OidcTokenRequest(
             Field("grant_type"), Field("code"), Field("redirect_uri"), Field("code_verifier"),
-            basicId ?? Field("client_id"), basicSecret ?? Field("client_secret"));
+            basicId ?? Field("client_id"), basicSecret ?? Field("client_secret"),
+            Field("refresh_token"), Field("resource"), Field("scope"));
         var outcome = await tokens.ExchangeAsync(request, ct);
 
         if (outcome.Response is not null) return Ok(outcome.Response);

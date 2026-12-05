@@ -24,6 +24,9 @@ DEFINE FIELD IF NOT EXISTS nonce ON TABLE oidc_pending_request TYPE option<strin
 DEFINE FIELD IF NOT EXISTS code_challenge ON TABLE oidc_pending_request TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS prompt ON TABLE oidc_pending_request TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS signup_claimed ON TABLE oidc_pending_request TYPE bool;
+DEFINE FIELD IF NOT EXISTS resource ON TABLE oidc_pending_request TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS client_name ON TABLE oidc_pending_request TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS client_host ON TABLE oidc_pending_request TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS created_at ON TABLE oidc_pending_request TYPE datetime;
 DEFINE FIELD IF NOT EXISTS expires_at ON TABLE oidc_pending_request TYPE datetime;
 

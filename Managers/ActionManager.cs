@@ -285,6 +285,30 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
     public async Task<AZOAResult<ActionDefinition>> CreateAsync(ActionCreateModel model, Guid userId, AZOARequest? request = null)
     {
+        var built = BuildDefinition(model, userId);
+        if (built.IsError || built.Result is null) return built;
+        return await StoreNewWorkflowAsync(built.Result, userId);
+    }
+
+    /// <inheritdoc/>
+    public AZOAResult<bool> CheckPublishGraph(ActionCreateModel model, Guid userId)
+    {
+        var built = BuildDefinition(model, userId);
+        if (built.IsError || built.Result is null) return AZOAResult<bool>.Failure(built.Message);
+        return ValidatePublishGraph(built.Result) is { } refused ? AZOAResult<bool>.Failure(refused.Message) : new AZOAResult<bool> { Result = true };
+    }
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<bool>> CheckPublishGraphAsync(Guid actionId, Guid userId)
+    {
+        var owned = await LoadOwnedActionAsync(actionId, userId);
+        if (owned.IsError || owned.Result is null) return AZOAResult<bool>.Failure(owned.Message);
+        return ValidatePublishGraph(owned.Result) is { } refused ? AZOAResult<bool>.Failure(refused.Message) : new AZOAResult<bool> { Result = true };
+    }
+
+    /// <summary>The in-memory definition a create payload describes (fresh ids, edge indices mapped to node ids).</summary>
+    private static AZOAResult<ActionDefinition> BuildDefinition(ActionCreateModel model, Guid userId)
+    {
         var action = new ActionDefinition
         {
             Id = Guid.NewGuid(),
@@ -335,7 +359,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             action.Edges.Add(edge);
         }
 
-        return await StoreNewWorkflowAsync(action, userId);
+        return new AZOAResult<ActionDefinition> { Result = action };
     }
 
     /// <summary>Takes a workflow slot (atomic, per member), saves, and gives the slot back if the save fails.</summary>

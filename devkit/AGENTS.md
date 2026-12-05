@@ -2,6 +2,12 @@
 
 Skills, prompts and commands that let a member build, validate, publish and test AZOA financial workflows from a coding harness, on a **test network**. This file is the portable entry for any harness; Claude Code installs `plugin/` as a plugin.
 
+## Remote connector
+
+The same skills, prompts and template catalogue are also served by the node's public MCP connector at `https://<node>/mcp`
+(OAuth sign-in, no key file; see `docs/connector/README.md`). The connector embeds these files at build, so this folder stays the one
+source of truth. This local plugin and its server are unchanged.
+
 ## For an agent using the kit
 
 1. Read `plugin/skills/azoa-orient/SKILL.md` first, then the skill that matches the task. Each skill is a folder with a `SKILL.md` (front matter `name`, `description`); load one when its description fits.

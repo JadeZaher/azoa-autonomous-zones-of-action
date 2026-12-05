@@ -30,6 +30,10 @@ public interface IActionManager
     Task<AZOAResult<ActionPublishApprovalSummary>> TakeDownAsync(Guid actionId, string? reason, string? operatorActor = null, CancellationToken ct = default);
 
     // DAG validation
+    /// <summary>Runs the publish validation stack on an unsaved create payload; persists nothing.</summary>
+    AZOAResult<bool> CheckPublishGraph(ActionCreateModel model, Guid userId);
+    /// <summary>Runs the publish validation stack on the caller's own action; persists nothing (unlike <see cref="ValidateDAGAsync(Guid, Guid, AZOARequest?)"/>).</summary>
+    Task<AZOAResult<bool>> CheckPublishGraphAsync(Guid actionId, Guid userId);
     Task<AZOAResult<bool>> ValidateDAGAsync(Guid actionId, AZOARequest? request = null);
     /// <summary>Owner-scoped DAG validation for the HTTP route; a non-owned action answers like a missing one.</summary>
     Task<AZOAResult<bool>> ValidateDAGAsync(Guid actionId, Guid userId, AZOARequest? request = null);

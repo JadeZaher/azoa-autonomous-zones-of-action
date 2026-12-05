@@ -1,38 +1,68 @@
-# Mcp — module notes
+---
+type: doc
+scope: Mcp
+---
 
-## §record-id-binding (MCP tool SurrealQL queries)
+# Mcp — the public AZOA MCP connector
 
-SurrealDB stores record ids and `record<...>` link columns as record values, NOT
-bare-hex strings. Two consequences the MCP tools MUST honour:
+`/mcp` is a public, OAuth-protected MCP server (ModelContextProtocol.AspNetCore 1.3.0, Streamable HTTP) that any AZOA member can
+add to an MCP client by URL. The OAuth side (tokens, grants, client metadata) lives in `Services/McpConnector/AGENTS.md`. Public
+docs: `docs/connector/README.md` and `docs/connector/security.md`.
 
-- A record id (`SELECT ... WHERE id = $x`) only matches when `$x` is bound as the
-  `table:hex` link form. A bare-hex string never equals `holon:hex` — the query
-  silently returns zero rows.
-- A `record<user>` / `record<holon>` / `record<action>` link column
-  (`user_id`, `parent_holon_id`, `action_id`, `source_node_id`, ...) likewise
-  only matches a `table:hex` link value. Comparing against bare hex returns zero
-  rows; the value also reads back OUT as `"user:hex"`, so an ownership check
-  against bare hex is always unequal.
+The seven internal tools that used to sit at `/mcp` (action_reachability, action_catalog, action_author, holon_traverse,
+nft_ownership_graph, user_scoped_query, vector_search) and their `McpAuthMiddleware`/bridge/registry were deleted: nothing in the
+repo called them, and a generic table reader has no place on a public endpoint.
 
-Therefore every id / link comparison in `Tools/*.cs` binds
-`SurrealLink.ToLink("<table>", SurrealId.ToSurrealId(guid))` (the `table:hex`
-form), never `SurrealId.ToSurrealId(guid)` alone. This mirrors the store layer
-(`Providers/Stores/Surreal/*`), which uses `SurrealLink.ToLink` on write and
-`type::record($_t, $_id)` for id-scoped CRUD.
+## §auth
 
-Verified live against SurrealDB 3.1.4 via the real `DefaultSurrealExecutor`:
-`WHERE id = $barehex` → 0 rows; `WHERE id = $"holon:hex"` → 1 row.
+`McpServerSetup.MapMcpConnector` maps `McpConnector:ResourceUrl`'s path only when `McpConnector:Enabled`. The endpoint requires
+policy `McpConnector`, whose only scheme is `McpAccess` (`McpAccessAuthenticationHandler`): a Bearer token that
+`IMcpTokenService.ValidateAccessAsync` accepts — ES256 from the OIDC signing keys, `typ=at+jwt`, `aud` = the resource URL,
+`token_use=mcp_access`, a live grant (`fid`) for the same member and client, an active non-shell member whose sign-out-everywhere
+watermark postdates nothing. Login JWTs (HS256), API keys (no Bearer) and `oidc_*` tokens (wrong audience and kind) all fail.
+The endpoint carries `CredentialFreePublicEndpointAttribute` so the default multi-scheme never runs the JWT or API-key handler
+there. A 401 carries `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource", scope="mcp:read"`.
+The reverse rule is in `Program.cs` `OnTokenValidated`: an `mcp_access` principal is failed on every API route, beside the OIDC rule.
 
-### peer_holon_ids is a native array
+## §tools
 
-`holon.peer_holon_ids` is `array<string>` of bare-hex ids. `HolonTraverseTool`
-reads it as a `JsonElement?` array and binds each id via `SurrealLink.ToLink`.
-Reading it into a `string` POCO field throws (the JSON is an array, not a string).
+`Tools/AzoaConnectorTools.cs`, eight tools with DevKit parity (`devkit/plugin/server/lib/tools.mjs`), each calling managers
+in-process as the member (`McpCaller.From(context.User)`); no token is forwarded anywhere.
 
-### Bug history
+| Tool | Scope | Hint | Calls |
+| --- | --- | --- | --- |
+| whoami | mcp:read | read-only | user store, grant, posture |
+| list_templates | mcp:read | read-only | embedded `templates.json` |
+| validate_workflow | mcp:read | read-only | `IActionManager.CheckPublishGraph[Async]` (publish stack, persists nothing) |
+| preview_workflow | mcp:read | read-only | `PreviewRunAsync` |
+| read_run | mcp:read | read-only | `GetRunAsync` + `GetExecutionStateAsync` (public projection) |
+| publish_workflow | dapp:develop + live developer role | destructive | `CreateAsync` (body) then `PublishAsync` |
+| run_workflow | action:execute + test posture | destructive | `PreviewRunAsync` hash check, `CaptureCredentialAsync`, `StartWorkflowRunAsync` |
+| send_signal | action:execute + test posture | destructive | `SignalAsync` |
 
-These bindings were wrong in the original Phase-H tools (all five compared bare
-hex), so every MCP integration tool query returned empty / "not found" /
-"forbidden". Root-caused and fixed 2026-07-06; regression-covered by
-`tests/AZOA.WebAPI.IntegrationTests/Mcp/McpToolCatalogTests.cs` +
-`McpVectorSearchTest.cs`.
+Differences from the local DevKit server, each deliberate: `validate_workflow` never saves a draft (so it is truly read-only;
+`publish_workflow` takes `body` instead); `run_workflow` binds to the current `publishedVersionHash` instead of a local preview
+ledger (the server is stateless) and returns the idempotency key it used; `send_signal` is confirmed like the other writes;
+`continue_run` is not offered in Phase 1.
+
+Writes confirm through `ConfirmAsync`: elicitation when the client declared it (the `agreed` flag is then ignored), otherwise
+`agreed: true` and the result says the assistant confirmed. The stateless transport (default) cannot elicit (SDK: server-to-client
+requests need a session), so in production today every write takes the `agreed` path; `McpConnector:Stateless=false` turns
+elicitation on but needs session affinity. Each write call appends one `mcp_tool_audit` row (member, client id, grant, tool,
+target, outcome ok|refused|failed, who confirmed); tokens are never written.
+
+Server-stored text (names, run payloads, validator messages) is returned under `untrusted_server_text`, as in the DevKit.
+
+## §skills
+
+`AZOA.WebAPI.csproj` embeds `devkit/plugin/skills/**/*.md`, `devkit/plugin/prompts/*.md` and
+`devkit/plugin/server/data/templates.json` at build; `McpSkillLibrary` serves them: each skill as resource
+`azoa://skills/<name>` (references as `azoa://skills/<name>/references/<file>`), each prompt as an MCP prompt named after its file
+(`07-test-run.md` -> `test-run`), and the server `instructions` built from the azoa-orient skill's opening, limits and test-network
+sections. One source of truth: edit devkit/plugin, rebuild. Operator material (`docs/node-operations`,
+`.claude/skills/azoa-node-operator`) is never embedded.
+
+## §limits
+
+Rate-limit policy `mcp-connector`: `McpConnector:RequestsPerMinute` per bearer token (SHA-256 of the header, never the raw value),
+else per address. The global limiter still applies.

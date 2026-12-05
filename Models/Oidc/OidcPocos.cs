@@ -91,6 +91,13 @@ namespace AZOA.WebAPI.Models.Oidc
         /// <summary>CAS flag: the one account this request may create has been created.</summary>
         public bool SignupClaimed { get; set; }
 
+        /// <summary>RFC 8707 resource of an MCP connector request (the configured MCP URL); null for a relying-party sign-in.</summary>
+        public string? Resource { get; set; }
+
+        /// <summary>Client name and host shown on the consent page; for a metadata-document client they come from its document.</summary>
+        public string? ClientName { get; set; }
+        public string? ClientHost { get; set; }
+
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset ExpiresAt { get; set; }
     }
@@ -125,6 +132,9 @@ namespace AZOA.WebAPI.Models.Oidc
         public string Scope { get; set; } = string.Empty;
         public long AuthTime { get; set; }
         public bool ShareAzoaId { get; set; }
+
+        /// <summary>The MCP resource the code was issued for; null for a relying-party code. See Services/McpConnector/AGENTS.md.</summary>
+        public string? Resource { get; set; }
 
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset ExpiresAt { get; set; }

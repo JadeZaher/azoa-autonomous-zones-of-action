@@ -134,7 +134,10 @@ describe('identity verification on this node', () => {
 
 describe('/account', () => {
   it('shows an empty state when the member has signed in to no site', async () => {
-    const memberships = { handlers: [http.get(apiUrl('/connect/account/memberships'), () => HttpResponse.json([]))] }
+    const memberships = { handlers: [
+      http.get(apiUrl('/connect/account/memberships'), () => HttpResponse.json([])),
+      http.get(apiUrl('/connect/account/connectors'), () => HttpResponse.json([])),
+    ] }
     await renderSliceWithAuth(<AccountPage />, { apis: [memberships] })
     expect(await screen.findByText('You have not signed in to any site with AZOA yet.')).toBeInTheDocument()
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()

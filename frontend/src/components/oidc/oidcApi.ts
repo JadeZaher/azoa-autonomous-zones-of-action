@@ -10,6 +10,28 @@ export interface AuthorizeRequestPublic {
   prompt: string[]
   /** True only for a `prompt=create` request whose site is allowed to create accounts. */
   canCreateAccount: boolean
+  /** Present when an AI tool asks to connect to AZOA over MCP; `clientDomain` is then the host its metadata came from. */
+  connector?: { resource: string; resourceName: string }
+}
+
+/** One permission an AI tool asks for; `optional` ones start unticked. */
+export interface ConnectorScopeOffer {
+  scope: string
+  description: string
+  optional: boolean
+  available: boolean
+  unavailableReason?: string | null
+}
+
+/** A connected AI tool on the account page. */
+export interface ConnectorView {
+  grantId: string
+  clientName: string
+  clientHost: string
+  scopes: string[]
+  connectedAt: string
+  lastUsedAt?: string | null
+  expiresAt: string
 }
 
 export interface AuthorizeContext {
@@ -19,6 +41,7 @@ export interface AuthorizeContext {
   emailOffered: boolean
   emailProven: boolean
   tenantName: string
+  connectorScopes?: ConnectorScopeOffer[]
 }
 
 export interface MembershipView {
@@ -53,9 +76,22 @@ export interface EnrolmentStatusView {
 
 export type ApiOutcome<T> = { ok: true; value: T } | { ok: false; message: string; status?: number; code?: string }
 
-async function call<T>(method: string, path: string, body?: unknown, anonymous = false): Promise<ApiOutcome<T>> {
+/** The connect/* routes answer bare JSON (or 204), never an `AZOAResult`, so they are read with `requestBare`. */
+async function call<T>(method: string, path: string, body?: unknown): Promise<ApiOutcome<T>> {
   try {
-    const result = await azoa.api.request<T>(method, path, body, false, undefined, anonymous)
+    const result = await azoa.api.requestBare<T>(method, path, body)
+    if (isOk(result)) return { ok: true, value: result.value }
+    const error: SdkError = result.error
+    return { ok: false, message: userFacingMessage(error), status: error.status, code: error.serverCode }
+  } catch {
+    return { ok: false, message: 'The answer did not arrive. Try again.' }
+  }
+}
+
+/** The step-up routes answer an `AZOAResult` envelope. */
+async function callEnvelope<T>(method: string, path: string, body?: unknown): Promise<ApiOutcome<T>> {
+  try {
+    const result = await azoa.api.request<T>(method, path, body)
     if (isOk(result)) return { ok: true, value: result.value }
     const error: SdkError = result.error
     return { ok: false, message: userFacingMessage(error), status: error.status, code: error.serverCode }
@@ -81,17 +117,17 @@ async function listBare<T>(path: string): Promise<ApiOutcome<T[]>> {
 const id = encodeURIComponent
 
 export const oidcApi = {
-  readRequest: (requestId: string) => call<AuthorizeRequestPublic>('GET', `/connect/authorize/${id(requestId)}`, undefined, true),
+  readRequest: (requestId: string) => call<AuthorizeRequestPublic>('GET', `/connect/authorize/${id(requestId)}`),
   readContext: (requestId: string) => call<AuthorizeContext>('GET', `/connect/authorize/${id(requestId)}/context`),
-  complete: (requestId: string, body: { shareAzoaId: boolean | null; consent: boolean }) =>
+  complete: (requestId: string, body: { shareAzoaId: boolean | null; consent: boolean; grantExecute?: boolean }) =>
     call<{ redirectUri: string }>('POST', `/connect/authorize/${id(requestId)}/complete`, body),
   deny: (requestId: string) => call<{ redirectUri: string }>('POST', `/connect/authorize/${id(requestId)}/deny`),
   completeEndSession: (requestId: string) =>
-    call<{ redirectUri?: string }>('POST', `/connect/endsession/${id(requestId)}/complete`, undefined, true),
+    call<{ redirectUri?: string }>('POST', `/connect/endsession/${id(requestId)}/complete`),
 
   /** Client-scoped signup bound to this pending request; never the open `/api/auth/register`. */
   signUp: (requestId: string, body: { username: string; email: string; password: string }) =>
-    call<unknown>('POST', `/connect/authorize/${id(requestId)}/signup`, body, true),
+    call<unknown>('POST', `/connect/authorize/${id(requestId)}/signup`, body),
 
   startEmailProof: () => call<unknown>('POST', '/connect/account/email-proof'),
   confirmEmailProof: (code: string) => call<unknown>('POST', '/connect/account/email-proof/confirm', { code }),
@@ -101,11 +137,14 @@ export const oidcApi = {
     call<unknown>('PUT', `/connect/account/memberships/${id(tenantId)}/sharing`, { shareAzoaId }),
   leaveSite: (tenantId: string) => call<unknown>('DELETE', `/connect/account/memberships/${id(tenantId)}`),
 
+  listConnectors: () => listBare<ConnectorView>('/connect/account/connectors'),
+  disconnect: (grantId: string) => call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}`),
+
   listDevices: () => listBare<DeviceView>('/api/stepup/devices'),
-  createEnrolmentToken: () => call<EnrolmentTokenView>('POST', '/api/stepup/enrolment-tokens', {}),
-  readEnrolment: (approvalId: string) => call<EnrolmentStatusView>('GET', `/api/stepup/enrolment-tokens/${id(approvalId)}`),
-  requestDeviceRemoval: (deviceId: string) => call<unknown>('POST', `/api/stepup/devices/${id(deviceId)}/removal`),
-  cancelDeviceRemoval: (deviceId: string) => call<unknown>('DELETE', `/api/stepup/devices/${id(deviceId)}/removal`),
+  createEnrolmentToken: () => callEnvelope<EnrolmentTokenView>('POST', '/api/stepup/enrolment-tokens', {}),
+  readEnrolment: (approvalId: string) => callEnvelope<EnrolmentStatusView>('GET', `/api/stepup/enrolment-tokens/${id(approvalId)}`),
+  requestDeviceRemoval: (deviceId: string) => callEnvelope<unknown>('POST', `/api/stepup/devices/${id(deviceId)}/removal`),
+  cancelDeviceRemoval: (deviceId: string) => callEnvelope<unknown>('DELETE', `/api/stepup/devices/${id(deviceId)}/removal`),
 }
 
 /** Follows only http(s) redirects; the server already exact-matched the registered URI. */
