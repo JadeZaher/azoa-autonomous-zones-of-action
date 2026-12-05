@@ -65,7 +65,7 @@ transaction composer needs `BEGIN`/`COMMIT` literals. Atomic consume (no double-
 `KycGateService.RequireCoreAsync`: vendor approval (decided by its AML answer) → operator attestation → invite attestation, which is
 honoured in EVERY posture but never when the latest vendor verdict is REJECTED and never under an AML hold (`AmlHoldGuard`).
 `GetKycStatusCoreAsync` mirrors it; `GET /api/kyc/status/summary` reports `source: "invitation"` (first-party reads only) and runs the
-same `AmlHoldGuard` as the gate for both attestation sources: under a hold it reports `isVerified: false`, `amlHold: true`, so the
+sets `isVerified` to the value gate's verdict: a refused claim becomes a neutral `IN_REVIEW` (no source, no reason), so the
 summary never claims a pass every value route refuses. `User.IsVerified` is never set.
 
 Lineage: the attestation is a statement about the PERSON by the node operator, keyed by user id only, so it applies in every tenant

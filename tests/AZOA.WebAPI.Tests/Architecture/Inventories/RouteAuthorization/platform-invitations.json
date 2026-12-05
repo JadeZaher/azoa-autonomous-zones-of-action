@@ -64,5 +64,16 @@
     "policies": [
       "anonymous"
     ]
+  },
+  {
+    "route": "GET /api/operator/users/{userid}/verification-diagnosis",
+    "controller": "OperatorVerificationDiagnosisController",
+    "action": "Diagnose",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession (class); node admins need kyc.read (NodeAdminRoutePermissions), chained as a read audit row; operator-only gate verdict and AML hold cause, never shown to members or tenants",
+    "policies": [
+      "NodeOperatorSession"
+    ]
   }
 ]

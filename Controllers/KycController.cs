@@ -7,8 +7,6 @@ using Microsoft.AspNetCore.RateLimiting;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
-using AZOA.WebAPI.Interfaces.Stores;
-using AZOA.WebAPI.Services.OperatorAttestation;
 using AZOA.WebAPI.Models.OperatorAttestation;
 using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Responses;
@@ -31,12 +29,12 @@ public sealed class KycController : ControllerBase
     private readonly IKycManager _manager;
     private readonly IOperatorAttestationReader? _attestations;
     private readonly IPlatformInviteAttestationReader? _inviteAttestations;
-    private readonly IKycScreeningStore? _screening;
+    private readonly IRealValueKycGate? _valueGate;
 
     public KycController(IKycManager manager, IOperatorAttestationReader? attestations = null,
-        IPlatformInviteAttestationReader? inviteAttestations = null, IKycScreeningStore? screening = null)
+        IPlatformInviteAttestationReader? inviteAttestations = null, IRealValueKycGate? valueGate = null)
     {
-        _screening = screening;
+        _valueGate = valueGate;
         _inviteAttestations = inviteAttestations;
         _manager = manager;
         _attestations = attestations;
@@ -115,43 +113,49 @@ public sealed class KycController : ControllerBase
         var result = actingTenant is { } tenantId
             ? await _manager.GetStatusAsync(userId.Value, tenantId, ct)
             : await _manager.GetStatusAsync(userId.Value, ct);
+        var shown = await DescribeAsync(userId.Value, actingTenant, result, ct);
+        if (shown is null)
+            return BadRequest(AZOAResult<KycStatusSummaryResponse>.Failure(result.Message ?? "KYC status could not be loaded."));
+        // isVerified is the value gate's answer for this scope, never a second opinion; see Controllers/AGENTS.md §kyc-summary.
+        return Ok(AZOAResult<KycStatusSummaryResponse>.Success(Reconcile(shown, await GateAllowsAsync(userId.Value, actingTenant, ct))));
+    }
+
+    /// <summary>What the summary shows before the gate verdict is applied; null when the status could not be loaded.</summary>
+    private async Task<KycStatusSummaryResponse?> DescribeAsync(Guid userId, Guid? actingTenant, AZOAResult<KycSubmissionModel> result, CancellationToken ct)
+    {
         // First-party only: a delegated tenant read never learns about the user's invitation state.
         var awaitingProof = actingTenant is null && _inviteAttestations is not null
-            && await _inviteAttestations.IsAwaitingEmailProofAsync(userId.Value, ct);
+            && await _inviteAttestations.IsAwaitingEmailProofAsync(userId, ct);
         var vendorVerified = !result.IsError && result.Result!.Status == KycStatus.APPROVED;
         // Testing-only operator attestation: reported as such, and only when no vendor approval exists.
         var attestation = !vendorVerified && _attestations is not null
-            ? await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId.Value, ct)
+            ? await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId, ct)
             : null;
         // Invite-granted verification (Services/PlatformInvitations/AGENTS.md §gate): never over a vendor APPROVED or REJECTED verdict.
         var invited = attestation is null && !vendorVerified && actingTenant is null && _inviteAttestations is not null
-            && await _inviteAttestations.IsUsableAsync(userId.Value, null, ct);
-        // Same AML guard the gate applies to both attestations (KycGateService.RequireCoreAsync): the summary never claims a pass the gate refuses.
-        var amlHold = (invited || attestation is not null) && await AmlHoldGuard.HasHoldAsync(_screening, userId.Value, actingTenant, ct);
+            && await _inviteAttestations.IsUsableAsync(userId, null, ct);
         if (invited)
-            return Ok(AZOAResult<KycStatusSummaryResponse>.Success(new KycStatusSummaryResponse
+            return new KycStatusSummaryResponse
             {
                 HasSubmission = !result.IsError,
-                IsVerified = !amlHold,
-                Status = amlHold ? null : KycStatus.APPROVED.ToString(),
+                IsVerified = true,
+                Status = KycStatus.APPROVED.ToString(),
                 Source = InvitationSource,
                 AwaitingEmailProof = awaitingProof,
-                AmlHold = amlHold,
-            }));
+            };
         if (result.IsError)
         {
-            if (result.Message?.StartsWith(KycAuthorizationError.NotFound, StringComparison.Ordinal) == true)
-                return Ok(AZOAResult<KycStatusSummaryResponse>.Success(attestation is null
-                    ? new KycStatusSummaryResponse { AwaitingEmailProof = awaitingProof }
-                    : AttestedSummary(attestation, null, awaitingProof, amlHold)));
-            return BadRequest(AZOAResult<KycStatusSummaryResponse>.Failure(
-                result.Message ?? "KYC status could not be loaded."));
+            if (result.Message?.StartsWith(KycAuthorizationError.NotFound, StringComparison.Ordinal) != true)
+                return null;
+            return attestation is null
+                ? new KycStatusSummaryResponse { AwaitingEmailProof = awaitingProof }
+                : AttestedSummary(attestation, null, awaitingProof);
         }
 
         var submission = result.Result!;
         if (attestation is not null)
-            return Ok(AZOAResult<KycStatusSummaryResponse>.Success(AttestedSummary(attestation, submission, awaitingProof, amlHold)));
-        return Ok(AZOAResult<KycStatusSummaryResponse>.Success(new KycStatusSummaryResponse
+            return AttestedSummary(attestation, submission, awaitingProof);
+        return new KycStatusSummaryResponse
         {
             HasSubmission = true,
             IsVerified = vendorVerified,
@@ -161,19 +165,47 @@ public sealed class KycController : ControllerBase
             ExpiresAt = submission.ExpiresAt,
             Source = vendorVerified ? VerificationSources.Vendor : null,
             AwaitingEmailProof = awaitingProof,
-        }));
+        };
     }
+
+    /// <summary>The risk-hold-wrapped value gate's answer in the caller's scope; absent gate = closed.</summary>
+    private async Task<bool> GateAllowsAsync(Guid userId, Guid? actingTenant, CancellationToken ct)
+        => _valueGate is not null && !(actingTenant is { } tenant
+            ? await _valueGate.RequireCurrentApprovalAsync(userId, tenant, ct)
+            : await _valueGate.RequireCurrentApprovalAsync(userId, ct)).IsError;
+
+    /// <summary>
+    /// Makes <c>isVerified</c> equal the gate verdict. A refused claim of verification becomes a neutral <c>IN_REVIEW</c> with no
+    /// source or reason (no tipping-off, and no screening signal crosses scopes); only operators see why.
+    /// </summary>
+    private static KycStatusSummaryResponse Reconcile(KycStatusSummaryResponse shown, bool allowed) => (shown.IsVerified, allowed) switch
+    {
+        (true, false) => new KycStatusSummaryResponse
+        {
+            HasSubmission = shown.HasSubmission,
+            IsVerified = false,
+            Status = KycStatus.IN_REVIEW.ToString(),
+            AwaitingEmailProof = shown.AwaitingEmailProof,
+        },
+        (false, true) => new KycStatusSummaryResponse
+        {
+            HasSubmission = shown.HasSubmission,
+            IsVerified = true,
+            Status = KycStatus.APPROVED.ToString(),
+            AwaitingEmailProof = shown.AwaitingEmailProof,
+        },
+        _ => shown,
+    };
 
     /// <summary>Summary <c>source</c> for invite-granted verification.</summary>
     public const string InvitationSource = "invitation";
 
-    private static KycStatusSummaryResponse AttestedSummary(LiveOperatorAttestation attestation, KycSubmissionModel? vendorSubmission, bool awaitingProof, bool amlHold)
+    private static KycStatusSummaryResponse AttestedSummary(LiveOperatorAttestation attestation, KycSubmissionModel? vendorSubmission, bool awaitingProof)
         => new()
         {
             HasSubmission = vendorSubmission is not null,
-            IsVerified = !amlHold,
-            Status = amlHold ? null : KycStatus.APPROVED.ToString(),
-            AmlHold = amlHold,
+            IsVerified = true,
+            Status = KycStatus.APPROVED.ToString(),
             SubmittedAt = vendorSubmission?.SubmittedAt,
             UpdatedAt = attestation.AttestedAt.UtcDateTime,
             ExpiresAt = attestation.ExpiresAt.UtcDateTime,

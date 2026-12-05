@@ -19,7 +19,7 @@ namespace AZOA.WebAPI.Services.Kyc;
 /// attempt lineage. Value paths reach it only through the risk-hold-wrapped <see cref="IRealValueKycGate"/>
 /// (directly or via <see cref="IValueAccessService"/>); see <c>Services/Kyc/AGENTS.md</c> §value gate.
 /// </summary>
-public sealed class KycGateService : IKycGateService, IRealValueKycGate
+public sealed class KycGateService : IKycGateService, IRealValueKycGate, IKycGateDiagnostics
 {
     private readonly IKycStore _store;
     private readonly IKycScreeningStore _screeningStore;
@@ -82,14 +82,25 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
     public Task<AZOAResult<bool>> RequireCurrentApprovalAsync(Guid userId, Guid tenantId, CancellationToken ct = default)
         => RequireCoreAsync(userId, tenantId, ct);
 
+    /// <inheritdoc/>
+    public async Task<KycGateDiagnosis> DiagnoseAsync(Guid userId, Guid? tenantId, CancellationToken ct = default)
+        => (await DiagnoseCoreAsync(userId, tenantId, ct)).Diagnosis;
+
     private async Task<AZOAResult<bool>> RequireCoreAsync(Guid userId, Guid? tenantId, CancellationToken ct)
     {
+        var (diagnosis, fault) = await DiagnoseCoreAsync(userId, tenantId, ct);
+        return diagnosis.Allowed ? AZOAResult<bool>.Success(true) : Denied(fault);
+    }
+
+    // The one KYC evaluation every gate entry point and the status summary share; see Services/Kyc/AGENTS.md §gate-diagnosis.
+    private async Task<(KycGateDiagnosis Diagnosis, Exception? Fault)> DiagnoseCoreAsync(Guid userId, Guid? tenantId, CancellationToken ct)
+    {
         if (userId == Guid.Empty)
-            return Denied();
+            return (new KycGateDiagnosis(false, KycGateFactors.NoVerification), null);
 
         var latest = await LatestAsync(userId, tenantId, ct);
         if (latest.IsError)
-            return Denied(latest.Exception);
+            return (new KycGateDiagnosis(false, KycGateFactors.AmlHold, null, AmlHoldCauses.LedgerUnreadable), latest.Exception);
 
         var authority = await ResolveAuthorityAsync(tenantId, ct);
         if (latest.Result is not null
@@ -107,16 +118,26 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
             && KycApprovalTrust.IsCurrentApproval(latest.Result, profile, DateTimeOffset.UtcNow, out _))
         {
             // An approved vendor identity is decided by its AML answer alone: an attestation never masks an AML hold.
-            return await IsAmlClearAsync(userId, tenantId, latest.Result.AmlLineageKey, ct) ? AZOAResult<bool>.Success(true) : Denied();
+            var vendorHold = await VendorAmlHoldCauseAsync(userId, tenantId, latest.Result.AmlLineageKey, ct);
+            return (vendorHold is null
+                ? new KycGateDiagnosis(true, KycGateFactors.VendorApproved)
+                : new KycGateDiagnosis(false, KycGateFactors.AmlHold, KycGateFactors.VendorApproved, vendorHold), null);
         }
 
         // Testing-only operator attestation: consulted after the vendor evidence, before any provider selection is required.
-        if (await HasUsableAttestationAsync(userId, tenantId, ct))
-            return AZOAResult<bool>.Success(true);
+        var attested = _attestations is not null && await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId, ct) is not null;
         // Invite attestation (every posture): never over a vendor REJECTED verdict or an AML hold; see Services/PlatformInvitations/AGENTS.md §gate.
-        return await HasUsableInviteAttestationAsync(userId, tenantId, ct)
-            ? AZOAResult<bool>.Success(true) : Denied();
+        var invited = !attested && _inviteAttestations is not null && await _inviteAttestations.IsUsableAsync(userId, tenantId, ct);
+        if (!attested && !invited)
+            return (new KycGateDiagnosis(false, await IsVendorRejectedAsync(userId, tenantId, ct) ? KycGateFactors.VendorRejected : KycGateFactors.NoVerification), null);
+
+        var source = attested ? KycGateFactors.OperatorAttestation : KycGateFactors.InviteAttestation;
+        var hold = await AmlHoldGuard.HoldCauseAsync(_screeningStore, userId, tenantId, ct);
+        return (hold is null ? new KycGateDiagnosis(true, source) : new KycGateDiagnosis(false, KycGateFactors.AmlHold, source, hold), null);
     }
+
+    private async Task<bool> IsVendorRejectedAsync(Guid userId, Guid? tenantId, CancellationToken ct)
+        => (await _store.GetLatestDecisiveSubmissionAsync(userId, tenantId, ct)) is { IsError: false, Result.Status: KycStatus.REJECTED };
 
     /// <summary>A live invite attestation that no AML review is holding.</summary>
     private async Task<bool> HasUsableInviteAttestationAsync(Guid userId, Guid? tenantId, CancellationToken ct)
@@ -130,13 +151,19 @@ public sealed class KycGateService : IKycGateService, IRealValueKycGate
             && await _attestations.GetLiveAsync(AttestationKinds.Kyc, userId, ct) is not null
             && !await AmlHoldGuard.HasHoldAsync(_screeningStore, userId, tenantId, ct);
 
-    // See Services/Kyc/AGENTS.md: AML attempt lineage.
-    private async Task<bool> IsAmlClearAsync(Guid userId, Guid? tenantId, string? lineageKey, CancellationToken ct)
+    // See Services/Kyc/AGENTS.md: AML attempt lineage. Null when the vendor lineage is clear.
+    private async Task<string?> VendorAmlHoldCauseAsync(Guid userId, Guid? tenantId, string? lineageKey, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(lineageKey)) return false;
+        if (string.IsNullOrWhiteSpace(lineageKey)) return AmlHoldCauses.LineageNotCleared;
         // Precedence over the whole lineage, not the newest row: see Services/Kyc/AGENTS.md §aml-streams.
         var screening = await KycAmlStreams.ReadAsync(_screeningStore, userId, tenantId, lineageKey, ct);
-        return !screening.IsError && screening.Result.Effective == KycScreeningDecision.NO_HIT;
+        if (screening.IsError) return AmlHoldCauses.LedgerUnreadable;
+        return screening.Result.Effective switch
+        {
+            KycScreeningDecision.NO_HIT => null,
+            KycScreeningDecision.HIT => AmlHoldCauses.UnresolvedHit,
+            _ => AmlHoldCauses.LineageNotCleared,
+        };
     }
 
     /// <inheritdoc/>

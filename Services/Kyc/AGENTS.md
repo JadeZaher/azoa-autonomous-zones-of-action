@@ -660,3 +660,17 @@ after which the next callback restores it.
 it read to `SaveResultIfLineageHeadAsync`; a row that landed in between aborts the decision inside the write
 transaction (`AML_LINEAGE_CHANGED`) and the operator is told to reload. Any unsequenced row in that subject/tenant/lineage also aborts it: the heal
 would otherwise number the unseen row just below the decision. The governance vote guard refuses on the same condition.
+
+## §gate-diagnosis
+
+`KycGateService.DiagnoseCoreAsync` is the one KYC evaluation: every `Require*` entry point (and through it `RiskHoldValueGate` and
+`IValueAccessService`) and the operator diagnosis read the same result, so a verdict and its explanation cannot drift. Order: vendor
+approval (decided by its own AML lineage) → operator attestation → invite attestation → refused (`vendor-rejected` or
+`no-verification`). Either attestation is then held by `AmlHoldGuard.HoldCauseAsync`, which names the cause: `unresolved-hit`,
+`lineage-not-cleared`, `ledger-unreadable` (store fault or no store) or `row-limit-reached` (≥500 rows: truncated history is not
+evidence of absence).
+
+The cause is operator-only (`IKycGateDiagnostics`, `GET /api/operator/users/{userId}/verification-diagnosis?tenantId=`, `kyc.read`,
+chained as a `read` audit row). Members and tenants never see it: telling a subject about an AML review is tipping-off. The AML review
+queue (`ListAmlReviewsAsync`) only lists vendor-APPROVED subjects, so a hold over an attestation-only member is invisible there; the
+diagnosis route is how an operator finds it.

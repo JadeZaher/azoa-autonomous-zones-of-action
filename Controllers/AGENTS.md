@@ -452,3 +452,12 @@ Authoring is open to every signed-in member; API keys are not. Two separate gate
 an absent gate refuses too. The gate is called, never re-implemented, so every verification source it honours (vendor
 approval, operator attestation, invite-granted verification) applies unchanged. The internal callers of
 `GenerateWalletAsync` (`AllocationManager`, `FungibleTokenManager`) keep their own value gates.
+
+## §kyc-summary
+
+`GET /api/kyc/status/summary` sets `isVerified` to the risk-hold-wrapped value gate's verdict for the caller's scope (node scope, or the
+acting tenant's lineage), so it can never disagree with a value route. When the gate refuses something the summary would otherwise call
+verified, it returns `isVerified: false, status: "IN_REVIEW"` with no `source` and no reason, the same shape for a first-party session,
+an API key and an acting tenant. A tenant-scoped read evaluates only that tenant's scope and learns only the yes/no every value call in
+that scope already returns; no screening detail, invitation state or first-party source crosses into it. Reasons are operator-only
+(`Services/Kyc/AGENTS.md` §gate-diagnosis).

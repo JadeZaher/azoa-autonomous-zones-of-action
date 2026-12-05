@@ -136,7 +136,61 @@ public class InviteVerifiedFungibleCreationFlowTests : IntegrationTestBase
             KycRefused((await MintAsync(key)).Body).Should().BeTrue("an invite attestation never masks an AML hold");
         var summary = (await Json(await Session(host, held).GetAsync("api/kyc/status/summary"))).GetProperty("result");
         summary.GetProperty("isVerified").GetBoolean().Should().BeFalse("the summary must not report a verification the gate refuses");
-        summary.GetProperty("amlHold").GetBoolean().Should().BeTrue();
+        summary.GetProperty("status").GetString().Should().Be("IN_REVIEW", "a neutral state: the subject is never told about an AML review");
+        summary.TryGetProperty("amlHold", out _).Should().BeFalse();
+        (summary.TryGetProperty("source", out var source) ? source.GetString() : null).Should().BeNull();
+    }
+
+    /// <summary>Summary invariant: <c>isVerified</c> equals the real value gate, and the operator diagnosis names the reason.</summary>
+    [Theory]
+    [InlineData("invite", null, true, "invite-attestation", null)]
+    [InlineData("invite", KycScreeningDecision.HIT, false, "aml-hold", "unresolved-hit")]
+    [InlineData("invite", KycScreeningDecision.MANUAL_REVIEW, false, "aml-hold", "lineage-not-cleared")]
+    [InlineData("operator", null, true, "operator-attestation", null)]
+    [InlineData("operator", KycScreeningDecision.HIT, false, "aml-hold", "unresolved-hit")]
+    [InlineData("operator", KycScreeningDecision.MANUAL_REVIEW, false, "aml-hold", "lineage-not-cleared")]
+    [InlineData("rejected-invite", null, false, "vendor-rejected", null)]
+    [InlineData("none", null, false, "no-verification", null)]
+    public async Task The_summary_says_verified_exactly_when_the_gate_allows(
+        string source, KycScreeningDecision? screening, bool expectAllowed, string factor, string? holdCause)
+    {
+        using var host = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Registration:Mode", "InviteOnly");
+            builder.UseSetting("Kyc:OperatorAttestation:Enabled", "true");
+            builder.UseSetting("Auth:FrontendBaseUrl", "https://app.invites.test");
+        });
+        var userId = await RegisterInvitedAsync(host, verified: source is "invite" or "rejected-invite");
+        using var op = Session(host, NodeOperatorIdentity.UserId, @operator: true);
+        if (source == "operator")
+            (await op.PostAsJsonAsync($"api/operator/users/{userId}/kyc-attestation", new { reason = "invariant table" })).EnsureSuccessStatusCode();
+        if (source == "rejected-invite")
+            using (var scope = host.Services.CreateScope())
+            {
+                var id = Guid.NewGuid().ToString("N");
+                (await scope.ServiceProvider.GetRequiredService<IKycStore>().UpsertSubmissionAsync(new KycSubmission
+                {
+                    Id = id, UserId = userId.ToString("N"), Provider = KycProvider.MANUAL, ProviderKey = "manual", ProviderSessionId = id,
+                    Status = KycStatus.REJECTED, SubmittedAt = DateTimeOffset.UtcNow, CreatedDate = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
+                })).IsError.Should().BeFalse();
+            }
+        if (screening is { } decision)
+            await SaveScreeningAsync(host, userId, decision);
+
+        bool gateAllows;
+        using (var scope = host.Services.CreateScope())
+            gateAllows = !(await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.IRealValueKycGate>().RequireCurrentApprovalAsync(userId)).IsError;
+        gateAllows.Should().Be(expectAllowed);
+
+        var summary = (await Json(await Session(host, userId).GetAsync("api/kyc/status/summary"))).GetProperty("result");
+        summary.GetProperty("isVerified").GetBoolean().Should().Be(gateAllows);
+        if (screening is not null)
+            summary.GetProperty("status").GetString().Should().Be("IN_REVIEW");
+
+        var diagnosis = (await Json(await op.GetAsync($"api/operator/users/{userId}/verification-diagnosis"))).GetProperty("result");
+        diagnosis.GetProperty("allowed").GetBoolean().Should().Be(gateAllows);
+        diagnosis.GetProperty("factor").GetString().Should().Be(factor);
+        (diagnosis.TryGetProperty("holdCause", out var cause) ? cause.GetString() : null).Should().Be(holdCause);
     }
 
     [Fact]
@@ -156,5 +210,27 @@ public class InviteVerifiedFungibleCreationFlowTests : IntegrationTestBase
         }
         using var key = await SelfIssuedKeyAsync(host, userId);
         KycRefused((await MintAsync(key)).Body).Should().BeTrue("a vendor rejection outranks the invite attestation");
+    }
+
+    [Fact]
+    public async Task An_invitee_who_became_a_KYB_attested_tenant_creates_a_fungible_with_a_self_issued_key()
+    {
+        // Production shape: test posture (real value off), operator attestations on, tenant key minted, KYB attested.
+        using var host = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Registration:Mode", "InviteOnly");
+            builder.UseSetting("Kyc:OperatorAttestation:Enabled", "true");
+            builder.UseSetting("Auth:FrontendBaseUrl", "https://app.invites.test");
+        });
+        var userId = await RegisterInvitedAsync(host, verified: true);
+        using var op = Session(host, NodeOperatorIdentity.UserId, @operator: true);
+        var tenantKey = await op.PostAsJsonAsync("api/apikey/tenant", new { tenantUserId = userId, name = "zz-sim-tenant" });
+        tenantKey.StatusCode.Should().Be(HttpStatusCode.OK, await tenantKey.Content.ReadAsStringAsync());
+        var kyb = await op.PostAsJsonAsync($"api/operator/tenants/{userId}/kyb-attestation", new { reason = "sim tenant" });
+        kyb.StatusCode.Should().Be(HttpStatusCode.OK, await kyb.Content.ReadAsStringAsync());
+
+        using var key = await SelfIssuedKeyAsync(host, userId);
+        var minted = await MintAsync(key);
+        KycRefused(minted.Body).Should().BeFalse($"got {(int)minted.Status} {minted.Body}");
     }
 }

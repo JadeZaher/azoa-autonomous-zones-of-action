@@ -64,8 +64,9 @@ to vendor KYC. Revoking an invitation never deletes the account or its attestati
 
 What it covers: every KYC-gated route (wallet generate, fungible and NFT creation, allocation, holds, swaps, fiat), whether the member
 signs in or uses a self-issued API key, in every tenant lineage. What it does not cover: tenant KYB, developer access (needed for
-`token:create:sign` keys), node governance policy, custody being enabled, and an AML hold. If `GET /api/kyc/status/summary` shows
-`amlHold: true`, the member is refused everywhere until an operator decides the review
+`token:create:sign` keys), node governance policy, custody being enabled, and an AML hold. To see why a member is refused, read
+`GET /api/operator/users/{userId}/verification-diagnosis` (`kyc.read`; returns `allowed`, `factor`, `holdCause`). The member only
+sees a neutral `IN_REVIEW`. An AML hold is decided with
 (`POST api/operator/kyc/aml-reviews/{userId}/decision`, `kyc.decide`).
 
 ## Audit

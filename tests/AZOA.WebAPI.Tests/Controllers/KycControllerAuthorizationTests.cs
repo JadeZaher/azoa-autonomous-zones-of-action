@@ -65,7 +65,7 @@ public sealed class KycControllerAuthorizationTests
     }
 
     private static KycController BuildController(IKycManager manager, ClaimsPrincipal principal)
-        => new(manager)
+        => new(manager, valueGate: new AZOA.WebAPI.Tests.TestSupport.ApprovedRealValueKycGate())
         {
             ControllerContext = new ControllerContext
             {
