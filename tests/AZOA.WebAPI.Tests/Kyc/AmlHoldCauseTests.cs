@@ -45,4 +45,18 @@ public sealed class AmlHoldCauseTests
         (await AmlHoldGuard.HoldCauseAsync(store.Object, Guid.NewGuid(), null, CancellationToken.None)).Should().Be(expected);
         (await AmlHoldGuard.HasHoldAsync(store.Object, Guid.NewGuid(), null, CancellationToken.None)).Should().Be(expected is not null);
     }
+
+    [Fact]
+    public async Task A_tenant_scope_only_read_ignores_a_node_scope_hold()
+    {
+        var tenant = Guid.NewGuid();
+        var store = new Mock<IKycScreeningStore>();
+        store.Setup(s => s.GetResultsForUserAsync(It.IsAny<Guid>(), tenant, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IReadOnlyList<KycScreeningResult>>.Success([]));
+        store.Setup(s => s.GetResultsForUserAsync(It.IsAny<Guid>(), null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IReadOnlyList<KycScreeningResult>>.Success([Row(KycScreeningDecision.HIT)]));
+
+        (await AmlHoldGuard.HoldCauseAsync(store.Object, Guid.NewGuid(), tenant, CancellationToken.None, includeNodeScope: false)).Should().BeNull();
+        (await AmlHoldGuard.HoldCauseAsync(store.Object, Guid.NewGuid(), tenant, CancellationToken.None)).Should().Be(AmlHoldCauses.UnresolvedHit);
+    }
 }

@@ -64,6 +64,9 @@ public sealed class ProgramCompositionTests : IClassFixture<ProgramCompositionTe
 
         gate.Should().BeOfType<RiskHoldValueGate>("a KYC gate registered after AddReversalRiskValueGate would bypass the reversal risk hold");
         inner.Should().NotBeOfType<RiskHoldValueGate>();
+        inner.Should().BeOfType<KycGateService>("the wrapped gate is the one shared KYC evaluation");
+        scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Managers.IKycGateService>().Should().BeOfType<KycGateService>();
+        scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Managers.IKycGateDiagnostics>().Should().BeOfType<ValueGateDiagnostics>();
     }
 
     [Fact]

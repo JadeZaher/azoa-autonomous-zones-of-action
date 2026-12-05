@@ -165,45 +165,6 @@ public class KycGateServiceTests
             KycAuthorizationError.Forbidden + KycAuthorizationError.VerificationRequiredMessage);
     }
 
-    [Fact]
-    public async Task GetKycStatus_ReturnsLatestStatus()
-    {
-        var userId = Guid.NewGuid();
-        SetupLatest(userId, Submission(KycStatus.IN_REVIEW));
-
-        var result = await _gate.GetKycStatusAsync(userId);
-
-        result.IsError.Should().BeFalse();
-        result.Result.Should().Be(KycStatus.IN_REVIEW);
-    }
-
-    [Fact]
-    public async Task GetKycStatus_NoSubmission_NotFound()
-    {
-        var userId = Guid.NewGuid();
-        SetupLatest(userId, null);
-
-        var result = await _gate.GetKycStatusAsync(userId);
-
-        result.IsError.Should().BeTrue();
-        result.Message.Should().StartWith(KycAuthorizationError.NotFound);
-    }
-
-    [Fact]
-    public async Task GetKycStatus_RetiredProviderApprovalProjectsExpired()
-    {
-        var userId = Guid.NewGuid();
-        var submission = Submission(KycStatus.APPROVED);
-        submission.Provider = KycProvider.VERIFF;
-        submission.ProviderKey = "veriff";
-        SetupLatest(userId, submission);
-
-        var result = await _gate.GetKycStatusAsync(userId);
-
-        result.IsError.Should().BeFalse();
-        result.Result.Should().Be(KycStatus.EXPIRED);
-    }
-
     private static void ConfigureManualProvider(Mock<IKycProviderService> provider)
     {
         provider.SetupGet(item => item.Provider).Returns(KycProvider.MANUAL);

@@ -1,4 +1,5 @@
 using TextEncoding = System.Text.Encoding;
+using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Providers;
 using AZOA.WebAPI.Interfaces.Stores;
@@ -48,6 +49,11 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
     /// <summary>Carries the operator reason for an AML decision, which the screening row has no column for.</summary>
     private readonly ILogger<KycControlPlaneManager>? _logger;
 
+    /// <summary>Finds AML holds over attestation-only members so the review desk can list and decide them (§gate-diagnosis).</summary>
+    private readonly IKycGateDiagnostics? _diagnostics;
+    private readonly IOperatorVerificationAttestationStore? _operatorAttestations;
+    private readonly IPlatformInviteAttestationReader? _invites;
+
     public KycControlPlaneManager(
         IKycControlStore control,
         IKycStore kycStore,
@@ -59,7 +65,10 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         IHostEnvironment environment,
         IConfiguration configuration,
         IKycScreeningStore? screening = null,
-        ILogger<KycControlPlaneManager>? logger = null)
+        ILogger<KycControlPlaneManager>? logger = null,
+        IKycGateDiagnostics? diagnostics = null,
+        IOperatorVerificationAttestationStore? operatorAttestations = null,
+        IPlatformInviteAttestationReader? invites = null)
     {
         _control = control;
         _kycStore = kycStore;
@@ -72,6 +81,9 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         _configuration = configuration;
         _screening = screening;
         _logger = logger;
+        _diagnostics = diagnostics;
+        _operatorAttestations = operatorAttestations;
+        _invites = invites;
     }
 
     public Task<AZOAResult<IReadOnlyList<KycProviderProfileResponse>>> ListProfilesAsync(
@@ -492,6 +504,18 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
             items.Add(ToAmlReviewItem(subjectUserId, tenantId, latestRow, sla, now, contact, notice, effectiveDecision));
         }
 
+        // Last page: holds over members verified only by an invite or operator attestation (no vendor submission to scan).
+        if (rows.Result.Count <= limit)
+        {
+            foreach (var subject in await AttestationHeldSubjectsAsync(ct))
+            {
+                if (!seen.Add((subject, null)))
+                    continue;
+                var held = await HeldLineageAsync(subject, null, ct);
+                items.Add(ToAmlReviewItem(subject, null, held?.Latest, sla, now, contact, notice, held?.Effective ?? KycScreeningDecision.MANUAL_REVIEW));
+            }
+        }
+
         return AZOAResult<CursorPage<AmlManualReviewItem>>.Success(new CursorPage<AmlManualReviewItem>
         {
             Items = items,
@@ -547,10 +571,15 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         var approval = await _kycStore.GetLatestSubmissionAsync(subjectUserId, tenantId, ct);
         if (approval.IsError)
             return CopyFailure<KycSubmission, AmlManualReviewItem>(approval);
-        if (approval.Result is null || EffectiveStatus(approval.Result, DateTimeOffset.UtcNow) != KycStatus.APPROVED
-            || string.IsNullOrWhiteSpace(approval.Result.AmlLineageKey))
+        string lineageKey;
+        if (approval.Result is not null && EffectiveStatus(approval.Result, DateTimeOffset.UtcNow) == KycStatus.APPROVED
+            && !string.IsNullOrWhiteSpace(approval.Result.AmlLineageKey))
+            lineageKey = approval.Result.AmlLineageKey;
+        else if (await IsAttestationHeldAsync(subjectUserId, tenantId, ct)
+            && await HeldLineageAsync(subjectUserId, tenantId, ct) is { Latest.LineageKey: { Length: > 0 } heldLineage })
+            lineageKey = heldLineage; // An attestation-only member: the held lineage is the case (§gate-diagnosis).
+        else
             return OperationNotAllowed<AmlManualReviewItem>("A current identity approval with linked AML evidence is required.");
-        var lineageKey = approval.Result.AmlLineageKey;
         var stream = await KycAmlStreams.ReadAsync(_screening, subjectUserId, tenantId, lineageKey, ct);
         if (stream.IsError)
             return AZOAResult<AmlManualReviewItem>.FailureWithCode(stream.Message, stream.Code ?? AzoaErrorCodes.DependencyUnavailable);
@@ -845,6 +874,47 @@ public sealed class KycControlPlaneManager : IKycControlPlaneManager
         => string.IsNullOrWhiteSpace(result.Id) ? string.Empty : SurrealRecordGuid.BareId(result.Id);
 
     /// <summary>Projects one subject's current AML standing for the operator review desk.</summary>
+    /// <summary>Members whose usable verification is an invite or operator attestation and whom an AML hold refuses (node scope).</summary>
+    private async Task<IReadOnlyList<Guid>> AttestationHeldSubjectsAsync(CancellationToken ct)
+    {
+        if (_diagnostics is null)
+            return [];
+        var candidates = new HashSet<Guid>();
+        if (_invites is not null)
+            candidates.UnionWith(await _invites.ListVerifiedInviteeIdsAsync(ct));
+        if (_operatorAttestations is not null)
+            foreach (var row in await _operatorAttestations.ListAsync(AZOA.WebAPI.Models.OperatorAttestation.AttestationKinds.Kyc, ct))
+                if (Guid.TryParse(row.SubjectId, out var id))
+                    candidates.Add(id);
+        var held = new List<Guid>();
+        foreach (var subject in candidates.OrderBy(id => id))
+            if (await IsAttestationHeldAsync(subject, null, ct))
+                held.Add(subject);
+        return held;
+    }
+
+    private async Task<bool> IsAttestationHeldAsync(Guid subject, Guid? tenantId, CancellationToken ct)
+        => _diagnostics is not null
+            && await _diagnostics.DiagnoseKycAsync(subject, tenantId, true, ct) is
+                { Factor: KycGateFactors.AmlHold, HeldSource: KycGateFactors.InviteAttestation or KycGateFactors.OperatorAttestation };
+
+    /// <summary>The newest row and verdict of the subject's first lineage that is not clear; null when none can be read.</summary>
+    private async Task<(KycScreeningResult? Latest, KycScreeningDecision? Effective)?> HeldLineageAsync(Guid subject, Guid? tenantId, CancellationToken ct)
+    {
+        if (_screening is null)
+            return null;
+        var rows = await _screening.GetResultsForUserAsync(subject, tenantId, 500, ct);
+        if (rows.IsError || rows.Result is null)
+            return null;
+        foreach (var lineageKey in rows.Result.Select(row => row.LineageKey).Where(key => !string.IsNullOrWhiteSpace(key)).Distinct())
+        {
+            var stream = await KycAmlStreams.ReadAsync(_screening, subject, tenantId, lineageKey!, ct);
+            if (!stream.IsError && stream.Result.Effective is not KycScreeningDecision.NO_HIT)
+                return stream.Result;
+        }
+        return null;
+    }
+
     private static AmlManualReviewItem ToAmlReviewItem(
         Guid subjectUserId,
         Guid? tenantId,

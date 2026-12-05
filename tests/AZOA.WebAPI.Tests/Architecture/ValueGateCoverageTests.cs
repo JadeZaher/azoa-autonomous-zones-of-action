@@ -32,13 +32,15 @@ public sealed class ValueGateCoverageTests
         var implementations = typeof(Program).Assembly.GetTypes()
             .Where(type => type is { IsClass: true, IsAbstract: false }
                 && (typeof(IRealValueKycGate).IsAssignableFrom(type) || typeof(IKycGateService).IsAssignableFrom(type)
-                    || typeof(IValueAccessService).IsAssignableFrom(type)))
+                    || typeof(IValueAccessService).IsAssignableFrom(type)
+                    || typeof(IKycGateDiagnostics).IsAssignableFrom(type)))
             .Select(type => type.FullName)
             .ToList();
 
         implementations.Should().BeEquivalentTo(
             typeof(KycGateService).FullName,
             typeof(AZOA.WebAPI.Services.Fiat.Reversal.RiskHoldValueGate).FullName,
-            typeof(ValueAccessService).FullName);
+            typeof(ValueAccessService).FullName,
+            typeof(ValueGateDiagnostics).FullName);
     }
 }

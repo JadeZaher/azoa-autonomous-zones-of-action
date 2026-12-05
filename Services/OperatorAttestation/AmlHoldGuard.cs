@@ -27,11 +27,14 @@ public static class AmlHoldGuard
         => await HoldCauseAsync(screening, userId, tenantId, ct) is not null;
 
     /// <summary>The <see cref="AmlHoldCauses"/> value of the first hold found, or null when every lineage is clear.</summary>
-    public static async Task<string?> HoldCauseAsync(IKycScreeningStore? screening, Guid userId, Guid? tenantId, CancellationToken ct)
+    public static async Task<string?> HoldCauseAsync(IKycScreeningStore? screening, Guid userId, Guid? tenantId, CancellationToken ct,
+        bool includeNodeScope = true)
     {
         if (screening is null)
             return AmlHoldCauses.LedgerUnreadable;
-        var scopes = tenantId is { } tenant && tenant != Guid.Empty ? new Guid?[] { tenant, null } : [null];
+        var scopes = tenantId is { } tenant && tenant != Guid.Empty
+            ? includeNodeScope ? new Guid?[] { tenant, null } : [tenant]
+            : new Guid?[] { null };
         foreach (var scope in scopes)
         {
             var rows = await screening.GetResultsForUserAsync(userId, scope, ReadLimit, ct);

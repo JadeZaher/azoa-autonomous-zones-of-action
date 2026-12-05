@@ -65,7 +65,9 @@ public sealed class KycControllerAuthorizationTests
     }
 
     private static KycController BuildController(IKycManager manager, ClaimsPrincipal principal)
-        => new(manager, valueGate: new AZOA.WebAPI.Tests.TestSupport.ApprovedRealValueKycGate())
+        => new(manager, valueGate: new AZOA.WebAPI.Tests.TestSupport.ApprovedRealValueKycGate(),
+            diagnostics: Mock.Of<AZOA.WebAPI.Interfaces.Managers.IKycGateDiagnostics>(d => d.DiagnoseKycAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())
+                == Task.FromResult(AZOA.WebAPI.Models.Kyc.KycGateDiagnosis.Kyc(true, "vendor-approved", null, null))))
         {
             ControllerContext = new ControllerContext
             {

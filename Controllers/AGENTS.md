@@ -455,9 +455,17 @@ approval, operator attestation, invite-granted verification) applies unchanged. 
 
 ## §kyc-summary
 
-`GET /api/kyc/status/summary` sets `isVerified` to the risk-hold-wrapped value gate's verdict for the caller's scope (node scope, or the
-acting tenant's lineage), so it can never disagree with a value route. When the gate refuses something the summary would otherwise call
-verified, it returns `isVerified: false, status: "IN_REVIEW"` with no `source` and no reason, the same shape for a first-party session,
-an API key and an acting tenant. A tenant-scoped read evaluates only that tenant's scope and learns only the yes/no every value call in
-that scope already returns; no screening detail, invitation state or first-party source crosses into it. Reasons are operator-only
-(`Services/Kyc/AGENTS.md` §gate-diagnosis).
+`GET /api/kyc/status/summary` sets `isVerified` to a gate verdict, so it never disagrees with a value route in the caller's scope:
+
+- **First-party session:** the full money-route verdict (`IRealValueKycGate`: the KYC evaluation plus the user-global reversal risk hold).
+- **Delegated (acting tenant, or an API-key principal):** `IKycGateDiagnostics.DiagnoseKycAsync` only: the plain KYC verdict, with AML
+  holds read in the tenant's own scope (an API key without an acting tenant reads the key owner's own node scope). No reversal flag and,
+  for a tenant, no node-scope screening reaches the answer.
+
+When the verdict refuses something the summary would otherwise call verified, it returns `isVerified: false, status: "IN_REVIEW"`
+with no `source` and no reason, the same shape for every caller (no tipping-off). Reasons are operator-only (`Services/Kyc/AGENTS.md`
+§gate-diagnosis).
+
+Unavoidable one-bit observation: a tenant's own money calls for this member go through the full gate, so a global hold (a reversal
+flag raised under another tenant, a node-scope AML hold) still makes them fail with `KYC_FORBIDDEN`. The summary adds nothing to that
+and cannot hide it either.

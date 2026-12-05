@@ -30,11 +30,14 @@ public sealed class KycController : ControllerBase
     private readonly IOperatorAttestationReader? _attestations;
     private readonly IPlatformInviteAttestationReader? _inviteAttestations;
     private readonly IRealValueKycGate? _valueGate;
+    private readonly IKycGateDiagnostics? _diagnostics;
 
     public KycController(IKycManager manager, IOperatorAttestationReader? attestations = null,
-        IPlatformInviteAttestationReader? inviteAttestations = null, IRealValueKycGate? valueGate = null)
+        IPlatformInviteAttestationReader? inviteAttestations = null, IRealValueKycGate? valueGate = null,
+        IKycGateDiagnostics? diagnostics = null)
     {
         _valueGate = valueGate;
+        _diagnostics = diagnostics;
         _inviteAttestations = inviteAttestations;
         _manager = manager;
         _attestations = attestations;
@@ -168,11 +171,16 @@ public sealed class KycController : ControllerBase
         };
     }
 
-    /// <summary>The risk-hold-wrapped value gate's answer in the caller's scope; absent gate = closed.</summary>
+    /// <summary>First-party: the risk-hold-wrapped value gate. Delegated: the KYC verdict within the caller's scope. Absent = closed.</summary>
     private async Task<bool> GateAllowsAsync(Guid userId, Guid? actingTenant, CancellationToken ct)
-        => _valueGate is not null && !(actingTenant is { } tenant
-            ? await _valueGate.RequireCurrentApprovalAsync(userId, tenant, ct)
-            : await _valueGate.RequireCurrentApprovalAsync(userId, ct)).IsError;
+    {
+        // Delegated (acting tenant or API key): the KYC verdict in that scope only; no user-global reversal flag and, for a tenant,
+        // no node-scope screening. See Controllers/AGENTS.md §kyc-summary.
+        if (actingTenant is not null || IsApiKeyPrincipal())
+            return _diagnostics is not null
+                && (await _diagnostics.DiagnoseKycAsync(userId, actingTenant, includeNodeScopeHolds: actingTenant is null, ct)).Allowed;
+        return _valueGate is not null && !(await _valueGate.RequireCurrentApprovalAsync(userId, ct)).IsError;
+    }
 
     /// <summary>
     /// Makes <c>isVerified</c> equal the gate verdict. A refused claim of verification becomes a neutral <c>IN_REVIEW</c> with no

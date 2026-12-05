@@ -1455,8 +1455,9 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKycManager,
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKycGateService,
     AZOA.WebAPI.Services.Kyc.KycGateService>();
 // Operator-only diagnosis over the same evaluation (Services/Kyc/AGENTS.md §gate-diagnosis).
+builder.Services.AddScoped<AZOA.WebAPI.Services.Kyc.KycGateService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IKycGateDiagnostics,
-    AZOA.WebAPI.Services.Kyc.KycGateService>();
+    AZOA.WebAPI.Services.Kyc.ValueGateDiagnostics>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.IValueAccessService,
     AZOA.WebAPI.Services.Kyc.ValueAccessService>();
 builder.Services.Configure<AZOA.WebAPI.Services.Governance.NodeGovernanceOptions>(

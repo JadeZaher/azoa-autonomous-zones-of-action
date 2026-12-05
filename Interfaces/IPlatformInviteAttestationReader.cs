@@ -11,4 +11,7 @@ public interface IPlatformInviteAttestationReader
 
     /// <summary>True while the user holds an unrevoked invite attestation still withheld until the bound mailbox is proven.</summary>
     Task<bool> IsAwaitingEmailProofAsync(Guid userId, CancellationToken ct = default);
+
+    /// <summary>Users who accepted a VERIFIED invitation (candidates for an attestation; callers still check usability).</summary>
+    Task<IReadOnlyList<Guid>> ListVerifiedInviteeIdsAsync(CancellationToken ct = default);
 }

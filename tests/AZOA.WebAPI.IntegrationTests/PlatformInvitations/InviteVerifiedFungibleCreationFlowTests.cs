@@ -150,6 +150,8 @@ public class InviteVerifiedFungibleCreationFlowTests : IntegrationTestBase
     [InlineData("operator", KycScreeningDecision.HIT, false, "aml-hold", "unresolved-hit")]
     [InlineData("operator", KycScreeningDecision.MANUAL_REVIEW, false, "aml-hold", "lineage-not-cleared")]
     [InlineData("rejected-invite", null, false, "vendor-rejected", null)]
+    [InlineData("rejected-then-pending", null, false, "vendor-rejected", null)]
+    [InlineData("rejected-expired", null, false, "vendor-rejected", null)]
     [InlineData("none", null, false, "no-verification", null)]
     public async Task The_summary_says_verified_exactly_when_the_gate_allows(
         string source, KycScreeningDecision? screening, bool expectAllowed, string factor, string? holdCause)
@@ -160,20 +162,14 @@ public class InviteVerifiedFungibleCreationFlowTests : IntegrationTestBase
             builder.UseSetting("Kyc:OperatorAttestation:Enabled", "true");
             builder.UseSetting("Auth:FrontendBaseUrl", "https://app.invites.test");
         });
-        var userId = await RegisterInvitedAsync(host, verified: source is "invite" or "rejected-invite");
+        var userId = await RegisterInvitedAsync(host, verified: source is "invite" or "rejected-invite" or "rejected-then-pending" or "rejected-expired");
         using var op = Session(host, NodeOperatorIdentity.UserId, @operator: true);
         if (source == "operator")
             (await op.PostAsJsonAsync($"api/operator/users/{userId}/kyc-attestation", new { reason = "invariant table" })).EnsureSuccessStatusCode();
-        if (source == "rejected-invite")
-            using (var scope = host.Services.CreateScope())
-            {
-                var id = Guid.NewGuid().ToString("N");
-                (await scope.ServiceProvider.GetRequiredService<IKycStore>().UpsertSubmissionAsync(new KycSubmission
-                {
-                    Id = id, UserId = userId.ToString("N"), Provider = KycProvider.MANUAL, ProviderKey = "manual", ProviderSessionId = id,
-                    Status = KycStatus.REJECTED, SubmittedAt = DateTimeOffset.UtcNow, CreatedDate = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
-                })).IsError.Should().BeFalse();
-            }
+        if (source.StartsWith("rejected", StringComparison.Ordinal))
+            await SeedSubmissionAsync(host, userId, KycStatus.REJECTED, TimeSpan.FromMinutes(30), source == "rejected-expired" ? TimeSpan.FromDays(-1) : TimeSpan.FromDays(30));
+        if (source == "rejected-then-pending")
+            await SeedSubmissionAsync(host, userId, KycStatus.PENDING, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1));
         if (screening is { } decision)
             await SaveScreeningAsync(host, userId, decision);
 
@@ -232,5 +228,73 @@ public class InviteVerifiedFungibleCreationFlowTests : IntegrationTestBase
         using var key = await SelfIssuedKeyAsync(host, userId);
         var minted = await MintAsync(key);
         KycRefused(minted.Body).Should().BeFalse($"got {(int)minted.Status} {minted.Body}");
+    }
+
+    private static async Task SeedSubmissionAsync(WebApplicationFactory<Program> host, Guid userId, KycStatus status, TimeSpan age, TimeSpan expiresIn)
+    {
+        using var scope = host.Services.CreateScope();
+        var id = Guid.NewGuid().ToString("N");
+        var submitted = DateTimeOffset.UtcNow - age;
+        (await scope.ServiceProvider.GetRequiredService<IKycStore>().UpsertSubmissionAsync(new KycSubmission
+        {
+            Id = id, UserId = userId.ToString("N"), Provider = KycProvider.MANUAL, ProviderKey = "manual", ProviderSessionId = id,
+            Status = status, SubmittedAt = submitted, CreatedDate = submitted, ModifiedDate = submitted, ExpiresAt = DateTimeOffset.UtcNow + expiresIn,
+        })).IsError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_operator_attestation_does_not_count_once_the_node_is_in_a_real_value_posture()
+    {
+        using var testNode = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Registration:Mode", "InviteOnly");
+            builder.UseSetting("Kyc:OperatorAttestation:Enabled", "true");
+        });
+        var userId = await RegisterInvitedAsync(testNode, verified: false);
+        using (var op = Session(testNode, NodeOperatorIdentity.UserId, @operator: true))
+            (await op.PostAsJsonAsync($"api/operator/users/{userId}/kyc-attestation", new { reason = "posture row" })).EnsureSuccessStatusCode();
+
+        using var liveNode = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Registration:Mode", "InviteOnly");
+            builder.UseSetting("Kyc:OperatorAttestation:Enabled", "true");
+            builder.UseSetting("Blockchain:Bridge:RealValueEnabled", "true");
+        });
+        using var liveOp = Session(liveNode, NodeOperatorIdentity.UserId, @operator: true);
+        var diagnosis = (await Json(await liveOp.GetAsync($"api/operator/users/{userId}/verification-diagnosis"))).GetProperty("result");
+        diagnosis.GetProperty("allowed").GetBoolean().Should().BeFalse("an attestation is stranded the moment the node goes live");
+        diagnosis.GetProperty("factor").GetString().Should().Be("no-verification");
+        (await Json(await Session(liveNode, userId).GetAsync("api/kyc/status/summary"))).GetProperty("result")
+            .GetProperty("isVerified").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_invite_verified_member_under_an_AML_hit_is_listed_for_review_and_a_clear_decision_lifts_the_hold()
+    {
+        using var host = Node();
+        var userId = await RegisterInvitedAsync(host, verified: true);
+        await SaveScreeningAsync(host, userId, KycScreeningDecision.HIT);
+        using var op = Session(host, NodeOperatorIdentity.UserId, @operator: true);
+
+        JsonElement? item = null;
+        string? cursor = null;
+        do
+        {
+            var page = (await Json(await op.GetAsync("api/operator/kyc/aml-reviews?limit=100" + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}"))))
+                .GetProperty("result");
+            foreach (var row in page.GetProperty("items").EnumerateArray())
+                if (row.GetProperty("userId").GetGuid() == userId) item = row;
+            cursor = page.TryGetProperty("nextCursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+        } while (item is null && cursor is not null);
+        item.Should().NotBeNull("an attestation-only member's hold must reach the review queue");
+
+        var decided = await op.PostAsJsonAsync($"api/operator/kyc/aml-reviews/{userId}/decision", new
+        {
+            decision = "clear", reason = "false positive", expectedScreeningId = item!.Value.GetProperty("screeningId").GetString(),
+        });
+        decided.StatusCode.Should().Be(HttpStatusCode.OK, await decided.Content.ReadAsStringAsync());
+
+        using var key = await SelfIssuedKeyAsync(host, userId);
+        KycRefused((await MintAsync(key)).Body).Should().BeFalse("the cleared hold no longer refuses the value gate");
     }
 }
