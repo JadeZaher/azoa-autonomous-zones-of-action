@@ -3,6 +3,7 @@ using System.Text.Json;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.IntegrationTests.NodeAdmin;
+using AZOA.WebAPI.Services.Admin;
 using AZOA.WebAPI.Services.Custody;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +26,13 @@ public class CustodyEnabledFactory : NodeAdminWebApplicationFactory
     [
         new("CustodialAccounts:CustodyMode", CustodyMode),
         new("Kyc:OperatorAttestation:Enabled", "true"),
+        new("NodeOperator:Username", LegacyOperatorUsername),
+        new("NodeOperator:Password", LegacyOperatorPassword),
+        new("NodeOperator:CredentialRevision", "1"),
     ];
+
+    public const string LegacyOperatorUsername = "node-operator";
+    public static readonly string LegacyOperatorPassword = "Op-" + Convert.ToHexString(Guid.NewGuid().ToByteArray()) + "x9";
 }
 
 /// <summary>The shipped posture: custody Disabled.</summary>
@@ -210,6 +217,58 @@ public sealed class CustodyOperatorFlowTests(CustodyEnabledFactory factory)
         var refused = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "Algorand" }, unverifiedMember);
         refused.Status.Should().Be(HttpStatusCode.Forbidden, refused.Body.ToString());
         refused.Body.GetProperty("message").GetString().Should().StartWith("KYC_FORBIDDEN");
+    }
+
+    [Fact]
+    public async Task Wallet_generate_treats_chain_case_as_one_chain_and_refuses_an_unknown_chain()
+    {
+        var root = await RootLoginAsync();
+        var compliance = await CreateActiveAdminAsync(root, root, "attester-chain", "compliance");
+        var (userId, token) = await RegisterAndLoginAsync();
+        (await SendToAsync(HttpMethod.Post, $"/api/operator/users/{userId}/kyc-attestation", new { reason = "pilot member verified in person" }, compliance.Token))
+            .Status.Should().Be(HttpStatusCode.OK);
+
+        var first = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "Algorand" }, token);
+        var second = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "algorand" }, token);
+        first.Status.Should().Be(HttpStatusCode.OK, first.Body.ToString());
+        second.Status.Should().Be(HttpStatusCode.OK, second.Body.ToString());
+        second.Result.GetProperty("id").GetString().Should().Be(first.Result.GetProperty("id").GetString(), "the second call returns the existing wallet");
+        second.Result.GetProperty("address").GetString().Should().Be(first.Result.GetProperty("address").GetString());
+        first.Result.GetProperty("chainType").GetString().Should().Be("Algorand", "the canonical chain name is stored");
+
+        using (var scope = Factory.Services.CreateScope())
+            (await scope.ServiceProvider.GetRequiredService<IWalletStore>().GetByUserAsync(userId)).Result!
+                .Should().ContainSingle(wallet => wallet.ChainType == "Algorand");
+
+        var unknown = await SendToAsync(HttpMethod.Post, "/api/wallet/generate", new { chainType = "Dogecoin" }, token);
+        unknown.Status.Should().Be(HttpStatusCode.BadRequest, unknown.Body.ToString());
+    }
+
+    [Fact]
+    public async Task The_legacy_operator_reads_custody_actions_in_the_node_audit_and_the_chain_verifies()
+    {
+        var login = await SendToAsync(HttpMethod.Post, "/api/operator/session",
+            new { username = CustodyEnabledFactory.LegacyOperatorUsername, password = CustodyEnabledFactory.LegacyOperatorPassword });
+        login.Status.Should().Be(HttpStatusCode.OK, login.Body.ToString());
+        var legacy = login.Result.GetProperty("accessToken").GetString()!;
+        (await SendAsync(HttpMethod.Get, "/audit", token: legacy)).Status.Should().Be(HttpStatusCode.Unauthorized, "the node-admin audit route stays closed to the legacy operator");
+
+        var created = await SendToAsync(HttpMethod.Post, Wallets, new { chain = "Algorand", label = "Audit trail probe" }, legacy);
+        created.Status.Should().Be(HttpStatusCode.Created, created.Body.ToString());
+        var id = created.Result.GetProperty("id").GetString()!;
+
+        var audit = await SendToAsync(HttpMethod.Get, "/api/operator/node-audit?category=custody&limit=20", token: legacy);
+        audit.Status.Should().Be(HttpStatusCode.OK, audit.Body.ToString());
+        var row = audit.Result.GetProperty("rows").EnumerateArray()
+            .First(item => item.GetProperty("target").GetString() == $"system_wallet:{id}" && item.GetProperty("outcome").GetString() == "ok");
+        row.GetProperty("action").GetString().Should().Be(SystemCustodialWalletService.ActionCreate);
+        row.GetProperty("actor").GetString().Should().Be(OperatorActor.LegacyAuditActor);
+        audit.Result.GetProperty("rows").EnumerateArray().Should().OnlyContain(item => item.GetProperty("action").GetString()!.StartsWith("custody."));
+        audit.Body.GetRawText().Should().NotContain("hash", "rows carry no chain hashes or detail");
+
+        var verified = await SendToAsync(HttpMethod.Get, "/api/operator/node-audit/verify", token: legacy);
+        verified.Result.GetProperty("ok").GetBoolean().Should().BeTrue(verified.Body.ToString());
+        (await SendToAsync(HttpMethod.Get, "/api/operator/node-audit?category=kyc", token: legacy)).Status.Should().Be(HttpStatusCode.BadRequest);
     }
 
     private async Task<string> RegisterWithInviteAsync(string operatorToken, bool verified)

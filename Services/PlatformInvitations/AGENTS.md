@@ -103,6 +103,24 @@ decisive vendor verdict (APPROVED or REJECTED by stored status, same tenant line
 (`PlatformInvitationService.IsUsableAsync`), so a new PENDING/abandoned attempt or expiry mapping never lifts a rejection.
 Node-admin accept validates the key (format, not the root key, not already registered) before the invitation is spent.
 
+## §policy-endpoint
+
+`GET /api/registration/policy` → `{"mode":"Open"|"InviteOnly"|"Closed"}` (`SelfRegistrationPolicy.ModeOf`; anonymous, `Cache-Control: public, max-age=60`, global
+limiter, no user data). `/register` asks it first: InviteOnly without `#invite=` shows "Registration is by invitation" and no form; Closed shows
+"Registration is closed"; an unreadable answer falls back to the form, whose 403 handling stays.
+
+## §awaiting-email-proof
+
+`GET /api/kyc/status/summary` carries `awaitingEmailProof` (first-party only): true while the caller's invite attestation is unrevoked and
+`awaiting_email_proof`. The dashboard layout sends `/overview` to `/confirm-email` on it (register, OAuth and sign-in all land on `/overview`), so the
+destination depends on account state, not on the page they came from. "Do this later" sets a session flag so `/overview` stops redirecting.
+
+## §activation-available
+
+A node-admin enrolment is activated by root (`NodeAdmin:RootPublicKeys`) or an active admin holding `admins.manage`. The create response (node-admin only)
+and the list carry `activationAvailable`, false when neither exists (`NodeAdminManager.ActivationAvailableAsync`). Who may create invites is unchanged; the console
+shows "No admin can activate this yet: the node has no root key." on the form and the pending row.
+
 ## §deferred
 
 - A failure in `enroll/start` after the commit (e.g. the key is already registered to another admin) leaves a pending admin with a

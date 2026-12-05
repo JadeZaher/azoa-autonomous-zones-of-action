@@ -44,3 +44,4 @@ Open risks, deferred work, and facts this handbook could not verify. Remove an i
 - Cloudflare and Railway DNS specifics, the `_railway-verify` record format, certificate state, the mobile client id, Drive folder contents, and the state of the `ai-operator` bootstrap: owner statements, not checked here.
 - `tools/azoa-node-mcp` (branch `feat/node-admin-mcp`): not on `main` when this was written; its tool names, env vars and allow-list are described in its own README once merged.
 - `azoa-node` CLI profile for the API origin: documented behaviour only; no live login was run for this handbook.
+- Legacy `/mcp` is operator-only pending the public connector. `Mcp/McpServerSetup.cs` maps it with the `Operator` policy; member login JWTs and API keys get 403. Its 7 internal tools are unaudited and are not a public surface (flow test: `tests/AZOA.WebAPI.IntegrationTests/Mcp/McpOperatorOnlyTests.cs`).

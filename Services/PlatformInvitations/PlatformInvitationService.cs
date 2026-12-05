@@ -43,6 +43,10 @@ public sealed class PlatformInvitationService(
         return decisive.Result?.Status != AZOA.WebAPI.Models.Kyc.KycStatus.REJECTED;
     }
 
+    /// <inheritdoc/>
+    public async Task<bool> IsAwaitingEmailProofAsync(Guid userId, CancellationToken ct = default)
+        => await store.GetAttestationAsync(userId, ct) is { RevokedAt: null, AwaitingEmailProof: true };
+
     public async Task<AZOAResult<PlatformInvitationCreatedView>> CreateAsync(CreatePlatformInvitationRequest request, OperatorActor actor,
         NodeAdminCaller? caller, NodeAdminRequestInfo info, CancellationToken ct)
     {
@@ -105,7 +109,8 @@ public sealed class PlatformInvitationService(
         var view = View(invitation, now);
         return AZOAResult<PlatformInvitationCreatedView>.Success(new PlatformInvitationCreatedView(
             view.Id, view.Kind, view.Email, view.DisplayName, view.NodeAdminRole, view.Verified, view.Status,
-            view.CreatedAt, view.ExpiresAt, view.CreatedBy, token, InviteUrl(token)));
+            view.CreatedAt, view.ExpiresAt, view.CreatedBy, token, InviteUrl(token),
+            kind == PlatformInvitationKinds.NodeAdmin ? await nodeAdmins.ActivationAvailableAsync(ct) : null));
     }
 
     public async Task<AZOAResult<PlatformInvitationListView>> ListAsync(string? status, CancellationToken ct)
@@ -115,7 +120,7 @@ public sealed class PlatformInvitationService(
         var now = clock.GetUtcNow();
         var items = (await store.ListAsync(ct)).Select(row => View(row, now))
             .Where(view => status is null || view.Status == status).ToArray();
-        return AZOAResult<PlatformInvitationListView>.Success(new PlatformInvitationListView(items));
+        return AZOAResult<PlatformInvitationListView>.Success(new PlatformInvitationListView(items, await nodeAdmins.ActivationAvailableAsync(ct)));
     }
 
     public async Task<AZOAResult<PlatformInvitationRevokedView>> RevokeAsync(Guid id, OperatorActor actor, NodeAdminRequestInfo info, CancellationToken ct)

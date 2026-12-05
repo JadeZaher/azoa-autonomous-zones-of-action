@@ -45,6 +45,8 @@ export function registrationApi(answer: RegistrationAnswer): RegistrationApi {
   const registered: Array<{ username: string; email: string }> = []
   const token = unsignedToken(NEW_MEMBER_ID)
   const handlers = [
+    // The register page asks the node's mode first; the 403 answers below still cover a node that changes its mind mid-form.
+    http.get(apiUrl('/api/registration/policy'), () => HttpResponse.json({ mode: 'Open' })),
     http.post(apiUrl('/api/user/register'), async ({ request }) => {
       const body = (await request.json()) as { username: string; email: string }
       registered.push({ username: body.username, email: body.email })

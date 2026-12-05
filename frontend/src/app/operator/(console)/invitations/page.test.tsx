@@ -20,6 +20,20 @@ describe('operator invitations', () => {
     vi.mocked(operatorRequest).mockReset()
   })
 
+  it('says so on the form and the row when no admin can activate a platform-admin enrolment', async () => {
+    const adminRow = { ...row, kind: 'node-admin', email: null, nodeAdminRole: 'auditor', verified: false }
+    vi.mocked(operatorRequest).mockResolvedValue({ items: [adminRow], activationAvailable: false })
+    render(<OperatorInvitationsPage />)
+    const user = userEvent.setup()
+    const notice = 'No admin can activate this yet: the node has no root key.'
+
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create invite' }))
+    expect(screen.getAllByText(notice)).toHaveLength(1)
+    await user.selectOptions(screen.getByLabelText('Kind'), 'node-admin')
+    expect(screen.getAllByText(notice)).toHaveLength(2)
+  })
+
   it('shows the invite link once after creating, and not after the list reloads', async () => {
     vi.mocked(operatorRequest).mockImplementation(async (path, init) => {
       if (init?.method === 'POST') return { ...row, token: 'tok', inviteUrl: 'https://node.test/invite/tok' }

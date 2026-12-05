@@ -186,6 +186,13 @@ public class PlatformInvitationFlowTests : IntegrationTestBase
                 .Should().Be(AzoaDappRoles.User, "a typed address proves nothing; the role waits for the mailbox proof");
         (await MoneyPathGatePasses(host, userId)).Should().BeFalse("verification also waits for the mailbox proof");
 
+        // The app routes to /confirm-email from account state, whichever door (register page, invite page, OAuth) the member came through.
+        using var asUser = host.CreateClient();
+        asUser.DefaultRequestHeaders.Add(TestAuthHandler.AuthHeaderName, "true");
+        asUser.DefaultRequestHeaders.Add(TestAuthHandler.UserHeaderName, userId.ToString());
+        (await Json(await asUser.GetAsync("api/kyc/status/summary"))).GetProperty("result").GetProperty("awaitingEmailProof").GetBoolean()
+            .Should().BeTrue("the attestation is still awaiting the mailbox proof");
+
         // The confirm route (POST connect/account/email-proof/confirm) calls this after its code check; the code is only mailed.
         using (var scope = host.Services.CreateScope())
         {
@@ -196,6 +203,36 @@ public class PlatformInvitationFlowTests : IntegrationTestBase
             (await scope.ServiceProvider.GetRequiredService<IUserStore>().GetByIdAsync(userId)).Result!.DappRole.Should().Be(AzoaDappRoles.Developer);
         }
         (await MoneyPathGatePasses(host, userId)).Should().BeTrue();
+        (await Json(await asUser.GetAsync("api/kyc/status/summary"))).GetProperty("result").GetProperty("awaitingEmailProof").GetBoolean()
+            .Should().BeFalse("once the proof lands there is nothing left to confirm");
+    }
+
+    [Fact]
+    public async Task Registration_policy_is_anonymous_cacheable_and_follows_the_node_mode()
+    {
+        using var inviteOnly = InviteOnlyRealValueNode();
+        using var anonymous = inviteOnly.CreateClient();
+        var response = await anonymous.GetAsync("api/registration/policy");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl!.Public.Should().BeTrue();
+        (await Json(response)).GetProperty("mode").GetString().Should().Be("InviteOnly");
+
+        using var closed = _factory.WithWebHostBuilder(host => host.UseSetting("Registration:Mode", "Closed"));
+        (await Json(await closed.CreateClient().GetAsync("api/registration/policy"))).GetProperty("mode").GetString().Should().Be("Closed");
+    }
+
+    [Fact]
+    public async Task A_node_admin_invite_says_when_nothing_can_activate_the_enrolment()
+    {
+        using var host = InviteOnlyRealValueNode();
+        using var op = OperatorOn(host);
+        var created = await Invite(op, new { kind = "node-admin", nodeAdminRole = "compliance" });
+        created.GetProperty("activationAvailable").GetBoolean().Should().BeFalse("no NodeAdmin:RootPublicKeys and no active admin exist on this node");
+        (await Json(await op.GetAsync("api/operator/invitations"))).GetProperty("activationAvailable").GetBoolean().Should().BeFalse();
+
+        var builder = await Invite(op, new { kind = "dapp-builder" });
+        builder.TryGetProperty("activationAvailable", out var value).Should().BeTrue();
+        value.ValueKind.Should().Be(JsonValueKind.Null, "the flag only concerns node-admin enrolment");
     }
 
     [Fact]

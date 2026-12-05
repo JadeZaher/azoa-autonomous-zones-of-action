@@ -191,6 +191,8 @@ public static partial class NodeAdminRoutePermissions
         ["POST api/operator/wtt/operations/{id}/resume-proof"] = Recent(NodeAdminPermissions.RecoveryOperate),
 
         // System custodial wallets (SystemCustodialWalletOperatorController); signing/spend stays on treasury paths.
+        ["GET api/operator/node-audit"] = Read(NodeAdminPermissions.AuditRead),
+        ["GET api/operator/node-audit/verify"] = Read(NodeAdminPermissions.AuditRead),
         ["GET api/operator/custody/status"] = Read(NodeAdminPermissions.CustodyWalletsRead),
         ["GET api/operator/custody/wallets"] = Read(NodeAdminPermissions.CustodyWalletsRead),
         ["POST api/operator/custody/wallets"] = Recent(NodeAdminPermissions.CustodyWalletsCreate),

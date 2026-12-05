@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import NumberYourReceiptsPage from '@/app/notes/number-your-receipts/page'
@@ -9,6 +11,7 @@ import {
   buildLlmsTxt,
   ESSAYS,
   injectsRuntimeApi,
+  isPublicDocument,
   jsonLdGraph,
   organizationJsonLd,
   publicDocuments,
@@ -96,6 +99,23 @@ describe('public documents', () => {
     for (const route of ['/claim', '/consent', '/documents', '/ride/abc']) expect(injectsRuntimeApi(route)).toBe(true)
     expect(injectsRuntimeApi('/no-such-page')).toBe(false)
     expect(injectsRuntimeApi(null)).toBe(true)
+  })
+
+  it('injects the runtime API url on every non-public page route (the /invite live defect)', () => {
+    const root = join(__dirname, '..', 'app')
+    const routes: string[] = []
+    const walk = (dir: string, segments: string[]) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(join(dir, entry.name), /^\(.*\)$/.test(entry.name) ? segments : [...segments, entry.name])
+        else if (entry.name === 'page.tsx') routes.push('/' + segments.join('/'))
+      }
+    }
+    walk(root, [])
+    const dynamic = (route: string) => route.includes('[')
+    const missing = routes.filter((route) => !dynamic(route) && route !== '/' && !isPublicDocument(route) && !injectsRuntimeApi(route))
+    expect(missing).toEqual([])
+    expect(routes).toContain('/invite')
+    expect(routes).toContain('/confirm-email')
   })
 
   it('publishes a city-level operator address and honest simulation constant', () => {

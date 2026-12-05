@@ -41,6 +41,14 @@ public sealed partial class NodeAdminManager(
         return AZOAResult<IReadOnlyList<NodeAdminView>>.Success(views);
     }
 
+    /// <summary>True when something can activate a pending admin: an enabled root key, or an active admin holding <c>admins.manage</c>.</summary>
+    public async Task<bool> ActivationAvailableAsync(CancellationToken ct)
+    {
+        if (runtime.RootLoginEnabled) return true;
+        var roles = await resolver.SnapshotAsync(store, ct);
+        return (await store.ListAdminsAsync(ct)).Any(admin => roles.EffectivePermissions(admin).Contains(NodeAdminPermissions.AdminsManage));
+    }
+
     public async Task<AZOAResult<NodeAdminView>> GetAdminAsync(Guid id, CancellationToken ct)
     {
         var admin = await store.GetAdminAsync(id.ToString("N"), ct);

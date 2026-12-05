@@ -33,6 +33,8 @@ export interface KycStatusSummary {
   source?: string | null;
   /** True when `isVerified` rests on a testing-only operator attestation, never vendor evidence. */
   attestedInTestPosture: boolean;
+  /** True while an email-bound invitation waits on the mailbox proof; route to /confirm-email. */
+  awaitingEmailProof?: boolean;
 }
 
 /** `GET /api/kyc/status` and `POST /api/kyc/refresh`: the caller's own verification. */

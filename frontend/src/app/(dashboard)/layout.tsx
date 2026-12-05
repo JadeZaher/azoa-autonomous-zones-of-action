@@ -3,6 +3,8 @@
 import { useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAzoaAuth } from '@/lib/azoa-auth'
+import { azoa, isOk } from '@/lib/azoa'
+import { emailProofDeferred } from '@/lib/email-proof-gate'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
 
@@ -20,6 +22,16 @@ export default function DashboardLayout({
       router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`)
     }
   }, [loading, isAuthenticated, router, pathname])
+
+  // Account state, not the page they came from, decides: an email-bound invitee lands on /overview from register, OAuth or sign-in alike.
+  useEffect(() => {
+    if (loading || !isAuthenticated || pathname !== '/overview' || emailProofDeferred()) return
+    let cancelled = false
+    void azoa.api.getKycStatusSummary().then((result) => {
+      if (!cancelled && isOk(result) && result.value.awaitingEmailProof) router.replace('/confirm-email')
+    })
+    return () => { cancelled = true }
+  }, [loading, isAuthenticated, pathname, router])
 
   if (loading) {
     return (

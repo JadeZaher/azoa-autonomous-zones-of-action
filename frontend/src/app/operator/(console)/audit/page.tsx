@@ -14,6 +14,7 @@ import {
     StatusPill,
     formatOperatorDate,
 } from "@/components/operator/operator-ui";
+import { NodeAuditSection } from "@/components/operator/node-audit-section";
 import { operatorRequest } from "@/lib/operator-client";
 import type {
     CursorPage,
@@ -303,6 +304,8 @@ export default function OperatorAuditPage() {
                     </Button>
                 </div>
             )}
+
+            <NodeAuditSection />
         </div>
     );
 }
