@@ -1,5 +1,6 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { say, type Say } from "./nodetext.ts";
 import { dirname } from "node:path";
 
 export interface LedgerMember { subject: string; userId: string; walletId?: string; walletAddress?: string; runId: string }
@@ -12,7 +13,8 @@ export interface LedgerData {
   pending: Record<string, { correlation: string; at: number }>;
   members: LedgerMember[];
   token?: LedgerToken;
-  tokenPending?: { runId: string; at: number };
+  /** `uncertain`: a create request may have been sent without a definite refusal; reconcile before any new mint. */
+  tokenPending?: { runId: string; at: number; uncertain?: string; operationId?: string };
   invoices: { id: string; runId: string; voided?: boolean }[];
   archived: string[];
   events: WindowEvent[];
@@ -20,8 +22,9 @@ export interface LedgerData {
 
 export interface WindowLimits { perHour: number; perDay: number; amountPerHour: bigint; amountPerDay: bigint }
 
-const LOCK_STALE_MS = 30_000;
-const LOCK_WAIT_MS = 15_000;
+// Read per acquisition so tests can force contention with a small stale threshold.
+const lockStaleMs = () => Number(process.env.AZOA_SIM_LOCK_STALE_MS) || 30_000;
+const lockWaitMs = () => Number(process.env.AZOA_SIM_LOCK_WAIT_MS) || 15_000;
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const transient = (error: unknown) => ["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException)?.code ?? "");
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
@@ -52,35 +55,64 @@ export class Ledger {
     return data;
   }
 
-  /** Cross-process lock: lockfile opened with "wx", stale detection by pid + age, bounded retry with jitter, always released. */
+  /**
+   * Cross-process lock. The lock file is created COMPLETE (pid:time:nonce written to a unique temp file, then hard-linked into
+   * place, which fails if the lock exists), so a contender never sees a half-written lock. An empty or unparsable lock counts
+   * as held until its mtime is older than the stale threshold. A stale lock is taken over only by renaming it to a unique name
+   * and re-checking that what we renamed is what we judged stale. Release deletes the lock only if it still carries OUR nonce.
+   */
   private withLock<T>(work: () => T): T {
     const lockPath = `${this.path}.lock`;
     mkdirSync(dirname(this.path), { recursive: true });
-    const deadline = Date.now() + LOCK_WAIT_MS;
-    let fd: number | undefined;
-    while (fd === undefined) {
+    const nonce = randomBytes(8).toString("hex");
+    const mine = `${process.pid}:${Date.now()}:${nonce}`;
+    const deadline = Date.now() + lockWaitMs();
+    for (let held = false; !held; ) {
+      const temp = `${lockPath}.${process.pid}.${nonce}.tmp`;
       try {
-        fd = openSync(lockPath, "wx");
-        writeFileSync(fd, `${process.pid}:${Date.now()}`);
+        writeFileSync(temp, mine);
+        linkSync(temp, lockPath); // atomic exclusive create with full content
+        held = true;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code !== "EEXIST" && !transient(error)) throw error;
-        if (code === "EEXIST") {
-          try {
-            const [pid, at] = readFileSync(lockPath, "utf8").split(":").map(Number);
-            if (!pid || !at || Date.now() - at > LOCK_STALE_MS || !alive(pid)) unlinkSync(lockPath);
-          } catch { /* the holder just released it */ }
-        }
+        if (code === "EEXIST") this.takeOverIfStale(lockPath);
         if (Date.now() > deadline) throw new Error("ledger is locked by another process; try again");
         sleep(5 + Math.random() * 25);
+      } finally {
+        try { unlinkSync(temp); } catch { /* temp already gone or never written */ }
       }
     }
     try {
       return work();
     } finally {
-      closeSync(fd);
-      try { unlinkSync(lockPath); } catch { /* already gone */ }
+      try {
+        if (readFileSync(lockPath, "utf8").endsWith(`:${nonce}`)) unlinkSync(lockPath);
+      } catch { /* lock already gone */ }
     }
+  }
+
+  private takeOverIfStale(lockPath: string): void {
+    let seen: string;
+    let ageMs: number;
+    try {
+      seen = readFileSync(lockPath, "utf8");
+      ageMs = Date.now() - statSync(lockPath).mtimeMs;
+    } catch { return; /* released meanwhile */ }
+    const [pidText, atText, nonce] = seen.split(":");
+    const pid = Number(pidText);
+    const at = Number(atText);
+    const parsable = Number.isInteger(pid) && pid > 0 && Number.isFinite(at) && Boolean(nonce);
+    const stale = parsable ? Date.now() - at > lockStaleMs() || !alive(pid) : ageMs > lockStaleMs(); // unparsable = held until old
+    if (!stale) return;
+    const aside = `${lockPath}.stale.${process.pid}.${randomBytes(6).toString("hex")}`;
+    try { renameSync(lockPath, aside); } catch { return; /* someone else took it over first */ }
+    let moved = "";
+    try { moved = readFileSync(aside, "utf8"); } catch { /* fall through */ }
+    if (moved === seen) { try { unlinkSync(aside); } catch { /* best effort */ } return; }
+    // We moved a lock that is not the one we judged stale (its holder had just replaced it): put it back untouched.
+    try { linkSync(aside, lockPath); } catch { /* another contender already holds a new lock */ }
+    try { unlinkSync(aside); } catch { /* best effort */ }
   }
 
   mutate<T>(change: (data: LedgerData) => T): T {
@@ -102,16 +134,16 @@ export class Ledger {
   markPending(key: string, correlation: string): void { this.mutate((d) => { d.pending[key] = { correlation, at: Date.now() }; }); }
 
   /** Rolling-window cap check + reservation in one atomic step; returns the refusal, or undefined when reserved. */
-  tryReserve(runId: string, amount: bigint, limits: WindowLimits, now = Date.now()): string | undefined {
+  tryReserve(runId: string, amount: bigint, limits: WindowLimits, now = Date.now()): Say | undefined {
     return this.mutate((d) => {
       d.events = d.events.filter((e) => now - e.t < DAY);
       const within = (ms: number) => d.events.filter((e) => now - e.t < ms);
       const hour = within(HOUR);
       const spent = (rows: WindowEvent[]) => rows.reduce((sum, e) => sum + BigInt(e.amount), 0n);
-      if (hour.length >= limits.perHour) return `hourly event cap reached (${limits.perHour} writes in the last hour, AZOA_SIM_MAX_EVENTS_PER_HOUR)`;
-      if (d.events.length >= limits.perDay) return `daily event cap reached (${limits.perDay} writes in the last 24h, AZOA_SIM_MAX_EVENTS_PER_DAY)`;
-      if (spent(hour) + amount > limits.amountPerHour) return `hourly amount cap reached (AZOA_SIM_MAX_AMOUNT_PER_HOUR=${limits.amountPerHour})`;
-      if (spent(d.events) + amount > limits.amountPerDay) return `daily amount cap reached (AZOA_SIM_MAX_AMOUNT_PER_DAY=${limits.amountPerDay})`;
+      if (hour.length >= limits.perHour) return say`hourly event cap reached (${limits.perHour} writes in the last hour, AZOA_SIM_MAX_EVENTS_PER_HOUR)`;
+      if (d.events.length >= limits.perDay) return say`daily event cap reached (${limits.perDay} writes in the last 24h, AZOA_SIM_MAX_EVENTS_PER_DAY)`;
+      if (spent(hour) + amount > limits.amountPerHour) return say`hourly amount cap reached (AZOA_SIM_MAX_AMOUNT_PER_HOUR=${limits.amountPerHour})`;
+      if (spent(d.events) + amount > limits.amountPerDay) return say`daily amount cap reached (AZOA_SIM_MAX_AMOUNT_PER_DAY=${limits.amountPerDay})`;
       d.events.push({ t: now, amount: amount.toString(), runId });
       return undefined;
     });
@@ -126,10 +158,15 @@ export class Ledger {
       if (d.token) return "exists";
       if (d.tokenPending && d.tokenPending.runId !== runId) return "pending-other";
       const resume = d.tokenPending?.runId === runId;
-      d.tokenPending = { runId, at: Date.now() };
+      d.tokenPending = { ...(resume ? d.tokenPending : {}), runId, at: Date.now() };
       return resume ? "resume" : "claimed";
     });
   }
+  /** Keeps the claim and records why it is uncertain (and the operation, when known). */
+  markTokenUncertain(runId: string, reason: string, operationId?: string): void {
+    this.mutate((d) => { if (d.tokenPending?.runId === runId) d.tokenPending = { ...d.tokenPending, uncertain: reason, ...(operationId && { operationId }) }; });
+  }
+  noteTokenOperation(runId: string, operationId: string): void { this.mutate((d) => { if (d.tokenPending?.runId === runId) d.tokenPending.operationId = operationId; }); }
   releaseToken(runId: string): void { this.mutate((d) => { if (d.tokenPending?.runId === runId) delete d.tokenPending; }); }
   setToken(token: LedgerToken): void { this.mutate((d) => { d.token = token; delete d.tokenPending; }); }
 }

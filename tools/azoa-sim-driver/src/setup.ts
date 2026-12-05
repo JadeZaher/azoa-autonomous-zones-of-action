@@ -121,8 +121,9 @@ export async function runSetup(config: SimConfig, options: SetupOptions, fetchIm
   const newId = expectId("guid", issued.result.id, "key");
   if (!sameScopes(issued.result.scopes)) {
     // Anything other than exactly the intended scopes is revoked, never stored.
-    await call("revoke", "POST", `/api/apikey/${seg(newId)}/revoke`, session);
-    return { ok: false, steps: [...steps, `the issued key carried unexpected scopes (${say`${issued.text("scopes")}`}); it was revoked and not stored`] };
+    const revoked = await call("revoke", "POST", `/api/apikey/${seg(newId)}/revoke`, session);
+    const outcome = revoked.ok ? "it was revoked and not stored" : `REVOKING IT FAILED (HTTP ${revoked.status}): an unexpected key may still be active, id ${newId}; revoke it by hand`;
+    return { ok: false, steps: [...steps, `the issued key carried unexpected scopes (${say`${issued.text("scopes")}`}); ${outcome}`] };
   }
 
   writeSecretFile(config.onchainKeyFile, raw);

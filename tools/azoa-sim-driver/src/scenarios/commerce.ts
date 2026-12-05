@@ -24,6 +24,7 @@ export const commerce: Scenario = {
   async run(run) {
     const [first, second] = await ensureMembers(run, 2);
     if (!first || !second) throw new StopRun("failed", say`commerce needs two members`);
+    const price = run.checkAmount(100n);
     const invoiceTitle = run.name("invoice", 1);
     const requestTitle = run.name("payreq", 1);
     const saleId = run.name("sale", 1);
@@ -31,20 +32,20 @@ export const commerce: Scenario = {
     const requestPath = "/api/commercial/payment-requests";
 
     const invoice = await run.write({
-      step: "invoice", method: "POST", path: invoicePath, amount: 100n,
+      step: "invoice", method: "POST", path: invoicePath, amount: price,
       body: { title: invoiceTitle, payerSubject: first.userId, currencyCode: "USD", feeMinorUnits: 0, lineItems: [{ description: "zz-sim line", quantity: 1, unitPriceMinorUnits: 100 }], issueAsOpen: true },
       reconcile: { listPath: invoicePath, correlation: invoiceTitle, find: (rows) => rows.find((r) => r.title === invoiceTitle && Number(r.totalMinorUnits) === 100) },
       keep: (r) => ({ id: expectId("safe", r?.id, "invoice"), status: r?.status }),
       onRecorded: (kept) => run.ledger.addInvoice(String(kept.id), run.runId),
     });
     const request = await run.write({
-      step: "payment-request", method: "POST", path: requestPath, amount: 100n,
+      step: "payment-request", method: "POST", path: requestPath, amount: price,
       body: { title: requestTitle, payerSubject: second.userId, currencyCode: "USD", amountMinorUnits: 100, memo: "zz-sim" },
       reconcile: { listPath: requestPath, correlation: requestTitle, find: (rows) => rows.find((r) => r.title === requestTitle && Number(r.amountMinorUnits) === 100) },
       keep: (r) => ({ id: expectId("safe", r?.id, "payment request"), status: r?.status }),
     });
     const receipt = await run.write({
-      step: "ownership-receipt", method: "POST", path: "/api/commercial/ownership-receipts/issue", amount: 100n,
+      step: "ownership-receipt", method: "POST", path: "/api/commercial/ownership-receipts/issue", amount: price,
       body: { allocationOrSaleId: saleId, holderSubject: first.userId, holderClass: "MEMBER", assetSymbol: "ZZSIM", unitsFormatted: "1", fiatMinorUnits: 100, currencyCode: "USD" },
       reconcile: { listPath: "/api/commercial/ownership-receipts", correlation: saleId, find: (rows) => rows.find((r) => r.allocationOrSaleId === saleId && Number(r.fiatMinorUnits) === 100) },
       keep: (r) => ({ id: expectId("safe", r?.receiptId, "receipt") }),

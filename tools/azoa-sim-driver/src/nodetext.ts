@@ -12,12 +12,23 @@ export class NodeText {
   toJSON(): string { return this.toString(); }
 }
 
-/** A driver-authored dynamic string (step names, validated ids); never node data. */
+declare const safeBrand: unique symbol;
+/** A string that passed validation (expectId / ident); the only dynamic text `ours` accepts besides literals and Say. */
+export type Safe = string & { readonly [safeBrand]: true };
+type Literal<T extends string> = string extends T ? never : T;
+
+/** Driver-authored text for `say`: a string literal, a validated id, or an already-built Say. Never a free string. */
 export class Ours {
   readonly value: string;
   constructor(value: string) { this.value = value; }
 }
-export const ours = (value: string): Ours => new Ours(value);
+export function ours<T extends string>(value: Literal<T> | Safe | Say): Ours { return new Ours(value); }
+
+/** Validates a driver-side identifier (step, scenario, run id, ledger id) before it may be rendered. */
+export function ident(value: string): Safe {
+  if (!/^[A-Za-z0-9._:/-]{1,128}$/.test(value)) throw new Error("identifier has an unexpected shape");
+  return value as Safe;
+}
 
 /** Message built by the `say` tag: static driver text plus NodeText / Ours / numbers only. */
 export type Say = string & { readonly __say: true };
@@ -39,8 +50,8 @@ export function wrapNodeStrings(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return new NodeText(value);
   if (depth > 8 || value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.slice(0, 200).map((item) => wrapNodeStrings(item, depth + 1));
-  const out: Record<string, unknown> = {};
-  for (const [name, item] of Object.entries(value)) out[name] = WITHHELD.has(name.toLowerCase()) ? new NodeText("[withheld]") : wrapNodeStrings(item, depth + 1);
+  const out: Record<string, unknown> = Object.create(null);
+  for (const [name, item] of Object.entries(value)) if (name !== "__proto__" && name !== "constructor" && name !== "prototype") out[name] = WITHHELD.has(name.toLowerCase()) ? new NodeText("[withheld]") : wrapNodeStrings(item, depth + 1);
   return out;
 }
 

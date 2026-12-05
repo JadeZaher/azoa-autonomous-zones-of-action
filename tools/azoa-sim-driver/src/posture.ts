@@ -1,6 +1,7 @@
 import type { SimConfig } from "./config.ts";
 import type { NodeClient } from "./http.ts";
 import { scenarios } from "./scenarios/index.ts";
+import { Ledger } from "./ledger.ts";
 import { say, type Say } from "./nodetext.ts";
 
 /** `detail` is driver-authored; `serverText` is node-originated and rendered as untrusted. */
@@ -116,6 +117,10 @@ export async function doctor(config: SimConfig, client: NodeClient, fetchImpl: t
     checks.push({ name: `credential: ${scenario.name}`, status: gap ? "warn" : "pass", detail: `${uses}${gap ? ` - ${gap}` : " - ready"}${scenario.needsGenesis ? " [genesis/treasury]" : ""}` });
   }
 
+  const pending = new Ledger(config.statePath, config.namespace).view().tokenPending;
+  if (pending) {
+    checks.push({ name: "token creation", status: "warn", detail: pending.uncertain ? `a token creation (run ${pending.runId}${pending.operationId ? `, operation ${pending.operationId}` : ""}) may have been sent without a definite answer: run \`azoa-sim run token --reconcile\` before any new mint` : `a token creation is claimed by run ${pending.runId}` });
+  }
   if (config.reserveAddress) checks.push(await reserveBalance(config.reserveAddress, fetchImpl));
   else checks.push({ name: "reserve funding", status: "warn", detail: "not discoverable with a tenant key; set AZOA_SIM_RESERVE_ADDRESS to check its testnet ALGO balance" });
 

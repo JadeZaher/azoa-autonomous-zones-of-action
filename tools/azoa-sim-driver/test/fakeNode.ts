@@ -29,6 +29,9 @@ export interface FakeNode {
   extraScope: boolean;
   /** mint answers 400 KYC_FORBIDDEN */
   mintRefused: boolean;
+  /** the mint is created, then the reply is a 500 (a lost/failed response after the effect) */
+  mintLost: boolean;
+  revokeFails: boolean;
   /** Extra envelope fields on list replies (e.g. truncated: true). */
   listExtras: Record<string, unknown>;
   /** Strings the node injects into every field the scenarios read. */
@@ -50,13 +53,14 @@ export async function startFakeNode(): Promise<FakeNode> {
   const receipts: any[] = [];
   const fake: FakeNode = {
     url: "", requests: [], posture: { mainnet: false, bridgingDisabled: true, mainnetMissing: false }, allocationMode: "ok", invoiceMode: "ok",
-    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, mintRefused: false, listExtras: {}, injection: undefined,
+    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, mintRefused: false, mintLost: false, revokeFails: false, listExtras: {}, injection: undefined,
     writes: () => fake.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("#preview")),
     close: async () => { await new Promise((done) => server.close(done)); },
   };
   const reply = (res: any, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   const ok = (result: unknown) => ({ isError: false, message: fake.injection ?? "Success", result, ...(fake.listExtras) });
   const createdKeys: any[] = [];
+  const mintsByKey = new Map<string, any>();
 
   const server: Server = createServer(async (req, res) => {
     const path = (req.url ?? "").split("?")[0] ?? "";
@@ -97,15 +101,18 @@ export async function startFakeNode(): Promise<FakeNode> {
       if (method === "GET") return reply(res, 200, ok(createdKeys));
       if (method === "POST" && path === "/api/apikey") { const row = { id: randomUUID(), name: body.name, scopes: fake.extraScope ? `${body.scopes},operator:admin` : body.scopes, isActive: true }; createdKeys.push(row); return reply(res, 200, ok({ ...row, key: ONCHAIN_KEY })); }
       if (method === "POST" && /\/rotate$/.test(path)) { const old = createdKeys.find((k) => path.includes(k.id)); if (old) old.isActive = false; const row = { id: randomUUID(), name: old?.name ?? "x", scopes: old?.scopes ?? "", isActive: true }; createdKeys.push(row); return reply(res, 200, ok({ ...row, key: ONCHAIN_KEY })); }
-      if (method === "POST" && /\/revoke$/.test(path)) return reply(res, 200, ok({}));
+      if (method === "POST" && /\/revoke$/.test(path)) return fake.revokeFails ? reply(res, 500, { isError: true, message: "revoke exploded" }) : reply(res, 200, ok({}));
     }
 
     if (path.startsWith("/api/fungible-creation/")) return reply(res, 200, ok({ operationId: path.split("/")[3], version: 1, state: fake.injection ?? "Completed", assetId: fake.injection ? "" : "424242" }));
     if (path === "/api/nft/fungible-mint") {
       if (credential !== "onchain") return reply(res, 403, { isError: true, message: "" });
       if (fake.mintRefused) return reply(res, 400, { isError: true, message: "KYC_FORBIDDEN: KYC verification required." });
-      fake.mints += 1;
-      return reply(res, 200, ok({ operation: { operationId: randomUUID(), version: 1, state: "Completed", assetId: "424242" } }));
+      const idem = req.headers["idempotency-key"] as string;
+      let created = mintsByKey.get(idem);
+      if (!created) { fake.mints += 1; created = { operationId: randomUUID(), version: 1, state: "Completed", assetId: "424242" }; mintsByKey.set(idem, created); }
+      if (fake.mintLost) return reply(res, 500, { isError: true, message: "upstream timeout" });
+      return reply(res, 200, ok({ operation: created }));
     }
 
     const account = /^\/api\/tenant\/custodial-accounts\/([^/]+)$/.exec(path);

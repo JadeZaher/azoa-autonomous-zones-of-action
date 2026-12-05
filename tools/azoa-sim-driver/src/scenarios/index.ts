@@ -1,5 +1,5 @@
-import { StopRun, type Run } from "../run.ts";
-import { ours, say } from "../nodetext.ts";
+import { StopRun, type Run, type StopKind } from "../run.ts";
+import { ident, ours, say, type Say } from "../nodetext.ts";
 import type { Scenario } from "./types.ts";
 import { allocate } from "./allocate.ts";
 import { commerce } from "./commerce.ts";
@@ -10,7 +10,7 @@ import { holds } from "./holds.ts";
 import { members } from "./members.ts";
 import { token } from "./token.ts";
 
-export interface SubOutcome { scenario: string; stop?: { kind: string; message: string } }
+export interface SubOutcome { scenario: string; stop?: { kind: StopKind; message: Say } }
 
 /** Runs a scenario body; a soft stop ends only that scenario, a fatal stop rethrows. */
 export async function runBody(run: Run, scenario: Scenario): Promise<SubOutcome> {
@@ -20,7 +20,7 @@ export async function runBody(run: Run, scenario: Scenario): Promise<SubOutcome>
     await scenario.run(run);
     return { scenario: scenario.name };
   } catch (error) {
-    if (error instanceof StopRun && !error.fatal) return { scenario: scenario.name, stop: { kind: error.kind, message: error.message } };
+    if (error instanceof StopRun && !error.fatal) return { scenario: scenario.name, stop: { kind: error.kind, message: error.message as Say } };
     throw error;
   }
 }
@@ -47,7 +47,7 @@ export const dayInTheLife: Scenario = {
     }
     run.count = total;
     run.scenario = "day-in-the-life";
-    for (const outcome of outcomes) if (outcome.stop) run.skip(outcome.scenario, say`${ours(outcome.stop.kind)}: ${ours(outcome.stop.message)}`, "gated");
+    for (const outcome of outcomes) if (outcome.stop) run.skip(outcome.scenario, say`${ours(ident(outcome.scenario))}: ${ours(outcome.stop.kind)}: ${ours(outcome.stop.message)}`, "gated");
   },
 };
 

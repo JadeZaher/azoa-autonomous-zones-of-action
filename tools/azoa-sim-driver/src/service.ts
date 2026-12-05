@@ -13,7 +13,7 @@ import { seg, expectId } from "./ids.ts";
 import { clean, UNTRUSTED_NOTE } from "./untrusted.ts";
 import type { NodeText } from "./nodetext.ts";
 
-export interface RunRequest { scenario: string; count?: number; dryRun?: boolean; seed?: string; runId?: string; reason?: string }
+export interface RunRequest { reconcile?: boolean; scenario: string; count?: number; dryRun?: boolean; seed?: string; runId?: string; reason?: string }
 export interface RunResult {
   runId: string;
   scenario: string;
@@ -54,7 +54,13 @@ export function runScenario(config: SimConfig, request: RunRequest, fetchImpl?: 
 
 async function runScenarioLocked(config: SimConfig, request: RunRequest, fetchImpl?: FetchLike): Promise<RunResult> {
   const scenario = findScenario(request.scenario);
-  const runId = deriveRunId(request);
+  let runId = deriveRunId(request);
+  if (request.reconcile) {
+    // Resume the pending token run by its own run id: same idempotency key, so the node replays instead of minting again.
+    const pending = new Ledger(config.statePath, config.namespace).view().tokenPending;
+    if (request.scenario !== "token" || !pending) return { runId, scenario: request.scenario, writes: 0, steps: [], logPath: config.logPath, status: "error", stop: { kind: "failed", message: "nothing to reconcile: only `token` has a pending claim, and none is recorded" } };
+    runId = pending.runId;
+  }
   const base = { runId, scenario: request.scenario, writes: 0, steps: [] as StepRecord[], logPath: config.logPath };
   if (!scenario) return { ...base, status: "error", stop: { kind: "failed", message: `Unknown scenario '${clean(request.scenario, 64)}'. Use azoa-sim list.` } };
   const { client, log, ledger } = context(config, fetchImpl);
@@ -96,7 +102,8 @@ export function simStatus(config: SimConfig) {
   const inWindow = (ms: number) => ledger.events.filter((e) => now - e.t < ms);
   return {
     node: config.nodeOrigin, namespace: config.namespace,
-    members: ledger.members.length, token: ledger.token?.assetId ?? null, tokenPending: ledger.tokenPending?.runId ?? null,
+    members: ledger.members.length, token: ledger.token?.assetId ?? null, tokenPending: ledger.tokenPending ?? null,
+    ...(ledger.tokenPending?.uncertain ? { reconcile: "a token creation may have been sent without a definite answer: run `azoa-sim run token --reconcile` (resumes by idempotency key) before any new mint" } : {}),
     invoices: ledger.invoices.length, voidedInvoices: ledger.invoices.filter((i) => i.voided).length,
     window: { writesLastHour: inWindow(3_600_000).length, writesLast24h: inWindow(86_400_000).length, capPerHour: config.maxEventsPerHour, capPerDay: config.maxEventsPerDay },
     loggedEvents: events, writesByRun, logPath: config.logPath, statePath: config.statePath,

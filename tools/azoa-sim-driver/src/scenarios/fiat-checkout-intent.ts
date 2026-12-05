@@ -37,7 +37,7 @@ export const fiatCheckoutIntent: Scenario = {
     if (intent.reference && !/^cs_test_/.test(String(intent.reference))) throw new StopRun("posture", say`checkout reference is not a Stripe test reference (cs_test_); stopping`);
     const back = await run.read("checkout-readback", `/api/fiat/checkout/${seg(member.userId)}/${seg(String(intent.intentId))}`);
     run.verify("checkout", back?.ok === true, say`intent not readable`);
-    const intentText = { id: ours(String(intent.intentId)), status: run.lastWriteText("status"), reference: run.lastWriteText(String(intent.referenceKey ?? "checkoutSessionId")) };
+    const intentText = { id: ours(expectId("guid", intent.intentId, "checkout")), status: run.lastWriteText("status"), reference: run.lastWriteText(String(intent.referenceKey ?? "checkoutSessionId")) };
     run.record("checkout-reference", "ok", "-", "-", undefined, say`intent ${intentText.id} status ${intentText.status} reference ${intentText.reference}: complete it in Stripe TEST mode`);
   },
 };
