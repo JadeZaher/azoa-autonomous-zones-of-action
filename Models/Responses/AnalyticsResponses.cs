@@ -103,6 +103,9 @@ public sealed record TransactionHistoryEntry
     /// <summary>The chain the operation ran against, when recorded.</summary>
     public string? ChainType { get; init; }
 
+    /// <summary>True on the Simulated chain; never part of a real-value figure.</summary>
+    public bool Simulated => SimulatedChainLabel.IsChain(ChainType);
+
     /// <summary>
     /// Base-unit decimal string — never a JSON number, which would truncate wei-scale
     /// amounts. NULL when the operation records no readable quantity; read it together with
@@ -184,6 +187,9 @@ public sealed record PositionSummary
 {
     /// <summary>The chain, when the operations recorded one.</summary>
     public string? ChainType { get; init; }
+
+    /// <summary>True on the Simulated chain; positions are per chain and asset, so sim quantities never join a live total.</summary>
+    public bool Simulated => SimulatedChainLabel.IsChain(ChainType);
 
     /// <summary>The chain-side asset identifier; null means the chain's own native asset.</summary>
     public string? AssetId { get; init; }

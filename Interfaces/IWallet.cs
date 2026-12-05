@@ -17,4 +17,6 @@ public interface IWallet
     [System.Text.Json.Serialization.JsonIgnore]
     string? EncryptedSeedPhrase { get; set; }
     DateTime CreatedDate { get; set; }
+    /// <summary>True on the Simulated chain: synthetic value, never real.</summary>
+    bool Simulated => SimulatedChainLabel.IsChain(ChainType);
 }

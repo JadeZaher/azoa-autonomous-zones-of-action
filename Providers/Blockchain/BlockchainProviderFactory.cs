@@ -266,6 +266,7 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
     public IValueRailProvider GetRailProvider(string railId, RailEnvironment environment)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(railId);
+        railId = railId.Trim();
 
         // Global simulated mode (db-only-null-provider D2/D3): short-circuit every CHAIN
         // rail to the SimulatedBlockchainProvider so dev/test/demo and no-chain tenants
@@ -360,9 +361,13 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
     {
         foreach (var chain in _config.Chains.Where(c => c.Devnet.IsEnabled || c.Testnet.IsEnabled || c.Mainnet.IsEnabled))
         {
-            if (_providerFactories.ContainsKey(chain.ChainType))
+            // The Simulated chain is listed only while this node serves it (§simulated-rail); a stray entry never breaks enumeration.
+            var simulatedRail = !IsSimulatedMode && SimulatedRail.IsSimulatedChain(chain.ChainType);
+            if (simulatedRail && !SimulatedRail.Serves(_configuration))
+                continue;
+            if (_providerFactories.ContainsKey(chain.ChainType.Trim()))
             {
-                var network = chain.Mainnet.IsEnabled ? ChainNetwork.Mainnet
+                var network = chain.Mainnet.IsEnabled && !simulatedRail ? ChainNetwork.Mainnet
                     : chain.Testnet.IsEnabled ? ChainNetwork.Testnet
                     : ChainNetwork.Devnet;
                 yield return GetProvider(chain.ChainType, network);

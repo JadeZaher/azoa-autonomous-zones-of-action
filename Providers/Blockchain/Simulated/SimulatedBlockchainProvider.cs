@@ -64,10 +64,12 @@ public sealed partial class SimulatedBlockchainProvider : BaseBlockchainProvider
     // ConcurrentDictionary keeps the ledger safe under the singleton provider's
     // concurrent request load without a lock.
     private readonly ConcurrentDictionary<(string Address, string TokenId), long> _ledger = new();
+    private readonly IConfiguration _railConfiguration;
 
     public SimulatedBlockchainProvider(IConfiguration config, ILogger<SimulatedBlockchainProvider> logger)
         : base(config, logger)
     {
+        _railConfiguration = config;
     }
 
     // ─── Marker helpers (deterministic, pure) ───
@@ -154,6 +156,9 @@ public sealed partial class SimulatedBlockchainProvider : BaseBlockchainProvider
             return Task.FromResult(refusal);
         if (string.IsNullOrWhiteSpace(walletAddress) || baseUnits == 0 || string.IsNullOrWhiteSpace(assetType))
             return Task.FromResult(Error<string>("Wallet address, positive baseUnits, and asset type are required"));
+        if (!SimulatedRail.IsGlobalSimulatedMode(_railConfiguration)
+            && !SimulatedRailRateLimiter.TryAcquire(_railConfiguration, "mint:" + walletAddress))
+            return Task.FromResult(Error<string>(SimulatedRailRateLimiter.Refusal));
 
         var hash = SimTxHash("mint", walletAddress, tokenUri, baseUnits, assetType);
         // Mint credits the wallet. tokenId for a fresh mint is the synthetic hash

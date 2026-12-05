@@ -22,8 +22,11 @@ Open risks, deferred work, and facts this handbook could not verify. Remove an i
 | 9 | **Audit chain is tamper-evident, not tamper-proof**; no external signed checkpoint | `Services/NodeAdmin/AGENTS.md` §audit (Honest scope) | before real value |
 | 11 | **Indexer txid observation (fixed)**: a confirmed txid lookup with a non-empty `next-token` was read as incomplete, so the testnet genesis stayed `Submitted` and the worker re-broadcast a confirmed transaction | [runbooks/platform-token-genesis.md](runbooks/platform-token-genesis.md); `Providers/Blockchain/AGENTS.md` §indexer-txid | resolved; watch other indexers |
 | 10 | **Frontend and API deploy independently**; the site can briefly run against a different API revision | deploy-and-rollback | with item 1 |
-| 11 | **Simulated rail has no reserve exchange or atomic exchange group**: one platform unit per network, kept on the live rail | `Providers/Blockchain/AGENTS.md` §simulated-rail | when per-chain platform units are designed |
-| 12 | **Simulated rail ledger is in-process**: balances and NFT ownership reset on restart; more than one API replica would split it | `Providers/Blockchain/AGENTS.md` §simulated-rail (Durability) | before scaling the API past one replica, or if test tenants need balances across deploys |
+| 12 | **Simulated rail has no reserve exchange or atomic exchange group**: one platform unit per network, kept on the live rail | `Providers/Blockchain/AGENTS.md` §simulated-rail | when per-chain platform units are designed |
+| 13 | **Simulated rail ledger is in-process; single replica only while the rail is on**: balances and NFT ownership reset on restart; a second API replica would hold its own ledger | `Providers/Blockchain/AGENTS.md` §simulated-rail (Durability) | before scaling the API past one replica, or if test tenants need balances across deploys |
+| 14 | **Two posture leniencies remain**: operator attestation ignores an enabled mainnet section with no URL; KYC manual simulation keeps its own Development + Simulated-mode rule. The rail and readiness use the strict evaluator | `Services/Posture/AGENTS.md` | when attestation or KYC behaviour is next changed deliberately |
+| 15 | **Commercial receipts trust a caller-supplied `VerificationStatus`**: any non-simulated hash counts as "Verified" (pre-existing, not fixed here) | `Services/Commercial/CommercialPrimitivesService.cs:925` | before commercial receipts carry real value |
+| 16 | **No end-to-end tenant-key test on the rail** (create fungible, allocate to two children, transfer over HTTP); the seams it uses are covered | `tests/AZOA.WebAPI.IntegrationTests/SimulatedRail/` | next change to allocation or the rail |
 
 ## Documentation drift found while writing this handbook
 

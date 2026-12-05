@@ -287,6 +287,48 @@ public class ReconciliationServiceTests
         harness.AssertNoOnChainMutation();
     }
 
+    /// <summary>
+    /// Simulated-rail restart: a sim:tx operation written by a previous process reconciles on a FRESH simulated provider
+    /// (empty ledger) without a failure or flag, and a live-chain row beside it is reconciled exactly as before.
+    /// </summary>
+    [Fact]
+    public async Task Operations_SimulatedRowsAfterRestart_AdvanceWithoutFailure_LiveRowsUnaffected()
+    {
+        using var harness = new FakeReconHarness();
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        var beforeRestart = new AZOA.WebAPI.Providers.Blockchain.Simulated.SimulatedBlockchainProvider(
+            config, NullLogger<AZOA.WebAPI.Providers.Blockchain.Simulated.SimulatedBlockchainProvider>.Instance);
+        var address = AZOA.WebAPI.Providers.Blockchain.Simulated.SimulatedBlockchainProvider.SimAddress("Simulated", "recon");
+        var simHash = (await beforeRestart.MintAsync("zz-unit", 5UL, "Fungible", address)).Result!;
+        var afterRestart = new AZOA.WebAPI.Providers.Blockchain.Simulated.SimulatedBlockchainProvider(
+            config, NullLogger<AZOA.WebAPI.Providers.Blockchain.Simulated.SimulatedBlockchainProvider>.Instance);
+        harness.FactoryMock.Setup(f => f.GetProvider("Simulated", It.IsAny<ChainNetwork>())).Returns(afterRestart);
+
+        var simOp = harness.SeedOperation(o =>
+        {
+            o.Status = OperationStatus.PendingConfirmation;
+            o.OperationType = "Mint";
+            o.CreatedDate = DateTime.UtcNow.AddHours(-2);
+            o.Parameters = new Dictionary<string, string> { ["TxHash"] = simHash, ["ChainType"] = "Simulated" };
+        });
+        var liveOp = harness.SeedOperation(o =>
+        {
+            o.Status = OperationStatus.PendingConfirmation;
+            o.OperationType = "Transfer";
+            o.CreatedDate = DateTime.UtcNow.AddMinutes(-30);
+            o.Parameters = new Dictionary<string, string> { ["TxHash"] = "live_tx", ["ChainType"] = "Algorand" };
+        });
+        harness.SetupTxStatus("live_tx", new Dictionary<string, object> { ["confirmed"] = true });
+
+        var report = await harness.CreateService().ReconcileOperationsAsync(CancellationToken.None);
+
+        report.Failed.Should().Be(0);
+        report.StuckFlagged.Should().Be(0, "a simulated row is never escalated for manual intervention after a restart");
+        report.Advanced.Should().Be(2);
+        harness.GetOperation(simOp).Status.Should().Be(OperationStatus.Completed);
+        harness.GetOperation(liveOp).Status.Should().Be(OperationStatus.Completed);
+    }
+
     [Fact]
     public async Task Operations_PendingConfirmation_IsSweptAndAdvancedFromChainTruth()
     {

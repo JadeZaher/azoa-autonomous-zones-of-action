@@ -48,3 +48,5 @@ not launch-ready and is not a configurable readiness bypass.
 `SimulatedRail.Evaluate`: Healthy when off or served (with the in-process ledger's start time, since balances reset on
 restart), Degraded when switched on but refused by the posture gate. Never Healthy while refused; never Unhealthy, because a
 refused test rail must not take the live rails out of rotation. See `Providers/Blockchain/AGENTS.md` §simulated-rail.
+`RealValueReadinessHealthCheck` names the shared posture label when bridging is off and uses
+`RealValuePosture.IsMainnetEnabled` in its platform-key sweep (`Services/Posture/AGENTS.md`).

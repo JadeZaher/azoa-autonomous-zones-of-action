@@ -16,4 +16,8 @@ public sealed record FungibleCreationCommand(Guid ActorUserId, Guid? TenantId, s
 
 public sealed record FungibleCreationView(string OperationId, long Version, string State, string ChainType,
     string Network, string? AssetId, string? TransactionId, string? Detail, FungibleCreationQuote? Quote,
-    Guid WalletId, string WalletAddress, bool WalletProvisioned, Guid? RequestedHolonId = null, string Purpose = "Participant");
+    Guid WalletId, string WalletAddress, bool WalletProvisioned, Guid? RequestedHolonId = null, string Purpose = "Participant")
+{
+    /// <summary>True on the Simulated chain.</summary>
+    public bool Simulated => AZOA.WebAPI.Core.SimulatedChainLabel.IsChain(ChainType);
+}

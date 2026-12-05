@@ -38,10 +38,12 @@ name chain `Simulated` go to `SimulatedBlockchainProvider`; Algorand keeps its l
 | Property | Behaviour |
 |---|---|
 | Default | off (`appsettings.json`); a Simulated-chain request answers `SIMULATED_RAIL_DISABLED` |
-| Posture gate | the operator-attestation posture (`OperatorAttestationPosture.Evaluate`): mainnet default network or enabled mainnet endpoint, `Fiat:Environment=live`, a live commerce key, or `Blockchain:Bridge:RealValueEnabled=true` refuses. At boot: the host stops. At use: `SIMULATED_RAIL_REAL_VALUE_POSTURE` |
+| Posture gate | the strict real-value evaluator (`Services/Posture/RealValuePosture.cs`): mainnet default network or ANY enabled mainnet section (URL or not), `Fiat:Environment=live`, a live commerce key, or `Blockchain:Bridge:RealValueEnabled=true` refuses. At boot: the host stops. At use: `SIMULATED_RAIL_REAL_VALUE_POSTURE` |
 | What runs | custodial and system wallets on chain `Simulated`, fungible creation, mint/transfer/burn, allocation, NFTs, Simulated-to-Simulated bridge |
 | What is refused | any bridge leg pairing Simulated with another chain (`SIMULATED_RAIL_CROSS_RAIL`); platform-token genesis on Simulated (the node's one platform unit stays on the live rail, so fiat, payouts and reserves never touch sim value); reserve exchange and the atomic exchange group (they need that platform unit on Simulated) |
 | Restart | wallets and token rows persist; balances read `0` and NFT ownership reads absent until re-issued; fungible creation re-submits. One API replica only |
+| Rate limit | simulated wallet mints per user and simulated mints per account: `Blockchain__SimulatedRail__RateLimit__PermitsPerMinute` (default 30), refusal `SIMULATED_RAIL_RATE_LIMITED` |
+| Labels | responses carry `simulated: true` (wallet, allocation, fungible, NFT, portfolio, analytics, treasury destination) |
 | Health | `GET /health` entry `simulated-rail`: Healthy "disabled" / Healthy "enabled; posture test-network; ledger since ..." / Degraded "switched on but refused" |
 
 **Operator steps after deploy (a: the simulated rail).**

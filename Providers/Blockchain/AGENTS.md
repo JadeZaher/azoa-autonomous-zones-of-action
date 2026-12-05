@@ -399,3 +399,15 @@ keeps its live provider. `Blockchain:Mode=Simulated` keeps its global meaning; t
   states the ledger start time. More than one API replica would give each its own ledger; run one.
 - **Health.** `simulated-rail` (tag `blockchain`, not `ready`): Healthy when off or served; Degraded when switched on
   but refused, never Healthy.
+- **Review fixes (2026-12-05).** The posture is `Services/Posture/RealValuePosture` (strict: an enabled mainnet section
+  arms even without a URL; attestation alone keeps the URL leniency, KYC simulation keeps its own rule - see
+  `Services/Posture/AGENTS.md`). `GetAllEnabledProviders` skips a Simulated `Blockchain:Chains` entry unless the
+  node serves the rail, and binds it Testnet/Devnet only, so DEX description and bridge routes never throw. Lookups
+  trim chain names. Simulated mints (`MintAsync`, per destination account) and Simulated wallet mints (per user;
+  system wallets share one partition) are limited by `SimulatedRailRateLimiter`
+  (`Blockchain:SimulatedRail:RateLimit:PermitsPerMinute`, default 30, `SIMULATED_RAIL_RATE_LIMITED`; off in global
+  Simulated mode). Responses carry `simulated` (wallet, system wallet, allocation, fungible creation, NFT lifecycle,
+  portfolio, analytics entries/positions, treasury destination); positions are per chain and asset, so sim amounts
+  never join a live total. Reconciliation: `GetTransactionStatusAsync` is stateless for `sim:tx:` ids, so rows from a
+  previous process reconcile Completed after a restart instead of failing or flagging; the exchange reconciler is
+  unreachable on the rail (no simulated platform unit).

@@ -2,6 +2,7 @@ using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Blockchain.Simulated;
+using AZOA.WebAPI.Services.Posture;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -94,10 +95,69 @@ public sealed class SimulatedRailTests
             .Which.Decision.RefusalCode.Should().Be(SimulatedRail.DisabledCode);
     }
 
+    /// <summary>One fixture per signal the shared evaluator can arm; a new signal without a fixture fails here.</summary>
+    private static readonly IReadOnlyDictionary<string, (string Key, string Value)[]> SignalFixtures =
+        new Dictionary<string, (string, string)[]>
+        {
+            [RealValuePosture.RealValueBridging] = [("Blockchain:Bridge:RealValueEnabled", "true")],
+            [RealValuePosture.LiveFiat] = [("Fiat:Enabled", "true"), ("Fiat:Environment", "live")],
+            [RealValuePosture.LiveCommerce] = [("Commerce:Stripe:Live:RestrictedKey", "placeholder")],
+            [RealValuePosture.Mainnet] = [("Blockchain:DefaultNetwork", "Mainnet")],
+            [RealValuePosture.MainnetEnabledWithoutNode] =
+                [("Blockchain:Chains:0:ChainType", "Algorand"), ("Blockchain:Chains:0:Mainnet:IsEnabled", "true")],
+            [RealValuePosture.UnknownNetwork] = [("Blockchain:DefaultNetwork", "7")],
+            [RealValuePosture.UnreadableConfiguration] = [("Blockchain:DefaultNetwork", "notanetwork")],
+        };
+
+    public static TheoryData<string> Signals => new(RealValuePosture.Signals);
+
+    /// <summary>Every signal the strict evaluator (shared with readiness) arms refuses the rail at boot and at use.</summary>
+    [Theory]
+    [MemberData(nameof(Signals))]
+    public void Every_armed_signal_refuses_the_rail_at_boot_and_at_use(string signal)
+    {
+        SignalFixtures.Should().ContainKey(signal, "each evaluator signal needs a rail-refusal fixture");
+        var config = Config(SignalFixtures[signal].Select(item => (item.Key, (string?)item.Value)).ToArray());
+
+        RealValuePosture.Evaluate(config).Armed.Should().Contain(signal);
+        FluentActions.Invoking(() => SimulatedRail.GuardStartup(config)).Should().Throw<InvalidOperationException>();
+        SimulatedRail.RefusalFor(config)!.RefusalCode.Should().Be(SimulatedRail.RealValuePostureCode);
+    }
+
+    [Fact]
+    public void Mainnet_enabled_with_an_empty_url_refuses_the_rail_and_readiness_counts_the_same_chain()
+    {
+        var config = Config(("Blockchain:Chains:0:ChainType", "Algorand"), ("Blockchain:Chains:0:Mainnet:IsEnabled", "true"),
+            ("Blockchain:Chains:0:Mainnet:NodeUrl", ""));
+        var chain = config.GetSection("Blockchain:Chains:0").Get<BlockchainChainConfig>()!;
+
+        RealValuePosture.IsMainnetEnabled(chain).Should().BeTrue("readiness and the rail read one mainnet rule");
+        FluentActions.Invoking(() => SimulatedRail.GuardStartup(config)).Should().Throw<InvalidOperationException>();
+        Factory(config).Invoking(factory => factory.GetProvider("Simulated", ChainNetwork.Testnet))
+            .Should().Throw<SimulatedRailUnavailableException>("the same rule refuses at use");
+        AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationPosture.Evaluate(config).Allowed.Should().BeTrue(
+            "attestation keeps its documented leniency for a URL-less mainnet section");
+    }
+
+    [Fact]
+    public void Enumeration_skips_a_simulated_chains_entry_the_node_does_not_serve_and_lists_it_when_served()
+    {
+        var off = Factory(Config((SimulatedRail.EnabledConfigurationPath, "false"),
+            ("Blockchain:Chains:1:ChainType", "Simulated"), ("Blockchain:Chains:1:Testnet:IsEnabled", "true")));
+        off.GetAllEnabledProviders().Select(provider => provider.ChainType).Should().Equal("Algorand");
+        new AZOA.WebAPI.Services.Dex.DexModuleResolver(off).Invoking(resolver => resolver.DescribeAsync())
+            .Should().NotThrowAsync();
+
+        var on = Factory(Config(("Blockchain:Chains:1:ChainType", " Simulated "), ("Blockchain:Chains:1:Testnet:IsEnabled", "true")));
+        on.GetAllEnabledProviders().Select(provider => provider.ChainType).Should().Equal("Algorand", "Simulated");
+        on.GetProvider(" simulated ", ChainNetwork.Testnet).Should().BeOfType<SimulatedBlockchainProvider>("lookups trim like IsSimulatedChain");
+    }
+
     private static BlockchainProviderFactory Factory(IConfigurationRoot config)
     {
         config["Blockchain:Chains:0:ChainType"] = "Algorand";
         config["Blockchain:Chains:0:Testnet:IsEnabled"] = "true";
+        config["Blockchain:Chains:0:Mainnet:IsEnabled"] ??= "false";
         return new BlockchainProviderFactory(
         [
             new BlockchainProviderRegistration("Algorand", () =>

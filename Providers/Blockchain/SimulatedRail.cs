@@ -1,4 +1,4 @@
-using AZOA.WebAPI.Services.OperatorAttestation;
+using AZOA.WebAPI.Services.Posture;
 
 namespace AZOA.WebAPI.Providers.Blockchain;
 
@@ -8,7 +8,7 @@ public sealed record SimulatedRailDecision(bool Enabled, bool Available, string 
 /// <summary>
 /// The Simulated chain as an ADDITIONAL rail beside live rails on a non-real-value node
 /// (<c>Blockchain:SimulatedRail:Enabled</c>). See <c>Providers/Blockchain/AGENTS.md</c> §simulated-rail.
-/// The posture half is <see cref="OperatorAttestationPosture.Evaluate"/>, the node's one real-value definition.
+/// The posture half is <see cref="RealValuePosture.Evaluate"/>, the strictest real-value evaluator (shared with readiness).
 /// </summary>
 public static class SimulatedRail
 {
@@ -39,10 +39,10 @@ public static class SimulatedRail
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var enabled = IsEnabled(configuration);
-        var posture = OperatorAttestationPosture.Evaluate(configuration);
+        var posture = RealValuePosture.Evaluate(configuration);
         if (!enabled)
             return new(false, false, posture.Label, DisabledCode, DisabledReason);
-        return posture.Allowed
+        return !posture.RealValue
             ? new(true, true, posture.Label, null, null)
             : new(true, false, posture.Label, RealValuePostureCode,
                 $"The simulated rail is refused on a real-value posture ({posture.Label}); "
@@ -95,4 +95,34 @@ public sealed class SimulatedRailUnavailableException(SimulatedRailDecision deci
     : InvalidOperationException($"{decision.RefusalCode}: {decision.RefusalReason}")
 {
     public SimulatedRailDecision Decision { get; } = decision;
+}
+
+/// <summary>
+/// Rail-specific fixed-window limiter for simulated mints and creations, partitioned by the calling account
+/// (<c>Blockchain:SimulatedRail:RateLimit:PermitsPerMinute</c>, default 30). See AGENTS.md §simulated-rail.
+/// </summary>
+public static class SimulatedRailRateLimiter
+{
+    public const string PermitsPerMinutePath = "Blockchain:SimulatedRail:RateLimit:PermitsPerMinute";
+    public const int DefaultPermitsPerMinute = 30;
+    public const string RateLimitedCode = "SIMULATED_RAIL_RATE_LIMITED";
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Threading.RateLimiting.PartitionedRateLimiter<string>> Limiters = new();
+
+    /// <summary>Takes one permit for <paramref name="partition"/>; false when the caller's window is spent.</summary>
+    public static bool TryAcquire(IConfiguration configuration, string partition)
+    {
+        var permits = Math.Clamp(configuration.GetValue(PermitsPerMinutePath, DefaultPermitsPerMinute), 1, 10_000);
+        var limiter = Limiters.GetOrAdd(permits, limit => System.Threading.RateLimiting.PartitionedRateLimiter.Create<string, string>(
+            key => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(key, _ =>
+                new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                })));
+        using var lease = limiter.AttemptAcquire(partition);
+        return lease.IsAcquired;
+    }
+
+    /// <summary>Refusal text for a spent window.</summary>
+    public static string Refusal => $"{RateLimitedCode}: too many simulated mints or creations for this account; retry within a minute.";
 }

@@ -12,7 +12,11 @@ namespace AZOA.WebAPI.Services.Custody;
 
 /// <summary>Wire shape of one system custodial wallet; never carries key material.</summary>
 public sealed record SystemCustodialWalletView(
-    string Id, string Chain, string Address, string Label, string? Purpose, string Status, string CustodianAdminId, DateTimeOffset CreatedAt);
+    string Id, string Chain, string Address, string Label, string? Purpose, string Status, string CustodianAdminId, DateTimeOffset CreatedAt)
+{
+    /// <summary>True on the Simulated chain.</summary>
+    public bool Simulated => SimulatedChainLabel.IsChain(Chain);
+}
 
 /// <summary>List envelope for <c>GET api/operator/custody/wallets</c>.</summary>
 public sealed record SystemCustodialWalletList(IReadOnlyList<SystemCustodialWalletView> Items);
