@@ -1,4 +1,5 @@
 import { expectId, seg } from "../ids.ts";
+import { say } from "../nodetext.ts";
 import type { LedgerMember } from "../ledger.ts";
 import type { Run } from "../run.ts";
 
@@ -22,8 +23,8 @@ export async function createMember(run: Run, ordinal: number): Promise<LedgerMem
   const userId = expectId("guid", kept.userId, step);
   const back = await run.read(`${step}-readback`, path);
   // Compare with the subject WE sent: a node that echoes a different subject, or a different user, fails the step.
-  run.verify(step, back?.result?.externalSubject === subject, "GET did not echo the externalSubject the driver sent");
-  run.verify(step, back?.result?.userId === userId, "GET returned a different userId than the PUT");
+  run.verify(step, back?.result?.externalSubject === subject, say`GET did not echo the externalSubject the driver sent`);
+  run.verify(step, back?.result?.userId === userId, say`GET returned a different userId than the PUT`);
   const member: LedgerMember = { subject, userId, runId: run.runId, ...(kept.walletId ? { walletId: String(kept.walletId) } : {}), ...(kept.walletAddress ? { walletAddress: String(kept.walletAddress) } : {}) };
   run.ledger.addMember(member);
   return member;

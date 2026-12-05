@@ -10,14 +10,15 @@ import { scrub } from "./redact.ts";
 import { Run, StopRun, type StepRecord } from "./run.ts";
 import { findScenario, runBody, scenarios } from "./scenarios/index.ts";
 import { seg, expectId } from "./ids.ts";
-import { clean, UNTRUSTED_NOTE, untrusted } from "./untrusted.ts";
+import { clean, UNTRUSTED_NOTE } from "./untrusted.ts";
+import type { NodeText } from "./nodetext.ts";
 
 export interface RunRequest { scenario: string; count?: number; dryRun?: boolean; seed?: string; runId?: string; reason?: string }
 export interface RunResult {
   runId: string;
   scenario: string;
   status: "ok" | "dry-run" | "stopped" | "refused" | "error";
-  stop?: { kind: string; message: string; serverText?: string };
+  stop?: { kind: string; message: string; serverText?: NodeText };
   refusedBy?: Check[];
   writes: number;
   steps: StepRecord[];
@@ -55,7 +56,7 @@ async function runScenarioLocked(config: SimConfig, request: RunRequest, fetchIm
   const scenario = findScenario(request.scenario);
   const runId = deriveRunId(request);
   const base = { runId, scenario: request.scenario, writes: 0, steps: [] as StepRecord[], logPath: config.logPath };
-  if (!scenario) return { ...base, status: "error", stop: { kind: "failed", message: `Unknown scenario '${clean(request.scenario, 64)}'. Use \`azoa-sim list\`.` } };
+  if (!scenario) return { ...base, status: "error", stop: { kind: "failed", message: `Unknown scenario '${clean(request.scenario, 64)}'. Use azoa-sim list.` } };
   const { client, log, ledger } = context(config, fetchImpl);
   log.append({ runId, scenario: scenario.name, step: "run-start", method: "-", path: "-", status: "ledger", keyId: config.apiKeyId, reason: clean(request.reason ?? "cli", 200), note: `count=${request.count ?? 1} dryRun=${request.dryRun === true}` });
 
@@ -125,6 +126,9 @@ async function cleanupLocked(config: SimConfig, request: { confirm: boolean; rea
   const failed: string[] = [];
   for (const invoice of openInvoices) {
     const id = expectId("safe", invoice.id, "invoice");
+    // Same reservation path as runs: a void is a write event and counts against the rolling caps.
+    const refusal = ledger.tryReserve("cleanup", 0n, { perHour: config.maxEventsPerHour, perDay: config.maxEventsPerDay, amountPerHour: config.maxAmountPerHour, amountPerDay: config.maxAmountPerDay });
+    if (refusal) { failed.push(`${id}: ${refusal}`); break; }
     const response = await client.call({ method: "POST", path: `/api/commercial/invoices/${seg(id)}/void`, body: { reason: "zz-sim cleanup" }, runId: "cleanup", scenario: "cleanup", step: `void-${id}`, write: true, reason });
     const settle = (mark: boolean) => ledger.mutate((d) => { const row = d.invoices.find((i) => i.id === id); if (row && mark) row.voided = true; });
     if (response.ok) { settle(true); voided.push(id); } else if (response.status === 409) settle(true); else failed.push(`${id}: HTTP ${response.status}`);
@@ -133,23 +137,23 @@ async function cleanupLocked(config: SimConfig, request: { confirm: boolean; rea
   return { confirmed: true, plan, voided, failed };
 }
 
-const line = (check: Check): string => `${{ pass: "PASS", warn: "WARN", fail: "FAIL" }[check.status]}  ${check.name}: ${check.detail}${check.serverText ? ` ${untrusted(check.serverText)}` : ""}`;
+const line = (check: Check): string => `${{ pass: "PASS", warn: "WARN", fail: "FAIL" }[check.status]}  ${check.name}: ${check.detail}${check.serverText ? ` ${check.serverText}` : ""}`;
+const WRAPPED = /<untrusted_server_text>/;
 
 export function formatRun(result: RunResult): string {
   const lines = [`${result.scenario} run ${result.runId}: ${result.status.toUpperCase()} (${result.writes} write(s))`];
-  let sawUntrusted = false;
-  const tag = (text: string | undefined) => { if (!text) return ""; sawUntrusted = true; return ` ${untrusted(text)}`; };
+  const tag = (text: NodeText | undefined) => (text ? ` ${text}` : "");
   if (result.refusedBy) for (const c of result.refusedBy) lines.push(`  REFUSED: ${line(c)}`);
   for (const step of result.steps) lines.push(`  [${step.outcome}] ${step.scenario}/${step.step}${step.status ? ` ${step.status}` : ""}${step.note ? ` - ${step.note}` : ""}${tag(step.serverText)}`);
   if (result.stop) lines.push(`  STOP (${result.stop.kind}): ${result.stop.message}${tag(result.stop.serverText)}`);
   lines.push(`  log: ${result.logPath}`);
-  if (sawUntrusted || result.refusedBy?.some((c) => c.serverText)) lines.push(`  note: ${UNTRUSTED_NOTE}`);
+  if (WRAPPED.test(lines.join("\n"))) lines.push(`  note: ${UNTRUSTED_NOTE}`);
   return lines.join("\n");
 }
 
 export function formatDoctor(report: DoctorReport): string {
   const lines = report.checks.map(line);
   lines.push(report.postureSafe ? "posture: safe for simulation" : "posture: REFUSED - runs will not execute");
-  if (report.checks.some((c) => c.serverText)) lines.push(`note: ${UNTRUSTED_NOTE}`);
+  if (WRAPPED.test(lines.join("\n"))) lines.push(`note: ${UNTRUSTED_NOTE}`);
   return lines.join("\n");
 }

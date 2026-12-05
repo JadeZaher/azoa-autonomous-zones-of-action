@@ -1,4 +1,5 @@
 import type { Scenario } from "./types.ts";
+import { say } from "../nodetext.ts";
 import { ensureMembers } from "./common.ts";
 import { StopRun } from "../run.ts";
 import { expectId, seg } from "../ids.ts";
@@ -19,7 +20,7 @@ export const allocate: Scenario = {
   routes: ["POST /api/allocation/{userId} (Controllers/AllocationController.cs:60)", "GET /api/blockchainoperation/{id} (Controllers/BlockchainOperationController.cs:34)"],
   async run(run) {
     const assetId = run.ledger.view().token?.assetId ?? run.config.assetId;
-    if (!assetId) { run.skip("asset", "no sim token yet: run `token` first or set AZOA_SIM_ASSET_ID", "failed"); throw new StopRun("failed", "allocate needs an asset id (run `token` or set AZOA_SIM_ASSET_ID)"); }
+    if (!assetId) { run.skip("asset", say`no sim token yet: run \`token\` first or set AZOA_SIM_ASSET_ID`, "failed"); throw new StopRun("failed", say`allocate needs an asset id (run \`token\` or set AZOA_SIM_ASSET_ID)`); }
     const amount = run.checkAmount(AMOUNT).toString();
     const members = await ensureMembers(run, run.count);
     for (const [index, member] of members.entries()) {
@@ -31,9 +32,9 @@ export const allocate: Scenario = {
         keep: (r) => ({ operationId: expectId("guid", r?.operationId, "allocation"), replayed: r?.replayed, grossAmount: r?.grossAmount, netAmount: r?.netAmount }),
       });
       if (run.dryRun) continue;
-      run.verify(`allocate-${index + 1}`, Boolean(kept.operationId) && kept.operationId !== "00000000-0000-0000-0000-000000000000", "response carried no operation id");
+      run.verify(`allocate-${index + 1}`, Boolean(kept.operationId) && kept.operationId !== "00000000-0000-0000-0000-000000000000", say`response carried no operation id`);
       const operation = await run.read(`allocate-${index + 1}-readback`, `/api/blockchainoperation/${seg(String(kept.operationId))}`, { tolerate: true, principal: "onchain" });
-      if (operation && !operation.ok) run.record(`allocate-${index + 1}-readback`, "skipped", "GET", "-", operation.status, "operation not readable with the tenant key; response id accepted");
+      if (operation && !operation.ok) run.record(`allocate-${index + 1}-readback`, "skipped", "GET", "-", operation.status, say`operation not readable with the tenant key; response id accepted`);
     }
   },
 };

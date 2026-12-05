@@ -4,29 +4,33 @@ import { MissingCredential, type CallOptions, type NodeClient, type NodeResponse
 import type { Ledger } from "./ledger.ts";
 import type { EventLog } from "./log.ts";
 import { StopRun, type StopKind } from "./run-errors.ts";
+import { NodeText, ours, say, textAt, type Say } from "./nodetext.ts";
 
 export { StopRun, type StopKind } from "./run-errors.ts";
 
 export type StepOutcome = "ok" | "replayed" | "dry-run" | "skipped" | "failed";
 /** `note` is driver-authored; `serverText` is node-originated and must be shown as untrusted. */
-export interface StepRecord { scenario: string; step: string; method: string; path: string; outcome: StepOutcome; status?: number; note?: string; serverText?: string }
+export interface StepRecord { scenario: string; step: string; method: string; path: string; outcome: StepOutcome; status?: number; note?: Say; serverText?: NodeText }
 
 const UNFUNDED = /insufficient|underfunded|not funded|below minimum balance|overspend|account .* does not exist/i;
 const POSTURE_RECHECK_MS = 30_000;
 
 /** Turns an HTTP failure into the stop kind and a message an operator can act on. */
 export function classify(response: NodeResponse, step: string): StopRun {
-  const server = `${response.message}${response.code ? ` [${response.code}]` : ""}`;
-  if (response.status === 0) return new StopRun("unavailable", `${step}: node unreachable`);
-  if (response.code === "REDIRECT") return new StopRun("failed", `${step}: the node answered with a redirect (HTTP ${response.status}); refused`);
-  if (response.status === 401) return new StopRun("auth", `${step}: API key rejected (401)`);
-  if (response.status === 402 || UNFUNDED.test(response.message)) {
-    return new StopRun("reserve_not_funded", `${step}: reserve not funded (HTTP ${response.status}). Fund the platform reserve testnet account, then re-run.`, server);
+  const s = ours(step);
+  const server = response.code ? say`${response.message} [${response.code}]` : undefined;
+  const text = response.message;
+  if (response.status === 0) return new StopRun("unavailable", say`${s}: node unreachable`);
+  if (response.code && response.plainMessage.startsWith("redirect refused")) return new StopRun("failed", say`${s}: the node answered with a redirect (HTTP ${response.status}); refused`);
+  if (response.status === 401) return new StopRun("auth", say`${s}: API key rejected (401)`);
+  if (response.status === 402 || UNFUNDED.test(response.plainMessage)) {
+    return new StopRun("reserve_not_funded", say`${s}: reserve not funded (HTTP ${response.status}). Fund the platform reserve testnet account, then re-run.`, text);
   }
-  if (response.status === 429) return new StopRun("rate_limited", `${step}: rate limited (429); stopping instead of retrying`);
-  if (response.status === 403) return new StopRun("gated", `${step}: refused by a gate (403)${response.message ? "" : "; no message from the node, usually a missing key/signing scope or consent"}`, server || undefined);
-  if (response.status === 503) return new StopRun("unavailable", `${step}: unavailable on this node (503)`, server || undefined);
-  return new StopRun("failed", `${step}: HTTP ${response.status}`, server || undefined);
+  if (response.status === 429) return new StopRun("rate_limited", say`${s}: rate limited (429); stopping instead of retrying`);
+  if (response.status === 403) return new StopRun("gated", response.plainMessage ? say`${s}: refused by a gate (403)` : say`${s}: refused by a gate (403); no message from the node, usually a missing key/signing scope or consent`, text);
+  if (response.status === 503) return new StopRun("unavailable", say`${s}: unavailable on this node (503)`, text);
+  void server;
+  return new StopRun("failed", say`${s}: HTTP ${response.status}`, text);
 }
 
 export interface WriteSpec {
@@ -83,6 +87,10 @@ export class Run {
   private readonly reason: string | undefined;
   private readonly recheckPosture: (() => Promise<boolean>) | undefined;
   private lastPostureAt = Date.now();
+  private lastWrite: NodeResponse | undefined;
+
+  /** Untrusted text of a field in the most recent write response (empty when the step was replayed). */
+  lastWriteText(...path: (string | number)[]): NodeText { return this.lastWrite ? textAt(this.lastWrite.texts, ...path) : new NodeText(""); }
 
   constructor(options: RunOptions) {
     this.config = options.config;
@@ -119,17 +127,17 @@ export class Run {
   checkAmount(amount: string | bigint): bigint {
     const value = typeof amount === "bigint" ? amount : BigInt(amount);
     if (value > this.config.maxAmount) {
-      throw new StopRun("capped", `Amount ${value} exceeds AZOA_SIM_MAX_AMOUNT (${this.config.maxAmount}).`);
+      throw new StopRun("capped", say`Amount ${value} exceeds AZOA_SIM_MAX_AMOUNT (${this.config.maxAmount}).`);
     }
     return value;
   }
 
-  record(step: string, outcome: StepOutcome, method: string, path: string, status?: number, note?: string, serverText?: string): void {
+  record(step: string, outcome: StepOutcome, method: string, path: string, status?: number, note?: Say, serverText?: NodeText): void {
     this.steps.push({ scenario: this.scenario, step, method, path, outcome, ...(status !== undefined && { status }), ...(note && { note }), ...(serverText && { serverText }) });
   }
 
-  skip(step: string, reason: string, kind: StopKind = "needs_member_session"): void {
-    this.record(step, "skipped", "-", "-", undefined, `${kind}: ${reason}`);
+  skip(step: string, reason: Say, kind: StopKind = "needs_member_session"): void {
+    this.record(step, "skipped", "-", "-", undefined, say`${ours(kind)}: ${ours(reason)}`);
   }
 
   /** Posture is re-read before the first write of a scenario and at most every 30s after, not once per run. */
@@ -137,7 +145,7 @@ export class Run {
     if (!this.recheckPosture || this.dryRun) return;
     if (!force && Date.now() - this.lastPostureAt < POSTURE_RECHECK_MS) return;
     this.lastPostureAt = Date.now();
-    if (!(await this.recheckPosture())) throw new StopRun("posture", "The node no longer reports a test posture; stopping before any further write.");
+    if (!(await this.recheckPosture())) throw new StopRun("posture", say`The node no longer reports a test posture; stopping before any further write.`);
   }
 
   /** A state-changing call. Replays from the ledger, honours dry-run and every cap, then sends. */
@@ -158,25 +166,31 @@ export class Run {
     if (spec.reconcile && this.ledger.hasPending(ledgerKey)) {
       const listed = await this.read(`${spec.step}-reconcile`, spec.reconcile.listPath, { principal: spec.principal });
       const rows = Array.isArray(listed?.result) ? listed.result : [];
+      const envelope: any = listed?.body ?? {};
+      // A partial list cannot prove absence: fail closed rather than re-send.
+      if (envelope.truncated === true || envelope.hasMore === true || envelope.nextCursor || envelope.nextOffset != null || rows.length >= 500) {
+        throw new StopRun("failed", say`${ours(spec.step)}: the list read-back may be truncated, so the earlier attempt cannot be ruled out; not re-sending`);
+      }
       const found = spec.reconcile.find(rows);
       if (found) {
         const kept = spec.keep ? spec.keep(found) : {};
         this.ledger.recordStep(ledgerKey, kept);
         spec.onRecorded?.(kept);
-        this.record(spec.step, "replayed", spec.method, spec.path, undefined, "an earlier attempt had already created it; adopted instead of re-sending");
+        this.record(spec.step, "replayed", spec.method, spec.path, undefined, say`an earlier attempt had already created it; adopted instead of re-sending`);
         return kept;
       }
     }
-    if (this.writesSent >= this.config.maxEventsPerRun) {
-      throw new StopRun("capped", `Event cap reached (AZOA_SIM_MAX_EVENTS_PER_RUN=${this.config.maxEventsPerRun}); stopped before ${spec.step}.`);
-    }
     await this.ensurePosture();
+    // No await between this check and the increment below, so parallel lanes cannot overshoot the per-run cap.
+    if (this.writesSent >= this.config.maxEventsPerRun) {
+      throw new StopRun("capped", say`Event cap reached (AZOA_SIM_MAX_EVENTS_PER_RUN=${this.config.maxEventsPerRun}); stopped before ${ours(spec.step)}.`);
+    }
     // Rolling-window caps persist across runs and tool calls; the reservation is atomic with the check.
     const refusal = this.ledger.tryReserve(this.runId, spec.amount ?? 0n, {
       perHour: this.config.maxEventsPerHour, perDay: this.config.maxEventsPerDay,
       amountPerHour: this.config.maxAmountPerHour, amountPerDay: this.config.maxAmountPerDay,
     });
-    if (refusal) throw new StopRun("capped", `${refusal}; stopped before ${spec.step}.`);
+    if (refusal) throw new StopRun("capped", say`${ours(refusal)}; stopped before ${ours(spec.step)}.`);
     this.writesSent += 1;
     if (spec.reconcile) this.ledger.markPending(ledgerKey, spec.reconcile.correlation);
     if (this.writesSent > 1 && this.config.paceMs > 0) await new Promise((done) => setTimeout(done, this.config.paceMs));
@@ -189,6 +203,7 @@ export class Run {
       this.record(spec.step, "failed", spec.method, spec.path, response.status, undefined, response.message);
       throw classify(response, spec.step);
     }
+    this.lastWrite = response;
     const kept = spec.keep ? spec.keep(response.result) : {};
     this.ledger.recordStep(ledgerKey, kept);
     spec.onRecorded?.(kept);
@@ -218,16 +233,16 @@ export class Run {
     try {
       return await this.client.call(options);
     } catch (error) {
-      if (error instanceof MissingCredential) throw new StopRun("gated", `${options.step}: ${error.message}`);
+      if (error instanceof MissingCredential) throw new StopRun("gated", say`${ours(options.step)}: ${ours(error.message)}`);
       throw error;
     }
   }
 
   /** Asserts an observable outcome after a step; a mismatch is a failed run, not a warning. */
-  verify(step: string, condition: boolean, what: string): void {
+  verify(step: string, condition: boolean, what: Say): void {
     if (!condition) {
       this.record(`${step}:verify`, "failed", "-", "-", undefined, what);
-      throw new StopRun("failed", `${step}: read-back mismatch: ${what}`);
+      throw new StopRun("failed", say`${ours(step)}: read-back mismatch: ${ours(what)}`);
     }
   }
 

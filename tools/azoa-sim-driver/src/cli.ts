@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { ConfigError, loadConfig } from "./config.ts";
 import { runSetup } from "./setup.ts";
+import { exclusive } from "./mutex.ts";
 import { cleanup, formatDoctor, formatRun, listScenarios, runDoctor, runScenario, simStatus } from "./service.ts";
 
 const USAGE = `azoa-sim <doctor|setup|list|run <scenario>|status|cleanup> [--count N] [--dry-run] [--seed S] [--run-id ID] [--confirm --reason TEXT] [--json]`;
@@ -9,7 +10,7 @@ const USAGE = `azoa-sim <doctor|setup|list|run <scenario>|status|cleanup> [--cou
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { count: { type: "string" }, "dry-run": { type: "boolean" }, seed: { type: "string" }, "run-id": { type: "string" }, confirm: { type: "boolean" }, reason: { type: "string" }, json: { type: "boolean" } },
+    options: { count: { type: "string" }, "dry-run": { type: "boolean" }, seed: { type: "string" }, "run-id": { type: "string" }, confirm: { type: "boolean" }, rotate: { type: "boolean" }, reason: { type: "string" }, json: { type: "boolean" } },
   });
   const [command, argument] = positionals;
   const print = (value: unknown, text: string) => console.log(values.json ? JSON.stringify(value, null, 2) : text);
@@ -26,7 +27,7 @@ async function main(): Promise<number> {
       return report.ready ? 0 : 1;
     }
     case "setup": {
-      const outcome = await runSetup(config);
+      const outcome = await exclusive(() => runSetup(config, { reason: values.reason ?? "", rotate: values.rotate === true, confirm: values.confirm === true }));
       print(outcome, [...outcome.steps, ...(outcome.operatorNeeded ? [`NEEDS OPERATOR: ${outcome.operatorNeeded}`] : [])].join("\n"));
       return outcome.ok ? 0 : 1;
     }

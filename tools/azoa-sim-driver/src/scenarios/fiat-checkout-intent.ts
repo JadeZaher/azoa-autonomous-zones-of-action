@@ -1,4 +1,5 @@
 import type { Scenario } from "./types.ts";
+import { ours, say } from "../nodetext.ts";
 import { ensureMembers } from "./common.ts";
 import { StopRun } from "../run.ts";
 import { expectId, seg } from "../ids.ts";
@@ -17,25 +18,26 @@ export const fiatCheckoutIntent: Scenario = {
   async run(run) {
     const capabilities = await run.read("capabilities", "/api/fiat/checkout/capabilities");
     if (!run.dryRun && capabilities?.result?.available !== true) {
-      run.skip("checkout", `fiat checkout unavailable on this node: ${capabilities?.result?.unavailableReason ?? "not configured"} (missing: ${(capabilities?.result?.missingConfigurationKeys ?? []).join(", ") || "?"})`, "unavailable");
+      run.skip("checkout", say`fiat checkout unavailable on this node: ${capabilities!.text("unavailableReason")} (missing: ${capabilities!.text("missingConfigurationKeys")})`, "unavailable");
       return;
     }
     // Explicit test mode or nothing: an unstated fiat environment is refused here, before anything is created.
-    if (!run.dryRun && run.fiat !== "test") throw new StopRun("gated", "the node does not state a test fiat environment; refusing to start a checkout");
+    if (!run.dryRun && run.fiat !== "test") throw new StopRun("gated", say`the node does not state a test fiat environment; refusing to start a checkout`);
     const amountMinorUnits = Number(run.checkAmount("500"));
     const [member] = await ensureMembers(run, 1);
-    if (!member) throw new StopRun("failed", "no member available");
+    if (!member) throw new StopRun("failed", say`no member available`);
     const intent = await run.write({
       step: "checkout", method: "POST", path: `/api/fiat/checkout/${seg(expectId("guid", member.userId, "member"))}`, amount: BigInt(amountMinorUnits),
       body: { requestKey: run.idempotencyKey("checkout"), purpose: "funds-top-up", amountMinorUnits },
-      keep: (r) => ({ intentId: expectId("guid", r?.intentId ?? r?.id, "checkout"), reference: r?.checkoutSessionId ?? r?.reference ?? r?.providerReference, status: r?.status, url: r?.checkoutUrl ?? r?.url }),
+      keep: (r) => ({ intentId: expectId("guid", r?.intentId ?? r?.id, "checkout"), referenceKey: r?.checkoutSessionId !== undefined ? "checkoutSessionId" : r?.reference !== undefined ? "reference" : "providerReference", reference: r?.checkoutSessionId ?? r?.reference ?? r?.providerReference, status: r?.status, url: r?.checkoutUrl ?? r?.url }),
     });
     if (run.dryRun) return;
     const marker = JSON.stringify(intent);
-    if (/cs_live_|pk_live_|sk_live_/.test(marker)) throw new StopRun("posture", "checkout reference looks LIVE (cs_live_); stopping");
-    if (intent.reference && !/^cs_test_/.test(String(intent.reference))) throw new StopRun("posture", "checkout reference is not a Stripe test reference (cs_test_); stopping");
+    if (/cs_live_|pk_live_|sk_live_/.test(marker)) throw new StopRun("posture", say`checkout reference looks LIVE (cs_live_); stopping`);
+    if (intent.reference && !/^cs_test_/.test(String(intent.reference))) throw new StopRun("posture", say`checkout reference is not a Stripe test reference (cs_test_); stopping`);
     const back = await run.read("checkout-readback", `/api/fiat/checkout/${seg(member.userId)}/${seg(String(intent.intentId))}`);
-    run.verify("checkout", back?.ok === true, "intent not readable");
-    run.record("checkout-reference", "ok", "-", "-", undefined, `intent ${String(intent.intentId)} status ${String(intent.status)} reference ${String(intent.reference ?? "n/a")}: complete it in Stripe TEST mode`);
+    run.verify("checkout", back?.ok === true, say`intent not readable`);
+    const intentText = { id: ours(String(intent.intentId)), status: run.lastWriteText("status"), reference: run.lastWriteText(String(intent.referenceKey ?? "checkoutSessionId")) };
+    run.record("checkout-reference", "ok", "-", "-", undefined, say`intent ${intentText.id} status ${intentText.status} reference ${intentText.reference}: complete it in Stripe TEST mode`);
   },
 };

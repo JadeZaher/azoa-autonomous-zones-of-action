@@ -1,4 +1,5 @@
 import { StopRun, type Run } from "../run.ts";
+import { ours, say } from "../nodetext.ts";
 import type { Scenario } from "./types.ts";
 import { allocate } from "./allocate.ts";
 import { commerce } from "./commerce.ts";
@@ -46,7 +47,7 @@ export const dayInTheLife: Scenario = {
     }
     run.count = total;
     run.scenario = "day-in-the-life";
-    for (const outcome of outcomes) if (outcome.stop) run.skip(outcome.scenario, `${outcome.stop.kind}: ${outcome.stop.message}`, "gated");
+    for (const outcome of outcomes) if (outcome.stop) run.skip(outcome.scenario, say`${ours(outcome.stop.kind)}: ${ours(outcome.stop.message)}`, "gated");
   },
 };
 

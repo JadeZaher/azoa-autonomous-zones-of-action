@@ -1,4 +1,5 @@
 import type { Scenario } from "./types.ts";
+import { say } from "../nodetext.ts";
 
 // Gates: capability read is open to any key. Quotes (POST /api/dex/quotes) need a captured signing credential for the wallet
 // and a ready DEX module; no module is ready on this node (capabilities list is empty), so nothing is quoted. Never submits.
@@ -14,7 +15,7 @@ export const dexQuote: Scenario = {
     const capabilities = await run.read("capabilities", "/api/dex/capabilities");
     if (run.dryRun) return;
     const ready = Array.isArray(capabilities?.result) ? capabilities.result.filter((c: any) => c.ready) : [];
-    if (ready.length === 0) { run.skip("quote", "no DEX module is ready on this node (capabilities empty or not ready)", "unavailable"); return; }
-    run.skip("quote", `${ready.length} module(s) ready, but a quote needs a member signing credential for the wallet; this driver never submits swaps`);
+    if (ready.length === 0) { run.skip("quote", say`no DEX module is ready on this node (capabilities empty or not ready)`, "unavailable"); return; }
+    run.skip("quote", say`${ready.length} module(s) ready, but a quote needs a member signing credential for the wallet; this driver never submits swaps`);
   },
 };

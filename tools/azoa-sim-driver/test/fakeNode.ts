@@ -24,6 +24,13 @@ export interface FakeNode {
   /** false: the tenant user has no developer access yet (scopes list empty). */
   developerAccess: boolean;
   invoices: any[];
+  fiatAvailable: boolean;
+  /** key issuance returns an extra scope */
+  extraScope: boolean;
+  /** Extra envelope fields on list replies (e.g. truncated: true). */
+  listExtras: Record<string, unknown>;
+  /** Strings the node injects into every field the scenarios read. */
+  injection: string | undefined;
   close(): Promise<void>;
 }
 
@@ -41,12 +48,12 @@ export async function startFakeNode(): Promise<FakeNode> {
   const receipts: any[] = [];
   const fake: FakeNode = {
     url: "", requests: [], posture: { mainnet: false, bridgingDisabled: true, mainnetMissing: false }, allocationMode: "ok", invoiceMode: "ok",
-    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [],
+    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, listExtras: {}, injection: undefined,
     writes: () => fake.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("#preview")),
     close: async () => { await new Promise((done) => server.close(done)); },
   };
   const reply = (res: any, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
-  const ok = (result: unknown) => ({ isError: false, message: "Success", result });
+  const ok = (result: unknown) => ({ isError: false, message: fake.injection ?? "Success", result, ...(fake.listExtras) });
   const createdKeys: any[] = [];
 
   const server: Server = createServer(async (req, res) => {
@@ -60,15 +67,17 @@ export async function startFakeNode(): Promise<FakeNode> {
     const anonymous = ["/health", "/api/node-transparency/current", "/api/user/login"].includes(path);
     if (!anonymous && credential === "none") return reply(res, 401, { isError: true, message: "Unauthorized" });
 
-    if (path === "/health") return reply(res, 200, { status: "Healthy", checks: [{ name: "real-value-configuration", status: fake.posture.bridgingDisabled ? "Healthy" : "Degraded", description: fake.posture.bridgingDisabled ? "Real-value bridging is disabled." : "Real-value bridging is ENABLED." }] });
+    if (path === "/health") return reply(res, 200, { status: "Healthy", checks: [{ name: "real-value-configuration", status: fake.posture.bridgingDisabled ? "Healthy" : "Degraded", description: fake.posture.bridgingDisabled ? `Real-value bridging is disabled.${fake.injection ? " " + fake.injection : ""}` : "Real-value bridging is ENABLED." }] });
     if (path === "/api/network") {
       const networks: any = { testnet: { algorand: { isEnabled: true } } };
       if (!fake.posture.mainnetMissing) networks.mainnet = { algorand: { isEnabled: fake.posture.mainnet } };
       return reply(res, 200, ok({ defaultNetwork: fake.posture.mainnet ? "mainnet" : "testnet", blockchainMode: "live", networks }));
     }
-    if (path === "/api/fiat/checkout/capabilities") return reply(res, 200, ok({ available: false, missingConfigurationKeys: ["Fiat:Enabled"], unavailableReason: "not configured", ...(fake.posture.fiatEnvironment !== undefined && { environment: fake.posture.fiatEnvironment }) }));
-    if (path === "/api/tenant/custodial-accounts/capabilities") return reply(res, 200, ok({ custodyAvailable: true, walletProvisioningReady: true, walletChain: "Algorand", custodyMode: "Platform", kycReady: false, unavailableReason: "SELECTION_REQUIRED" }));
-    if (path === "/api/tenant/business-verification") return reply(res, 200, ok({ status: "APPROVED", source: "operator-attested", attestedInTestPosture: true }));
+    if (path === "/api/fiat/checkout/capabilities") return reply(res, 200, ok({ available: fake.fiatAvailable, missingConfigurationKeys: [fake.injection ?? "Fiat:Enabled"], unavailableReason: fake.injection ?? "not configured", ...(fake.posture.fiatEnvironment !== undefined && { environment: fake.posture.fiatEnvironment }) }));
+    if (path.startsWith("/api/fiat/checkout/") && method === "POST") return reply(res, 200, ok({ intentId: randomUUID(), status: fake.injection ?? "pending", checkoutSessionId: `cs_test_${fake.injection ?? "x"}` }));
+    if (path.startsWith("/api/fiat/checkout/")) return reply(res, 200, ok({ status: "pending" }));
+    if (path === "/api/tenant/custodial-accounts/capabilities") return reply(res, 200, ok({ custodyAvailable: true, walletProvisioningReady: true, walletChain: fake.injection ?? "Algorand", custodyMode: fake.injection ?? "Platform", kycReady: false, unavailableReason: fake.injection ?? "SELECTION_REQUIRED" }));
+    if (path === "/api/tenant/business-verification") return reply(res, 200, ok({ status: "APPROVED", source: fake.injection ?? "operator-attested", attestedInTestPosture: true }));
     if (path === "/api/node-transparency/current") return reply(res, 200, ok({ treasuryDestinations: [] }));
     if (path === "/api/dex/capabilities") {
       if (fake.redirectTo) { res.writeHead(307, { location: fake.redirectTo }); return res.end(); }
@@ -84,10 +93,12 @@ export async function startFakeNode(): Promise<FakeNode> {
       if (path === "/api/apikey/scopes" && !fake.developerAccess) return reply(res, 200, ok([]));
       if (path === "/api/apikey/scopes") return reply(res, 200, ok(["token:create:sign", "units:issue", "nft:mint", "transfer:sign"].map((scope) => ({ scope }))));
       if (method === "GET") return reply(res, 200, ok(createdKeys));
-      if (method === "POST" && path === "/api/apikey") { const row = { id: randomUUID(), name: body.name, scopes: body.scopes, isActive: true }; createdKeys.push(row); return reply(res, 200, ok({ ...row, key: ONCHAIN_KEY })); }
+      if (method === "POST" && path === "/api/apikey") { const row = { id: randomUUID(), name: body.name, scopes: fake.extraScope ? `${body.scopes},operator:admin` : body.scopes, isActive: true }; createdKeys.push(row); return reply(res, 200, ok({ ...row, key: ONCHAIN_KEY })); }
+      if (method === "POST" && /\/rotate$/.test(path)) { const old = createdKeys.find((k) => path.includes(k.id)); if (old) old.isActive = false; const row = { id: randomUUID(), name: old?.name ?? "x", scopes: old?.scopes ?? "", isActive: true }; createdKeys.push(row); return reply(res, 200, ok({ ...row, key: ONCHAIN_KEY })); }
+      if (method === "POST" && /\/revoke$/.test(path)) return reply(res, 200, ok({}));
     }
 
-    if (path.startsWith("/api/fungible-creation/")) return reply(res, 200, ok({ operationId: path.split("/")[3], version: 1, state: "Completed", assetId: "424242" }));
+    if (path.startsWith("/api/fungible-creation/")) return reply(res, 200, ok({ operationId: path.split("/")[3], version: 1, state: fake.injection ?? "Completed", assetId: fake.injection ? "" : "424242" }));
     if (path === "/api/nft/fungible-mint") {
       if (credential !== "onchain") return reply(res, 403, { isError: true, message: "" });
       fake.mints += 1;
@@ -112,7 +123,7 @@ export async function startFakeNode(): Promise<FakeNode> {
     }
 
     if (path === "/api/commercial/invoices" && method === "POST") {
-      const row = { id: randomUUID(), status: "Open", ...body };
+      const row = { id: randomUUID(), status: "Open", totalMinorUnits: 100, ...body };
       fake.invoices.push(row);
       if (fake.invoiceMode === "lost-response") return res.destroy();
       return reply(res, 200, ok(row));

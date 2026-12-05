@@ -97,14 +97,14 @@ describe("members, commerce and credentials", () => {
     writeFileSync(loginFile, JSON.stringify(LOGIN));
     const env = { AZOA_ONCHAIN_API_KEY: "", AZOA_ONCHAIN_KEY_FILE: keyFile, AZOA_TENANT_LOGIN_FILE: loginFile };
     const config = configFor(env);
-    const outcome = await runSetup(config);
+    const outcome = await runSetup(config, { reason: "test" });
     expect(outcome.ok).toBe(true);
     expect(readFileSync(keyFile, "utf8")).toBe(ONCHAIN_KEY);
     const printed = JSON.stringify(outcome) + readFileSync(config.logPath, "utf8");
     for (const secret of [ONCHAIN_KEY, SESSION_TOKEN, LOGIN.password]) expect(printed).not.toContain(secret);
     expect(fake.requests.filter((r) => r.path === "/api/apikey" && r.method === "POST")).toHaveLength(1);
-    const again = await runSetup(configFor(env));
-    expect(again.steps[0]).toMatch(/already present/);
+    const again = await runSetup(configFor(env), { reason: "test" });
+    expect(again.steps.join(" ")).toMatch(/already provisioned/);
     expect(fake.requests.filter((r) => r.path === "/api/apikey" && r.method === "POST")).toHaveLength(1);
     const token = await runScenario(configFor(env), { scenario: "token", runId: "t1" });
     expect(token.status).toBe("ok");
@@ -115,7 +115,7 @@ describe("members, commerce and credentials", () => {
     fake.developerAccess = false;
     const loginFile = join(dir, "login.json");
     writeFileSync(loginFile, JSON.stringify({ ...LOGIN, userId: "15afe907-b4f1-4218-a201-8046cf9daaca" }));
-    const outcome = await runSetup(configFor({ AZOA_ONCHAIN_API_KEY: "", AZOA_ONCHAIN_KEY_FILE: join(dir, "k.apikey"), AZOA_TENANT_LOGIN_FILE: loginFile }));
+    const outcome = await runSetup(configFor({ AZOA_ONCHAIN_API_KEY: "", AZOA_ONCHAIN_KEY_FILE: join(dir, "k.apikey"), AZOA_TENANT_LOGIN_FILE: loginFile }), { reason: "test" });
     expect(outcome.ok).toBe(false);
     expect(outcome.operatorNeeded).toMatch(/developer-access\/15afe907-b4f1-4218-a201-8046cf9daaca\/decision/);
     expect(fake.requests.some((r) => r.method === "POST" && r.path === "/api/developer-access/requests")).toBe(true);

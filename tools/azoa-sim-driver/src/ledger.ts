@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 
@@ -20,6 +20,12 @@ export interface LedgerData {
 
 export interface WindowLimits { perHour: number; perDay: number; amountPerHour: bigint; amountPerDay: bigint }
 
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 15_000;
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const transient = (error: unknown) => ["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException)?.code ?? "");
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -37,19 +43,57 @@ export class Ledger {
 
   view(): LedgerData {
     if (!existsSync(this.path)) return { namespace: this.namespace, steps: {}, pending: {}, members: [], invoices: [], archived: [], events: [] };
-    const data = { pending: {}, events: [], ...JSON.parse(readFileSync(this.path, "utf8")) } as LedgerData;
+    let text = "";
+    for (let attempt = 0; ; attempt++) {
+      try { text = readFileSync(this.path, "utf8"); break; } catch (error) { if (!transient(error) && (error as NodeJS.ErrnoException).code !== "ENOENT" || attempt >= 20) throw error; sleep(10 + Math.random() * 20); }
+    }
+    const data = { pending: {}, events: [], ...JSON.parse(text) } as LedgerData;
     if (data.namespace !== this.namespace) throw new Error(`ledger ${this.path} belongs to another node/key; refusing to reuse its ids`);
     return data;
   }
 
-  mutate<T>(change: (data: LedgerData) => T): T {
-    const data = this.view();
-    const result = change(data);
+  /** Cross-process lock: lockfile opened with "wx", stale detection by pid + age, bounded retry with jitter, always released. */
+  private withLock<T>(work: () => T): T {
+    const lockPath = `${this.path}.lock`;
     mkdirSync(dirname(this.path), { recursive: true });
-    const temp = `${this.path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-    writeFileSync(temp, JSON.stringify(data, null, 2));
-    renameSync(temp, this.path);
-    return result;
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    let fd: number | undefined;
+    while (fd === undefined) {
+      try {
+        fd = openSync(lockPath, "wx");
+        writeFileSync(fd, `${process.pid}:${Date.now()}`);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "EEXIST" && !transient(error)) throw error;
+        if (code === "EEXIST") {
+          try {
+            const [pid, at] = readFileSync(lockPath, "utf8").split(":").map(Number);
+            if (!pid || !at || Date.now() - at > LOCK_STALE_MS || !alive(pid)) unlinkSync(lockPath);
+          } catch { /* the holder just released it */ }
+        }
+        if (Date.now() > deadline) throw new Error("ledger is locked by another process; try again");
+        sleep(5 + Math.random() * 25);
+      }
+    }
+    try {
+      return work();
+    } finally {
+      closeSync(fd);
+      try { unlinkSync(lockPath); } catch { /* already gone */ }
+    }
+  }
+
+  mutate<T>(change: (data: LedgerData) => T): T {
+    return this.withLock(() => {
+      const data = this.view(); // re-read INSIDE the lock
+      const result = change(data);
+      const temp = `${this.path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+      writeFileSync(temp, JSON.stringify(data, null, 2));
+      for (let attempt = 0; ; attempt++) {
+        try { renameSync(temp, this.path); break; } catch (error) { if (!transient(error) || attempt >= 20) { try { unlinkSync(temp); } catch { /* best effort */ } throw error; } sleep(10 + Math.random() * 30); }
+      }
+      return result;
+    });
   }
 
   step(key: string): Record<string, unknown> | undefined { return this.view().steps[key]; }

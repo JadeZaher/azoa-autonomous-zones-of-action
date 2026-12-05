@@ -1,4 +1,5 @@
 import type { Scenario } from "./types.ts";
+import { NodeText, ours, say, textAt } from "../nodetext.ts";
 import { unwrapOperation } from "./common.ts";
 import { expectId, seg } from "../ids.ts";
 import { StopRun } from "../run.ts";
@@ -22,8 +23,8 @@ export const token: Scenario = {
     const total = run.checkAmount(TOTAL).toString();
     if (!run.dryRun) {
       const claim = run.ledger.claimToken(run.runId);
-      if (claim === "exists") { run.skip("token-exists", `already created once (asset ${run.ledger.view().token?.assetId})`, "failed"); return; }
-      if (claim === "pending-other") { run.skip("token-pending", `another run (${run.ledger.view().tokenPending?.runId}) is creating the token; re-run with its --run-id to resume`, "failed"); return; }
+      if (claim === "exists") { run.skip("token-exists", say`already created once (asset ${ours(String(run.ledger.view().token?.assetId))})`, "failed"); return; }
+      if (claim === "pending-other") { run.skip("token-pending", say`another run (${ours(String(run.ledger.view().tokenPending?.runId))}) is creating the token; re-run with its --run-id to resume`, "failed"); return; }
     }
     let minted;
     try {
@@ -60,14 +61,17 @@ export const token: Scenario = {
       });
     }
     let assetId = "";
+    let lastState: NodeText = new NodeText("");
     for (let attempt = 0; attempt < POLLS; attempt++) {
-      const view = unwrapOperation((await run.read(`poll-${attempt + 1}`, `/api/fungible-creation/${seg(id)}`, { principal: "onchain" }))?.result);
+      const polled = await run.read(`poll-${attempt + 1}`, `/api/fungible-creation/${seg(id)}`, { principal: "onchain" });
+      const view = unwrapOperation(polled?.result);
+      lastState = textAt(unwrapOperation(polled?.texts), "state");
       state = String(view?.state);
       assetId = String(view?.assetId ?? "");
       if (state === "Completed" && assetId) break;
       await new Promise((done) => setTimeout(done, run.config.paceMs * 4));
     }
-    run.verify("token", state === "Completed" && Boolean(assetId), `creation not complete (state=${state}); inspect GET /api/fungible-creation/${id}`);
+    run.verify("token", state === "Completed" && Boolean(assetId), say`creation not complete (state=${lastState}); inspect GET /api/fungible-creation/${ours(id)}`);
     run.ledger.setToken({ assetId: expectId("asset", assetId, "token"), operationId: id, runId: run.runId });
   },
 };

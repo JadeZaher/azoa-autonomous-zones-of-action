@@ -1,10 +1,10 @@
 import type { SimConfig } from "./config.ts";
 import type { NodeClient } from "./http.ts";
 import { scenarios } from "./scenarios/index.ts";
-import { clean } from "./untrusted.ts";
+import { say, type Say } from "./nodetext.ts";
 
 /** `detail` is driver-authored; `serverText` is node-originated and rendered as untrusted. */
-export interface Check { name: string; status: "pass" | "warn" | "fail"; detail: string; serverText?: string }
+export interface Check { name: string; status: "pass" | "warn" | "fail"; detail: string; serverText?: Say }
 export interface DoctorReport { checks: Check[]; postureSafe: boolean; ready: boolean; kycReady: boolean | undefined; fiat: FiatEnvironment }
 export type FiatEnvironment = "test" | "unknown" | "other";
 
@@ -34,7 +34,7 @@ export async function inspectPosture(client: NodeClient, scenario = "doctor", ru
     name: "real-value bridging disabled",
     status: bridgingDisabled ? "pass" : "fail",
     detail: realValue ? "node health reports its real-value configuration" : `health check missing (HTTP ${health.status}); cannot confirm real-value bridging is off`,
-    ...(realValue && { serverText: clean(realValue.description) }),
+    ...(realValue && { serverText: say`${health.text("checks", (health.body as any).checks.indexOf(realValue), "description")}` }),
   });
 
   const network = await call("network", "/api/network");
@@ -46,7 +46,7 @@ export async function inspectPosture(client: NodeClient, scenario = "doctor", ru
     name: "test network posture",
     status: testNetwork && mainnetKnownOff ? "pass" : "fail",
     detail: mainnetKnownOff ? "mainnet explicitly disabled" : "networks.mainnet missing or enabled: treated as unsafe",
-    serverText: clean(`defaultNetwork=${info.defaultNetwork ?? "?"} blockchainMode=${info.blockchainMode ?? "?"}`),
+    serverText: say`defaultNetwork=${network.text("defaultNetwork")} blockchainMode=${network.text("blockchainMode")}`,
   });
 
   const fiat = await call("fiat-capabilities", "/api/fiat/checkout/capabilities");
@@ -74,7 +74,7 @@ export async function doctor(config: SimConfig, client: NodeClient, fetchImpl: t
     name: "custody and chain",
     status: capability.custodyAvailable && capability.walletProvisioningReady ? "pass" : "warn",
     detail: `custodyAvailable=${capability.custodyAvailable === true} walletProvisioningReady=${capability.walletProvisioningReady === true}`,
-    serverText: clean(`chain=${capability.walletChain} custody=${capability.custodyMode}`),
+    serverText: say`chain=${capabilities.text("walletChain")} custody=${capabilities.text("custodyMode")}`,
   });
   checks.push({
     name: "tenant KYC provider selection",
@@ -82,7 +82,7 @@ export async function doctor(config: SimConfig, client: NodeClient, fetchImpl: t
     detail: capability.kycReady
       ? "a provider is selected"
       : "kycReady=false. Selecting a provider is PUT /api/tenant/kyc/provider and needs a recent first-party login of the tenant user (not an API key) plus Kyc:TenantProviderOverride enabled by the node operator. Operator-attested members need no selection.",
-    ...(capability.unavailableReason && { serverText: clean(capability.unavailableReason) }),
+    ...(capability.unavailableReason && { serverText: say`${capabilities.text("unavailableReason")}` }),
   });
 
   const business = await call("kyb", "/api/tenant/business-verification");
@@ -90,7 +90,7 @@ export async function doctor(config: SimConfig, client: NodeClient, fetchImpl: t
     name: "tenant KYB",
     status: business.ok && /^approved$/i.test(String(business.result?.status)) ? "pass" : "warn",
     detail: business.ok ? "business verification read" : `HTTP ${business.status}`,
-    ...(business.ok && { serverText: clean(`status=${business.result?.status} source=${business.result?.source ?? "?"} attestedInTestPosture=${business.result?.attestedInTestPosture}`) }),
+    ...(business.ok && { serverText: say`status=${business.text("status")} source=${business.text("source")} attestedInTestPosture=${business.result?.attestedInTestPosture === true}` }),
   });
 
   const treasury = await call("treasury", "/api/node-transparency/current", true);

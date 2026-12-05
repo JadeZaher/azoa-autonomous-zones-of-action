@@ -2,6 +2,7 @@ import { secretsOf, type Principal, type SimConfig } from "./config.ts";
 import type { EventLog } from "./log.ts";
 import { scrub } from "./redact.ts";
 import { clean } from "./untrusted.ts";
+import { NodeText, textAt, wrapNodeStrings } from "./nodetext.ts";
 
 export interface NodeResponse {
   status: number;
@@ -9,9 +10,15 @@ export interface NodeResponse {
   body: unknown;
   /** Envelope `result` when present, else the body itself. */
   result: any;
-  /** Node-originated text: cleaned and capped, still untrusted. */
-  message: string;
-  code: string | undefined;
+  /** The node's message, as untrusted text (render freely: it can only print wrapped). */
+  message: NodeText;
+  /** The same message, cleaned, for classification logic only; never render it. */
+  plainMessage: string;
+  code: NodeText | undefined;
+  /** Deep copy of `result` with every string as NodeText: the only form scenarios may render. */
+  texts: unknown;
+  /** Navigate `texts`. */
+  text(...path: (string | number)[]): NodeText;
 }
 
 export interface CallOptions {
@@ -74,24 +81,26 @@ export class NodeClient {
       text = await response.text();
     } catch (error) {
       this.log.append({ ...this.base(options), status: "error", note: scrub(String(error), secrets) });
-      return { status: 0, ok: false, body: null, result: null, message: "network error", code: "NETWORK" };
+      return this.shape(0, false, null, null, "network error", "NETWORK");
     }
     this.log.append({ ...this.base(options), status, ms: Date.now() - started });
     if (status >= 300 && status < 400) {
-      return { status, ok: false, body: null, result: null, message: "redirect refused (3xx responses are never followed)", code: "REDIRECT" };
+      return this.shape(status, false, null, null, "redirect refused (3xx responses are never followed)", "REDIRECT");
     }
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = text; }
     const envelope = body && typeof body === "object" ? body : {};
     const message = typeof envelope.message === "string" ? envelope.message : typeof body === "string" ? body : "";
-    return {
-      status,
-      ok: status >= 200 && status < 300 && envelope.isError !== true,
-      body,
-      result: envelope.result !== undefined ? envelope.result : body,
-      message: clean(scrub(message, secrets)),
-      code: typeof envelope.code === "string" ? clean(envelope.code, 64) : undefined,
-    };
+    const result = envelope.result !== undefined ? envelope.result : body;
+    const cleaned = clean(scrub(message, secrets));
+    const ok = status >= 200 && status < 300 && envelope.isError !== true;
+    if (!ok && cleaned) this.log.append({ ...this.base(options), status, note: String(new NodeText(cleaned)) });
+    return this.shape(status, ok, body, result, cleaned, typeof envelope.code === "string" ? clean(envelope.code, 64) : undefined);
+  }
+
+  private shape(status: number, ok: boolean, body: unknown, result: any, message: string, code: string | undefined): NodeResponse {
+    const texts = wrapNodeStrings(result);
+    return { status, ok, body, result, message: new NodeText(message), plainMessage: message, code: code === undefined ? undefined : new NodeText(code), texts, text: (...path) => textAt(texts, ...path) };
   }
 
   private keyFor(principal: Principal | undefined): string {
