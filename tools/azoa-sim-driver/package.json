@@ -1,0 +1,20 @@
+{
+  "name": "azoa-sim-driver",
+  "version": "0.1.0",
+  "description": "Tenant-side event driver: lets an AI generate simulated financial activity on a test-posture AZOA node",
+  "type": "module",
+  "bin": { "azoa-sim": "./src/cli.ts" },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "mcp": "node src/mcp.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^2.0.0"
+  },
+  "engines": { "node": ">=24.0.0" },
+  "license": "UNLICENSED"
+}
