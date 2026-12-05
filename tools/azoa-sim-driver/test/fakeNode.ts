@@ -27,6 +27,8 @@ export interface FakeNode {
   fiatAvailable: boolean;
   /** key issuance returns an extra scope */
   extraScope: boolean;
+  /** mint answers 400 KYC_FORBIDDEN */
+  mintRefused: boolean;
   /** Extra envelope fields on list replies (e.g. truncated: true). */
   listExtras: Record<string, unknown>;
   /** Strings the node injects into every field the scenarios read. */
@@ -48,7 +50,7 @@ export async function startFakeNode(): Promise<FakeNode> {
   const receipts: any[] = [];
   const fake: FakeNode = {
     url: "", requests: [], posture: { mainnet: false, bridgingDisabled: true, mainnetMissing: false }, allocationMode: "ok", invoiceMode: "ok",
-    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, listExtras: {}, injection: undefined,
+    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, mintRefused: false, listExtras: {}, injection: undefined,
     writes: () => fake.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("#preview")),
     close: async () => { await new Promise((done) => server.close(done)); },
   };
@@ -101,6 +103,7 @@ export async function startFakeNode(): Promise<FakeNode> {
     if (path.startsWith("/api/fungible-creation/")) return reply(res, 200, ok({ operationId: path.split("/")[3], version: 1, state: fake.injection ?? "Completed", assetId: fake.injection ? "" : "424242" }));
     if (path === "/api/nft/fungible-mint") {
       if (credential !== "onchain") return reply(res, 403, { isError: true, message: "" });
+      if (fake.mintRefused) return reply(res, 400, { isError: true, message: "KYC_FORBIDDEN: KYC verification required." });
       fake.mints += 1;
       return reply(res, 200, ok({ operation: { operationId: randomUUID(), version: 1, state: "Completed", assetId: "424242" } }));
     }

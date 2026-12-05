@@ -34,8 +34,8 @@ export const token: Scenario = {
         keep: (r) => { const v = unwrapOperation(r); return { operationId: expectId("guid", v?.operationId, "mint"), version: v?.version, state: v?.state, assetId: v?.assetId }; },
       });
     } catch (error) {
-      // Nothing was minted when the node refused outright: release the claim so another run is not blocked forever.
-      if (error instanceof StopRun && ["gated", "auth", "reserve_not_funded", "posture", "capped"].includes(error.kind)) run.ledger.releaseToken(run.runId);
+      // Nothing was minted when the node answered with a refusal (only a lost connection leaves the claim in place): release the claim so another run is not blocked forever.
+      if (error instanceof StopRun && ["gated", "auth", "reserve_not_funded", "posture", "capped", "failed"].includes(error.kind)) run.ledger.releaseToken(run.runId);
       throw error;
     }
     if (run.dryRun) { run.record("quote/accept/continue/poll", "dry-run", "POST", "/api/fungible-creation/{id}/..."); return; }
