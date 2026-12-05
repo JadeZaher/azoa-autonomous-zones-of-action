@@ -76,7 +76,7 @@ async function runScenarioLocked(config: SimConfig, request: RunRequest, fetchIm
   const count = Math.max(1, Math.min(request.count ?? 1, config.maxEventsPerRun));
   const run = new Run({
     config, client, ledger, log, runId, chain, dryRun: request.dryRun === true, count, seed: request.seed ?? "",
-    fiat: posture.fiat, ...(request.reason && { reason: clean(request.reason, 200) }),
+    fiat: posture.fiat === "unknown" && config.assumeFiatTest ? "test" : posture.fiat, ...(request.reason && { reason: clean(request.reason, 200) }),
     recheckPosture: async () => (await inspectPosture(client, scenario.name, runId)).safe,
   });
   try {

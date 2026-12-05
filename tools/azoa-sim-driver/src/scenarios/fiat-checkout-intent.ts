@@ -26,11 +26,18 @@ export const fiatCheckoutIntent: Scenario = {
     const amountMinorUnits = Number(run.checkAmount("500"));
     const [member] = await ensureMembers(run, 1);
     if (!member) throw new StopRun("failed", say`no member available`);
-    const intent = await run.write({
+    let intent: Record<string, unknown>;
+    try {
+      intent = await run.write({
       step: "checkout", method: "POST", path: `/api/fiat/checkout/${seg(expectId("guid", member.userId, "member"))}`, amount: BigInt(amountMinorUnits),
       body: { requestKey: run.idempotencyKey("checkout"), purpose: "funds-top-up", amountMinorUnits },
       keep: (r) => ({ intentId: expectId("guid", r?.intentId ?? r?.id, "checkout"), referenceKey: r?.checkoutSessionId !== undefined ? "checkoutSessionId" : r?.reference !== undefined ? "reference" : "providerReference", reference: r?.checkoutSessionId ?? r?.reference ?? r?.providerReference, status: r?.status, url: r?.checkoutUrl ?? r?.url }),
     });
+    } catch (error) {
+      // The node refusing a checkout (e.g. RAIL_UNAVAILABLE once the on-ramp partition is fully issued) is a clean skip, not a failure.
+      if (error instanceof StopRun && (error.kind === "unavailable" || error.definiteRefusal && error.httpStatus === 503)) { run.steps.splice(run.steps.findLastIndex((step) => step.step === "checkout" && step.outcome === "failed"), 1); run.skip("checkout", say`the node refused a new checkout ${error.serverText ?? ours("(no detail)")}`, "unavailable"); return; }
+      throw error;
+    }
     if (run.dryRun) return;
     const marker = JSON.stringify(intent);
     if (/cs_live_|pk_live_|sk_live_/.test(marker)) throw new StopRun("posture", say`checkout reference looks LIVE (cs_live_); stopping`);

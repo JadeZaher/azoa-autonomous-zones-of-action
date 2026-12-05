@@ -249,6 +249,17 @@ describe("follow-ups: lock protocol", () => {
   }, 90_000);
 });
 
+describe("fiat checkout", () => {
+  it("an unstated fiat environment is refused unless the operator asserts test; a RAIL_UNAVAILABLE refusal is a clean skip", async () => {
+    fake.fiatAvailable = true;
+    expect((await runScenario(configFor(), { scenario: "fiat-checkout-intent", runId: "f1" })).stop?.message).toMatch(/does not state a test fiat environment/);
+    fake.railUnavailable = true;
+    const skipped = await runScenario(configFor({ AZOA_SIM_ASSUME_FIAT_TEST: "1" }), { scenario: "fiat-checkout-intent", runId: "f2" });
+    expect(skipped.status).toBe("ok");
+    expect(skipped.steps.find((s) => s.step === "checkout")?.outcome).toBe("skipped");
+  });
+});
+
 describe("simulated rail", () => {
   it("token and allocate run on --chain Simulated with their own token, leaving the Algorand token alone", async () => {
     const config = configFor({ AZOA_SIM_SIMULATED_PACE_MS: "0" });

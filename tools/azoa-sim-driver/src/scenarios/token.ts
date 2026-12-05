@@ -52,11 +52,11 @@ async function mintAndComplete(run: Run, total: string, onMintSent: () => void):
   const minted = await run.write({
     step: "mint", method: "POST", path: "/api/nft/fungible-mint", idempotent: true, principal: "onchain", amount: BigInt(total),
     body: { name: `ZZ Sim ${run.runId}`.slice(0, 32), unitName: "ZZSIM", chainType: run.chain, total, decimals: 0 },
-    keep: (r) => { const v = unwrapOperation(r); return { operationId: expectId("guid", v?.operationId, "mint"), version: v?.version, state: v?.state, assetId: v?.assetId }; },
+    keep: (r) => { const v = unwrapOperation(r); return { operationId: expectId("safe", v?.operationId, "mint"), version: v?.version, state: v?.state, assetId: v?.assetId }; },
   });
   if (run.dryRun) { run.record("quote/accept/continue/poll", "dry-run", "POST", "/api/fungible-creation/{id}/..."); return; }
   onMintSent();
-  const id = expectId("guid", minted.operationId, "mint");
+  const id = expectId("safe", minted.operationId, "mint");
   run.ledger.noteTokenOperation(run.runId, id, run.chain);
   let version = Number(minted.version);
   let state = String(minted.state);
@@ -80,14 +80,15 @@ async function mintAndComplete(run: Run, total: string, onMintSent: () => void):
   }
   let assetId = "";
   let lastState: NodeText = new NodeText("");
-  for (let attempt = 0; attempt < POLLS; attempt++) {
-    const polled = await run.read(`poll-${attempt + 1}`, `/api/fungible-creation/${seg(id)}`, { principal: "onchain" });
+  for (let attempt = 0; attempt < (run.config.paceMs === 0 ? POLLS : 12); attempt++) {
+    // refresh asks the node to re-observe the chain; a creation sits in Submitted until the transaction is seen on an indexer.
+    const polled = await run.read(`poll-${attempt + 1}`, `/api/fungible-creation/${seg(id)}/refresh`, { method: "POST", principal: "onchain" });
     const view = unwrapOperation(polled?.result);
     lastState = textAt(unwrapOperation(polled?.texts), "state");
     state = String(view?.state);
     assetId = String(view?.assetId ?? "");
     if (state === "Completed" && assetId) break;
-    await new Promise((done) => setTimeout(done, run.config.paceMs * 4));
+    await new Promise((done) => setTimeout(done, run.config.paceMs === 0 ? 0 : 5000));
   }
   run.verify("token", state === "Completed" && Boolean(assetId), say`creation not complete (state=${lastState}); inspect GET /api/fungible-creation/${ours(id)}`);
   run.ledger.setToken({ assetId: expectId("asset", assetId, "token"), operationId: id, runId: run.runId }, run.chain);
