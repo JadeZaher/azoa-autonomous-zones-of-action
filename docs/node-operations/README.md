@@ -59,6 +59,7 @@ Existing documents stay authoritative for their own topics and are linked, not c
 [rotate-operator-password](runbooks/rotate-operator-password.md) ·
 [fix-stuck-certificate](runbooks/fix-stuck-certificate.md) ·
 [post-deploy-validation](runbooks/post-deploy-validation.md) ·
+[test-fiat-onramp](runbooks/test-fiat-onramp.md) ·
 [incident-key-compromise](runbooks/incident-key-compromise.md)
 
 ## Operating rules learned in the rollout

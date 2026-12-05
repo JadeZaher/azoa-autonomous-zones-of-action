@@ -123,14 +123,17 @@ the `"on-ramp"` C# default: `OnRampOptions` is bound with `.Get<T>()`, so an
 environment variable set to `""` **replaces** the default rather than leaving it.
 The probe therefore resolves blank to the narrowest answer, in code.
 
-Neither guard touches a store for a disabled rail or a `test` environment, so a
-dev node still boots against an empty database.
+The BOOT guard touches no store for a disabled rail or a `test` environment, so a
+dev node still boots against an empty database. The per-checkout probe (below) is
+different: it runs in both environments.
 
 ### Where it is enforced
 
 The same probe — `FiatCreditCapabilityProbe.ProbeAsync` — also runs **at the
-counter**: `FiatRailProvider.BeginCheckoutAsync` calls it in the live
-environment, after the identity gate and **before** the durable intent is
+counter**: `FiatRailProvider.BeginCheckoutAsync` calls it in the live **and the
+test** environment (a sandbox card that clears into an unpriced or exhausted node
+parks its lot `Stuck` exactly as a real one would; tenant float top-ups are not
+probed because the on-ramp never prices them), after the identity gate and **before** the durable intent is
 claimed or a payment page exists. That is the control that actually stops a real
 card being charged into a void, because a boot guard only proves the state at
 boot — an operator can retire the last price schedule at 3pm on a node that
@@ -152,15 +155,31 @@ The checkout probe is additionally **tenant-scoped**: it asks whether the price
 that would actually settle *this* payment exists, following the settlement
 handler's own precedence (the driving tenant's schedule first, the operator's
 node-wide default only where `Fiat:OnRamp:AllowNodeDefaultScheduleFallback`
-permits it). The boot guard keeps the node-wide question, because at boot there
-is no payment and no tenant to ask about.
+permits it). A payment with **no** tenant (a direct buyer) is priced from the node
+scope alone, so at the counter only a node-scope price admits it. The boot guard
+keeps the node-wide question, because at boot there is no payment and no tenant to
+ask about.
 
-Both facts remain **operator work** before the first real card: declare the
-`on-ramp` partition, and register a first price schedule
-(`POST /api/fiat/price-schedule` as the node operator, `UnitsPerMinorUnit: "100"`
-for the settled 1 ARDA = $0.01 base at 2 decimals). What changed is that
-forgetting either now refuses the checkout instead of charging the card and
-parking the lot `Stuck`.
+Both facts remain **operator work** before the first card, real or test: declare
+the `on-ramp` partition (`POST /api/admin/platform-token/partitions`), and register
+the node-wide price (`POST /api/operator/fiat/price-schedule`, `UnitsPerMinorUnit:
+"100"` for the settled 1 ARDA = $0.01 base at 2 decimals). Forgetting either
+refuses the checkout instead of charging the card and parking the lot `Stuck`.
+
+**Who can do it.** The tenant route `POST /api/fiat/price-schedule` writes the
+caller's *own* scope (a tenant API key); it cannot set the node default, and the
+node-operator token is refused there by design (`Program.cs` `OnTokenValidated`
+rejects operator tokens on endpoints without an operator-family policy). The
+node-wide price therefore lives on operator routes: the legacy operator, a named
+admin with `governance.write` (node-owner, governance) and a login from the last
+10 minutes can register or retire it; any role with `governance.read` can read it
+(`GET /api/operator/fiat/price-schedule/{chain}/{asset}`, `/versions`). Readiness
+is `GET /api/operator/fiat/checkout-capabilities` (rail configuration plus the
+credit probe's operator-facing reason, `money.read`) and the partitions read is
+`GET /api/admin/platform-token/partitions` (`money.read`). A declaration older
+than 30 days stops pricing, so re-register the price at least monthly. See
+`Services/NodeAdmin/AGENTS.md` §node-price-schedule and
+[runbooks/test-fiat-onramp.md](node-operations/runbooks/test-fiat-onramp.md).
 
 ## The off-ramp — money out (W8.1)
 

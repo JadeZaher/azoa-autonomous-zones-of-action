@@ -69,7 +69,16 @@ public sealed class ClaimedMemberContinuityFlowTests(ClaimedContinuityWebApplica
         ensured.Ready.Should().BeTrue(ensured.UnavailableReason);
         (await WalletsOfAsync(member.UserId)).Should().ContainSingle();
 
-        var checkout = await ReadOkAsync<FiatCheckoutIntent>(await BeginCheckoutAsync(tenant, member.UserId, CheckoutKey));
+        // The counter refuses a payment the node could not credit, so the operator registers the node price first (the real route).
+        using (var priced = await Operator.PostAsJsonAsync("api/operator/fiat/price-schedule", new PriceScheduleRegisterRequest
+        {
+            ChainType = CreditableNodeEdge.ChainType, AssetId = CreditableNodeEdge.AssetId, UnitsPerMinorUnit = "100", Source = "flow-test",
+        }, JsonOptions))
+            await ShouldReturnAsync(priced, HttpStatusCode.OK);
+
+        FiatCheckoutIntent checkout;
+        using (Factory.Services.GetRequiredService<CreditableNodeEdge.Switch>().Open())
+            checkout = await ReadOkAsync<FiatCheckoutIntent>(await BeginCheckoutAsync(tenant, member.UserId, CheckoutKey));
         var openIntent = await ReadOkAsync<FiatCheckoutIntent>(await tenant.Custody.GetAsync(IntentRoute(member.UserId, checkout.IntentId)));
         // This node's own checkout names its owner, so a shared Stripe account's other brands never mistake it (and it them).
         Flow.Stripe.SessionFor(checkout.IntentId.ToString("N")).Metadata.Should()

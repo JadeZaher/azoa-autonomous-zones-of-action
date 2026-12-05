@@ -36,6 +36,7 @@ internal sealed class FiatCheckoutHarness
     public FakeStripeCheckoutHttp Stripe { get; }
     public FiatRailProvider Rail { get; }
     public InterleavingHostedSessionStore Store { get; }
+    public CreditReadinessStubs Readiness { get; } = new();
     private readonly FiatOptions _options;
     private readonly IValueRailProviderFactory _factory;
 
@@ -63,10 +64,10 @@ internal sealed class FiatCheckoutHarness
         kyb.Setup(gate => gate.RequireVerifiedTenantAsync(It.IsAny<Guid>(), It.IsAny<KybCapability>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<bool>.Success(true));
         Store = new InterleavingHostedSessionStore(new InMemoryHostedSessionStore());
-        var services = new ServiceCollection()
+        var services = Readiness.AddTo(new ServiceCollection()
             .AddSingleton<IHostedSessionStore>(Store)
             .AddSingleton(kyc.Object)
-            .AddSingleton(kyb.Object)
+            .AddSingleton(kyb.Object))
             .BuildServiceProvider();
 
         Rail = new FiatRailProvider(_options, gateway, services.GetRequiredService<IServiceScopeFactory>(),

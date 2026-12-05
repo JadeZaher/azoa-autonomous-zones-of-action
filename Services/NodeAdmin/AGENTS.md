@@ -290,7 +290,7 @@ recorded actor:
 
 `NodeAdminRoutePermissions.Map` is the single table `VERB normalized-template → NodeAdminRouteGrant(permission,
 requireRecent)` for every route whose policies include `Operator`, `NodeGovern`, `NodeOperatorSession`,
-`RecentNodeOperatorSession` or `DappRoleAssignment` (121 rows). Assignment follows plan §2: reads →
+`RecentNodeOperatorSession` or `DappRoleAssignment` (157 rows). Assignment follows plan §2: reads →
 `*.read`/`audit.read`, writes → the domain permission; recovery surfaces (and their reads, the catalog has no
 `recovery.read`) → `recovery.operate`; webhook registration → `catalog.manage`; webhook event retry → `recovery.operate`;
 fiat/treasury/platform-token reads → `money.read`; genesis/creation mutations → `platform.genesis`. `requireRecent` is
@@ -325,6 +325,39 @@ denies every node admin. `EndpointAcceptsNodeAdmin` admits a node-admin token on
 on a route that also carries an operator policy (today only `POST api/apikey/tenant`), where that policy decides.
 `DappRoleAssignment`'s user path (`CanAssignDappRoles`) is untouched; `UserController.ActingIsOperator` treats a
 resolved node-admin actor as the operator (it reached the route holding `users.roles.assign`).
+
+## §node-price-schedule
+
+The tenant routes `/api/fiat/price-schedule` and `/api/fiat/checkout/capabilities` carry a bare `[Authorize]`, and
+`Program.cs` `OnTokenValidated` refuses `token_use=node_operator` and node-admin tokens on any endpoint without an
+operator-family policy, so neither the legacy operator nor a named admin could register the node-wide price or read
+readiness (production, 2026-12-05: 401 `invalid_token`; with no node price no card purchase can be credited).
+`Controllers/NodePriceScheduleOperatorController.cs` is the operator door; it calls the same
+`ITenantPriceScheduleStore` with the node scope fixed (no tenant input), so the tenant routes are untouched and still
+refuse a tenant credential that tries to write the node default.
+
+| Route | Policy | Node-admin grant |
+|---|---|---|
+| `POST /api/operator/fiat/price-schedule` (register; `Retire:true` retires) | `RecentNodeOperatorSession` | `governance.write` + step-up |
+| `GET /api/operator/fiat/price-schedule/{chainType}/{assetId}` and `/versions` | `Operator` | `governance.read` |
+| `GET /api/operator/fiat/checkout-capabilities` (rail config + the node credit probe with its reason) | `Operator` | `money.read` |
+| `GET /api/admin/platform-token/partitions` (the platform unit's partitions; twin of the tenant-only `GET /api/reserve/{asset}/partitions`) | `Operator` | `money.read` |
+
+Why `governance.*`: the price converts a stranger's money into units, the same class of setting as the fee schedule and
+the treasury destination, which already map to `governance.write`; every `*.read` role (governance, operations,
+auditor) can read it and only node-owner and governance can write it. No new permission, so no role migration.
+
+Audit: the store is append-only (each version keeps its rate, source, `declared_at`, `registered_at`), so old → new is
+the two adjacent rows. The row's note gets ` [by <actor>]` (`legacy-operator` | `admin:<id>`) because the table has no
+actor column (§deferred). Every registration also logs `NodePriceRegistered by <actor>: vN (rate) -> vM (rate)` at
+Warning, and a node-admin write is additionally chained by `NodeAdminAuditActionFilter` (intent + ok/denied/failed).
+Validation is the tenant path's (`PriceScheduleValidator`: positive bounded rate, USD, limits, optimistic
+`ExpectedCurrentVersion`); a future-dated `DeclaredAt` is stored but refused by every consumer
+(`FutureDeclarationTolerance`), and a declaration older than `PriceScheduleLimits.MaxDeclarationAge` (30 days) stops
+pricing, so the node price must be re-registered at least monthly.
+
+Gates: `NodePriceScheduleFlowTests` (real auth: legacy operator, named admins, member login, tenant key) and the
+inventory row in `Inventories/RouteAuthorization/L3.json`.
 
 ## §reserved-id-inventory
 
@@ -384,9 +417,13 @@ table with a tag and a reason.
   up (configured root key or registered credential) to decide whether to chain the failure, so a bad signature for a
   known key does one more read than one for an unknown key. The response is uniform, the difference is a single
   indexed read, and the `operator-login` limiter bounds probing; constant-work lookups are deferred.
-- Node-admin access to the non-operator-policy operator lanes (reserve declaration/draw, node-wide price schedule,
-  hold reserve listing): their inline `IsNodeOperator` checks stay legacy-only (§reserved-id-inventory) and node-admin
-  tokens are refused there at token validation. Opening them needs an operator policy + map row first.
+- Node-admin access to the remaining non-operator-policy operator lanes (reserve declaration/draw, hold reserve
+  listing): their inline `IsNodeOperator` checks stay legacy-only (§reserved-id-inventory) and node-admin tokens are
+  refused there at token validation. Opening them needs an operator policy + map row first. The node-wide price
+  schedule, the partition read and the checkout-capability read are no longer in this list (§node-price-schedule).
+- A dedicated `actor` column on `tenant_price_schedule` (§node-price-schedule stamps the actor into the row's note
+  instead): the table is baselined, so a column is a forward migration plus regenerated goldens. Revisit when price
+  history is shown in a console.
 - Web console / BFF and SDK for named admins (the legacy console keeps the legacy operator; `operator-bff.ts`
   accepts only `token_use=node_operator`).
 - Four-eyes approval, web-console login for named admins, asymmetric JWT signing, hardware keys, fleet

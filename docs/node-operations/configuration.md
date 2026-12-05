@@ -103,6 +103,9 @@ Rollback: set `ASPNETCORE_ENVIRONMENT=Staging` (one variable change, redeploys).
 | `CustodialAccounts__CustodyMode` | `Disabled` / `DevelopmentOnly` / `Platform` (alias `Node`) / `KmsHsm` (never available) | `Disabled` | observed `Platform` | `Services/Custody/CustodyModeResolver.cs:42-53` |
 | `Fiat__Enabled`, `Fiat__Environment` | Stripe rail, `test` or `live` | false / `test` | observed `test` | `appsettings.json:324-340` |
 | `Fiat__Test__SecretKey`, `__WebhookSecret`, `Fiat__Live__*` | Stripe credentials | empty | secret | same |
+| `Fiat__OnRamp__ReservePartition`, `Fiat__OnRamp__AllowNodeDefaultScheduleFallback` | partition on-ramp issuance draws from; whether the node-wide price may stand in for a tenant with none | `on-ramp` / false | default | `Services/Fiat/OnRamp/OnRampOptions.cs` |
+
+Both the node price (`POST /api/operator/fiat/price-schedule`) and the partition (`POST /api/admin/platform-token/partitions`) are data, not settings, and the per-checkout probe needs them in `test` as well as `live`; see [runbooks/test-fiat-onramp.md](runbooks/test-fiat-onramp.md).
 | `Reserve__*` | platform reserve chains and expected addresses | Algorand | default | `appsettings.json:308-323` |
 
 Posture guard: operator attestation is refused when `RealValueEnabled`, Fiat `live`, mainnet, or a live Stripe key is present

@@ -131,6 +131,14 @@ public static partial class NodeAdminRoutePermissions
         ["GET api/admin/tenant-payout-floats/{tenantid}"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/admin/platform-token"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/admin/platform-token/creation/{id}"] = Read(NodeAdminPermissions.MoneyRead),
+        ["GET api/admin/platform-token/partitions"] = Read(NodeAdminPermissions.MoneyRead),
+        ["GET api/operator/fiat/checkout-capabilities"] = Read(NodeAdminPermissions.MoneyRead),
+
+        // Node-wide price schedule (NodePriceScheduleOperatorController): the price is a governance-grade economic setting, so it
+        // rides the governance grants that already guard the fee schedule and treasury destination.
+        ["GET api/operator/fiat/price-schedule/{chaintype}/{assetid}"] = Read(NodeAdminPermissions.GovernanceRead),
+        ["GET api/operator/fiat/price-schedule/{chaintype}/{assetid}/versions"] = Read(NodeAdminPermissions.GovernanceRead),
+        ["POST api/operator/fiat/price-schedule"] = Recent(NodeAdminPermissions.GovernanceWrite),
 
         // Platform genesis
         ["POST api/admin/platform-token/genesis"] = Recent(NodeAdminPermissions.PlatformGenesis),
