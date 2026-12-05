@@ -41,3 +41,10 @@ authority and `Kyc:SubmissionExpiryDays > 0`; real value cannot become ready
 while approvals would be indefinite or new verification work is unavailable.
 The general storage check covers the shared authoritative ledger. Wormhole is
 not launch-ready and is not a configurable readiness bypass.
+
+## §simulated-rail-health
+
+`SimulatedRailHealthCheck` (`simulated-rail`, tag `blockchain`, deliberately not `ready`) reports the switch through
+`SimulatedRail.Evaluate`: Healthy when off or served (with the in-process ledger's start time, since balances reset on
+restart), Degraded when switched on but refused by the posture gate. Never Healthy while refused; never Unhealthy, because a
+refused test rail must not take the live rails out of rotation. See `Providers/Blockchain/AGENTS.md` §simulated-rail.

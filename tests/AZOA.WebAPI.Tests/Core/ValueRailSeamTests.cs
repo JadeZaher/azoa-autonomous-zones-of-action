@@ -271,6 +271,7 @@ public sealed class ValueRailSeamTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Blockchain:DefaultChain"] = "Simulated",
+                ["Blockchain:SimulatedRail:Enabled"] = "true",
                 ["Blockchain:Chains:0:ChainType"] = "Simulated",
                 ["Blockchain:Chains:0:Devnet:IsEnabled"] = "true",
             })

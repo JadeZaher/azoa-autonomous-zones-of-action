@@ -580,14 +580,16 @@ public class BootstrapWalletCustodyGateTests
     }
 
     private static (WalletManager manager, Mock<IWalletStore> store, IConfiguration config) NewSimulatedChainManager(
-        string custodyMode, string blockchainMode, string environmentName)
+        string custodyMode, string blockchainMode, string environmentName, params (string Key, string Value)[] extra)
     {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        var settings = new Dictionary<string, string?>
         {
             ["AZOA:WalletEncryptionKey"] = "test-encryption-key-for-unit-tests-min-32-chars!!",
             [CustodyModeResolver.CustodyModeConfigurationPath] = custodyMode,
             [CustodyModeResolver.BlockchainModeConfigurationPath] = blockchainMode,
-        }).Build();
+        };
+        foreach (var (key, value) in extra) settings[key] = value;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var store = new Mock<IWalletStore>();
         store.Setup(s => s.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<IWallet>.Failure("Wallet not found."));
@@ -628,10 +630,38 @@ public class BootstrapWalletCustodyGateTests
         var result = await manager.BootstrapWalletAsync(new WalletGenerateRequest { ChainType = "Simulated" }, Guid.NewGuid());
 
         result.IsError.Should().BeTrue();
-        result.Message.Should().Be(WalletManager.SimulatedChainOffSimulatedNode);
+        result.Message.Should().StartWith(WalletManager.SimulatedChainOffSimulatedNode).And.Contain(SimulatedRail.DisabledCode);
         store.Verify(s => s.CreateIfAbsentAsync(It.IsAny<IWallet>(), It.IsAny<CancellationToken>()), Times.Never);
         (await manager.BootstrapWalletAsync(new WalletGenerateRequest { ChainType = "Algorand" }, Guid.NewGuid()))
             .IsError.Should().BeFalse("the refusal is the Simulated chain on a live node, not custody");
+    }
+
+    /// <summary>The simulated rail on a Live, Platform-custody node: same encrypted-row mint unless a real-value signal is armed.</summary>
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("Blockchain:Bridge:RealValueEnabled", "true", SimulatedRail.RealValuePostureCode)]
+    [InlineData("Blockchain:DefaultNetwork", "Mainnet", SimulatedRail.RealValuePostureCode)]
+    [InlineData("Fiat:Enabled", "true", SimulatedRail.RealValuePostureCode)]
+    public async Task BootstrapWalletAsync_SimulatedChainOnRailNode_MintsUnderPlatformCustodyOnlyOnANonRealValuePosture(
+        string? signalKey, string? signalValue, string? refusalCode)
+    {
+        var extra = new List<(string, string)> { (SimulatedRail.EnabledConfigurationPath, "true"), ("Blockchain:DefaultNetwork", "Testnet") };
+        if (signalKey is not null) extra.Add((signalKey, signalValue!));
+        if (signalKey == "Fiat:Enabled") extra.Add(("Fiat:Environment", "live"));
+        var (manager, store, config) = NewSimulatedChainManager(CustodyModeResolver.PlatformMode, "Live", "Staging", extra.ToArray());
+
+        var result = await manager.BootstrapWalletAsync(new WalletGenerateRequest { ChainType = "Simulated" }, Guid.NewGuid());
+
+        if (refusalCode is not null)
+        {
+            result.IsError.Should().BeTrue();
+            result.Message.Should().Contain(refusalCode);
+            store.Verify(s => s.CreateIfAbsentAsync(It.IsAny<IWallet>(), It.IsAny<CancellationToken>()), Times.Never);
+            return;
+        }
+        result.IsError.Should().BeFalse(result.Message);
+        var key = new WalletKeyService(config).DecryptPrivateKeyBytes(result.Result!.EncryptedPrivateKey!);
+        WalletKeyService.SimulatedAddressFor(key).Should().Be(result.Result.Address, "one custody story: the same encrypted-row path");
     }
 }
 

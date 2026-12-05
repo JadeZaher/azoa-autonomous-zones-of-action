@@ -22,6 +22,8 @@ Open risks, deferred work, and facts this handbook could not verify. Remove an i
 | 9 | **Audit chain is tamper-evident, not tamper-proof**; no external signed checkpoint | `Services/NodeAdmin/AGENTS.md` §audit (Honest scope) | before real value |
 | 11 | **Indexer txid observation (fixed)**: a confirmed txid lookup with a non-empty `next-token` was read as incomplete, so the testnet genesis stayed `Submitted` and the worker re-broadcast a confirmed transaction | [runbooks/platform-token-genesis.md](runbooks/platform-token-genesis.md); `Providers/Blockchain/AGENTS.md` §indexer-txid | resolved; watch other indexers |
 | 10 | **Frontend and API deploy independently**; the site can briefly run against a different API revision | deploy-and-rollback | with item 1 |
+| 11 | **Simulated rail has no reserve exchange or atomic exchange group**: one platform unit per network, kept on the live rail | `Providers/Blockchain/AGENTS.md` §simulated-rail | when per-chain platform units are designed |
+| 12 | **Simulated rail ledger is in-process**: balances and NFT ownership reset on restart; more than one API replica would split it | `Providers/Blockchain/AGENTS.md` §simulated-rail (Durability) | before scaling the API past one replica, or if test tenants need balances across deploys |
 
 ## Documentation drift found while writing this handbook
 

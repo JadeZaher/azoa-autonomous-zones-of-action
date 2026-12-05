@@ -982,10 +982,11 @@ comment). See `Controllers/AGENTS.md` §User responses for the full rationale.
 `WalletBootstrapIdentity.CanonicalChain` recognises `Simulated` (static, like the real chains, because
 its other callers - tenant custodial capability, recipient lookup forms, the tenant bootstrap store
 fence - are pure identity checks). The **mint** is gated instead: `WalletManager` refuses to generate
-or bootstrap a Simulated wallet unless `Blockchain:Mode=Simulated`
-(`SimulatedChainOffSimulatedNode`), mirroring `CustodyModeResolver`'s rule that development custody
-exists only on a simulated host. Combined with custody, a Simulated key can only be minted under
-`DevelopmentOnly` custody in Development. Keys: Services/Signing/AGENTS.md §simulated-keys.
+or bootstrap a Simulated wallet unless the node serves the chain - `Blockchain:Mode=Simulated`, or the
+simulated rail on a non-real-value posture (`SimulatedRail.RefusalFor`, Providers/Blockchain/AGENTS.md
+§simulated-rail) - and the refusal (`SimulatedChainOffSimulatedNode`) names the rail code. In global
+simulated mode the key is minted under `DevelopmentOnly` custody in Development; on a rail node under
+`Platform` custody, on the same encrypted row as every other custodial key. Keys: Services/Signing/AGENTS.md §simulated-keys.
 
 ## §member-authoring
 

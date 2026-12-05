@@ -154,6 +154,8 @@ var surrealRuntimeConfigSection = SurrealRuntimeConfigurationGuard.ResolveRuntim
 // never happen in Production; Dev/IntegrationTest/other envs are unaffected.
 AZOA.WebAPI.Providers.Blockchain.BlockchainProviderFactory.GuardAgainstSimulatedModeInProduction(
     builder.Configuration, builder.Environment.IsProduction());
+// Simulated rail beside live rails: refused at boot on any real-value posture, whatever the environment name.
+AZOA.WebAPI.Providers.Blockchain.SimulatedRail.GuardStartup(builder.Configuration);
 AZOA.WebAPI.Services.Kyc.KycRuntimeSafety.GuardStartup(builder.Environment, builder.Configuration);
 // Production-readiness FR-5 AC3: a Production host must resolve a REAL identity
 // provider. Keep this list in sync with the adapter keys registered in

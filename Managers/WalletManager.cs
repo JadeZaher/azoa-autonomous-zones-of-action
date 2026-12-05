@@ -550,16 +550,14 @@ public class WalletManager : IWalletManager
         catch (NotSupportedException exception) { return AZOAResult<IWallet>.Failure(exception.Message); }
     }
 
-    /// <summary>Refusal prefix when a Simulated-chain wallet is requested on a node not in Blockchain:Mode=Simulated.</summary>
+    /// <summary>Refusal prefix when a Simulated-chain wallet is requested on a node that does not serve the Simulated chain.</summary>
     public const string SimulatedChainOffSimulatedNode =
-        "Simulated-chain wallets exist only on a node running Blockchain:Mode=Simulated.";
+        "Simulated-chain wallets exist only on a node running Blockchain:Mode=Simulated or serving the simulated rail.";
 
-    // Simulated keys are throwaway; a live node must never hold one (see Managers/AGENTS.md §simulated-chain-wallets).
+    // Simulated keys are throwaway; only a node that serves the chain may hold one (Managers/AGENTS.md §simulated-chain-wallets).
     private string? RefuseSimulatedChainOffSimulatedNode(string? canonicalChain)
-        => canonicalChain == WalletBootstrapIdentity.SimulatedChain
-            && !string.Equals(_config[CustodyModeResolver.BlockchainModeConfigurationPath],
-                CustodyModeResolver.SimulatedBlockchainMode, StringComparison.OrdinalIgnoreCase)
-            ? SimulatedChainOffSimulatedNode : null;
+        => canonicalChain == WalletBootstrapIdentity.SimulatedChain && SimulatedRail.RefusalFor(_config) is { } refusal
+            ? $"{SimulatedChainOffSimulatedNode} {refusal.RefusalCode}: {refusal.RefusalReason}" : null;
 
     private Wallet CreateBootstrapCandidate(WalletGenerateRequest model, Guid userId, string chainType, Guid walletId)
     {

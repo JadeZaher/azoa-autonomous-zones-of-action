@@ -100,10 +100,10 @@ public class AZOATestWebApplicationFactory : WebApplicationFactory<Program>
                 // TestWalletEncryptionKey for why every test host shares one key.
                 ["AZOA:WalletEncryptionKey"] = TestWalletEncryptionKey,
 
-                // Treasury routing validates the requested provider even while this
-                // host remains in Live mode; register its network-only test provider.
-                ["Blockchain:Chains:3:ChainType"] = "Simulated",
-                ["Blockchain:Chains:3:Devnet:IsEnabled"] = "true"
+                // Treasury routing validates the requested Simulated provider while this host stays
+                // Live: serve the simulated rail (AGENTS.md §treasury-provider-config). Late source on
+                // purpose, so derived hosts that arm real value boot and get the use-time refusal.
+                ["Blockchain:SimulatedRail:Enabled"] = "true"
             });
 
             // Same keys as UseSetting above; see the note there.
