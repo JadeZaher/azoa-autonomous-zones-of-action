@@ -236,7 +236,9 @@ conductor/.conductor_session_log
 .omc/
 .pi/
 .mdg/
-.claude/
+.claude/*
+!.claude/skills/
+!.claude/skills/**
 
 # scrt/mpg local search caches (machine-local, regenerable)
 .mpg/

@@ -903,6 +903,16 @@ chained in `node_admin_audit` with the acting operator and the wallet id. No rou
 spends from these wallets; spending stays on the treasury paths. Design:
 `Services/Custody/AGENTS.md` §system-wallets.
 
+**AI-operated service account.** `tools/azoa-node-mcp` is a stdio MCP server that lets an AI act as one named admin
+(for example `ai-operator`, roles `operations` + `custody-operator`; create it with `azoa-node admins create`, enroll and
+activate as above). It signs the same Ed25519 + TOTP login, re-logs in before writes so the 10-minute recent-login rule holds,
+and offers typed tools (custody wallets, invitations, money reads and operator recovery, audit, a generic read limited to an
+allow-list generated from `NodeAdminRoutePermissions.cs`). It has no generic write tool, every write needs a reason and is
+logged locally as well as in the node audit as `admin:<id>`, and `money_recover` refuses without an explicit confirm. Key
+and TOTP seed live outside the repo (`AZOA_NODE_ADMIN_KEY_FILE`, `AZOA_NODE_ADMIN_TOTP_FILE`), which makes the account
+single-factor: grant it only roles you are content to have an unattended process hold, and revisit before real value. Setup and
+registration: `tools/azoa-node-mcp/README.md`.
+
 **Verify:** `azoa-node whoami` shows your principal and permissions. A `compliance` admin
 gets 403 `PERMISSION_DENIED` on `PUT /api/node-governance/fee-schedule`. A root session gets
 the same 403 there. `GET /api/node-governance/fee-audit` names `admin:<id>` for a governance

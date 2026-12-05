@@ -73,8 +73,8 @@ literals, which the per-file raw-query ceiling there would otherwise have to be 
 
 `Core/NodeAdminPermissions.cs` is the closed catalog (plan §2) and the six built-in roles. `custody-operator`
 (`audit.read` + `custody.wallets.read|create|manage`) is the platform operator role for system custodial wallets
-(`Services/Custody/AGENTS.md` §system-wallets); `custody.wallets.read` is a `.read`, so `governance`, `operations` and
-`auditor` read the wallet list too, while writes stay with `custody-operator` and `node-owner`. The CLI's
+(`Services/Custody/AGENTS.md` §system-wallets); `custody.wallets.read` is deliberately excluded from the automatic `Reads` set, so `governance`, `operations` and
+`auditor` do NOT see the wallet list; only `custody-operator` and `node-owner` hold it (and every write). The CLI's
 `operator create` grants only platform operator roles, never `node-owner`. Built-ins are
 seeded idempotently at boot by `NodeAdminBootstrapService` (code is the source of truth: a changed built-in
 definition is written back under a directory CAS) and are immutable through the API (`ROLE_BUILT_IN`).

@@ -213,3 +213,7 @@ The CLI first gets the server's verified cutoff `(seq, hash)`, then fetches and 
 Later appends belong to the next verification. Exact local/server equality is required even for an empty window;
 pin regression and same-sequence hash-change checks remain. Full verification also recomputes locally from genesis.
 Tests append a valid row deterministically between the verify response and the first raw-row page.
+
+## Library helpers used by `tools/azoa-node-mcp`
+
+`crypto/totp.ts` (RFC 6238 generation, base32 decode) and `readKeyFileAtPath` / `readKeyFileMetaAtPath` in `storage/keyFile.ts` are exported for the MCP server, which imports these modules directly. The CLI itself still never computes TOTP codes; it prompts for them.
