@@ -26,6 +26,8 @@ vi.mock('@/lib/runtime-config', () => ({
 }))
 
 import {
+  beginProviderSignIn,
+  buildInviteSignInStartForm,
   buildSignInStartUrl,
   exchangeOAuthCode,
   fetchEnabledProviders,
@@ -79,6 +81,37 @@ describe('buildSignInStartUrl', () => {
     expect(url).not.toContain('code_verifier')
     expect(url).not.toContain('code_challenge')
     expect(url).not.toContain('client_secret')
+  })
+})
+
+describe('invited sign-in start', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('submits a POST form carrying the invite token and never puts it in a URL', () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+
+    beginProviderSignIn('github', { inviteToken: 'secret-invite', returnTo: '/overview' })
+
+    expect(submit).toHaveBeenCalledOnce()
+    const form = document.querySelector('form')!
+    expect(form.method).toBe('post')
+    expect(form.action).toBe('https://api.example.test/auth/oauth/github/start')
+    expect(form.action).not.toContain('secret-invite')
+    expect((form.querySelector('input[name="inviteToken"]') as HTMLInputElement).value).toBe('secret-invite')
+    expect((form.querySelector('input[name="returnTo"]') as HTMLInputElement).value).toBe('/overview')
+    expect(assign).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('describes the form without a query string and keeps the GET link token-free', () => {
+    const form = buildInviteSignInStartForm('google', { inviteToken: 'tok' })
+    expect(form).toEqual({ action: 'https://api.example.test/auth/oauth/google/start', method: 'POST', fields: { inviteToken: 'tok' } })
+    expect(buildSignInStartUrl('google', { inviteToken: 'tok' } as never)).not.toContain('tok')
   })
 })
 

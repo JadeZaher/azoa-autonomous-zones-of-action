@@ -80,8 +80,32 @@ public sealed class ExternalAuthController : ControllerBase
         [FromRoute] string provider,
         [FromQuery] string? returnTo = null,
         [FromQuery] string? tenant = null,
-        [FromQuery] string? ticket = null,
-        [FromQuery] string? inviteToken = null)
+        [FromQuery] string? ticket = null)
+        => BeginSignIn(provider, returnTo, tenant, ticket, inviteToken: null);
+
+    /// <summary>
+    /// Same as the GET start, for an invited first sign-in: the invite token arrives in a form body so it never
+    /// appears in a URL or access log. Anonymous by design: it only starts a flow and never acts on a session.
+    /// </summary>
+    [HttpPost("{provider}/start")]
+    [AllowAnonymous]
+    [EnableRateLimiting("financial")]
+    [Consumes("application/x-www-form-urlencoded")]
+    public IActionResult StartWithInvite(
+        [FromRoute] string provider,
+        [FromForm] OAuthStartForm form)
+        => BeginSignIn(provider, form.ReturnTo, form.Tenant, form.Ticket, form.InviteToken);
+
+    /// <summary>Form fields of the POST start (invite token never travels in the query string).</summary>
+    public sealed class OAuthStartForm
+    {
+        public string? ReturnTo { get; set; }
+        public string? Tenant { get; set; }
+        public string? Ticket { get; set; }
+        public string? InviteToken { get; set; }
+    }
+
+    private IActionResult BeginSignIn(string provider, string? returnTo, string? tenant, string? ticket, string? inviteToken)
     {
         if (!TryResolveEnabledProvider(provider, out var resolved, out var failure))
             return failure;

@@ -89,28 +89,64 @@ export async function fetchEnabledProviders(): Promise<OAuthProvider[]> {
  */
 export function buildSignInStartUrl(
   provider: OAuthProvider,
-  options?: { returnTo?: string | null; tenant?: string | null; ticket?: string | null; inviteToken?: string | null }
+  options?: { returnTo?: string | null; tenant?: string | null; ticket?: string | null }
 ): string {
   const params = new URLSearchParams()
   const returnTo = safeReturnTo(options?.returnTo)
   if (returnTo) params.set('returnTo', returnTo)
   if (options?.tenant) params.set('tenant', options.tenant)
   if (options?.ticket) params.set('ticket', options.ticket)
-  if (options?.inviteToken) params.set('inviteToken', options.inviteToken)
 
   const query = params.toString()
   return `${apiBase()}/auth/oauth/${provider}/start${query ? `?${query}` : ''}`
 }
 
 /**
+ * The invited sign-in start as a form: the invite token must never ride in a URL
+ * (access logs), so it goes in a POST body. Pure so it can be asserted without a DOM.
+ */
+export function buildInviteSignInStartForm(
+  provider: OAuthProvider,
+  options: { inviteToken: string; returnTo?: string | null; tenant?: string | null }
+): { action: string; method: 'POST'; fields: Record<string, string> } {
+  const fields: Record<string, string> = { inviteToken: options.inviteToken }
+  const returnTo = safeReturnTo(options.returnTo)
+  if (returnTo) fields.returnTo = returnTo
+  if (options.tenant) fields.tenant = options.tenant
+  return { action: `${apiBase()}/auth/oauth/${provider}/start`, method: 'POST', fields }
+}
+
+/**
  * Starts a sign-in. This is a full-page navigation on purpose: the provider
  * redirect and the handler's `state` correlation cookie both require a top-level
  * document request, and an XHR could not carry the user through the consent page.
+ * With an invite token the navigation is a programmatic form POST, never a URL.
  */
 export function beginProviderSignIn(
   provider: OAuthProvider,
   options?: { returnTo?: string | null; tenant?: string | null; inviteToken?: string | null }
 ): void {
+  if (options?.inviteToken) {
+    const { action, method, fields } = buildInviteSignInStartForm(provider, {
+      inviteToken: options.inviteToken,
+      returnTo: options.returnTo,
+      tenant: options.tenant,
+    })
+    const form = document.createElement('form')
+    form.action = action
+    form.method = method
+    form.style.display = 'none'
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input')
+      input.type = 'hidden'
+      input.name = name
+      input.value = value
+      form.appendChild(input)
+    }
+    document.body.appendChild(form)
+    form.submit()
+    return
+  }
   window.location.assign(buildSignInStartUrl(provider, options))
 }
 

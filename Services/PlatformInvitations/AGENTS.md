@@ -15,7 +15,7 @@ scope: Services/PlatformInvitations
 - `IsAllowed` now means "Open" (no invitation needed). The OIDC client-scoped signup keeps its own rule (`IsClientScopedAllowed`).
 
 All three account-creation paths ask `ModeOf`: `UserManager.RegisterAsync` (`inviteToken` in the body), `WalletAuthManager.VerifyAsync`
-first sign-in (`inviteToken` in the verify body), `ExternalLoginService` first sign-in (`GET /auth/oauth/{provider}/start?inviteToken=`,
+first sign-in (`inviteToken` in the verify body), `ExternalLoginService` first sign-in (`POST /auth/oauth/{provider}/start` form field `inviteToken`,
 carried in the encrypted OAuth state as `azoa.inviteToken`). Closed → `SELF_REGISTRATION_DISABLED`; InviteOnly without a token →
 403 `INVITATION_REQUIRED`; a presented token that is unknown/expired/used/revoked/wrong-kind/wrong-email → 403 `INVITATION_INVALID`
 (OAuth: redirect `error=invitation_required|invitation_invalid`). A token presented on an Open node is still validated and spent.
@@ -95,8 +95,7 @@ fingerprint (`POST /api/node-admin/admins/{id}/activate`). Username is derived: 
 
 `inviteUrl` is `{base}/invite#{token}`: the fragment is never sent to a server, so the SPA reads it client-side and POSTs it to
 `/api/invitations/preview` / the register body. Nothing in `Services/PlatformInvitations` logs, audits or throws the raw token
-(only the invitation id). Known residual: the OAuth start `GET /auth/oauth/{provider}/start?inviteToken=` keeps the token in the
-query, so it can appear in first-party access logs; it is single-use and expiring.
+(only the invitation id). OAuth start is closed too: an invited sign-in is `POST /auth/oauth/{provider}/start` with a form body (`ExternalAuthController.StartWithInvite`), the frontend submits it as a hidden top-level form (`beginProviderSignIn`), and the GET start no longer binds `inviteToken` at all. The token now never appears in a URL sent to a server.
 
 `verified` on create is an explicit opt-in (absent = false); a named admin needs `kyc.decide` whenever it is true, the legacy
 operator (no permission set) is unchecked but must send it. §gate: the invite attestation is usable only while the user's newest
