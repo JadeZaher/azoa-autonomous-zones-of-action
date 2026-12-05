@@ -70,6 +70,8 @@ export interface RunOptions {
   dryRun: boolean;
   count: number;
   seed: string;
+  /** Rail the scenario targets: the live Algorand testnet or the node's Simulated rail. */
+  chain?: "Algorand" | "Simulated";
   reason?: string;
   /** Fiat environment the node stated at posture time. */
   fiat?: "test" | "unknown" | "other";
@@ -84,6 +86,7 @@ export class Run {
   readonly dryRun: boolean;
   count: number;
   readonly seed: string;
+  readonly chain: "Algorand" | "Simulated";
   scenario = "";
   readonly fiat: "test" | "unknown" | "other";
   writesSent = 0;
@@ -108,6 +111,7 @@ export class Run {
     this.dryRun = options.dryRun;
     this.count = options.count;
     this.seed = options.seed;
+    this.chain = options.chain ?? "Algorand";
     this.reason = options.reason;
     this.fiat = options.fiat ?? "unknown";
     this.recheckPosture = options.recheckPosture;
@@ -200,7 +204,7 @@ export class Run {
     if (refusal) throw new StopRun("capped", say`${ours(refusal)}; stopped before ${ours(ident(spec.step))}.`);
     this.writesSent += 1;
     if (spec.reconcile) this.ledger.markPending(ledgerKey, spec.reconcile.correlation);
-    if (this.writesSent > 1 && this.config.paceMs > 0) await new Promise((done) => setTimeout(done, this.config.paceMs));
+    await this.pace();
     const response = await this.send({
       method: spec.method, path: spec.path, body: spec.body, runId: this.runId, scenario: this.scenario, step: spec.step,
       write: true, ...(this.reason && { reason: this.reason }), ...(spec.principal && { principal: spec.principal }),
@@ -226,6 +230,7 @@ export class Run {
       this.record(step, "dry-run", method, path);
       return undefined;
     }
+    if (method === "POST") await this.pace(); // a preview is a financial-route request too
     const response = await this.send({ method, path, body: options.body, runId: this.runId, scenario: this.scenario, step, write: false, ...(options.principal && { principal: options.principal }) });
     if (!response.ok) {
       this.record(step, "failed", method, path, response.status, undefined, response.message);
@@ -234,6 +239,15 @@ export class Run {
     }
     this.record(step, "ok", method, path, response.status);
     return response;
+  }
+
+  /** Spaces financial-route requests (writes and previews) by the pace, which is longer on the Simulated rail's 30/min limit. */
+  private nextSlot = 0;
+  private async pace(): Promise<void> {
+    const gap = this.chain === "Simulated" ? Math.max(this.config.paceMs, this.config.simPaceMs) : this.config.paceMs;
+    const wait = this.nextSlot - Date.now();
+    this.nextSlot = Math.max(Date.now(), this.nextSlot) + gap;
+    if (wait > 0 && gap > 0) await new Promise((done) => setTimeout(done, wait));
   }
 
   /** A missing second credential becomes a clear gated stop, not a crash. */

@@ -35,6 +35,12 @@ Env (no config files): `AZOA_NODE_URL`, `AZOA_TENANT_API_KEY_FILE` or `AZOA_TENA
 
 Each log line: time, runId, scenario, step, method, path, status, keyId, idempotencyKey.
 
+## Simulated rail (unattended volume)
+
+`--chain Simulated` (CLI, and `chain` on `sim_run`) runs `token`, `allocate`, `members` and `day-in-the-life` on the node's Simulated rail: objects come back `simulated: true`, addresses start `sim:simulated:`, no real chain, no ALGO cost. The rail is rate limited (30 mints a minute per account), so writes are paced at `AZOA_SIM_SIMULATED_PACE_MS` (default 2200). Its ledger resets when the node restarts: a missing simulated token or balance afterwards is expected; run `token --chain Simulated` again. `exchange` is refused on this rail. Allocation targets are still identity-gated like on Algorand.
+
+`AZOA_SIM_ASSUME_FIAT_TEST=1` is the operator's statement that the node's fiat environment is test (the node does not state it); the checkout scenario refuses to start without it.
+
 ## Credentials
 
 Two credentials, chosen per step. The tenant API key (`tenant:provision, wallet:manage, kyc:read, kyc:submit`) runs members, commerce, reads and fiat. Signing scopes cannot be put on a tenant key (`ApiKeyController.CreateTenantKey` stamps exactly those four), so `azoa-sim setup` signs in as the tenant user (first-party session, memory only, `AZOA_TENANT_LOGIN_FILE`) and self-issues a second key, `zz-sim-onchain`, with `token:create:sign, units:issue, nft:mint` through `POST /api/apikey` (`ApiKeyController.cs:119`; allowed because those scopes are in `AzoaScopes.SelfIssuableScopes`, Core/AzoaScopes.cs:~300, and the user holds developer access). The key is written beside the tenant key with owner-only permissions (icacls) and never printed. If the user has no developer access, `setup` files the request (`POST /api/developer-access/requests`) and prints the exact operator decision call; an operator then approves (`POST /api/operator/developer-access/{userId}/decision` with `{"approve":true}`, recent node-operator session).

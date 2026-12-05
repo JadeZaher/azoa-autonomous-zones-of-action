@@ -25,5 +25,9 @@ type: directory-doc
 - Node text reaches output only via `untrusted.ts`; driver text and node text are separate fields (`note` vs `serverText`).
 - Posture is re-read at each scenario and every 30s; fiat needs an explicit test value (unknown refuses the checkout scenario, non-test refuses everything); `networks.mainnet` must be present and fully disabled.
 
+## Lock and chains
+- `ledger.ts` lock: a lock is taken over ONLY when its holder pid is gone (`process.kill(pid, 0)`); elapsed time never counts, so a slow holder is never robbed. `AZOA_SIM_LOCK_STALE_MS` applies only to an unparsable lock; `AZOA_SIM_LOCK_CEILING_MS` (10 min) is the loud last resort for a wedged holder or recycled pid. Critical sections stay short and synchronous (no heartbeat is possible or needed).
+- Tokens are per chain in the ledger (`token`/`tokenPending` for Algorand, `simToken`/`simTokenPending` for Simulated). Fungible-creation operation ids are 64-hex strings, not GUIDs; creations sit in `Submitted` until the node observes the transaction, so the token scenario polls `POST .../refresh` for up to a minute.
+
 ## Extending
 Add a file in `scenarios/`, register it in `scenarios/index.ts`; put its gates in the header comment and `gates` object. Fake-node tests live in `test/fakeNode.ts`.

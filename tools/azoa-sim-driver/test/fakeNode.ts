@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 export const API_KEY = "azk_live_FAKEKEY0123456789abcdef0123456789";
 export const ONCHAIN_KEY = "azk_live_ONCHAINKEY9876543210zyxwvutsrqponm";
 export const SESSION_TOKEN = "eyJhbGciOiJIUzI1NiJ9.SESSIONPAYLOAD123456.SESSIONSIG123456";
 export const LOGIN = { email: "zz-sim-tenant2@example.invalid", password: "correct-horse-battery" };
 
-export interface FakeRequest { method: string; path: string; idempotencyKey?: string; authenticated: boolean; credential: "tenant" | "onchain" | "session" | "none" }
+export interface FakeRequest { method: string; path: string; idempotencyKey?: string; authenticated: boolean; credential: "tenant" | "onchain" | "session" | "none"; body?: any }
 
 export interface FakeNode {
   url: string;
@@ -31,6 +31,7 @@ export interface FakeNode {
   mintRefused: boolean;
   /** the mint is created, then the reply is a 500 (a lost/failed response after the effect) */
   mintLost: boolean;
+  railUnavailable: boolean;
   revokeFails: boolean;
   /** Extra envelope fields on list replies (e.g. truncated: true). */
   listExtras: Record<string, unknown>;
@@ -53,7 +54,7 @@ export async function startFakeNode(): Promise<FakeNode> {
   const receipts: any[] = [];
   const fake: FakeNode = {
     url: "", requests: [], posture: { mainnet: false, bridgingDisabled: true, mainnetMissing: false }, allocationMode: "ok", invoiceMode: "ok",
-    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, mintRefused: false, mintLost: false, revokeFails: false, listExtras: {}, injection: undefined,
+    redirectTo: undefined, forcedUserId: undefined, mints: 0, developerAccess: true, invoices: [], fiatAvailable: false, extraScope: false, mintRefused: false, mintLost: false, railUnavailable: false, revokeFails: false, listExtras: {}, injection: undefined,
     writes: () => fake.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("#preview")),
     close: async () => { await new Promise((done) => server.close(done)); },
   };
@@ -61,6 +62,7 @@ export async function startFakeNode(): Promise<FakeNode> {
   const ok = (result: unknown) => ({ isError: false, message: fake.injection ?? "Success", result, ...(fake.listExtras) });
   const createdKeys: any[] = [];
   const mintsByKey = new Map<string, any>();
+  const partitions = new Set<string>();
 
   const server: Server = createServer(async (req, res) => {
     const path = (req.url ?? "").split("?")[0] ?? "";
@@ -69,7 +71,7 @@ export async function startFakeNode(): Promise<FakeNode> {
     const keyHeader = req.headers["x-api-key"];
     const credential: FakeRequest["credential"] = keyHeader === API_KEY ? "tenant" : keyHeader === ONCHAIN_KEY ? "onchain" : req.headers.authorization === `Bearer ${SESSION_TOKEN}` ? "session" : "none";
     const isPreview = body?.previewOnly === true;
-    fake.requests.push({ method, path: isPreview ? `${path}#preview` : path, idempotencyKey: req.headers["idempotency-key"] as string | undefined, authenticated: credential !== "none", credential });
+    fake.requests.push({ method, path: isPreview ? `${path}#preview` : path, idempotencyKey: req.headers["idempotency-key"] as string | undefined, authenticated: credential !== "none", credential, body });
     const anonymous = ["/health", "/api/node-transparency/current", "/api/user/login"].includes(path);
     if (!anonymous && credential === "none") return reply(res, 401, { isError: true, message: "Unauthorized" });
 
@@ -80,6 +82,7 @@ export async function startFakeNode(): Promise<FakeNode> {
       return reply(res, 200, ok({ defaultNetwork: fake.posture.mainnet ? "mainnet" : "testnet", blockchainMode: "live", networks }));
     }
     if (path === "/api/fiat/checkout/capabilities") return reply(res, 200, ok({ available: fake.fiatAvailable, missingConfigurationKeys: [fake.injection ?? "Fiat:Enabled"], unavailableReason: fake.injection ?? "not configured", ...(fake.posture.fiatEnvironment !== undefined && { environment: fake.posture.fiatEnvironment }) }));
+    if (path.startsWith("/api/fiat/checkout/") && method === "POST" && fake.railUnavailable) return reply(res, 503, { isError: true, code: "RAIL_UNAVAILABLE", message: "Adding funds is unavailable right now." });
     if (path.startsWith("/api/fiat/checkout/") && method === "POST") return reply(res, 200, ok({ intentId: randomUUID(), status: fake.injection ?? "pending", checkoutSessionId: `cs_test_${fake.injection ?? "x"}` }));
     if (path.startsWith("/api/fiat/checkout/")) return reply(res, 200, ok({ status: "pending" }));
     if (path === "/api/tenant/custodial-accounts/capabilities") return reply(res, 200, ok({ custodyAvailable: true, walletProvisioningReady: true, walletChain: fake.injection ?? "Algorand", custodyMode: fake.injection ?? "Platform", kycReady: false, unavailableReason: fake.injection ?? "SELECTION_REQUIRED" }));
@@ -110,7 +113,7 @@ export async function startFakeNode(): Promise<FakeNode> {
       if (fake.mintRefused) return reply(res, 400, { isError: true, message: "KYC_FORBIDDEN: KYC verification required." });
       const idem = req.headers["idempotency-key"] as string;
       let created = mintsByKey.get(idem);
-      if (!created) { fake.mints += 1; created = { operationId: randomUUID(), version: 1, state: "Completed", assetId: "424242" }; mintsByKey.set(idem, created); }
+      if (!created) { fake.mints += 1; created = { operationId: randomBytes(32).toString("hex"), version: 1, state: "Completed", assetId: "424242" }; mintsByKey.set(idem, created); }
       if (fake.mintLost) return reply(res, 500, { isError: true, message: "upstream timeout" });
       return reply(res, 200, ok({ operation: created }));
     }
@@ -152,6 +155,11 @@ export async function startFakeNode(): Promise<FakeNode> {
     if (path === "/api/commercial/ownership-receipts/issue") { const row = { receiptId: randomUUID(), ...body }; receipts.push(row); return reply(res, 200, ok(row)); }
     if (path === "/api/commercial/ownership-receipts") return reply(res, 200, ok(receipts));
 
+    if (path.startsWith("/api/reserve/") && path.includes("/partitions")) {
+      if (credential !== "onchain") return reply(res, 403, { isError: true, message: "no" });
+      if (method === "POST") for (const name of Object.keys(body.partitions)) partitions.add(name);
+      return reply(res, 200, ok({ partitions: [...partitions].map((name) => ({ name })) }));
+    }
     if (path.startsWith("/api/allocation/")) {
       if (credential !== "onchain") return reply(res, 403, { isError: true, message: "Caller lacks a scope required to allocate 'IssueUnits'" });
       if (isPreview) return reply(res, 200, ok({ grossAmount: body.amount, operationId: "00000000-0000-0000-0000-000000000000" }));

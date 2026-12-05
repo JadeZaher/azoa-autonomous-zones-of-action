@@ -10,7 +10,7 @@ const USAGE = `azoa-sim <doctor|setup|list|run <scenario>|status|cleanup> [--cou
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { count: { type: "string" }, "dry-run": { type: "boolean" }, seed: { type: "string" }, "run-id": { type: "string" }, confirm: { type: "boolean" }, rotate: { type: "boolean" }, reconcile: { type: "boolean" }, reason: { type: "string" }, json: { type: "boolean" } },
+    options: { count: { type: "string" }, "dry-run": { type: "boolean" }, seed: { type: "string" }, "run-id": { type: "string" }, confirm: { type: "boolean" }, rotate: { type: "boolean" }, reconcile: { type: "boolean" }, chain: { type: "string" }, reason: { type: "string" }, json: { type: "boolean" } },
   });
   const [command, argument] = positionals;
   const print = (value: unknown, text: string) => console.log(values.json ? JSON.stringify(value, null, 2) : text);
@@ -33,7 +33,7 @@ async function main(): Promise<number> {
     }
     case "run": {
       if (!argument) { console.error(USAGE); return 2; }
-      const result = await runScenario(config, { scenario: argument, count: values.count ? Number(values.count) : undefined, dryRun: values["dry-run"], seed: values.seed, runId: values["run-id"], reason: values.reason ?? "cli", reconcile: values.reconcile === true });
+      const result = await runScenario(config, { scenario: argument, count: values.count ? Number(values.count) : undefined, dryRun: values["dry-run"], seed: values.seed, runId: values["run-id"], reason: values.reason ?? "cli", reconcile: values.reconcile === true, ...(values.chain && { chain: values.chain }) });
       print(result, formatRun(result));
       return result.status === "ok" || result.status === "dry-run" ? 0 : 1;
     }

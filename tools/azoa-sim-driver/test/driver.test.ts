@@ -148,7 +148,7 @@ describe("caps and persistence", () => {
   });
 
   it("the cumulative amount window persists across runs", async () => {
-    const env = { AZOA_SIM_ASSET_ID: "12345", AZOA_SIM_MAX_AMOUNT_PER_HOUR: "15" };
+    const env = { AZOA_SIM_ASSET_ID: "12345", AZOA_SIM_MAX_AMOUNT_PER_HOUR: "115" };
     const first = await runScenario(configFor(env), { scenario: "allocate", count: 1, runId: "a1" });
     expect(first.status).toBe("ok");
     const second = await runScenario(configFor(env), { scenario: "allocate", count: 1, runId: "a2" });
@@ -176,7 +176,7 @@ describe("caps and persistence", () => {
     input.end();
     await done;
     expect(fake.mints).toBe(1);
-    expect(fake.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("#preview"))).toHaveLength(5);
+    expect(fake.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("#preview") && !r.path.endsWith("/refresh"))).toHaveLength(5);
     expect(collected).toMatch(/already created once|capped/);
   });
 

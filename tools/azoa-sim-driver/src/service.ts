@@ -13,7 +13,7 @@ import { seg, expectId } from "./ids.ts";
 import { clean, UNTRUSTED_NOTE } from "./untrusted.ts";
 import type { NodeText } from "./nodetext.ts";
 
-export interface RunRequest { reconcile?: boolean; scenario: string; count?: number; dryRun?: boolean; seed?: string; runId?: string; reason?: string }
+export interface RunRequest { chain?: string; reconcile?: boolean; scenario: string; count?: number; dryRun?: boolean; seed?: string; runId?: string; reason?: string }
 export interface RunResult {
   runId: string;
   scenario: string;
@@ -57,7 +57,8 @@ async function runScenarioLocked(config: SimConfig, request: RunRequest, fetchIm
   let runId = deriveRunId(request);
   if (request.reconcile) {
     // Resume the pending token run by its own run id: same idempotency key, so the node replays instead of minting again.
-    const pending = new Ledger(config.statePath, config.namespace).view().tokenPending;
+    const view = new Ledger(config.statePath, config.namespace).view();
+    const pending = request.chain === "Simulated" ? view.simTokenPending : view.tokenPending;
     if (request.scenario !== "token" || !pending) return { runId, scenario: request.scenario, writes: 0, steps: [], logPath: config.logPath, status: "error", stop: { kind: "failed", message: "nothing to reconcile: only `token` has a pending claim, and none is recorded" } };
     runId = pending.runId;
   }
@@ -70,10 +71,12 @@ async function runScenarioLocked(config: SimConfig, request: RunRequest, fetchIm
   const posture = await inspectPosture(client, scenario.name, runId);
   if (!posture.safe) return { ...base, status: "refused", refusedBy: posture.checks.filter((c) => c.status === "fail") };
 
+  if (request.chain !== undefined && request.chain !== "Algorand" && request.chain !== "Simulated") return { ...base, status: "error", stop: { kind: "failed", message: "--chain must be Algorand or Simulated" } };
+  const chain = request.chain === "Simulated" ? "Simulated" : "Algorand";
   const count = Math.max(1, Math.min(request.count ?? 1, config.maxEventsPerRun));
   const run = new Run({
-    config, client, ledger, log, runId, dryRun: request.dryRun === true, count, seed: request.seed ?? "",
-    fiat: posture.fiat, ...(request.reason && { reason: clean(request.reason, 200) }),
+    config, client, ledger, log, runId, chain, dryRun: request.dryRun === true, count, seed: request.seed ?? "",
+    fiat: posture.fiat === "unknown" && config.assumeFiatTest ? "test" : posture.fiat, ...(request.reason && { reason: clean(request.reason, 200) }),
     recheckPosture: async () => (await inspectPosture(client, scenario.name, runId)).safe,
   });
   try {
@@ -102,7 +105,7 @@ export function simStatus(config: SimConfig) {
   const inWindow = (ms: number) => ledger.events.filter((e) => now - e.t < ms);
   return {
     node: config.nodeOrigin, namespace: config.namespace,
-    members: ledger.members.length, token: ledger.token?.assetId ?? null, tokenPending: ledger.tokenPending ?? null,
+    members: ledger.members.length, token: ledger.token?.assetId ?? null, tokenPending: ledger.tokenPending ?? null, simulatedToken: ledger.simToken?.assetId ?? null, simulatedTokenPending: ledger.simTokenPending ?? null,
     ...(ledger.tokenPending?.uncertain ? { reconcile: "a token creation may have been sent without a definite answer: run `azoa-sim run token --reconcile` (resumes by idempotency key) before any new mint" } : {}),
     invoices: ledger.invoices.length, voidedInvoices: ledger.invoices.filter((i) => i.voided).length,
     window: { writesLastHour: inWindow(3_600_000).length, writesLast24h: inWindow(86_400_000).length, capPerHour: config.maxEventsPerHour, capPerDay: config.maxEventsPerDay },

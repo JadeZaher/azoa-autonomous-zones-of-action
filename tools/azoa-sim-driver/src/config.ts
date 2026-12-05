@@ -20,6 +20,10 @@ export interface SimConfig {
   maxAmountPerHour: bigint;
   maxAmountPerDay: bigint;
   paceMs: number;
+  /** The operator asserts the node's fiat environment is test (the node itself does not state it). */
+  assumeFiatTest: boolean;
+  /** Delay between writes on the Simulated rail (its limit is 30 mints a minute per account). */
+  simPaceMs: number;
   partition: string;
   reserveAddress: string | undefined;
   assetId: string | undefined;
@@ -105,7 +109,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
     maxAmount: amount(env.AZOA_SIM_MAX_AMOUNT, 1000n, "AZOA_SIM_MAX_AMOUNT"),
     maxAmountPerHour: amount(env.AZOA_SIM_MAX_AMOUNT_PER_HOUR, 5000n, "AZOA_SIM_MAX_AMOUNT_PER_HOUR"),
     maxAmountPerDay: amount(env.AZOA_SIM_MAX_AMOUNT_PER_DAY, 20000n, "AZOA_SIM_MAX_AMOUNT_PER_DAY"),
+    assumeFiatTest: env.AZOA_SIM_ASSUME_FIAT_TEST === "1",
     paceMs: count(env.AZOA_SIM_PACE_MS, 250, "AZOA_SIM_PACE_MS"),
+    simPaceMs: count(env.AZOA_SIM_SIMULATED_PACE_MS, 2200, "AZOA_SIM_SIMULATED_PACE_MS"),
     partition: env.AZOA_SIM_PARTITION || "contributor",
     reserveAddress: env.AZOA_SIM_RESERVE_ADDRESS?.trim() || undefined,
     assetId: env.AZOA_SIM_ASSET_ID?.trim() || undefined,
