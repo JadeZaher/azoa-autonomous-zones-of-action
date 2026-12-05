@@ -29,3 +29,5 @@ Every write tool requires `reason`, is logged to the JSONL activity log on every
 ## Deferred
 
 No timeout on node HTTP calls (the CLI's client has none; add an AbortSignal there if a hung node becomes a problem). `payout-resolve`, `fiat-reversal-*` and the other recovery routes are not offered; add them to `moneyRoutes.ts` (the drift test will check them). Single factor on this account: see README.
+
+`test/routeAllowlistDrift.test.ts` is committed (the root `.gitignore` re-includes this package's tests); it was missing from #61, so drift went unchecked. The legacy operator-only `/mcp` routes are grant rows with no permission, and `allowlist.ts` refuses the `mcp` path outright.

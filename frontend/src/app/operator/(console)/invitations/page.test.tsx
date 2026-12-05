@@ -55,6 +55,37 @@ describe('operator invitations', () => {
   })
 })
 
+describe('operator invitations form defaults', () => {
+  it('names the admin grant before submit, then reopens on Dapp builder after an admin invite', async () => {
+    vi.mocked(operatorRequest).mockImplementation(async (_path, init) =>
+      init?.method === 'POST' ? { ...row, kind: 'node-admin', token: 'tok', inviteUrl: 'https://node.test/invite/tok' } : { items: [] })
+    render(<OperatorInvitationsPage />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Create invite' }))
+    await user.selectOptions(screen.getByLabelText('Kind'), 'node-admin')
+    await user.type(screen.getByLabelText('Email (optional)'), 'ada@example.com')
+    expect(screen.getByText('Grants platform admin access with the governance role.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create admin invite' }))
+    await user.click(await screen.findByRole('button', { name: 'Done' }))
+
+    await user.click(screen.getByRole('button', { name: 'Create invite' }))
+    expect(screen.getByLabelText('Kind')).toHaveValue('dapp-builder')
+    expect(screen.getByLabelText('Email (optional)')).toHaveValue('')
+  })
+
+  it('also resets when the form is cancelled and reopened', async () => {
+    vi.mocked(operatorRequest).mockResolvedValue({ items: [] })
+    render(<OperatorInvitationsPage />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Create invite' }))
+    await user.selectOptions(screen.getByLabelText('Kind'), 'node-admin')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Create invite' }))
+    expect(screen.getByLabelText('Kind')).toHaveValue('dapp-builder')
+  })
+})
+
 describe('operator invitations refusal', () => {
   it('shows the API refusal on the form and keeps it open', async () => {
     vi.mocked(operatorRequest).mockImplementation(async (_path, init) => {

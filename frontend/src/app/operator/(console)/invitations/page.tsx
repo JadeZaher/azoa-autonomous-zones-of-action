@@ -48,6 +48,18 @@ export default function OperatorInvitationsPage() {
   const [copied, setCopied] = useState(false)
   const [revoking, setRevoking] = useState<string | null>(null)
 
+  /** Every field back to its default, so one invite's kind or role never leaks into the next. */
+  function resetForm() {
+    setKind('dapp-builder'); setEmail(''); setDisplayName(''); setRole(ADMIN_ROLES[0]); setVerified(true)
+    setDays(7); setNote(''); setSendEmail(true)
+  }
+
+  function openForm() {
+    resetForm()
+    mutation.setError(null)
+    setCreating(true)
+  }
+
   async function create() {
     const body: Record<string, unknown> = { kind, expiresInHours: days * 24 }
     if (email.trim()) {
@@ -64,7 +76,7 @@ export default function OperatorInvitationsPage() {
     setCreated(result)
     setCopied(false)
     setCreating(false)
-    setEmail(''); setDisplayName(''); setNote('')
+    resetForm()
     void reload()
   }
 
@@ -87,6 +99,7 @@ export default function OperatorInvitationsPage() {
 
   const items: OperatorInvitation[] = data?.items ?? []
   const noActivation = data?.activationAvailable === false
+  const grantsAdmin = kind === 'node-admin'
 
   return (
     <div className="flex flex-col gap-8">
@@ -122,7 +135,7 @@ export default function OperatorInvitationsPage() {
             {STATUSES.map(status => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
           </select>
         </div>
-        {!creating && <Button type="button" className="min-h-11 rounded-none" onClick={() => setCreating(true)}><Plus className="mr-2 h-4 w-4" aria-hidden="true" />Create invite</Button>}
+        {!creating && <Button type="button" className="min-h-11 rounded-none" onClick={openForm}><Plus className="mr-2 h-4 w-4" aria-hidden="true" />Create invite</Button>}
       </div>
 
       {creating && (
@@ -178,10 +191,13 @@ export default function OperatorInvitationsPage() {
                 <Label htmlFor="invite-note">Note (optional)</Label>
                 <Input id="invite-note" className="min-h-11 rounded-none" value={note} maxLength={500} onChange={event => setNote(event.target.value)} />
               </div>
+              <p role="status" className="text-sm font-medium sm:col-span-2">
+                {grantsAdmin ? `Grants platform admin access with the ${role} role.` : 'Grants a dapp builder account.'}
+              </p>
               {kind === 'node-admin' && noActivation && <p role="status" className="text-sm text-muted-foreground sm:col-span-2">{NO_ACTIVATION}</p>}
               {mutation.error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{mutation.error}</p>}
               <div className="flex gap-2 sm:col-span-2">
-                <Button type="submit" className="min-h-11 rounded-none" disabled={mutation.busy}>Create invite</Button>
+                <Button type="submit" className="min-h-11 rounded-none" disabled={mutation.busy}>{grantsAdmin ? 'Create admin invite' : 'Create invite'}</Button>
                 <Button type="button" variant="outline" className="min-h-11 rounded-none" onClick={() => setCreating(false)}>Cancel</Button>
               </div>
             </form>

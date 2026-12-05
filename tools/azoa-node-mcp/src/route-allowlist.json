@@ -838,6 +838,18 @@
     },
     {
       "method": "GET",
+      "template": "api/operator/node-audit",
+      "permission": "audit.read",
+      "recent": false
+    },
+    {
+      "method": "GET",
+      "template": "api/operator/node-audit/verify",
+      "permission": "audit.read",
+      "recent": false
+    },
+    {
+      "method": "GET",
       "template": "api/operator/custody/status",
       "permission": "custody.wallets.read",
       "recent": false
@@ -883,6 +895,24 @@
       "template": "api/operator/session/revoke",
       "permission": null,
       "recent": true
+    },
+    {
+      "method": "GET",
+      "template": "mcp",
+      "permission": null,
+      "recent": false
+    },
+    {
+      "method": "POST",
+      "template": "mcp",
+      "permission": null,
+      "recent": false
+    },
+    {
+      "method": "DELETE",
+      "template": "mcp",
+      "permission": null,
+      "recent": false
     }
   ]
 }

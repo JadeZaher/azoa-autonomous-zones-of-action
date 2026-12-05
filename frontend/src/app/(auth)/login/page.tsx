@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OAuthProviderButtons } from "@/lib/oauth-buttons";
+import { azoa, isOk } from "@/lib/azoa";
+import type { RegistrationMode } from "azoa-sdk";
 import { Mail, Lock, ArrowRight, Loader2 } from "lucide-react";
 
 export default function LoginPage() {
@@ -19,10 +21,13 @@ export default function LoginPage() {
     const [submitting, setSubmitting] = useState(false);
     const [returnTo, setReturnTo] = useState("/overview");
     const [stepUp, setStepUp] = useState(false);
+    // Nothing renders until the node answers (no flash of a link it then refuses); an unreadable policy keeps the link, as the register page falls back to its form.
+    const [registrationMode, setRegistrationMode] = useState<RegistrationMode | null>(null);
+    const [policyChecked, setPolicyChecked] = useState(false);
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
-        const requested = params.get("returnTo");
+        const requested = params.get("returnTo") ?? params.get("next");
         if (
             requested?.startsWith("/") &&
             !requested.startsWith("//") &&
@@ -31,6 +36,18 @@ export default function LoginPage() {
             setReturnTo(requested);
         }
         setStepUp(params.get("reason") === "step-up");
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        void azoa.api.getRegistrationPolicy().then((result) => {
+            if (!active) return;
+            if (isOk(result)) setRegistrationMode(result.value.mode);
+            setPolicyChecked(true);
+        });
+        return () => {
+            active = false;
+        };
     }, []);
 
     async function handleSubmit(e: FormEvent) {
@@ -146,15 +163,22 @@ export default function LoginPage() {
                 Account recovery is not configured on this node.
             </p>
 
-            <p className="text-center text-sm text-muted-foreground">
-                Don&apos;t have an account?{" "}
-                <Link
-                    href="/register"
-                    className="font-medium text-primary underline-offset-4 hover:underline"
-                >
-                    Create one
-                </Link>
-            </p>
+            {registrationMode === "InviteOnly" && (
+                <p className="text-center text-sm text-muted-foreground">
+                    Registration is by invitation
+                </p>
+            )}
+            {policyChecked && registrationMode !== "InviteOnly" && registrationMode !== "Closed" && (
+                <p className="text-center text-sm text-muted-foreground">
+                    Don&apos;t have an account?{" "}
+                    <Link
+                        href="/register"
+                        className="font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                        Create one
+                    </Link>
+                </p>
+            )}
 
             <p className="text-center text-xs text-muted-foreground">
                 Running this node?{" "}

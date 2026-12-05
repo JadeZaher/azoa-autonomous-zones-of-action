@@ -8,10 +8,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { oidcApi } from '@/components/oidc/oidcApi'
 import { deferEmailProof } from '@/lib/email-proof-gate'
+import { useAzoaAuth } from '@/lib/azoa-auth'
 
 /** Mailbox proof for a new account; confirming releases an email-bound invite's withheld role and verification. */
 export default function ConfirmEmailPage() {
   const router = useRouter()
+  const { isAuthenticated, loading } = useAzoaAuth()
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -26,10 +28,11 @@ export default function ConfirmEmailPage() {
   }
 
   useEffect(() => {
-    if (started.current) return
+    // Signed out, the proof call would only answer 401: wait for the session check, then send nothing.
+    if (loading || !isAuthenticated || started.current) return
     started.current = true
     void sendCode()
-  }, [])
+  }, [loading, isAuthenticated])
 
   async function confirm(event: FormEvent) {
     event.preventDefault()
@@ -40,6 +43,17 @@ export default function ConfirmEmailPage() {
     setBusy(false)
     if (result.ok) router.replace('/overview')
     else setError(result.message)
+  }
+
+  if (loading) return <p role="status" className="text-sm text-muted-foreground">Checking your session…</p>
+
+  if (!isAuthenticated) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-2xl font-bold tracking-tight">Sign in to confirm your email</h1>
+        <Link href="/login?next=/confirm-email" className="text-sm font-medium text-primary underline-offset-4 hover:underline">Sign in</Link>
+      </div>
+    )
   }
 
   return (
