@@ -925,24 +925,6 @@
       "template": "api/operator/session/revoke",
       "permission": null,
       "recent": true
-    },
-    {
-      "method": "GET",
-      "template": "mcp",
-      "permission": null,
-      "recent": false
-    },
-    {
-      "method": "POST",
-      "template": "mcp",
-      "permission": null,
-      "recent": false
-    },
-    {
-      "method": "DELETE",
-      "template": "mcp",
-      "permission": null,
-      "recent": false
     }
   ]
 }

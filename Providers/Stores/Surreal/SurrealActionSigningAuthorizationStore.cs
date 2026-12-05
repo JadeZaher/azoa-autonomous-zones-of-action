@@ -56,7 +56,7 @@ public sealed class SurrealActionSigningAuthorizationStore(ISurrealExecutor exec
                 OR $_participant_node.run_id != type::record('action_run', $_participant_run_id)
                 OR $_participant_node.node_id != type::record('action_node', $_participant_node_id)
                 OR $_participant_node.state != $_participant_state OR $_participant_node.state NOT IN ['Pending', 'Running']
-                OR $_participant_node.recovery_state NOT IN ['NeedsParticipantAuthorization', 'NeedsOperator']
+                OR $_participant_node.recovery_state NOT IN ['NeedsParticipantAuthorization', 'NeedsOperator', 'NeedsMemberAction']
                 OR $_participant_node.signing_authority_json != NONE OR $_participant_node.admission_rejection != NONE
                 OR $_participant_node.frozen_input != $_participant_input
                 OR crypto::sha256($_participant_node.frozen_input) != $_participant_intent

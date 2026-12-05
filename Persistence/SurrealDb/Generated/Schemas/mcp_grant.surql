@@ -7,7 +7,7 @@
 
 -- ── Enums ─────────────────────────────────────────────────
 
-DEFINE PARAM IF NOT EXISTS $mcp_grant_revoked_reason VALUE ["member", "reuse", "watermark", "account"];
+DEFINE PARAM IF NOT EXISTS $mcp_grant_revoked_reason VALUE ["member", "reuse", "watermark", "account", "code_reuse"];
 
 DEFINE TABLE IF NOT EXISTS mcp_grant SCHEMAFULL;
 
@@ -24,6 +24,7 @@ DEFINE FIELD IF NOT EXISTS client_host ON TABLE mcp_grant TYPE string
 DEFINE FIELD IF NOT EXISTS resource ON TABLE mcp_grant TYPE string
     ASSERT $value != NONE AND $value != "";
 DEFINE FIELD IF NOT EXISTS scope ON TABLE mcp_grant TYPE string;
+DEFINE FIELD IF NOT EXISTS code_id ON TABLE mcp_grant TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS created_at ON TABLE mcp_grant TYPE datetime;
 DEFINE FIELD IF NOT EXISTS expires_at ON TABLE mcp_grant TYPE datetime;
 DEFINE FIELD IF NOT EXISTS last_used_at ON TABLE mcp_grant TYPE option<datetime>;
@@ -36,3 +37,7 @@ DEFINE FIELD IF NOT EXISTS revoked_reason ON TABLE mcp_grant TYPE option<string>
 DEFINE INDEX IF NOT EXISTS mcp_grant_user
     ON TABLE mcp_grant
     FIELDS user_id;
+
+DEFINE INDEX IF NOT EXISTS mcp_grant_code
+    ON TABLE mcp_grant
+    FIELDS code_id;

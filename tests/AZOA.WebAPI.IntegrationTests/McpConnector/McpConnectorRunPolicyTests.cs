@@ -128,7 +128,12 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         var executionId = (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("waitingForYou")[0].GetProperty("executionId").GetGuid();
         await _host.Session(member).PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null);
 
-        var state = await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        for (var drain = 0; drain < 5; drain++)
+        {
+            using var scope = _host.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Sagas.ISagaProcessor>().ProcessDueStepsAsync(CancellationToken.None);
+        }
+        var state = (await (await _host.Session(member).GetAsync($"api/action/runs/{runId}/execution-state")).Content.ReadFromJsonAsync<AZOA.WebAPI.Models.Responses.AZOAResult<ActionExecutionState>>(JsonOptions))!.Result!;
         state.Status.Should().NotBe(ActionRunStatus.Succeeded);
         state.NodeExecutions.Should().NotContain(node => node.State == ActionNodeState.Succeeded);
     }

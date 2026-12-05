@@ -101,3 +101,26 @@ describe('/account connected AI tools', () => {
     expect(deleted).toEqual(['g1'])
   })
 })
+
+describe('a relying-party sign-in after the connect/* read fix', () => {
+  it('reads the bare request and context and sends the member consent', async () => {
+    window.history.replaceState({}, '', '/oidc/consent?request=rp1')
+    const completed: unknown[] = []
+    const api = { handlers: [
+      http.get(apiUrl('/connect/authorize/rp1'), () => HttpResponse.json({
+        clientName: 'Example Shop', clientDomain: 'shop.example.test', firstParty: false, prompt: [], canCreateAccount: false })),
+      http.get(apiUrl('/connect/authorize/rp1/context'), () => HttpResponse.json({
+        membershipExists: false, consentRequired: true, azoaScopeOffered: false, emailOffered: false, emailProven: false, tenantName: 'Example Shop' })),
+      http.post(apiUrl('/connect/authorize/rp1/complete'), async ({ request }) => {
+        completed.push(await request.json())
+        return HttpResponse.json({ redirectUri: 'about:blank' })
+      }),
+    ] }
+    const { user } = await renderSliceWithAuth(<OidcConsentPage />, { apis: [api] })
+
+    expect(await screen.findByRole('heading', { name: 'Continue to this site?' })).toBeInTheDocument()
+    expect(screen.getByText('Example Shop')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(completed).toEqual([{ consent: true, shareAzoaId: false, grantExecute: false }]))
+  })
+})

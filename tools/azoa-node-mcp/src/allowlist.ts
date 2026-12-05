@@ -17,7 +17,7 @@ const getRoutes: AllowedRoute[] = (allowlistDocument.entries as Entry[])
   .filter((entry) => entry.method === "GET")
   .map(({ template, permission, recent }) => ({ template, permission, recent }));
 
-/** Reads that can return secrets even though the map allows them; never offered through the generic tool. */
+/** Reads that can return secrets, and /mcp (the member-facing connector), are never offered through the generic tool. */
 const DENIED_PATTERNS: RegExp[] = [/webhook-registration/i, /^\/?mcp$/i];
 
 const PLACEHOLDER_VALUE = new RegExp(`^[${SEGMENT_CHARACTERS}]+$`);

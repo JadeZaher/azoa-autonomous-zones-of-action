@@ -1205,6 +1205,9 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.INodeOperatorManager,
 AZOA.WebAPI.Services.NodeAdmin.NodeAdminServiceCollectionExtensions.AddNodeAdmin(builder.Services, builder.Configuration);
 builder.Services.AddSingleton<WalletKeyService>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Signing.SigningAdmissionAuthorityFactory>();
+// Participant (and connector member-step) completion of a parked node; the controller existed without its registration.
+builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.ActionSigningAuthorizationService>();
 builder.Services.AddSingleton<AZOA.WebAPI.Services.Webhooks.WebhookSecretProtector>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Webhooks.WebhookRegistrationManagement>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Webhooks.WebhookEventManagement>();
