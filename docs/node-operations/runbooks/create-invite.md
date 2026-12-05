@@ -12,7 +12,7 @@ AI operators: unverified, not email-bound, `zz-` display name ([ai-operator-gove
 2. Create:
    `azoa-node invite create --kind dapp-builder --unverified --display-name "zz-<purpose>" --expires-in-hours 24 --note "<reason>" --profile <profile>`
    Omitting `--unverified` sends `verified: true` (`tools/azoa-node-cli/src/cli.ts:275`) and fails with `ESCALATION_REFUSED` for an admin without `kyc.decide`.
-   Do not pass `--email` on this node (mail sender is a stub).
+   `--email` binds the invite to an address and, because the node mails through Resend, emails the link to it (once, expiring). AI operators still never bind an email. Test mail with `delivered@resend.dev`, never a real mailbox.
 3. The CLI prints the link once: `https://azoa.ardanova.com/invite#<token>`. Hand it to the invitee over a private channel. Do not paste it into a ticket, PR or log.
 4. Track: `azoa-node invite list --status pending --profile <profile>`.
 5. Withdraw if unused or after a test: `azoa-node invite revoke <id> --profile <profile>`.
