@@ -64,8 +64,15 @@ transaction composer needs `BEGIN`/`COMMIT` literals. Atomic consume (no double-
 `platform_invite_attestation` (id = user id) is a verification source distinct from the testing-only operator attestation.
 `KycGateService.RequireCoreAsync`: vendor approval (decided by its AML answer) → operator attestation → invite attestation, which is
 honoured in EVERY posture but never when the latest vendor verdict is REJECTED and never under an AML hold (`AmlHoldGuard`).
-`GetKycStatusCoreAsync` mirrors it; `GET /api/kyc/status/summary` reports `source: "invitation"` (first-party reads only; the summary,
-like the operator-attestation branch, does not re-run the AML guard — the gate is authoritative). `User.IsVerified` is never set.
+`GetKycStatusCoreAsync` mirrors it; `GET /api/kyc/status/summary` reports `source: "invitation"` (first-party reads only) and runs the
+same `AmlHoldGuard` as the gate for both attestation sources: under a hold it reports `isVerified: false`, `amlHold: true`, so the
+summary never claims a pass every value route refuses. `User.IsVerified` is never set.
+
+Lineage: the attestation is a statement about the PERSON by the node operator, keyed by user id only, so it applies in every tenant
+KYC lineage; `IsUsableAsync(userId, tenantId)` uses the tenant only for the REJECTED-verdict exception, and the AML guard reads the
+tenant and node scopes. Every KYC gate entry point reaches `RequireCoreAsync` (directly, or via `IValueAccessService` /
+`RiskHoldValueGate`), so there is one evaluation; `InviteVerifiedFungibleCreationFlowTests` drives fungible creation with a
+self-issued API key.
 Revoke (`POST /api/operator/users/{userId}/invite-attestation/revoke`) sets `revoked_at`; gates fall back to vendor KYC.
 
 ## §audit
