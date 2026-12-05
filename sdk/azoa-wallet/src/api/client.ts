@@ -4608,6 +4608,8 @@ export class AzoaApiClient {
         return this.fail(this.apiError(method, path, resp.status, parsed));
       }
 
+      // 204 No Content (e.g. a DELETE) has no body to parse.
+      if (resp.status === 204) return ok(undefined as T);
       const data = (await resp.json()) as AZOAResponse<T>;
 
       if (data.isError) {
@@ -4660,6 +4662,7 @@ export class AzoaApiClient {
         return this.fail(this.apiError(method, path, resp.status, parsed));
       }
 
+      if (resp.status === 204) return ok(undefined as T);
       const data = (await resp.json()) as T;
       this.logResponse(method, path, resp.status);
       return ok(data);

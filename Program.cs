@@ -219,6 +219,12 @@ builder.Services.AddAuthentication(options =>
                 context.Fail("OIDC tokens are not accepted here.");
                 return;
             }
+            // MCP connector tokens are for /mcp only (Services/McpConnector/AGENTS.md §tokens).
+            if (AZOA.WebAPI.Services.McpConnector.McpClaims.IsMcpAccess(principal))
+            {
+                context.Fail("MCP connector tokens are not accepted here.");
+                return;
+            }
             // H6: the node-admin branch runs first and always ends in fail-or-return; see Services/NodeAdmin/AGENTS.md §token-validation.
             if (AZOA.WebAPI.Core.NodeAdminClaims.IsNodeAdmin(principal))
             {
@@ -814,6 +820,36 @@ builder.Services.AddRateLimiter(options =>
             })
             : RateLimitPartition.GetNoLimiter("disabled"));
 
+    // /mcp: one budget per connector grant, else per address; see Mcp/AGENTS.md §limits.
+    options.AddPolicy(AZOA.WebAPI.Services.McpConnector.McpAccessAuthentication.RateLimitPolicy, httpContext =>
+    {
+        if (!rlEnabled)
+            return RateLimitPartition.GetNoLimiter("disabled");
+        // Runs after authorization: an authenticated /mcp request carries its grant id; anything else is keyed by address,
+        // so junk tokens cannot mint fresh buckets.
+        var key = httpContext.User.FindFirst(AZOA.WebAPI.Services.McpConnector.McpClaims.GrantId)?.Value is { } grantId
+            ? "mcp:grant:" + grantId
+            : "mcp:addr:" + RateLimitPartitionKey.Address(httpContext.Connection.RemoteIpAddress);
+        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Clamp(builder.Configuration.GetValue("McpConnector:RequestsPerMinute", 120), 1, 10_000),
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+
+    // connect/token: a per-address backstop only (claude.ai refreshes for many members from few addresses); the real
+    // budgets are per client_id and per grant in OidcTokenController / McpTokenService.
+    options.AddPolicy(AZOA.WebAPI.Controllers.Oidc.OidcTokenController.RateLimitPolicy, httpContext =>
+        rlEnabled
+            ? RateLimitPartition.GetFixedWindowLimiter($"oauth-token:{RateLimitPartitionKey.Address(httpContext.Connection.RemoteIpAddress)}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Clamp(builder.Configuration.GetValue("RateLimiting:OAuthToken:PermitLimit", 600), 1, 100_000),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            })
+            : RateLimitPartition.GetNoLimiter("disabled"));
+
     // Strict named policy for irreversible / value-moving endpoints.
     options.AddPolicy("financial", httpContext =>
     {
@@ -1169,6 +1205,9 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.INodeOperatorManager,
 AZOA.WebAPI.Services.NodeAdmin.NodeAdminServiceCollectionExtensions.AddNodeAdmin(builder.Services, builder.Configuration);
 builder.Services.AddSingleton<WalletKeyService>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Signing.SigningAdmissionAuthorityFactory>();
+// Participant (and connector member-step) completion of a parked node; the controller existed without its registration.
+builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.ActionSigningAuthorizationService>();
 builder.Services.AddSingleton<AZOA.WebAPI.Services.Webhooks.WebhookSecretProtector>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Webhooks.WebhookRegistrationManagement>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Webhooks.WebhookEventManagement>();
@@ -1974,11 +2013,10 @@ AZOA.WebAPI.Services.Reserve.ExchangeRailRegistration.AddExchangeRail(builder.Se
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IReserveExchangeManager,
     AZOA.WebAPI.Managers.ReserveExchangeManager>();
 
-// ─── MCP surface (mcp-surface track Phase 1) ───
-// Registers McpToolRegistry (singleton) + the SDK's Streamable HTTP transport
-// at /mcp. Tool implementations (W2-W5) register themselves as IMcpTool via DI;
-// McpToolRegistry's ctor enumerates them at first resolution.
-builder.Services.AddMcpSurface();
+// ─── Public MCP connector (Mcp/AGENTS.md) ───
+// OAuth-protected Streamable HTTP at McpConnector:ResourceUrl: its own McpAccess scheme, grant/refresh store,
+// client-metadata fetcher and the eight DevKit-parity tools. /mcp is mapped only when McpConnector:Enabled.
+builder.Services.AddMcpConnector(builder.Configuration);
 
 // ─── Action DAG system ───
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IActionDagValidator, AZOA.WebAPI.Services.ActionDagValidator>();
@@ -2208,14 +2246,8 @@ app.UseRateLimiter();
 // W5 request correlation: after UseRouting, before MapControllers — attaches
 // the W3C TraceId/SpanId as a structured log scope for every request.
 app.UseAzoaRequestCorrelation();
-// MCP surface (mcp-surface track): /mcp endpoint protected by the existing
-// JWT+ApiKey multi-scheme via RequireAuthorization() inside MapMcp().
-// UseMcpAuth (Phase 2 W4) extracts the UserId claim into ctx.Items so the
-// MCP dispatcher can lift it into ToolCallContext for per-tool user scoping.
-// Placed after UseAuthentication/UseAuthorization so the auth pipeline runs
-// before MCP request dispatch.
-app.UseMcpAuth();
-app.MapMcp();
+// Public MCP connector: mapped only when enabled; the McpAccess scheme is the only way in (Mcp/AGENTS.md §auth).
+app.MapMcpConnector();
 // Durable DEX registrations are above (Durable DEX block)
 app.MapControllers();
 app.MapNodeConformanceDocument();

@@ -127,7 +127,6 @@ public sealed partial class CodeStyleDebtBudgetTests
         new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["Providers/Stores/Surreal/SurrealBridgeStore.cs"] = 3,
-            ["Mcp/Tools/VectorSearchTool.cs"] = 1,
         };
 
     private static readonly IReadOnlyDictionary<string, int> CatchAllCeilings =

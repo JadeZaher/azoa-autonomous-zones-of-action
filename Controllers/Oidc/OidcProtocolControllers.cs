@@ -3,6 +3,7 @@ using AZOA.WebAPI.Core.Diagnostics;
 using AZOA.WebAPI.Core.Networking;
 using AZOA.WebAPI.Models.Oidc;
 using AZOA.WebAPI.Services.Auth;
+using AZOA.WebAPI.Services.McpConnector;
 using AZOA.WebAPI.Services.Oidc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
@@ -110,15 +111,17 @@ public sealed class OidcAuthorizeController(IOidcAuthorizeService authorize, IOi
     }
 }
 
-/// <summary>Token endpoint (authorization_code + PKCE; form-encoded only).</summary>
+/// <summary>Token endpoint (authorization_code + PKCE, and refresh_token for connector grants; form-encoded only).</summary>
 [ApiController]
 [AllowAnonymous]
 [CredentialFreePublicEndpoint]
 [EnableCors(OidcCorsPolicyProvider.ClientsPolicy)]
-[EnableRateLimiting("financial")]
+[EnableRateLimiting(OidcTokenController.RateLimitPolicy)]
 [SuppressDebugExceptionDetails]
-public sealed class OidcTokenController(IOidcTokenService tokens) : ControllerBase
+public sealed class OidcTokenController(IOidcTokenService tokens, McpBudget? budget = null, IOptions<McpConnectorOptions>? connector = null) : ControllerBase
 {
+    /// <summary>Per-address backstop only; the real budget is per client_id (and per grant for refresh), so shared egress IPs work.</summary>
+    public const string RateLimitPolicy = "oauth-token";
     [HttpPost("connect/token")]
     public async Task<IActionResult> Token(CancellationToken ct)
     {
@@ -130,9 +133,18 @@ public sealed class OidcTokenController(IOidcTokenService tokens) : ControllerBa
         string? Field(string name) => form.TryGetValue(name, out var values) && values.Count == 1 ? values[0] : null;
 
         var (basicId, basicSecret) = ReadBasicCredentials();
+        if (form.TryGetValue("resource", out var resources) && resources.Count > 1)
+            return BadRequest(new OidcErrorResponse { Error = "invalid_target", ErrorDescription = "One resource per token request." });
         var request = new OidcTokenRequest(
             Field("grant_type"), Field("code"), Field("redirect_uri"), Field("code_verifier"),
-            basicId ?? Field("client_id"), basicSecret ?? Field("client_secret"));
+            basicId ?? Field("client_id"), basicSecret ?? Field("client_secret"),
+            Field("refresh_token"), Field("resource"), Field("scope"));
+        if (budget is not null && !string.IsNullOrEmpty(request.ClientId)
+            && !budget.TryTake("token:client:" + request.ClientId, connector?.Value.TokenRequestsPerClientPerMinute ?? 600, TimeSpan.FromMinutes(1)))
+        {
+            Response.Headers[HeaderNames.RetryAfter] = "60";
+            return StatusCode(StatusCodes.Status429TooManyRequests, new OidcErrorResponse { Error = "slow_down" });
+        }
         var outcome = await tokens.ExchangeAsync(request, ct);
 
         if (outcome.Response is not null) return Ok(outcome.Response);

@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { AuthShell, ErrorNotice } from '@/components/oidc/AuthShell'
 import { MembershipRow } from '@/components/oidc/MembershipRow'
+import { ConnectorList } from '@/components/oidc/ConnectorList'
 import { oidcApi, type MembershipView } from '@/components/oidc/oidcApi'
 
 export default function AccountPage() {
@@ -35,6 +36,7 @@ export default function AccountPage() {
           {memberships.map(membership => <MembershipRow key={membership.tenantId} membership={membership} onChanged={() => void refresh()} />)}
         </ul>
       )}
+      {isAuthenticated && <ConnectorList />}
       <p className="text-sm"><Link href="/account/devices" className="underline underline-offset-4">Approval devices</Link></p>
     </AuthShell>
   )

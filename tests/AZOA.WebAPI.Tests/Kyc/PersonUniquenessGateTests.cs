@@ -17,8 +17,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces.Stores;
-using AZOA.WebAPI.Mcp;
-using AZOA.WebAPI.Mcp.Tools;
 using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
@@ -533,48 +531,6 @@ public sealed class PersonUniquenessGateTests
     }
 
     // ── The claim row is the OTHER half of the leak ─────────────────────────
-
-    /// <summary>Tables whose exposure would reveal cross-tenant existence.</summary>
-    public static TheoryData<string> OperatorOnlyTables()
-    {
-        var data = new TheoryData<string>();
-        data.Add(KycIdentity.SchemaNameConst);
-        data.Add(PersonOperationClaim.SchemaNameConst);
-        return data;
-    }
-
-    [Theory]
-    [MemberData(nameof(OperatorOnlyTables))]
-    public async Task McpUserScopedQuery_RefusesTheClaimLedger(string table)
-    {
-        var tool = new UserScopedQueryTool();
-        var args = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(new { table }));
-        var context = new ToolCallContext(
-            Guid.NewGuid(),
-            Moq.Mock.Of<SurrealForge.Client.Query.ISurrealExecutor>(),
-            Moq.Mock.Of<IServiceProvider>());
-
-        var response = await tool.ExecuteAsync(context, args, CancellationToken.None);
-
-        response.TryGetProperty("error", out var error).Should().BeTrue(
-            $"a perfect denial message is worthless if a consumer can list '{table}'");
-        error.GetString().Should().Be("table_not_allowed");
-    }
-
-    [Theory]
-    [MemberData(nameof(OperatorOnlyTables))]
-    public void McpInputSchemaEnum_DoesNotAdvertiseTheClaimLedger(string table)
-    {
-        var advertised = new UserScopedQueryTool().InputSchema
-            .GetProperty("properties")
-            .GetProperty("table")
-            .GetProperty("enum")
-            .EnumerateArray()
-            .Select(element => element.GetString())
-            .ToList();
-
-        advertised.Should().NotContain(table);
-    }
 
     [Fact]
     public void SearchableEntityType_HasNoClaimMember()

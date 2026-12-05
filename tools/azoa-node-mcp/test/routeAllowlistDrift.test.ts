@@ -11,7 +11,7 @@ describe("route allow-list", () => {
     expect(allowlistDocument.entries).toEqual(fresh);
   });
 
-  it("never offers the operator-only /mcp surface through the generic read tool", () => {
+  it("never offers /mcp (the member connector, not an operator surface) through the generic read tool", () => {
     expect(matchAllowedGet("mcp")).toBeNull();
     expect(matchAllowedGet("/mcp")).toBeNull();
   });

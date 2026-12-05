@@ -8,8 +8,9 @@ namespace AZOA.WebAPI.Tests.Architecture;
 /// see Services/NodeAdmin/AGENTS.md §route-permission-map.</summary>
 public sealed class NodeAdminRoutePermissionGateTests
 {
-    /// <summary>Operator-policy routes mapped as minimal endpoints, invisible to controller reflection; the integration ProgramCompositionTests checks them against the live endpoint table.</summary>
-    private static readonly HashSet<string> MinimalEndpointRoutes = new(["GET mcp", "POST mcp", "DELETE mcp"], StringComparer.Ordinal);
+    /// <summary>Operator-policy routes mapped as minimal endpoints, invisible to controller reflection. None since the legacy /mcp tools were
+    /// removed: /mcp is the public connector (McpAccess scheme, never an operator policy).</summary>
+    private static readonly HashSet<string> MinimalEndpointRoutes = new(StringComparer.Ordinal);
 
     [Fact]
     public void Every_live_operator_route_is_mapped_and_no_mapping_is_stale()

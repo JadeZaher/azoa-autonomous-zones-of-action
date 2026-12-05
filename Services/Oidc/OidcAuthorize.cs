@@ -1,5 +1,6 @@
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Oidc;
+using AZOA.WebAPI.Services.McpConnector;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 
@@ -32,7 +33,8 @@ public interface IOidcAuthorizeService
 
 /// <inheritdoc/>
 public sealed class OidcAuthorizeService(
-    IOidcStore store, IUserStore users, IOptions<OidcOptions> options, IHostEnvironment environment, TimeProvider clock) : IOidcAuthorizeService
+    IOidcStore store, IUserStore users, IOptions<OidcOptions> options, IHostEnvironment environment, TimeProvider clock,
+    IMcpAuthorizeService? connector = null) : IOidcAuthorizeService
 {
     private static readonly HashSet<string> PromptValues = new(StringComparer.Ordinal) { "login", "create", "consent" };
 
@@ -40,6 +42,8 @@ public sealed class OidcAuthorizeService(
     public async Task<string> BeginAsync(IReadOnlyDictionary<string, string[]> query, CancellationToken ct)
     {
         if (query.Any(pair => pair.Value.Length > 1)) return FrontendError(OidcErrors.InvalidRequest);
+        // RFC 8707 resource or a metadata-document client_id: the MCP connector branch (Services/McpConnector/AGENTS.md §authorize).
+        if (connector?.Handles(query) == true) return await connector.BeginAsync(query, ct);
 
         var clientId = Single(query, "client_id");
         if (clientId is null || await store.GetClientAsync(clientId, ct) is not { Status: "active" } client)
@@ -94,8 +98,9 @@ public sealed class OidcAuthorizeService(
     /// <inheritdoc/>
     public async Task<PublicAuthorizeRequest?> GetPublicAsync(string requestId, CancellationToken ct)
     {
-        if (await LoadLivePendingAsync(requestId, ct) is not { } pending
-            || await store.GetClientAsync(pending.ClientId, ct) is not { Status: "active" } client) return null;
+        if (await LoadLivePendingAsync(requestId, ct) is not { } pending) return null;
+        if (pending.Resource is not null) return connector?.Describe(pending);
+        if (await store.GetClientAsync(pending.ClientId, ct) is not { Status: "active" } client) return null;
         return new PublicAuthorizeRequest(client.DisplayName, client.VerifiedDomain, client.FirstParty, PromptTokens(pending),
             CanCreateAccount: client.AllowSignup && PromptTokens(pending).Contains("create"));
     }
@@ -103,8 +108,9 @@ public sealed class OidcAuthorizeService(
     /// <inheritdoc/>
     public async Task<AuthorizeContextResponse?> GetContextAsync(string requestId, Guid userId, CancellationToken ct)
     {
-        if (await LoadLivePendingAsync(requestId, ct) is not { } pending
-            || await store.GetClientAsync(pending.ClientId, ct) is not { Status: "active" } client) return null;
+        if (await LoadLivePendingAsync(requestId, ct) is not { } pending) return null;
+        if (pending.Resource is not null) return connector is null ? null : await connector.GetContextAsync(pending, userId, ct);
+        if (await store.GetClientAsync(pending.ClientId, ct) is not { Status: "active" } client) return null;
 
         var userIdN = userId.ToString("N");
         var membership = client.TenantId is null ? null : await store.GetMembershipAsync(client.TenantId, userIdN, ct);
@@ -128,6 +134,8 @@ public sealed class OidcAuthorizeService(
     {
         if (await LoadLivePendingAsync(requestId, ct) is not { } pending)
             return OidcCompleteOutcome.Fail(OidcErrors.RequestExpired, 404);
+        if (pending.Resource is not null)
+            return connector is null ? OidcCompleteOutcome.Fail(OidcErrors.RequestExpired, 404) : await connector.CompleteAsync(pending, caller, body, ct);
         if (await store.GetClientAsync(pending.ClientId, ct) is not { Status: "active" } client)
             return OidcCompleteOutcome.Fail(OidcErrors.UnknownClient, 404);
 

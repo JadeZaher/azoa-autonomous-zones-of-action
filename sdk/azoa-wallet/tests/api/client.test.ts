@@ -195,6 +195,19 @@ describe("AzoaApiClient", () => {
     });
   });
 
+  describe("no-content answers", () => {
+    it("treats a 204 as success with no value for enveloped and bare reads", async () => {
+      const noContent = () => Promise.resolve({ ok: true, status: 204, json: () => Promise.reject(new SyntaxError("Unexpected end of JSON input")) });
+      mockFetch.mockReturnValueOnce(noContent()).mockReturnValueOnce(noContent());
+
+      const enveloped = await client.request("DELETE", "/connect/account/connectors/g1");
+      const bare = await client.requestBare("DELETE", "/connect/account/connectors/g1");
+
+      expect(isOk(enveloped)).toBe(true);
+      expect(isOk(bare)).toBe(true);
+    });
+  });
+
   describe("error handling", () => {
     it("returns SdkError for AZOAResult errors", async () => {
       mockFetch.mockReturnValueOnce(azoaError("User not found"));

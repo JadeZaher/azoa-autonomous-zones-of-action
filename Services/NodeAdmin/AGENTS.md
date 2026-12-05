@@ -397,17 +397,19 @@ table with a tag and a reason.
 | Program.cs | 8 | actor-aware | dual-accepting policies (`FirstPartyLogin` deferral, `NodeOperatorSession`, `RecentNodeOperatorSession`, `DappRoleAssignment`, `Operator`, `NodeGovern`): the node-admin branch runs first, the legacy predicate is unchanged |
 | Providers/Stores/Surreal/SurrealAdminBootstrapStateStore.cs | 2 | legacy-only | legacy credential binding |
 | Providers/Stores/Surreal/SurrealUserStore.cs | 13 | legacy-only | reserved-user write/read exclusions in the user store |
+| Providers/Stores/Surreal/TenantMemberLinkReads.cs | 1 | legacy-only | the reserved operator user can never be linked to a tenant member |
 | Services/Admin/SeedAdminHostedService.cs | 9 | legacy-only | seeds and verifies the legacy reserved operator |
 | Services/Auth/ActionableAuthorizationResultHandler.cs | 1 | legacy-only | legacy step-up response; node-admin denials are written by `NodeAdminDenial` first |
 | Services/Auth/ApiKeyAuthenticationHandler.cs | 1 | legacy-only | the reserved user can never authenticate with an API key |
-| Providers/Stores/Surreal/TenantMemberLinkReads.cs | 1 | legacy-only | the reserved operator user can never be linked to a tenant member |
+| Services/DeveloperAccess/DeveloperAccessService.cs | 2 | legacy-only | the reserved operator identity can neither request developer access nor be granted the developer role |
 | Services/Kyc/KycProviderRegistry.cs | 1 | legacy-only | tenant exclusion |
+| Services/McpConnector/McpAuthorizeService.cs | 1 | legacy-only | connector consent refuses the reserved subject: it is never a member who can connect an AI tool |
+| Services/McpConnector/McpTokenService.cs | 1 | legacy-only | connector tokens never resolve to the reserved subject (grant, refresh and /mcp validation) |
+| Services/NodeAdmin/OperatorActorResolver.cs | 1 | actor-aware | recognizes the legacy operator token when resolving the request's `OperatorActor` |
 | Services/OperatorAttestation/OperatorAttestationService.cs | 1 | legacy-only | the reserved operator identity can never be an attestation subject |
 | Services/PlatformInvitations/PlatformInvitationService.cs | 1 | legacy-only | an invitation can never be bound to the reserved operator email |
-| Services/DeveloperAccess/DeveloperAccessService.cs | 2 | legacy-only | the reserved operator identity can neither request developer access nor be granted the developer role |
 | Services/Reserve/PlatformReserveService.cs | 1 | legacy-only | reserve declaration authority from the non-operator-policy reserve route |
 | Services/Reserve/ReserveDrawAuthority.cs | 4 | legacy-only | reserve draw authority flag (non-operator-policy routes) |
-| Services/NodeAdmin/OperatorActorResolver.cs | 1 | actor-aware | recognizes the legacy operator token when resolving the request's `OperatorActor` |
 | Services/Reserve/ReserveFungibleTokenMinter.cs | 1 | actor-aware | platform genesis mint: operator subject check; the credential may be a legacy or node-admin witness |
 | Services/Signing/SigningAdmissionAuthorityFactory.cs | 1 | actor-aware | legacy credential capture; node-admin principals take the node-admin witness branch |
 

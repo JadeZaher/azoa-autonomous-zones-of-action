@@ -7,11 +7,8 @@
 // change that would silently expose "this person also exists under another tenant".
 
 using System.Reflection;
-using System.Text.Json;
 using FluentAssertions;
 using AZOA.WebAPI.Core;
-using AZOA.WebAPI.Mcp;
-using AZOA.WebAPI.Mcp.Tools;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 
@@ -19,54 +16,6 @@ namespace AZOA.WebAPI.Tests.Kyc;
 
 public sealed class KycIdentityReadSurfaceExclusionTests
 {
-    /// <summary>Tables that must never be reachable through a generic consumer reader.</summary>
-    public static TheoryData<string> OperatorOnlyTables()
-    {
-        var data = new TheoryData<string>();
-        data.Add(KycIdentity.SchemaNameConst);
-        data.Add(KycScreeningResult.SchemaNameConst);
-        data.Add(KycScreeningMonitor.SchemaNameConst);
-        data.Add(KycScreeningPollState.SchemaNameConst);
-        data.Add(HostedSession.SchemaNameConst);
-        return data;
-    }
-
-    [Theory]
-    [MemberData(nameof(OperatorOnlyTables))]
-    public async Task McpUserScopedQuery_RejectsOperatorOnlyTables(string table)
-    {
-        var tool = new UserScopedQueryTool();
-        var args = JsonSerializer.Deserialize<JsonElement>(
-            JsonSerializer.Serialize(new { table }));
-        var context = new ToolCallContext(
-            Guid.NewGuid(),
-            Moq.Mock.Of<SurrealForge.Client.Query.ISurrealExecutor>(),
-            Moq.Mock.Of<IServiceProvider>());
-
-        var response = await tool.ExecuteAsync(context, args, CancellationToken.None);
-
-        response.TryGetProperty("error", out var error).Should().BeTrue(
-            $"the MCP generic reader must refuse '{table}' outright");
-        error.GetString().Should().Be("table_not_allowed");
-    }
-
-    [Theory]
-    [MemberData(nameof(OperatorOnlyTables))]
-    public void McpInputSchemaEnum_DoesNotAdvertiseOperatorOnlyTables(string table)
-    {
-        var tool = new UserScopedQueryTool();
-
-        var advertised = tool.InputSchema
-            .GetProperty("properties")
-            .GetProperty("table")
-            .GetProperty("enum")
-            .EnumerateArray()
-            .Select(element => element.GetString())
-            .ToList();
-
-        advertised.Should().NotContain(table);
-    }
-
     /// <summary>
     /// The search surface is a CLOSED flags enum over five entity types. A new
     /// identity entity would have to be added here to become searchable, and this

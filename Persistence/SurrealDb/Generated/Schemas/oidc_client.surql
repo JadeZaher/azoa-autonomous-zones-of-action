@@ -21,6 +21,7 @@ DEFINE FIELD IF NOT EXISTS verified_domain ON TABLE oidc_client TYPE string
 DEFINE FIELD IF NOT EXISTS tenant_id ON TABLE oidc_client TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS first_party ON TABLE oidc_client TYPE bool;
 DEFINE FIELD IF NOT EXISTS allow_signup ON TABLE oidc_client TYPE bool;
+DEFINE FIELD IF NOT EXISTS mcp_connector ON TABLE oidc_client TYPE bool;
 DEFINE FIELD IF NOT EXISTS token_endpoint_auth_method ON TABLE oidc_client TYPE string
     ASSERT $value INSIDE $oidc_client_token_endpoint_auth_method;
 DEFINE FIELD IF NOT EXISTS secret_digest ON TABLE oidc_client TYPE option<string>;

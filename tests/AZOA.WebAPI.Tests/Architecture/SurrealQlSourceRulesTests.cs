@@ -137,7 +137,6 @@ public sealed class SurrealQlSourceRulesTests
     {
         // Convention residue (not fail-closed today): SQL-13 class.
         [("non-literal", "Helpers/HostedSessionAliasFence.cs")] = (2, "W3 fix batch (L2/L1): per-index alias names via SurrealIdentifierTemplate"),
-        [("non-literal", "Mcp/Tools/VectorSearchTool.cs")] = (1, "W3 fix batch (L1): ternary of two consts inline"),
         [("non-literal", "Services/Fiat/Reversal/OnRampLotLookup.cs")] = (1, "W3 fix batch (L3): pass the const at each call site"),
     };
 

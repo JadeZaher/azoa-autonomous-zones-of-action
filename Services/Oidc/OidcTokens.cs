@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Oidc;
+using AZOA.WebAPI.Services.McpConnector;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -88,7 +89,8 @@ public sealed record OidcTokenOutcome(OidcTokenResponse? Response, string? Error
 }
 
 /// <summary>Parsed token-endpoint request (form fields plus optional Basic credentials).</summary>
-public sealed record OidcTokenRequest(string? GrantType, string? Code, string? RedirectUri, string? CodeVerifier, string? ClientId, string? ClientSecret);
+public sealed record OidcTokenRequest(string? GrantType, string? Code, string? RedirectUri, string? CodeVerifier, string? ClientId, string? ClientSecret,
+    string? RefreshToken = null, string? Resource = null, string? Scope = null);
 
 /// <summary>Authorization-code exchange.</summary>
 public interface IOidcTokenService
@@ -99,16 +101,22 @@ public interface IOidcTokenService
 /// <inheritdoc/>
 public sealed class OidcTokenService(
     IOidcStore store, IUserStore users, IOidcSigningKeyService keys, IPairwiseSubjectService pairwise,
-    IOptions<OidcOptions> options, TimeProvider clock) : IOidcTokenService
+    IOptions<OidcOptions> options, TimeProvider clock, IMcpTokenService? connector = null) : IOidcTokenService
 {
     /// <inheritdoc/>
     public async Task<OidcTokenOutcome> ExchangeAsync(OidcTokenRequest request, CancellationToken ct)
     {
+        // Refresh tokens exist only for connector grants (Services/McpConnector/AGENTS.md §tokens).
+        if (request.GrantType == "refresh_token" && connector is not null)
+            return await connector.RefreshAsync(request, ct);
         if (request.GrantType != "authorization_code")
             return OidcTokenOutcome.Fail(OidcErrors.UnsupportedGrantType);
-        if (string.IsNullOrEmpty(request.ClientId) || await store.GetClientAsync(request.ClientId, ct) is not { Status: "active" } client)
+        if (string.IsNullOrEmpty(request.ClientId))
             return OidcTokenOutcome.Fail(OidcErrors.InvalidClient, status: 401);
-        if (!AuthenticateClient(client, request.ClientSecret))
+        // A metadata-document client is public: no registry row, no secret; the code binds it to its own client_id.
+        var documentClient = connector is not null && McpClientRules.IsMetadataDocumentUrl(request.ClientId, out _);
+        var client = documentClient ? null : await store.GetClientAsync(request.ClientId, ct);
+        if (documentClient ? !string.IsNullOrEmpty(request.ClientSecret) : client is not { Status: "active" } || !AuthenticateClient(client, request.ClientSecret))
             return OidcTokenOutcome.Fail(OidcErrors.InvalidClient, status: 401);
         if (string.IsNullOrEmpty(request.Code))
             return OidcTokenOutcome.Fail(OidcErrors.InvalidRequest, "code is required.");
@@ -122,11 +130,16 @@ public sealed class OidcTokenService(
         if (!await store.TryConsumeCodeAsync(codeId, now, ct))
         {
             // The row read above predates the CAS; only a fresh read says whether the code was really spent (vs merely expired).
-            if (await store.GetCodeAsync(codeId, ct) is { ConsumedAt: not null }) await store.RevokeCodeAsync(codeId, now, ct);
+            if (await store.GetCodeAsync(codeId, ct) is { ConsumedAt: not null } replayed)
+            {
+                await store.RevokeCodeAsync(codeId, now, ct);
+                // The first exchange may already hold a connector grant: a replayed code ends it (Services/McpConnector/AGENTS.md §refresh).
+                if (connector is not null && replayed.Resource is not null) await connector.RevokeForCodeAsync(codeId, ct);
+            }
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
         }
 
-        if (code.ClientId != client.Id
+        if (code.ClientId != request.ClientId
             || !string.Equals(code.RedirectUri, request.RedirectUri, StringComparison.Ordinal)
             || !VerifierMatches(code.CodeChallenge, request.CodeVerifier))
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
@@ -134,6 +147,11 @@ public sealed class OidcTokenService(
         var user = Guid.TryParseExact(code.UserId, "N", out var userGuid) ? (await users.GetByIdAsync(userGuid, ct)).Result : null;
         if (user is null || !user.IsActive || user.OwnerTenantId is not null)
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
+        // RFC 8707: a code issued for the MCP resource yields only an mcp_access token; a relying-party code never does.
+        if (code.Resource is not null)
+            return connector is null ? OidcTokenOutcome.Fail("invalid_target") : await connector.IssueFromCodeAsync(code, user, request, ct);
+        if (request.Resource is not null || client is null)
+            return OidcTokenOutcome.Fail("invalid_target", "This code was not issued for a resource.");
         if (client.TenantId is not null
             && await store.GetMembershipAsync(client.TenantId, code.UserId, ct) is not { Status: "active" })
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);

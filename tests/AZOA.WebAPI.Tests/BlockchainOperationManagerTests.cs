@@ -175,16 +175,16 @@ public class BlockchainOperationManagerTests
     }
 
     [Fact]
-    public async Task GetAsync_ShouldReturnOperation()
+    public async Task GetAsync_returns_an_operation_only_to_its_owner()
     {
-        var operation = new BlockchainOperation { Id = Guid.NewGuid(), Status = OperationStatus.Pending };
+        var owner = Guid.NewGuid();
+        var operation = new BlockchainOperation { Id = Guid.NewGuid(), UserId = owner, Status = OperationStatus.Pending };
         _store.Setup(p => p.GetByIdAsync(operation.Id, It.IsAny<CancellationToken>()))
                  .ReturnsAsync(new AZOAResult<IBlockchainOperation> { Result = operation });
 
-        var result = await _manager.GetAsync(operation.Id);
-
-        result.Result.Should().NotBeNull();
-        result.Result!.Status.Should().Be(OperationStatus.Pending);
+        (await _manager.GetAsync(operation.Id, owner)).Result!.Status.Should().Be(OperationStatus.Pending);
+        (await _manager.GetAsync(operation.Id, Guid.NewGuid())).IsError.Should().BeTrue("another member (e.g. a BlockchainExecute step of their run) cannot read it");
+        (await _manager.GetAsync(operation.Id)).IsError.Should().BeTrue("a read without an owner fails closed");
     }
 
     [Fact]

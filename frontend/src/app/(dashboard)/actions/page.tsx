@@ -232,6 +232,7 @@ function ActionList() {
                 {q.runAccess === 'InviteOnly' && <RunAccessBadge runAccess={q.runAccess} />}
                 {q.metadata?.publishApprovalStatus === 'PendingApproval' && <Badge variant="outline">Pending Operator Approval</Badge>}
                 {q.metadata?.publishApprovalStatus === 'Rejected' && <Badge variant="destructive">Publish Rejected</Badge>}
+                {q.metadata?.['mcp.published_via'] && <Badge variant="outline" title={`Published via ${q.metadata['mcp.published_via']} on ${new Date(q.metadata['mcp.published_at'] ?? '').toLocaleDateString()}`}>Published via {q.metadata['mcp.published_via']}</Badge>}
                 {statusBadge(q.status)}
               </button>
 

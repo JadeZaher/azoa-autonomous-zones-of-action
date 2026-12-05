@@ -1,0 +1,68 @@
+[
+  {
+    "route": "DELETE /connect/account/connectors/{grantid}",
+    "controller": "McpConnectionsController",
+    "action": "Revoke",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only: never an API key, child credential or mcp_access token); the member comes from claims; a grant that is not the caller's answers 404; revokes the connector grant (its refresh family and live access tokens) and the client consent; no value movement.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/connector/runs/{runid}/steps/{executionid}/complete",
+    "controller": "McpMemberRunsController",
+    "action": "Complete",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only); member from claims; only a NeedsMemberAction step of the member's own run; the body must carry the digest of the node-rendered description the page showed (recomputed now, refused on mismatch or when the step cannot be described); ActionSigningAuthorizationService additionally requires a login credential with no acting tenant; single use by CAS.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/connector/runs/{runid}/cancel",
+    "controller": "McpMemberRunsController",
+    "action": "Cancel",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only: never an mcp_access token, API key or child credential); member from claims; stops the member's own run only.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/connector/confirmations/{confirmationid}/confirm",
+    "controller": "McpMemberRunsController",
+    "action": "Confirm",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only); member from claims; decides only the member's own live pending confirmation (CAS) for a version that is still published; once = one run within 15 minutes, always = that version for that connection for 30 days.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/connector/confirmations/{confirmationid}/decline",
+    "controller": "McpMemberRunsController",
+    "action": "Decline",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only: never an mcp_access token, API key or child credential); member from claims; decides only the member's own pending confirmation.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "DELETE /connect/account/connectors/{grantid}/always-allowed/{confirmationid}",
+    "controller": "McpConnectionsController",
+    "action": "RevokeStanding",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin policy (login JWT only); withdraws only the member's own standing run authorisation of that connection (CAS confirmed -> revoked).",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  }
+]

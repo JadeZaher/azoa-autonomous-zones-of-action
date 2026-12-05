@@ -212,11 +212,6 @@ public static partial class NodeAdminRoutePermissions
         // Legacy operator only: its own password login and session revocation.
         ["POST api/operator/session"] = new(null, false),
         ["POST api/operator/session/revoke"] = new(null, true),
-
-        // Legacy /mcp surface (Mcp/McpServerSetup.cs): operator-only, never offered to node admins.
-        ["GET mcp"] = new(null, false),
-        ["POST mcp"] = new(null, false),
-        ["DELETE mcp"] = new(null, false),
     };
 
     /// <summary>Row key from an HTTP verb and a route template.</summary>
