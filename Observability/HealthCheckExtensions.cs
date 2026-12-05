@@ -37,7 +37,11 @@ public static class HealthCheckExtensions
             .AddCheck<RealValueReadinessHealthCheck>(
                 name: "real-value-configuration",
                 failureStatus: HealthStatus.Unhealthy,
-                tags: ["ready", "blockchain"]);
+                tags: ["ready", "blockchain"])
+            .AddCheck<SimulatedRailHealthCheck>(
+                name: "simulated-rail",
+                failureStatus: HealthStatus.Degraded,
+                tags: ["blockchain"]);
 
         return services;
     }

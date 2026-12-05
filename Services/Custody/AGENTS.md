@@ -237,7 +237,10 @@ own Algorand keying, and simulated rows stay partitioned by chain.
   and the declaration drift.
 - **Gating.** The derivation registry stays static. A live node fails closed twice over: the shipped
   `Reserve:Chains` lists only Algorand, and no shipped config sets the seed. Wallet minting for the
-  chain is gated on `Blockchain:Mode` separately (Managers/AGENTS.md §simulated-chain-wallets).
+  chain is gated on the node serving it (global mode or the simulated rail; Managers/AGENTS.md
+  §simulated-chain-wallets). A rail node that runs a simulated fungible genesis needs both
+  `Reserve:Chains` to list Simulated and the seed set; `CustodyModeResolver` is unchanged (Platform custody is
+  refused only under global `Blockchain:Mode=Simulated`, which a rail node is not).
 
 ## §system-wallets — platform-held wallets operators manage
 

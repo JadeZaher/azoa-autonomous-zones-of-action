@@ -6,6 +6,9 @@ public sealed class NodeTreasuryDestinationResponse
 {
     public string Chain { get; set; } = string.Empty;
 
+    /// <summary>True for the Simulated chain's treasury: synthetic fees only.</summary>
+    public bool Simulated => SimulatedChainLabel.IsChain(Chain);
+
     public ChainNetwork Network { get; set; }
 
     public string Address { get; set; } = string.Empty;

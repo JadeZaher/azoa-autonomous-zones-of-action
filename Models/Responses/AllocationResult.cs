@@ -44,4 +44,7 @@ public sealed class AllocationResult
 
     /// <summary>The immutable fee schedule version used for this allocation.</summary>
     public long NodeFeeScheduleVersion { get; set; }
+
+    /// <summary>True when the allocation settled on the Simulated chain (sim: wallet); its fee is synthetic.</summary>
+    public bool Simulated => AZOA.WebAPI.Core.SimulatedChainLabel.IsMarked(WalletAddress);
 }

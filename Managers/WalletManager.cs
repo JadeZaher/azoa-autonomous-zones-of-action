@@ -403,7 +403,7 @@ public class WalletManager : IWalletManager
         var chainType = WalletBootstrapIdentity.CanonicalChain(model.ChainType);
         if (chainType is null)
             return AZOAResult<IWallet>.Failure($"Chain type '{model.ChainType}' is not supported for wallet generation.");
-        if (RefuseSimulatedChainOffSimulatedNode(chainType) is { } offSimulated)
+        if (RefuseSimulatedChainOffSimulatedNode(chainType, userId) is { } offSimulated)
             return AZOAResult<IWallet>.Failure(offSimulated);
 
         // One platform wallet per member per chain: a repeat call returns the existing one rather than minting a second key.
@@ -477,7 +477,7 @@ public class WalletManager : IWalletManager
         var chainType = WalletBootstrapIdentity.CanonicalChain(model.ChainType);
         if (chainType is null)
             return AZOAResult<IWallet>.Failure($"Chain type '{model.ChainType}' is not supported for wallet generation.");
-        if (RefuseSimulatedChainOffSimulatedNode(chainType) is { } offSimulated)
+        if (RefuseSimulatedChainOffSimulatedNode(chainType, userId) is { } offSimulated)
             return AZOAResult<IWallet>.Failure(offSimulated);
 
         var walletId = WalletBootstrapIdentity.For(userId, chainType);
@@ -514,7 +514,7 @@ public class WalletManager : IWalletManager
         if (!custody.Available) return AZOAResult<IWallet>.Failure($"{WalletCustodyUnavailable}{custody.UnavailableReason}");
         var chain = WalletBootstrapIdentity.CanonicalChain(model.ChainType);
         if (userId == Guid.Empty || chain is null) return AZOAResult<IWallet>.Failure("A valid child and chain are required.");
-        if (RefuseSimulatedChainOffSimulatedNode(chain) is { } offSimulated) return AZOAResult<IWallet>.Failure(offSimulated);
+        if (RefuseSimulatedChainOffSimulatedNode(chain, userId) is { } offSimulated) return AZOAResult<IWallet>.Failure(offSimulated);
         var id = WalletBootstrapIdentity.For(userId, chain);
         var existing = await _walletStore.GetByIdAsync(id, ct);
         if (existing.IsError && existing.Message != "Wallet not found.") return existing;
@@ -536,7 +536,7 @@ public class WalletManager : IWalletManager
         var chain = WalletBootstrapIdentity.CanonicalChain(chainType);
         if (walletId == Guid.Empty || ownerUserId == Guid.Empty || chain is null)
             return AZOAResult<IWallet>.Failure($"Chain type '{chainType}' is not supported for wallet generation.");
-        if (RefuseSimulatedChainOffSimulatedNode(chain) is { } offSimulated) return AZOAResult<IWallet>.Failure(offSimulated);
+        if (RefuseSimulatedChainOffSimulatedNode(chain, ownerUserId) is { } offSimulated) return AZOAResult<IWallet>.Failure(offSimulated);
         try
         {
             var candidate = CreateBootstrapCandidate(new WalletGenerateRequest { ChainType = chain, Label = label }, ownerUserId, chain, walletId);
@@ -550,16 +550,18 @@ public class WalletManager : IWalletManager
         catch (NotSupportedException exception) { return AZOAResult<IWallet>.Failure(exception.Message); }
     }
 
-    /// <summary>Refusal prefix when a Simulated-chain wallet is requested on a node not in Blockchain:Mode=Simulated.</summary>
+    /// <summary>Refusal prefix when a Simulated-chain wallet is requested on a node that does not serve the Simulated chain.</summary>
     public const string SimulatedChainOffSimulatedNode =
-        "Simulated-chain wallets exist only on a node running Blockchain:Mode=Simulated.";
+        "Simulated-chain wallets exist only on a node running Blockchain:Mode=Simulated or serving the simulated rail.";
 
-    // Simulated keys are throwaway; a live node must never hold one (see Managers/AGENTS.md §simulated-chain-wallets).
-    private string? RefuseSimulatedChainOffSimulatedNode(string? canonicalChain)
-        => canonicalChain == WalletBootstrapIdentity.SimulatedChain
-            && !string.Equals(_config[CustodyModeResolver.BlockchainModeConfigurationPath],
-                CustodyModeResolver.SimulatedBlockchainMode, StringComparison.OrdinalIgnoreCase)
-            ? SimulatedChainOffSimulatedNode : null;
+    // Simulated keys are throwaway; only a node that serves the chain may hold one (Managers/AGENTS.md §simulated-chain-wallets).
+    private string? RefuseSimulatedChainOffSimulatedNode(string? canonicalChain, Guid account)
+    {
+        if (canonicalChain != WalletBootstrapIdentity.SimulatedChain) return null;
+        if (SimulatedRail.RefusalFor(_config) is { } refusal) return $"{SimulatedChainOffSimulatedNode} {refusal.RefusalCode}: {refusal.RefusalReason}";
+        return SimulatedRail.IsGlobalSimulatedMode(_config) || SimulatedRailRateLimiter.TryAcquire(_config, $"wallet:{account:N}")
+            ? null : SimulatedRailRateLimiter.Refusal;
+    }
 
     private Wallet CreateBootstrapCandidate(WalletGenerateRequest model, Guid userId, string chainType, Guid walletId)
     {

@@ -172,9 +172,14 @@ isolation.
 ## §treasury-provider-config — live-mode simulated provider registration
 
 `AZOATestWebApplicationFactory` remains in `Blockchain:Mode=Live`, matching the
-ordinary integration host. It registers an enabled `Simulated/Devnet` chain entry
-only so node treasury routing can validate its explicitly requested provider without
-network I/O. Tests that need globally simulated settlement use their dedicated
+ordinary integration host. It switches on `Blockchain:SimulatedRail:Enabled` (a
+`Blockchain:Chains` Simulated entry no longer routes on a Live node; see
+`Providers/Blockchain/AGENTS.md` §simulated-rail) only so node treasury routing can
+validate its explicitly requested provider without network I/O. The switch is set in
+the late in-memory source, not `UseSetting`: derived hosts that arm real value
+(`Blockchain:Bridge:RealValueEnabled`) still boot, and the factory's use-time gate
+refuses the Simulated chain on them. The boot refusal is proven by
+`SimulatedRail/SimulatedRailFlowTests`, which sets the switch with `UseSetting`. Tests that need globally simulated settlement use their dedicated
 factory and set `Blockchain:Mode=Simulated`; do not change the shared host mode to
 make a treasury test pass.
 

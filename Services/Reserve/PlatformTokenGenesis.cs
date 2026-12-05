@@ -201,6 +201,13 @@ public sealed class PlatformTokenGenesis : IPlatformTokenGenesis
         var network = _providerFactory.DefaultNetwork.ToString();
         if (!TryResolveDefinition(request, out var definition, out var validationError, out var validationCode))
             return AZOAResult<PlatformTokenGenesisOutcome>.FailureWithCode(validationError, validationCode);
+        // One platform unit per network; on a live node it belongs to the live default rail, never the simulated rail
+        // (Providers/Blockchain/AGENTS.md §simulated-rail), or fiat and reserve value would follow it onto sim settlement.
+        if (SimulatedRail.IsSimulatedChain(definition!.ChainType) && !DefaultRailIsSimulated())
+            return AZOAResult<PlatformTokenGenesisOutcome>.FailureWithCode(
+                "The platform unit cannot be created on the Simulated chain while this node's default rail is live: "
+                + "the node has one platform unit per network and fiat, reserve exchange and payouts follow it.",
+                SimulatedRail.CrossRailCode);
         if (!string.IsNullOrWhiteSpace(request.ExpectedNetwork) &&
             !string.Equals(request.ExpectedNetwork.Trim(), network, StringComparison.OrdinalIgnoreCase))
         {
@@ -323,6 +330,19 @@ public sealed class PlatformTokenGenesis : IPlatformTokenGenesis
         return AZOAResult<PlatformTokenGenesisOutcome>.Success(
             new PlatformTokenGenesisOutcome(ToDefinition(activeProjection), Created: true, operationsNote, operation),
             $"Platform-token genesis complete on '{network}': asset '{mint.Result.AssetId}'." + Suffix(operationsNote));
+    }
+
+    private bool DefaultRailIsSimulated()
+    {
+        try
+        {
+            return SimulatedRail.IsSimulatedChain(
+                _providerFactory.GetProvider(_providerFactory.DefaultRailId, _providerFactory.DefaultNetwork).ChainType);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc />

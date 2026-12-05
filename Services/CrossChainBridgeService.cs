@@ -40,6 +40,7 @@ public class CrossChainBridgeService : ICrossChainBridgeService
     private readonly ILogger<CrossChainBridgeService> _logger;
     private readonly BridgeOptions _bridgeOptions;
     private readonly ChainNetwork _network;
+    private readonly IConfiguration _config;
     private readonly IWalletStore? _wallets;
     private readonly IWalletOwnershipProofStore? _ownershipProofs;
 
@@ -70,6 +71,7 @@ public class CrossChainBridgeService : ICrossChainBridgeService
         // unparseable value THROWS rather than pinning the whole bridge to devnet
         // (see ChainNetworkResolution).
         _network = ChainNetworkResolution.FromConfiguration(config);
+        _config = config;
     }
 
     /// <summary>Audit-2 M8: the release destination is the owner's custodial wallet or a signature-proven external wallet.</summary>
@@ -176,6 +178,10 @@ public class CrossChainBridgeService : ICrossChainBridgeService
                 return unbridgeable;
             if (baseUnits == 0)
                 return Error<BridgeTransactionResult>("Amount must be positive");
+
+            // Simulated-rail isolation (Providers/Blockchain/AGENTS.md §simulated-rail): never bridge sim value to a live rail.
+            if (SimulatedRail.CrossRailRefusal(_config, sourceChain, targetChain) is { } crossRail)
+                return Error<BridgeTransactionResult>(crossRail);
 
             var simulatedRoute = IsSimulatedRoute(sourceChain, targetChain);
 

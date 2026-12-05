@@ -5,6 +5,7 @@ using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Services.Custody;
 using AZOA.WebAPI.Services.Kyc;
+using AZOA.WebAPI.Services.Posture;
 using AZOA.WebAPI.Settings;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -35,7 +36,8 @@ public sealed class RealValueReadinessHealthCheck : IHealthCheck
         CancellationToken cancellationToken = default)
     {
         if (!_configuration.GetValue<bool>("Blockchain:Bridge:RealValueEnabled"))
-            return Task.FromResult(HealthCheckResult.Healthy("Real-value bridging is disabled."));
+            return Task.FromResult(HealthCheckResult.Healthy(
+                $"Real-value bridging is disabled; posture {RealValuePosture.Evaluate(_configuration).Label}."));
 
         var failures = FindFailures();
         return Task.FromResult(failures.Count == 0
@@ -168,7 +170,7 @@ public sealed class RealValueReadinessHealthCheck : IHealthCheck
 
             var isEnabled = chain.GetSection("Devnet").GetValue<bool>("IsEnabled")
                 || chain.GetSection("Testnet").GetValue<bool>("IsEnabled")
-                || chain.GetSection("Mainnet").GetValue<bool>("IsEnabled");
+                || RealValuePosture.IsMainnetEnabled(chain.Get<BlockchainChainConfig>() ?? new BlockchainChainConfig());
             if (!isEnabled)
                 continue;
 

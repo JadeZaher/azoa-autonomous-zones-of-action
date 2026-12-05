@@ -366,3 +366,48 @@ does not offer a verified NFT lifecycle".
 ## §indexer-txid — a txid lookup is decided by its transactions, not its next-token
 
 A `/v2/transactions?txid=` page is complete once it returns the transaction: real indexers (algonode) attach a non-empty `next-token` even then, so only an EMPTY page with a continuation is inconclusive (`Algorand/AlgorandIndexerTxidLookup.cs`); list queries (`address=`, `application-id=`) still treat any `next-token` as incomplete. An algod 400 "transaction already in ledger" on re-broadcast means "already submitted, go observe" (`Algorand/AlgodSubmission.cs`), never a retryable failure. Found on testnet genesis 2026-12-05 (asset 778954680).
+
+## §simulated-rail
+
+`Blockchain:SimulatedRail:Enabled` (default off) runs the Simulated chain as an **additional** rail on a Live node, so a
+test tenant can generate synthetic wallets, fungibles, mint/transfer/burn, allocations and NFTs while Algorand testnet
+keeps its live provider. `Blockchain:Mode=Simulated` keeps its global meaning; the switch is ignored there.
+
+- **Per-chain routing.** `BlockchainProviderFactory.GetRailProvider` sends only a request naming `Simulated` to
+  `SimulatedBlockchainProvider`; every other chain resolves as before. On a Live node a `Blockchain:Chains` Simulated
+  entry no longer routes on its own: the rail gate is the only door, and the rail never binds Mainnet.
+- **One posture definition.** `SimulatedRail.Evaluate` = switch AND `OperatorAttestationPosture.Evaluate(...).Allowed`
+  (refused on mainnet default network or an enabled mainnet endpoint, live fiat, a live commerce key, real-value
+  bridging, unreadable config). It is checked at boot (`SimulatedRail.GuardStartup` in `Program.cs`, independent of
+  `ASPNETCORE_ENVIRONMENT`, because an environment rename silently disables `IsProduction()` guards) and on every factory call before the provider cache,
+  so a posture flip refuses at use (`SimulatedRailUnavailableException`, codes `SIMULATED_RAIL_DISABLED` /
+  `SIMULATED_RAIL_REAL_VALUE_POSTURE`). `WalletManager` asks the same `SimulatedRail.RefusalFor`.
+- **Custody.** No special case: Platform custody is available on a Live node, and `WalletKeyService` mints the
+  Simulated keypair onto the same encrypted `wallet` row (rotation rewraps it). System custodial wallets accept
+  `chain: "simulated"` through the same `WalletManager.MintSystemWalletAsync` gate.
+- **Isolation** (`SimulatedRail.CrossRailRefusal`, code `SIMULATED_RAIL_CROSS_RAIL`): the bridge refuses a Simulated leg
+  paired with any other leg. Platform-token genesis refuses chain `Simulated` unless the node's default rail is
+  simulated: there is one platform unit per network and fiat on-ramp issuance, off-ramp payouts and reserve exchange
+  all follow its chain, so keeping it off the rail keeps fiat and reserves off it. Reserve exchange is single-chain
+  (wallet, reserve ledger and platform asset must share the chain), and the Simulated provider has no DEX module, so
+  no swap reaches it. Every simulated address/tx keeps the `sim:` prefix and responses carry the chain.
+- **Not on the rail (yet).** Reserve exchange and the atomic exchange group need a platform unit on the Simulated
+  chain, which the one-unit-per-network model forbids beside a live genesis. Trigger: per-chain platform units.
+- **Durability.** The ledger, fungible submission set and NFT holdings are in-process. After a restart DB rows
+  (wallets, token records, operations) persist and stay usable, balances read `0`, NFT ownership reads absent (so
+  transfer/burn of a pre-restart NFT refuses), and a fungible creation re-submits. The `simulated-rail` health entry
+  states the ledger start time. More than one API replica would give each its own ledger; run one.
+- **Health.** `simulated-rail` (tag `blockchain`, not `ready`): Healthy when off or served; Degraded when switched on
+  but refused, never Healthy.
+- **Review fixes (2026-12-05).** The posture is `Services/Posture/RealValuePosture` (strict: an enabled mainnet section
+  arms even without a URL; attestation alone keeps the URL leniency, KYC simulation keeps its own rule - see
+  `Services/Posture/AGENTS.md`). `GetAllEnabledProviders` skips a Simulated `Blockchain:Chains` entry unless the
+  node serves the rail, and binds it Testnet/Devnet only, so DEX description and bridge routes never throw. Lookups
+  trim chain names. Simulated mints (`MintAsync`, per destination account) and Simulated wallet mints (per user;
+  system wallets share one partition) are limited by `SimulatedRailRateLimiter`
+  (`Blockchain:SimulatedRail:RateLimit:PermitsPerMinute`, default 30, `SIMULATED_RAIL_RATE_LIMITED`; off in global
+  Simulated mode). Responses carry `simulated` (wallet, system wallet, allocation, fungible creation, NFT lifecycle,
+  portfolio, analytics entries/positions, treasury destination); positions are per chain and asset, so sim amounts
+  never join a live total. Reconciliation: `GetTransactionStatusAsync` is stateless for `sim:tx:` ids, so rows from a
+  previous process reconcile Completed after a restart instead of failing or flagging; the exchange reconciler is
+  unreachable on the rail (no simulated platform unit).

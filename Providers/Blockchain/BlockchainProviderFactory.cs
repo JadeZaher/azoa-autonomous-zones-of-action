@@ -212,6 +212,7 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
 
     private readonly IReadOnlyDictionary<string, ValueRailProviderRegistration> _providerFactories;
     private readonly BlockchainConfig _config;
+    private readonly IConfiguration _configuration;
     private readonly ConcurrentDictionary<ProviderRailKey, Lazy<IValueRailProvider>> _activeProviders = new();
 
     public BlockchainProviderFactory(
@@ -221,6 +222,7 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
         ArgumentNullException.ThrowIfNull(registeredProviders);
         ArgumentNullException.ThrowIfNull(config);
 
+        _configuration = config;
         _config = config.GetSection("Blockchain").Get<BlockchainConfig>() ?? new BlockchainConfig();
 
         var factories = new Dictionary<string, ValueRailProviderRegistration>(StringComparer.OrdinalIgnoreCase);
@@ -264,6 +266,7 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
     public IValueRailProvider GetRailProvider(string railId, RailEnvironment environment)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(railId);
+        railId = railId.Trim();
 
         // Global simulated mode (db-only-null-provider D2/D3): short-circuit every CHAIN
         // rail to the SimulatedBlockchainProvider so dev/test/demo and no-chain tenants
@@ -272,6 +275,11 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
         // stand-in for a payment processor, and pretending otherwise would fake money.
         if (IsSimulatedMode && IsChainRailRequest(railId))
             railId = SimulatedChainType;
+
+        // Per-chain simulated rail (§simulated-rail): on a Live node only the Simulated chain itself reaches the
+        // simulated provider, and only while the posture gate holds; re-evaluated on every call, before the cache.
+        if (!IsSimulatedMode && SimulatedRail.IsSimulatedChain(railId) && SimulatedRail.RefusalFor(_configuration) is { } refusal)
+            throw new SimulatedRailUnavailableException(refusal);
 
         if (!_providerFactories.TryGetValue(railId, out var registration))
             throw RailNotFound(railId);
@@ -353,9 +361,13 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
     {
         foreach (var chain in _config.Chains.Where(c => c.Devnet.IsEnabled || c.Testnet.IsEnabled || c.Mainnet.IsEnabled))
         {
-            if (_providerFactories.ContainsKey(chain.ChainType))
+            // The Simulated chain is listed only while this node serves it (§simulated-rail); a stray entry never breaks enumeration.
+            var simulatedRail = !IsSimulatedMode && SimulatedRail.IsSimulatedChain(chain.ChainType);
+            if (simulatedRail && !SimulatedRail.Serves(_configuration))
+                continue;
+            if (_providerFactories.ContainsKey(chain.ChainType.Trim()))
             {
-                var network = chain.Mainnet.IsEnabled ? ChainNetwork.Mainnet
+                var network = chain.Mainnet.IsEnabled && !simulatedRail ? ChainNetwork.Mainnet
                     : chain.Testnet.IsEnabled ? ChainNetwork.Testnet
                     : ChainNetwork.Devnet;
                 yield return GetProvider(chain.ChainType, network);
@@ -450,8 +462,13 @@ public class BlockchainProviderFactory : IBlockchainProviderFactory
 
     private BlockchainNetworkConfig ResolveEnabledNetworkConfig(string chainType, ChainNetwork network)
     {
-        if (IsSimulatedMode && string.Equals(chainType, SimulatedChainType, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(chainType, SimulatedChainType, StringComparison.OrdinalIgnoreCase))
+        {
+            // The rail gate already ran in GetRailProvider; a Blockchain:Chains entry cannot widen it.
+            if (!IsSimulatedMode && network == ChainNetwork.Mainnet)
+                throw new InvalidOperationException("The simulated rail never binds Mainnet.");
             return new BlockchainNetworkConfig { IsEnabled = true };
+        }
 
         var chainConfig = _config.Chains.FirstOrDefault(chain =>
             chain.ChainType.Equals(chainType, StringComparison.OrdinalIgnoreCase))

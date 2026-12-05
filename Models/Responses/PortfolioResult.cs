@@ -30,6 +30,9 @@ public class PortfolioResult
     public List<PortfolioAsset> Assets { get; set; } = new();
 
     public DateTime ComputedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>True on the Simulated chain: the balance is synthetic.</summary>
+    public bool Simulated => AZOA.WebAPI.Core.SimulatedChainLabel.IsChain(ChainType);
 }
 
 /// <summary>The kind of holding, so the frontend can branch rendering without guessing.</summary>
