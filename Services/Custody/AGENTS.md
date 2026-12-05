@@ -238,3 +238,44 @@ own Algorand keying, and simulated rows stay partitioned by chain.
 - **Gating.** The derivation registry stays static. A live node fails closed twice over: the shipped
   `Reserve:Chains` lists only Algorand, and no shipped config sets the seed. Wallet minting for the
   chain is gated on `Blockchain:Mode` separately (Managers/AGENTS.md §simulated-chain-wallets).
+
+## §system-wallets — platform-held wallets operators manage
+
+`SystemCustodialWalletService` + `Controllers/SystemCustodialWalletOperatorController` (`api/operator/custody/*`,
+`Operator` policy; node admins need `custody.wallets.read|create|manage`, writes need a recent session).
+
+- **Two rows, one key.** The key lives on an ordinary `wallet` row (`WalletType.Platform`, `EncryptedPrivateKey` via
+  `WalletKeyService`), so `KeyRotationService` rewraps it with every other custodial key and only `KeyCustodyService`
+  can ever decrypt it. `system_custodial_wallet` (same id) holds the metadata: chain, address, label, purpose,
+  `active|archived`, custodian. A separate key column would have been silently skipped by rotation.
+- **Owner id no user holds.** The wallet row's `user_id` is `SystemCustodialWalletService.PlatformOwnerUserId`, not the
+  operator subject: several managers pick "the first Platform wallet of user X on chain Y"
+  (`FungibleTokenManager`, `AllocationManager`), and a system wallet must never be adopted by one of them.
+- **Custody gate at the mint (OI-12).** The service answers `CustodyModeResolver` first (409 `CUSTODY_DISABLED`, before
+  any audit row or key work), and `WalletManager.MintSystemWalletAsync` answers it again where the key is generated, so
+  a second caller of the mint inherits the gate.
+- **Audit.** Each action writes its own chained `node_admin_audit` pair: an `intent` row before the change (an audit
+  outage refuses with 503 `AUDIT_UNAVAILABLE`, nothing changes) and an `ok|failed` row after, actor
+  `admin:<id>|legacy-operator`, target `system_wallet:<id>`, detail without key material. Node-admin callers also get
+  the structural filter rows (§audit in `Services/NodeAdmin/AGENTS.md`); the legacy console operator gets only these.
+- **Custodian** is the admin id (D form) or `legacy-operator` (the console still signs in with the legacy operator).
+  Root never holds one (M3). A transfer target must be an active admin whose live permissions include
+  `custody.wallets.manage`.
+- Create compensates: if the metadata write fails after the key row exists, the key row is deleted and the exception
+  bubbles.
+- Mutations CAS on `revision` and touch active rows only; an archived wallet is read-only (key retained).
+
+Deferred: signing/spending from system wallets. Trigger: the StepUp operator-principal follow-up in the oidc HANDOFF;
+until then spending stays on the treasury/step-up paths.
+
+- **Transfer rule.** Only the wallet's current custodian, or a node-owner (owner-equivalent permissions; also the legacy
+  operator) as break-glass when a custodian account is disabled, may reassign a wallet (403 `PERMISSION_DENIED`). Target checks are unchanged.
+- **Create cleanup.** Any exception after the mint (not only `SurrealStatementException`) deletes the key row with
+  `CancellationToken.None` and writes a `failed` audit outcome, then rethrows.
+- **Read grant.** `custody.wallets.read` is excluded from `NodeAdminPermissions.Reads`, so governance/operations/auditor never inherit it; only `custody-operator` and `node-owner` hold it.
+- **Reserved owner id.** `PlatformOwnerUserId` is never client-supplied: registration mints fresh ids, tenant child and wallet-auth users get SHA-256-derived ids. `WalletManager` still refuses it in every user-scoped mint/read entry point as defense in depth.
+
+## KYC coverage of custodial minting
+
+- Gated (core KYC gate): `POST /api/wallet/generate` (`Controllers/WalletController.cs`).
+- Exempt, owner decision pending: tenant allocation `GenerateWalletAsync` (`Managers/AllocationManager.cs`, tenant child-user flow) and token-mint `BootstrapWalletAsync` (`Managers/FungibleTokenManager.cs`). Both still mint node-held keys without the KYC gate.

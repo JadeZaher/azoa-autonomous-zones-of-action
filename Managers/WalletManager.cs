@@ -60,6 +60,8 @@ public class WalletManager : IWalletManager
 
     public async Task<AZOAResult<IWallet>> GetAsync(Guid id, Guid userId, AZOARequest? request = null)
     {
+        if (userId == SystemCustodialWalletService.PlatformOwnerUserId)
+            return AZOAResult<IWallet>.Failure("This account identity is reserved.");
         var result = await _walletStore.GetByIdAsync(id, default);
         if (result.IsError || result.Result == null) return result;
 
@@ -392,6 +394,8 @@ public class WalletManager : IWalletManager
     /// </summary>
     public async Task<AZOAResult<IWallet>> GenerateWalletAsync(WalletGenerateRequest model, Guid userId, AZOARequest? request = null)
     {
+        if (userId == SystemCustodialWalletService.PlatformOwnerUserId)
+            return AZOAResult<IWallet>.Failure("This account identity is reserved.");
         var custody = CustodyModeResolver.Resolve(_config, _environment);
         if (!custody.Available)
             return AZOAResult<IWallet>.Failure($"{WalletCustodyUnavailable}{custody.UnavailableReason}");
@@ -450,6 +454,8 @@ public class WalletManager : IWalletManager
     /// </remarks>
     public async Task<AZOAResult<IWallet>> BootstrapWalletAsync(WalletGenerateRequest model, Guid userId, AZOARequest? request = null)
     {
+        if (userId == SystemCustodialWalletService.PlatformOwnerUserId)
+            return AZOAResult<IWallet>.Failure("This account identity is reserved.");
         var custody = CustodyModeResolver.Resolve(_config, _environment);
         if (!custody.Available)
             return AZOAResult<IWallet>.Failure($"{WalletCustodyUnavailable}{custody.UnavailableReason}");
@@ -491,6 +497,8 @@ public class WalletManager : IWalletManager
     public async Task<AZOAResult<IWallet>> BootstrapTenantWalletAsync(WalletGenerateRequest model, Guid userId,
         string externalUserId, SigningConsentWitness authority, CancellationToken ct = default)
     {
+        if (userId == SystemCustodialWalletService.PlatformOwnerUserId)
+            return AZOAResult<IWallet>.Failure("This account identity is reserved.");
         var custody = CustodyModeResolver.Resolve(_config, _environment);
         if (!custody.Available) return AZOAResult<IWallet>.Failure($"{WalletCustodyUnavailable}{custody.UnavailableReason}");
         var chain = WalletBootstrapIdentity.CanonicalChain(model.ChainType);
@@ -504,6 +512,29 @@ public class WalletManager : IWalletManager
             var candidate = existing.Result ?? CreateBootstrapCandidate(model, userId, chain, id);
             var saved = await _walletStore.BootstrapTenantAsync(candidate, externalUserId, authority, ct);
             return saved.IsError || saved.Result is null ? saved : ValidateBootstrapWallet(saved.Result, userId, chain);
+        }
+        catch (NotSupportedException exception) { return AZOAResult<IWallet>.Failure(exception.Message); }
+    }
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<IWallet>> MintSystemWalletAsync(Guid walletId, string chainType, string label, Guid ownerUserId,
+        CancellationToken ct = default)
+    {
+        var custody = CustodyModeResolver.Resolve(_config, _environment);
+        if (!custody.Available) return AZOAResult<IWallet>.Failure($"{WalletCustodyUnavailable}{custody.UnavailableReason}");
+        var chain = WalletBootstrapIdentity.CanonicalChain(chainType);
+        if (walletId == Guid.Empty || ownerUserId == Guid.Empty || chain is null)
+            return AZOAResult<IWallet>.Failure($"Chain type '{chainType}' is not supported for wallet generation.");
+        if (RefuseSimulatedChainOffSimulatedNode(chain) is { } offSimulated) return AZOAResult<IWallet>.Failure(offSimulated);
+        try
+        {
+            var candidate = CreateBootstrapCandidate(new WalletGenerateRequest { ChainType = chain, Label = label }, ownerUserId, chain, walletId);
+            var created = await _walletStore.CreateIfAbsentAsync(candidate, ct);
+            if (created.IsError || created.Result is null) return created;
+            // CreateIfAbsent answers an existing row on id collision; a fresh id must never adopt someone else's key.
+            return string.Equals(created.Result.Address, candidate.Address, StringComparison.Ordinal)
+                ? created
+                : AZOAResult<IWallet>.Failure("The system wallet id is already bound to a different wallet.");
         }
         catch (NotSupportedException exception) { return AZOAResult<IWallet>.Failure(exception.Message); }
     }

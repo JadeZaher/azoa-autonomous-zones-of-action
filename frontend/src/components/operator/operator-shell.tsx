@@ -22,6 +22,7 @@ import {
     Banknote,
     Undo2,
     Clock,
+    KeyRound,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -40,6 +41,7 @@ const OPERATOR_LINKS = [
     { href: "/operator/reversals", label: "Returned payments", icon: Undo2 },
     { href: "/operator/parked-runs", label: "Waiting on settlement", icon: Clock },
     { href: "/operator/genesis", label: "Platform genesis", icon: Wallet },
+    { href: "/operator/custody", label: "Custody", icon: KeyRound },
     { href: "/operator/actions", label: "Action recovery", icon: RefreshCw },
     { href: "/operator/chains", label: "Chains", icon: Link2 },
     { href: "/operator/deployments", label: "Deployments", icon: Rocket },

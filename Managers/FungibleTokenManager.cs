@@ -82,6 +82,7 @@ public sealed class FungibleTokenManager(IValueAccessService valueAccess, IWalle
         var provisioned = wallet is null;
         if (wallet is null)
         {
+            // KYC-gate exemption (token mint): see Services/Custody/AGENTS.md section "KYC coverage of custodial minting".
             var created = await wallets.BootstrapWalletAsync(new WalletGenerateRequest { ChainType = provider.ChainType }, actor);
             if (created.IsError || created.Result is null) return AZOAResult<FungibleTokenResult>.Failure(created.Message);
             wallet = created.Result;

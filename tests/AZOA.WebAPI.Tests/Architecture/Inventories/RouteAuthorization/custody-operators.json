@@ -1,0 +1,46 @@
+[
+  {
+    "route": "POST /api/operator/custody/wallets",
+    "controller": "SystemCustodialWalletOperatorController",
+    "action": "Create",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (node admins need custody.wallets.create + recent login); CustodyModeResolver refuses with CUSTODY_DISABLED before any key exists; intent/ok rows chained in node_admin_audit; mints and holds a key, never signs or spends",
+    "policies": [
+      "Operator"
+    ]
+  },
+  {
+    "route": "PATCH /api/operator/custody/wallets/{id}",
+    "controller": "SystemCustodialWalletOperatorController",
+    "action": "Relabel",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (node admins need custody.wallets.manage + recent login); label/purpose only on an active wallet, revision CAS, chained audit",
+    "policies": [
+      "Operator"
+    ]
+  },
+  {
+    "route": "POST /api/operator/custody/wallets/{id}/archive",
+    "controller": "SystemCustodialWalletOperatorController",
+    "action": "Archive",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (node admins need custody.wallets.manage + recent login); marks the wallet archived (key retained, nothing moves), chained audit",
+    "policies": [
+      "Operator"
+    ]
+  },
+  {
+    "route": "POST /api/operator/custody/wallets/{id}/transfer-custodian",
+    "controller": "SystemCustodialWalletOperatorController",
+    "action": "TransferCustodian",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Operator policy (node admins need custody.wallets.manage + recent login); target must be an active admin holding custody.wallets.manage; chained audit",
+    "policies": [
+      "Operator"
+    ]
+  }
+]

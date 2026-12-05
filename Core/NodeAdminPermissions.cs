@@ -22,6 +22,9 @@ public static class NodeAdminPermissions
     public const string RecoveryOperate = "recovery.operate";
     public const string KeysRotate = "keys.rotate";
     public const string CatalogManage = "catalog.manage";
+    public const string CustodyWalletsRead = "custody.wallets.read";
+    public const string CustodyWalletsCreate = "custody.wallets.create";
+    public const string CustodyWalletsManage = "custody.wallets.manage";
 
     /// <summary>Every permission, in catalog order.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -30,18 +33,22 @@ public static class NodeAdminPermissions
         GovernanceRead, GovernanceWrite, KycRead, KycDecide, KycConfigure,
         UsersRead, UsersRolesAssign, TenantsKeysMint, MoneyRead, MoneyOperate,
         PlatformGenesis, RecoveryOperate, KeysRotate, CatalogManage,
+        CustodyWalletsRead, CustodyWalletsCreate, CustodyWalletsManage,
     ];
 
     private static readonly HashSet<string> Known = new(All, StringComparer.Ordinal);
 
-    /// <summary>Every <c>*.read</c> permission.</summary>
-    public static readonly IReadOnlyList<string> Reads = All.Where(permission => permission.EndsWith(".read", StringComparison.Ordinal)).ToArray();
+    /// <summary>Every <c>*.read</c> permission except custody.wallets.read, which is granted only to custody-operator and node-owner (never auto-spread to governance/operations/auditor).</summary>
+    public static readonly IReadOnlyList<string> Reads = All.Where(permission => permission.EndsWith(".read", StringComparison.Ordinal) && permission != CustodyWalletsRead).ToArray();
 
     /// <summary>Break-glass root holds people-management only (M3): never money, KYC, governance, platform or recovery.</summary>
     public static readonly IReadOnlySet<string> Root = new HashSet<string>(
         [AdminsRead, AdminsManage, RolesRead, RolesManage, AuditRead], StringComparer.Ordinal);
 
     public const string NodeOwnerRoleId = "node-owner";
+
+    /// <summary>Platform operator who creates, holds and manages system custodial wallets; see <c>Services/Custody/AGENTS.md</c> §system-wallets.</summary>
+    public const string CustodyOperatorRoleId = "custody-operator";
 
     /// <summary>Immutable built-in roles seeded at boot.</summary>
     public static readonly IReadOnlyList<NodeAdminBuiltInRole> BuiltInRoles =
@@ -51,6 +58,7 @@ public static class NodeAdminPermissions
         new("compliance", "compliance", [KycRead, KycDecide, KycConfigure, UsersRead, AuditRead]),
         new("operations", "operations", Union([MoneyRead, MoneyOperate, RecoveryOperate], Reads)),
         new("auditor", "auditor", Union([AuditRead], Reads)),
+        new(CustodyOperatorRoleId, CustodyOperatorRoleId, [AuditRead, CustodyWalletsRead, CustodyWalletsCreate, CustodyWalletsManage]),
     ];
 
     public static bool IsKnown(string? permission) => permission is not null && Known.Contains(permission);
@@ -102,6 +110,9 @@ public static class NodeAdminErrorCodes
     public const string Conflict = "CONFLICT";
     public const string Unavailable = "NODE_ADMIN_UNAVAILABLE";
     public const string RateLimited = "RATE_LIMITED";
+
+    /// <summary>This node may hold no signing key (<c>CustodyModeResolver</c>); nothing was created.</summary>
+    public const string CustodyDisabled = "CUSTODY_DISABLED";
 
     /// <summary>Header naming the step-up requirement on a 403.</summary>
     public const string AuthRequirementHeader = "x-azoa-auth-requirement";

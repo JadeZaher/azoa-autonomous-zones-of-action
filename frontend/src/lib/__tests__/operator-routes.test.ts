@@ -7,6 +7,11 @@ const hex64 = 'cd'.repeat(32)
 const q = (query = '') => new URLSearchParams(query)
 
 describe('round-4 operator allowlist admits only the narrow action each page needs', () => {
+  it('maps the console relabel POST onto the upstream PATCH', () => {
+    expect(resolveConsoleRoute(`custody/wallets/${uuid}/relabel`, 'POST', q(), { label: 'Fee float', purpose: '' }))
+      .toEqual({ upstreamPath: `/api/operator/custody/wallets/${uuid}`, body: { label: 'Fee float', purpose: '' }, bare: false, upstreamMethod: 'PATCH' })
+  })
+
   it.each([
     ['stuck ops, clamped limit', 'blockchain-operations/stuck', 'GET', '?limit=200', null, '/api/operator/blockchain-operations/stuck?limit=200'],
     ['retired rows map outside /api/operator', 'exchange/retired-rows', 'GET', '', null, '/api/exchange/operator/retired-rows?limit=50'],
@@ -25,6 +30,9 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['publish approval policy write', 'action-recovery/publish-policy', 'PUT', '', { requireOperatorApprovalForPublish: true }, '/api/operator/action-recovery/publish-policy'],
     ['publish approvals queue read', 'action-recovery/publish-approvals', 'GET', '?status=PendingApproval', null, '/api/operator/action-recovery/publish-approvals?status=PendingApproval&limit=50'],
     ['publish approval decision', `action-recovery/publish-approvals/${uuid}/decision`, 'POST', '', { approve: true, reason: 'Reviewed DAG' }, `/api/operator/action-recovery/publish-approvals/${uuid}/decision`],
+    ['custody wallets filtered', 'custody/wallets', 'GET', '?status=archived', null, '/api/operator/custody/wallets?status=archived'],
+    ['custody wallet create', 'custody/wallets', 'POST', '', { chain: 'Algorand', label: 'Fee float' }, '/api/operator/custody/wallets'],
+    ['custody custodian transfer', `custody/wallets/${uuid}/transfer-custodian`, 'POST', '', { toAdminId: uuid }, `/api/operator/custody/wallets/${uuid}/transfer-custodian`],
   ] as const)('%s', (_name, path, method, query, body, upstream) => {
     const resolved = resolveConsoleRoute(path, method, q(query), body ? { ...body } : null)
     expect(resolved).not.toBeNull()
@@ -42,6 +50,7 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['payout id that is not the ledger hex32', 'admin/fiat-payouts/not-an-id/advance', 'POST', ''],
     ['reversal board above the page bound', 'admin/fiat-reversals', 'GET', '?limit=501'],
     ['unknown publish-approvals status', 'action-recovery/publish-approvals', 'GET', '?status=Draft'],
+    ['unknown custody wallet status', 'custody/wallets', 'GET', '?status=deleted'],
   ] as const)('refuses %s', (_name, path, method, query) => {
     expect(resolveConsoleRoute(path, method, q(query), {})).toBeNull()
   })
@@ -55,6 +64,8 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['reversal recover with a body', `admin/fiat-reversals/${'cd'.repeat(32)}/recover`, { reason: 'unexpected' }],
     ['ethereum sender not an address', 'ethereum/recovery/Devnet/activate', { sender: '0x123' }],
     ['reject publish approval without reason', `action-recovery/publish-approvals/${uuid}/decision`, { approve: false }],
+    ['custody create with key material', 'custody/wallets', { chain: 'Algorand', label: 'x', privateKey: 'nope' }],
+    ['custody relabel with an empty label', `custody/wallets/${uuid}/relabel`, { label: ' ' }],
   ] as const)('rejects a body with %s', (_name, path, body) => {
     const method = path.startsWith('node-governance') ? 'PUT' : 'POST'
     expect(resolveConsoleRoute(path, method, q(), { ...body })).toBe('invalid-body')

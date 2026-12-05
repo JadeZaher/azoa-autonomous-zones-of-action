@@ -208,6 +208,11 @@ submitted group) — a write of either fails the ASSERT, closed.
 `NodeAdminAccount` because `NodeAdmin` collides with the `Services.NodeAdmin` namespace. Design notes:
 `Services/NodeAdmin/AGENTS.md` §storage.
 
+## §system-custodial-wallet
+
+`system_custodial_wallet` (custody-operators) is a new table: no baseline, no migration. It holds metadata only; the
+record id equals the `wallet` row id that carries the encrypted key. Design: `Services/Custody/AGENTS.md` §system-wallets.
+
 ## §ownership
 
 POCO→lane ownership for W2 is round-4 plan §4.8; every one of the 131 tables matches one glob there.

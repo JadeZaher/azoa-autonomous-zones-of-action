@@ -45,6 +45,17 @@ public class WalletManagerTests
         _manager = new WalletManager(_walletStore.Object, _holonStore.Object, _chainFactory.Object, _keyService, _config);
     }
 
+    [Fact]
+    public async Task Reserved_platform_owner_id_cannot_mint_or_read_user_wallets()
+    {
+        var reserved = SystemCustodialWalletService.PlatformOwnerUserId;
+        var request = new WalletGenerateRequest { ChainType = "Algorand" };
+        (await _manager.GenerateWalletAsync(request, reserved)).IsError.Should().BeTrue();
+        (await _manager.BootstrapWalletAsync(request, reserved)).IsError.Should().BeTrue();
+        (await _manager.GetAsync(Guid.NewGuid(), reserved)).IsError.Should().BeTrue();
+        _walletStore.VerifyNoOtherCalls();
+    }
+
     /// <summary>
     /// Faucet operations are provider-scoped: stub a provider that the factory hands
     /// out for <paramref name="chainType"/>, with its faucet capability + dispense

@@ -325,7 +325,7 @@ export async function createOperatorSession(
 export async function operatorUpstreamFetch(
     path: string,
     token: string,
-    init?: { method?: "GET" | "PUT" | "POST" | "DELETE"; body?: Record<string, unknown> },
+    init?: { method?: "GET" | "PUT" | "POST" | "PATCH" | "DELETE"; body?: Record<string, unknown> },
 ): Promise<Response> {
     const platformGenesis = path === "platform-token" || path === "platform-token/genesis"
         || /^platform-token\/creation\/[0-9a-f]{32}(?:\/(?:quote|accept-quote|continue|replace|refresh))?$/i.test(path);
@@ -349,6 +349,8 @@ export async function operatorUpstreamFetch(
 const FORWARDED_UPSTREAM_CODES: Record<string, string> = {
     ETHEREUM_RECOVERY_UNAVAILABLE:
         "Ethereum is not enabled on this node, so there are no preparations to recover.",
+    CUSTODY_DISABLED:
+        "This node does not hold signing keys, so no wallet was created.",
 };
 
 export async function sanitizedOperatorResponse(

@@ -71,7 +71,11 @@ literals, which the per-file raw-query ceiling there would otherwise have to be 
 
 ## §permissions
 
-`Core/NodeAdminPermissions.cs` is the closed catalog (plan §2) and the five built-in roles. Built-ins are
+`Core/NodeAdminPermissions.cs` is the closed catalog (plan §2) and the six built-in roles. `custody-operator`
+(`audit.read` + `custody.wallets.read|create|manage`) is the platform operator role for system custodial wallets
+(`Services/Custody/AGENTS.md` §system-wallets); `custody.wallets.read` is a `.read`, so `governance`, `operations` and
+`auditor` read the wallet list too, while writes stay with `custody-operator` and `node-owner`. The CLI's
+`operator create` grants only platform operator roles, never `node-owner`. Built-ins are
 seeded idempotently at boot by `NodeAdminBootstrapService` (code is the source of truth: a changed built-in
 definition is written back under a directory CAS) and are immutable through the API (`ROLE_BUILT_IN`).
 Root holds exactly `admins.*`, `roles.*`, `audit.read` (M3): break-glass bootstraps people, it never moves
@@ -286,7 +290,7 @@ recorded actor:
 
 `NodeAdminRoutePermissions.Map` is the single table `VERB normalized-template → NodeAdminRouteGrant(permission,
 requireRecent)` for every route whose policies include `Operator`, `NodeGovern`, `NodeOperatorSession`,
-`RecentNodeOperatorSession` or `DappRoleAssignment` (115 rows). Assignment follows plan §2: reads →
+`RecentNodeOperatorSession` or `DappRoleAssignment` (121 rows). Assignment follows plan §2: reads →
 `*.read`/`audit.read`, writes → the domain permission; recovery surfaces (and their reads, the catalog has no
 `recovery.read`) → `recovery.operate`; webhook registration → `catalog.manage`; webhook event retry → `recovery.operate`;
 fiat/treasury/platform-token reads → `money.read`; genesis/creation mutations → `platform.genesis`. `requireRecent` is
@@ -424,5 +428,7 @@ table with a tag and a reason.
     route answers 401 at token validation. Response shapes of those routes are unchanged except the domain-audit DTOs
     (governance/fee/treasury/KYC control audit), which gain an additive `actor` string. The built-in `governance` and
     `operations` roles hold every `.read`, so they can read money/KYC listings; writes stay per permission.
+19. **Custody operators.** New code `CUSTODY_DISABLED` (409): the node may hold no signing key, nothing was created.
+    `api/operator/custody/*` answers the `AZOAResult` envelope (`result` carries the contract shape); create answers 201.
 15. Unknown-challenge / malformed / unknown-enrollment failures are not individual audit rows; they appear in
     `auth.anonymous_failures` roll-ups (actor `anonymous`, target `node`).

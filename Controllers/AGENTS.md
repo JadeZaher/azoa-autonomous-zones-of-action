@@ -444,3 +444,11 @@ Authoring is open to every signed-in member; API keys are not. Two separate gate
   claim) and answer 403 `DEVELOPER_ACCESS_REQUIRED` without it; the scope check then uses the same effective role. The
   request, review and approval flow is `api/developer-access` and `api/operator/developer-access`
   (`Services/DeveloperAccess/AGENTS.md`). List, revoke and delete of one's own keys stay open.
+
+## Wallet generation is KYC-gated
+
+`POST /api/wallet/generate` mints a platform-custodied key, so `WalletController.Generate` calls
+`IKycGateService.RequireVerifiedAsync` first and answers 403 with the gate's own `KYC_FORBIDDEN:` message when it refuses;
+an absent gate refuses too. The gate is called, never re-implemented, so every verification source it honours (vendor
+approval, operator attestation, invite-granted verification) applies unchanged. The internal callers of
+`GenerateWalletAsync` (`AllocationManager`, `FungibleTokenManager`) keep their own value gates.

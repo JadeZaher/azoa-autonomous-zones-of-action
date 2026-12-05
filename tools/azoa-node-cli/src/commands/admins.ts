@@ -17,7 +17,7 @@ interface AdminDto {
   mfaEnrolled: boolean;
 }
 
-interface CreateAdminResponse {
+export interface CreateAdminResponse {
   admin: AdminDto;
   enrollmentToken: string;
   enrollmentExpiresAt: string;

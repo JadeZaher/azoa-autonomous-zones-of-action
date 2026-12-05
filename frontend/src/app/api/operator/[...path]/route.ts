@@ -314,7 +314,7 @@ async function proxyConsoleRoute(request: NextRequest, requestedPath: string, me
     return NextResponse.json({ message: 'Operator sign-in is required.' }, { status: 401, headers: NO_STORE_HEADERS })
   }
   try {
-    const upstream = await operatorUpstreamFetch(resolved.upstreamPath, token, { method, body: resolved.body })
+    const upstream = await operatorUpstreamFetch(resolved.upstreamPath, token, { method: resolved.upstreamMethod ?? method, body: resolved.body })
     return sanitizedOperatorResponse(upstream, { bare: resolved.bare })
   } catch {
     return NextResponse.json({ message: 'The node operator service is unavailable.' }, { status: 503, headers: NO_STORE_HEADERS })
