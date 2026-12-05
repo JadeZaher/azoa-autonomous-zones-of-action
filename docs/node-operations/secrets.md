@@ -11,7 +11,7 @@ scope: docs/node-operations
 
 | What | Where |
 |---|---|
-| Runtime secrets (`Jwt__Key`, `AZOA__WalletEncryptionKey`, `NodeOperator__Password`, `Oidc__PairwiseSecret`, `SurrealRuntime__Password`, vendor and Stripe keys) | Railway variables on the owning service |
+| Runtime secrets (`Email__Resend__ApiKey`, `Jwt__Key`, `AZOA__WalletEncryptionKey`, `NodeOperator__Password`, `Oidc__PairwiseSecret`, `SurrealRuntime__Password`, vendor and Stripe keys) | Railway variables on the owning service |
 | Working copies of keys and credentials | outside the repo on the operator's machine, `~/.azoa-keys/` |
 | Backup | the owner's private Google Drive folder "AZOA release keys" |
 | Index of what is where | `SECRETS-INDEX.md` in that Drive folder (names, purpose, rotation notes; no values) |
@@ -39,6 +39,7 @@ Note the two similarly named directories: `~/.azoa-keys/` (release secrets, owne
 | `AZOA__WalletEncryptionKey` | do not change by hand; wallet keys are re-wrapped by `POST /api/admin/key-rotation/rotate` (`keys.rotate`, `Services/Custody/AGENTS.md` §rotation) |
 | `Oidc__PairwiseSecret` | rotating is a migration, not a config change (`Models/Oidc/OidcPocos.cs:140`) |
 | OIDC signing keys | automatic, or `POST /api/admin/oidc/keys/rotate` |
+| `Email__Resend__ApiKey` | create a new key at Resend, set it on `azoa-api` together with nothing else changed, confirm `/health` shows `email` Healthy, then delete the old key at Resend; send-only keys suffice for the node (domain management needs a full-access key) |
 | Vendor / Stripe keys | rotate at the vendor, update the Railway variable, validate |
 
 Compromise: [runbooks/incident-key-compromise.md](runbooks/incident-key-compromise.md).

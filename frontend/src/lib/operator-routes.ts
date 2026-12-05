@@ -143,13 +143,17 @@ function invitationQuery(params: URLSearchParams): string | null {
 
 /** Create-invite body: kind-specific fields only; the API stays the authority on roles and expiry. */
 function invitationBody(body: Body): Body | null {
-  if (!onlyKeys(body, ['kind', 'email', 'displayName', 'nodeAdminRole', 'verified', 'expiresInHours', 'note'])) return null
+  if (!onlyKeys(body, ['kind', 'email', 'displayName', 'nodeAdminRole', 'verified', 'expiresInHours', 'note', 'sendEmail'])) return null
   if (body.kind !== 'dapp-builder' && body.kind !== 'node-admin') return null
   const rebuilt: Body = { kind: body.kind }
   if (body.email !== undefined) {
     const email = text(body, 'email', 3, 254)
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null
     rebuilt.email = email
+  }
+  if (body.sendEmail !== undefined) {
+    if (typeof body.sendEmail !== 'boolean' || body.email === undefined) return null
+    rebuilt.sendEmail = body.sendEmail
   }
   if (body.displayName !== undefined) {
     const displayName = text(body, 'displayName', 1, 80)

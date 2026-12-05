@@ -11,6 +11,8 @@ public sealed class CreatePlatformInvitationRequest
     public bool? Verified { get; set; }
     public int? ExpiresInHours { get; set; }
     public string? Note { get; set; }
+    /// <summary>Email the invite link to <see cref="Email"/>; absent means yes when an address is bound and a real mail provider is configured.</summary>
+    public bool? SendEmail { get; set; }
 }
 
 /// <summary><c>POST /api/invitations/preview</c>: the token travels in the body so it never reaches access logs.</summary>

@@ -1059,7 +1059,21 @@ builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealTenantMem
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.ITenantMemberLinkReader>(provider =>
     provider.GetRequiredService<AZOA.WebAPI.Providers.Stores.Surreal.SurrealTenantMemberLinkStore>());
 builder.Services.AddScoped<AZOA.WebAPI.Services.Auth.MemberLinkService>();
-builder.Services.AddSingleton<AZOA.WebAPI.Services.Auth.IOutboundEmailSender, AZOA.WebAPI.Services.Auth.ProtectedStubEmailSender>();
+// Email:Provider = stub (default) | resend; an invalid or incomplete choice stops the boot (EmailOptions.FromConfiguration).
+builder.Services.AddSingleton(sp => AZOA.WebAPI.Services.Auth.EmailOptions.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddHttpClient(AZOA.WebAPI.Services.Auth.EmailOptions.ResendClientName)
+    .ConfigureHttpClient((sp, client) =>
+    {
+        var email = sp.GetRequiredService<AZOA.WebAPI.Services.Auth.EmailOptions>();
+        client.BaseAddress = new Uri(email.ResendBaseUrl.TrimEnd('/') + "/");
+        client.Timeout = email.Timeout;
+    });
+builder.Services.AddSingleton<AZOA.WebAPI.Services.Auth.IOutboundEmailSender>(sp =>
+    sp.GetRequiredService<AZOA.WebAPI.Services.Auth.EmailOptions>().SendsMail
+        ? ActivatorUtilities.CreateInstance<AZOA.WebAPI.Services.Auth.ResendEmailSender>(sp)
+        : ActivatorUtilities.CreateInstance<AZOA.WebAPI.Services.Auth.ProtectedStubEmailSender>(sp));
+builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealEmailOutboxStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Auth.OutboundMailService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IWalletOwnershipProofStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealWalletOwnershipProofStore>();
 // Phase 1B federated sign-in: the (tenant_scope, provider, subject) binding and the
@@ -2032,8 +2046,10 @@ await AZOA.WebAPI.Providers.Blockchain.Algorand.AlgorandNetworkGuard.EnsureNoMai
 
 // Tenant:ClaimInvites validation (lifetime ≤ 7 days) must stop the boot, not the first invite.
 var claimInvites = app.Services.GetRequiredService<AZOA.WebAPI.Services.Auth.ClaimInviteOptions>();
+// Email:Provider=resend without a key or From refuses to boot here, not at the first send.
+var emailOptions = app.Services.GetRequiredService<AZOA.WebAPI.Services.Auth.EmailOptions>();
 app.Services.GetRequiredService<AZOA.WebAPI.Services.Auth.MemberHandoffOptions>()
-    .Validate(app.Environment.IsDevelopment() || app.Environment.IsEnvironment("IntegrationTest"));
+    .Validate(app.Environment.IsDevelopment() || app.Environment.IsEnvironment("IntegrationTest"), emailOptions.SendsMail);
 // Evaluate provider credential deferrals at boot so Identomat pending credentials log once cleanly.
 app.Services.GetRequiredService<AZOA.WebAPI.Services.Compliance.IProviderDeferralLedger>();
 

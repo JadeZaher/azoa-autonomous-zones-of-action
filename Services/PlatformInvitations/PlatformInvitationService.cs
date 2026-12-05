@@ -20,6 +20,7 @@ public sealed class PlatformInvitationService(
     NodeAdminAuthManager nodeAdminAuth,
     NodeAdminRuntime nodeAdminRuntime,
     NodeAdminAuditLog audit,
+    AZOA.WebAPI.Services.Auth.OutboundMailService mail,
     IConfiguration configuration,
     TimeProvider clock,
     ILogger<PlatformInvitationService> logger) : IPlatformInviteAttestationReader
@@ -107,10 +108,30 @@ public sealed class PlatformInvitationService(
         await store.CreateAsync(invitation, ct);
         await AuditAsync(actor.AuditActor, "invite.created", invitation, new { kind, verified = invitation.Verified, role = roleId }, info, ct);
         var view = View(invitation, now);
+        var inviteUrl = InviteUrl(token);
+        var emailStatus = await EmailInviteAsync(invitation, request.SendEmail, inviteUrl, actor, info, ct);
         return AZOAResult<PlatformInvitationCreatedView>.Success(new PlatformInvitationCreatedView(
             view.Id, view.Kind, view.Email, view.DisplayName, view.NodeAdminRole, view.Verified, view.Status,
-            view.CreatedAt, view.ExpiresAt, view.CreatedBy, token, InviteUrl(token),
-            kind == PlatformInvitationKinds.NodeAdmin ? await nodeAdmins.ActivationAvailableAsync(ct) : null));
+            view.CreatedAt, view.ExpiresAt, view.CreatedBy, token, inviteUrl,
+            kind == PlatformInvitationKinds.NodeAdmin ? await nodeAdmins.ActivationAvailableAsync(ct) : null,
+            emailStatus == AZOA.WebAPI.Services.Auth.EmailDispatchStatus.Sent, emailStatus?.ToString().ToLowerInvariant()));
+    }
+
+    /// <summary>
+    /// Emails the link to the bound address (default when an address is bound and a real provider is configured). The message id is
+    /// the invitation id, so a retried create can never double-send; the outbox row and the audit entry hold no token.
+    /// </summary>
+    private async Task<AZOA.WebAPI.Services.Auth.EmailDispatchStatus?> EmailInviteAsync(PlatformInvitation invitation, bool? sendEmail,
+        string inviteUrl, OperatorActor actor, NodeAdminRequestInfo info, CancellationToken ct)
+    {
+        if (invitation.Email is null || !mail.SendsMail || sendEmail == false) return null;
+        var redactedUrl = inviteUrl[..inviteUrl.LastIndexOf('#')] + "#" + AZOA.WebAPI.Services.Auth.EmailTemplates.Redacted;
+        var (message, audited) = AZOA.WebAPI.Services.Auth.EmailTemplates.Invitation(Guid.ParseExact(invitation.Id, "N"), invitation.Email,
+            invitation.DisplayName, inviteUrl, redactedUrl, invitation.ExpiresAt);
+        var result = await mail.SendAsync(message, audited, ct);
+        await AuditAsync(actor.AuditActor, "invite.emailed", invitation,
+            new { status = result.Status.ToString().ToLowerInvariant(), provider = result.Provider, providerMessageId = result.ProviderMessageId, to = MaskEmail(invitation.Email) }, info, ct);
+        return result.Status;
     }
 
     public async Task<AZOAResult<PlatformInvitationListView>> ListAsync(string? status, CancellationToken ct)

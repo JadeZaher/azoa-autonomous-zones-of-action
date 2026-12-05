@@ -207,6 +207,9 @@ export interface OperatorInvitation {
 export interface OperatorInvitationCreated extends OperatorInvitation {
     token: string;
     inviteUrl: string;
+    /** True when the link was mailed to the bound address. */
+    emailSent?: boolean;
+    emailStatus?: 'sent' | 'failed' | null;
     /** Node-admin invites only: false while no root key or active admin can activate an enrolment. */
     activationAvailable?: boolean | null;
 }

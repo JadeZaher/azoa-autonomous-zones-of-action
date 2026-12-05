@@ -30,6 +30,10 @@ public static class HealthCheckExtensions
                 name: "provider-monitor",
                 failureStatus: HealthStatus.Degraded,
                 tags: ["ready", "providers"])
+            .AddCheck<EmailHealthCheck>(
+                name: "email",
+                failureStatus: HealthStatus.Degraded,
+                tags: ["ready", "providers"])
             .AddCheck<RealValueReadinessHealthCheck>(
                 name: "real-value-configuration",
                 failureStatus: HealthStatus.Unhealthy,

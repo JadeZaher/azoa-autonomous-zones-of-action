@@ -17,7 +17,7 @@ namespace AZOA.WebAPI.Services.Auth;
 public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserStore users,
     SigningAdmissionAuthorityFactory authorities, ConsentLifecycleService lifecycle,
     MemberHandoffOptions options, ClaimInviteOptions invites, IOutboundEmailSender delivery, IWalletAuthClaimTokenStore claimTokens,
-    SurrealTenantMemberLinkStore links)
+    SurrealTenantMemberLinkStore links, OutboundMailService mail)
 {
     public static IReadOnlyList<string> RequestedScopes { get; } = Array.AsReadOnly(new[] { "kyc:read", "kyc:submit", "units:issue", "swap:sign", "transfer:sign" });
     private static string Link(Guid id) => "user:" + id.ToString("N");
@@ -99,7 +99,21 @@ public sealed class MemberHandoffService(SurrealMemberHandoffStore store, IUserS
             bound.Result, ct,
             // A new handoff supersedes any pending (approved, unconfirmed) link for the subject in the same transaction; a resend keeps it.
             previous is null ? [SurrealTenantMemberLinkStore.VoidPendingStatement(tenantId, external, now)] : null);
+        if (mail.SendsMail)
+        {
+            // Message id = request id + row version: a resend is a new message, a retried request is the same one.
+            var redacted = message.Text.Replace(url, url[..url.LastIndexOf('#')] + "#" + EmailTemplates.Redacted, StringComparison.Ordinal);
+            var (outbound, audited) = EmailTemplates.Handoff(HandoffMessageId(descriptor.RequestId, row.Version), email, message, redacted);
+            if ((await mail.SendAsync(outbound, audited, ct)).Status != EmailDispatchStatus.Sent)
+                return Failure<MemberHandoffReceipt>("The email could not be sent. Try again in a minute.", "EMAIL_DELIVERY_FAILED");
+        }
         return AZOAResult<MemberHandoffReceipt>.Success(Receipt(row));
+    }
+
+    private static Guid HandoffMessageId(Guid requestId, long version)
+    {
+        var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes($"{requestId:N}:{version}"));
+        return new Guid(digest.AsSpan(0, 16));
     }
 
     public async Task<AZOAResult<MemberHandoffReceipt>> TenantReadAsync(ClaimsPrincipal principal, string external, Guid id, CancellationToken ct)

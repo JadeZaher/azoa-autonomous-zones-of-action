@@ -214,7 +214,7 @@ public interface IOidcEmailProofService
 
 /// <inheritdoc/>
 public sealed class OidcEmailProofService(
-    IOidcStore store, IUserStore users, IOutboundEmailSender sender, IHostEnvironment environment,
+    IOidcStore store, IUserStore users, IOutboundEmailSender sender, AZOA.WebAPI.Services.Auth.OutboundMailService mail, IHostEnvironment environment,
     ILogger<OidcEmailProofService> logger, TimeProvider clock) : IOidcEmailProofService
 {
     private const int MaxAttempts = 5;
@@ -245,6 +245,12 @@ public sealed class OidcEmailProofService(
 
         // The stub sender sends nothing (Services/Auth/AGENTS.md §Member handoff); Development logs the code for local flows.
         _ = sender.Prepare(new MemberHandoffDelivery(user.Email, "Your AZOA verification code", $"Your AZOA verification code is {code}. It expires in 15 minutes."));
+        if (mail.SendsMail)
+        {
+            // A fresh message id per issued code: its idempotency key never collides with the previous code's.
+            var (message, audited) = AZOA.WebAPI.Services.Auth.EmailTemplates.EmailProof(Guid.NewGuid(), user.Email, code);
+            if ((await mail.SendAsync(message, audited, ct)).Status != AZOA.WebAPI.Services.Auth.EmailDispatchStatus.Sent) return false;
+        }
         if (environment.IsDevelopment()) logger.LogInformation("OIDC email proof code for user {UserId}: {Code}", userIdN, code);
         return true;
     }
