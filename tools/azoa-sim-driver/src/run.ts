@@ -1,41 +1,32 @@
 import { createHash } from "node:crypto";
-import type { SimConfig } from "./config.ts";
-import type { NodeClient, NodeResponse } from "./http.ts";
-import type { EventLog } from "./log.ts";
+import type { Principal, SimConfig } from "./config.ts";
+import { MissingCredential, type CallOptions, type NodeClient, type NodeResponse } from "./http.ts";
 import type { Ledger } from "./ledger.ts";
+import type { EventLog } from "./log.ts";
+import { StopRun, type StopKind } from "./run-errors.ts";
 
-export type StopKind =
-  | "reserve_not_funded" | "capped" | "auth" | "rate_limited"   // fatal: end the whole run
-  | "gated" | "unavailable" | "needs_member_session" | "failed"; // end only the current scenario
-
-const FATAL: ReadonlySet<StopKind> = new Set(["reserve_not_funded", "capped", "auth", "rate_limited"]);
-
-export class StopRun extends Error {
-  readonly kind: StopKind;
-  constructor(kind: StopKind, message: string) {
-    super(message);
-    this.kind = kind;
-  }
-  get fatal(): boolean { return FATAL.has(this.kind); }
-}
+export { StopRun, type StopKind } from "./run-errors.ts";
 
 export type StepOutcome = "ok" | "replayed" | "dry-run" | "skipped" | "failed";
-export interface StepRecord { scenario: string; step: string; method: string; path: string; outcome: StepOutcome; status?: number; note?: string }
+/** `note` is driver-authored; `serverText` is node-originated and must be shown as untrusted. */
+export interface StepRecord { scenario: string; step: string; method: string; path: string; outcome: StepOutcome; status?: number; note?: string; serverText?: string }
 
 const UNFUNDED = /insufficient|underfunded|not funded|below minimum balance|overspend|account .* does not exist/i;
+const POSTURE_RECHECK_MS = 30_000;
 
 /** Turns an HTTP failure into the stop kind and a message an operator can act on. */
 export function classify(response: NodeResponse, step: string): StopRun {
-  const detail = `${response.message || "no message"}${response.code ? ` [${response.code}]` : ""}`;
+  const server = `${response.message}${response.code ? ` [${response.code}]` : ""}`;
   if (response.status === 0) return new StopRun("unavailable", `${step}: node unreachable`);
+  if (response.code === "REDIRECT") return new StopRun("failed", `${step}: the node answered with a redirect (HTTP ${response.status}); refused`);
   if (response.status === 401) return new StopRun("auth", `${step}: API key rejected (401)`);
   if (response.status === 402 || UNFUNDED.test(response.message)) {
-    return new StopRun("reserve_not_funded", `${step}: reserve not funded (${response.status}): ${detail}. Fund the platform reserve testnet account, then re-run.`);
+    return new StopRun("reserve_not_funded", `${step}: reserve not funded (HTTP ${response.status}). Fund the platform reserve testnet account, then re-run.`, server);
   }
   if (response.status === 429) return new StopRun("rate_limited", `${step}: rate limited (429); stopping instead of retrying`);
-  if (response.status === 403) return new StopRun("gated", `${step}: refused by a gate (403): ${response.message ? detail : "no message from the node, usually a missing key/signing scope or consent"}`);
-  if (response.status === 503) return new StopRun("unavailable", `${step}: unavailable on this node (503): ${detail}`);
-  return new StopRun("failed", `${step}: HTTP ${response.status}: ${detail}`);
+  if (response.status === 403) return new StopRun("gated", `${step}: refused by a gate (403)${response.message ? "" : "; no message from the node, usually a missing key/signing scope or consent"}`, server || undefined);
+  if (response.status === 503) return new StopRun("unavailable", `${step}: unavailable on this node (503)`, server || undefined);
+  return new StopRun("failed", `${step}: HTTP ${response.status}`, server || undefined);
 }
 
 export interface WriteSpec {
@@ -47,6 +38,17 @@ export interface WriteSpec {
   idempotent?: boolean;
   /** Fields of the response worth keeping for later steps and for replay; never secrets. */
   keep?: (result: any) => Record<string, unknown>;
+  /** Credential for this step; defaults to the tenant key. */
+  principal?: Principal;
+  /** Base units moved by this event; counts toward the persistent amount windows. */
+  amount?: bigint;
+  /**
+   * For routes with no server-side idempotency: a pending marker is written BEFORE sending; if a previous attempt
+   * left one, the list is read back first and an existing record (matched by the value the driver sent) is adopted.
+   */
+  reconcile?: { listPath: string; correlation: string; find: (rows: any[]) => any };
+  /** Called right after the step is recorded, so created ids are never lost to a later failure. */
+  onRecorded?: (kept: Record<string, unknown>) => void;
 }
 
 export interface RunOptions {
@@ -58,6 +60,11 @@ export interface RunOptions {
   dryRun: boolean;
   count: number;
   seed: string;
+  reason?: string;
+  /** Fiat environment the node stated at posture time. */
+  fiat?: "test" | "unknown" | "other";
+  /** Re-reads posture; the run stops if the node is no longer test-posture. */
+  recheckPosture?: () => Promise<boolean>;
 }
 
 export class Run {
@@ -68,10 +75,14 @@ export class Run {
   count: number;
   readonly seed: string;
   scenario = "";
+  readonly fiat: "test" | "unknown" | "other";
   writesSent = 0;
   readonly steps: StepRecord[] = [];
   private readonly client: NodeClient;
   private readonly log: EventLog;
+  private readonly reason: string | undefined;
+  private readonly recheckPosture: (() => Promise<boolean>) | undefined;
+  private lastPostureAt = Date.now();
 
   constructor(options: RunOptions) {
     this.config = options.config;
@@ -82,6 +93,9 @@ export class Run {
     this.dryRun = options.dryRun;
     this.count = options.count;
     this.seed = options.seed;
+    this.reason = options.reason;
+    this.fiat = options.fiat ?? "unknown";
+    this.recheckPosture = options.recheckPosture;
   }
 
   /** Deterministic zz-sim- name: the run id plus a kind and ordinal. */
@@ -110,62 +124,103 @@ export class Run {
     return value;
   }
 
-  record(step: string, outcome: StepOutcome, method: string, path: string, status?: number, note?: string): void {
-    this.steps.push({ scenario: this.scenario, step, method, path, outcome, ...(status !== undefined && { status }), ...(note && { note }) });
+  record(step: string, outcome: StepOutcome, method: string, path: string, status?: number, note?: string, serverText?: string): void {
+    this.steps.push({ scenario: this.scenario, step, method, path, outcome, ...(status !== undefined && { status }), ...(note && { note }), ...(serverText && { serverText }) });
   }
 
   skip(step: string, reason: string, kind: StopKind = "needs_member_session"): void {
     this.record(step, "skipped", "-", "-", undefined, `${kind}: ${reason}`);
   }
 
-  /** A state-changing call. Replays from the ledger, honours dry-run and the event cap, then sends. */
+  /** Posture is re-read before the first write of a scenario and at most every 30s after, not once per run. */
+  async ensurePosture(force = false): Promise<void> {
+    if (!this.recheckPosture || this.dryRun) return;
+    if (!force && Date.now() - this.lastPostureAt < POSTURE_RECHECK_MS) return;
+    this.lastPostureAt = Date.now();
+    if (!(await this.recheckPosture())) throw new StopRun("posture", "The node no longer reports a test posture; stopping before any further write.");
+  }
+
+  /** A state-changing call. Replays from the ledger, honours dry-run and every cap, then sends. */
   async write(spec: WriteSpec): Promise<Record<string, unknown>> {
     const ledgerKey = `${this.runId}|${this.scenario}|${spec.step}`;
+    const logBase = { runId: this.runId, scenario: this.scenario, step: spec.step, method: spec.method, path: spec.path, keyId: this.config.apiKeyId };
     const stored = this.ledger.step(ledgerKey);
     if (stored) {
-      this.log.append({ runId: this.runId, scenario: this.scenario, step: spec.step, method: spec.method, path: spec.path, status: "ledger", keyId: this.config.apiKeyId });
+      this.log.append({ ...logBase, status: "ledger", ...(this.reason && { reason: this.reason }) });
       this.record(spec.step, "replayed", spec.method, spec.path);
       return stored;
     }
     if (this.dryRun) {
-      this.log.append({ runId: this.runId, scenario: this.scenario, step: spec.step, method: spec.method, path: spec.path, status: "dry-run", keyId: this.config.apiKeyId });
+      this.log.append({ ...logBase, status: "dry-run" });
       this.record(spec.step, "dry-run", spec.method, spec.path);
       return { dryRun: true };
+    }
+    if (spec.reconcile && this.ledger.hasPending(ledgerKey)) {
+      const listed = await this.read(`${spec.step}-reconcile`, spec.reconcile.listPath, { principal: spec.principal });
+      const rows = Array.isArray(listed?.result) ? listed.result : [];
+      const found = spec.reconcile.find(rows);
+      if (found) {
+        const kept = spec.keep ? spec.keep(found) : {};
+        this.ledger.recordStep(ledgerKey, kept);
+        spec.onRecorded?.(kept);
+        this.record(spec.step, "replayed", spec.method, spec.path, undefined, "an earlier attempt had already created it; adopted instead of re-sending");
+        return kept;
+      }
     }
     if (this.writesSent >= this.config.maxEventsPerRun) {
       throw new StopRun("capped", `Event cap reached (AZOA_SIM_MAX_EVENTS_PER_RUN=${this.config.maxEventsPerRun}); stopped before ${spec.step}.`);
     }
+    await this.ensurePosture();
+    // Rolling-window caps persist across runs and tool calls; the reservation is atomic with the check.
+    const refusal = this.ledger.tryReserve(this.runId, spec.amount ?? 0n, {
+      perHour: this.config.maxEventsPerHour, perDay: this.config.maxEventsPerDay,
+      amountPerHour: this.config.maxAmountPerHour, amountPerDay: this.config.maxAmountPerDay,
+    });
+    if (refusal) throw new StopRun("capped", `${refusal}; stopped before ${spec.step}.`);
     this.writesSent += 1;
+    if (spec.reconcile) this.ledger.markPending(ledgerKey, spec.reconcile.correlation);
     if (this.writesSent > 1 && this.config.paceMs > 0) await new Promise((done) => setTimeout(done, this.config.paceMs));
-    const response = await this.client.call({
+    const response = await this.send({
       method: spec.method, path: spec.path, body: spec.body, runId: this.runId, scenario: this.scenario, step: spec.step,
-      write: true, ...(spec.idempotent && { idempotencyKey: this.idempotencyKey(spec.step) }),
+      write: true, ...(this.reason && { reason: this.reason }), ...(spec.principal && { principal: spec.principal }),
+      ...(spec.idempotent && { idempotencyKey: this.idempotencyKey(spec.step) }),
     });
     if (!response.ok) {
-      this.record(spec.step, "failed", spec.method, spec.path, response.status, response.message);
+      this.record(spec.step, "failed", spec.method, spec.path, response.status, undefined, response.message);
       throw classify(response, spec.step);
     }
     const kept = spec.keep ? spec.keep(response.result) : {};
     this.ledger.recordStep(ledgerKey, kept);
+    spec.onRecorded?.(kept);
     this.record(spec.step, "ok", spec.method, spec.path, response.status);
     return kept;
   }
 
   /** A read (or preview-only POST): never counted, sent even when the run is otherwise a replay. Skipped in dry-run. */
-  async read(step: string, path: string, options: { method?: "GET" | "POST"; body?: unknown; tolerate?: boolean } = {}): Promise<NodeResponse | undefined> {
+  async read(step: string, path: string, options: { method?: "GET" | "POST"; body?: unknown; tolerate?: boolean; principal?: Principal | undefined } = {}): Promise<NodeResponse | undefined> {
     const method = options.method ?? "GET";
     if (this.dryRun) {
       this.record(step, "dry-run", method, path);
       return undefined;
     }
-    const response = await this.client.call({ method, path, body: options.body, runId: this.runId, scenario: this.scenario, step, write: false });
+    const response = await this.send({ method, path, body: options.body, runId: this.runId, scenario: this.scenario, step, write: false, ...(options.principal && { principal: options.principal }) });
     if (!response.ok) {
-      this.record(step, "failed", method, path, response.status, response.message);
+      this.record(step, "failed", method, path, response.status, undefined, response.message);
       if (options.tolerate) return response;
       throw classify(response, step);
     }
     this.record(step, "ok", method, path, response.status);
     return response;
+  }
+
+  /** A missing second credential becomes a clear gated stop, not a crash. */
+  private async send(options: CallOptions): Promise<NodeResponse> {
+    try {
+      return await this.client.call(options);
+    } catch (error) {
+      if (error instanceof MissingCredential) throw new StopRun("gated", `${options.step}: ${error.message}`);
+      throw error;
+    }
   }
 
   /** Asserts an observable outcome after a step; a mismatch is a failed run, not a warning. */

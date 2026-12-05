@@ -1,6 +1,7 @@
-import type { SimConfig } from "./config.ts";
+import { secretsOf, type Principal, type SimConfig } from "./config.ts";
 import type { EventLog } from "./log.ts";
 import { scrub } from "./redact.ts";
+import { clean } from "./untrusted.ts";
 
 export interface NodeResponse {
   status: number;
@@ -8,6 +9,7 @@ export interface NodeResponse {
   body: unknown;
   /** Envelope `result` when present, else the body itself. */
   result: any;
+  /** Node-originated text: cleaned and capped, still untrusted. */
   message: string;
   code: string | undefined;
 }
@@ -23,11 +25,18 @@ export interface CallOptions {
   /** false for reads and preview-only calls; they never count against the event cap. */
   write: boolean;
   anonymous?: boolean;
+  /** Which API key signs the call (default: the tenant key). */
+  principal?: Principal;
+  /** First-party session token (setup only); sent as Bearer, never logged. */
+  session?: string;
+  /** Operator-supplied justification, written to the log. */
+  reason?: string;
 }
 
+export class MissingCredential extends Error {}
 export type FetchLike = typeof fetch;
 
-/** The only place the API key is attached to a request; the key never reaches the log or any result. */
+/** The only place a credential is attached to a request; it never reaches the log or any result. */
 export class NodeClient {
   private readonly config: SimConfig;
   private readonly log: EventLog;
@@ -39,45 +48,65 @@ export class NodeClient {
   }
 
   async call(options: CallOptions): Promise<NodeResponse> {
+    // Origin pin: the path must be a plain absolute path on the configured node, never a URL or protocol-relative.
+    if (!options.path.startsWith("/") || options.path.startsWith("//") || options.path.includes("\\")) throw new Error("request path refused");
+    const url = new URL(options.path, this.config.nodeOrigin);
+    if (url.origin !== this.config.nodeOrigin) throw new Error("request would leave the configured node origin");
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (!options.anonymous) headers["X-Api-Key"] = this.config.apiKey;
+    const secrets = secretsOf(this.config, options.session ? [options.session] : []);
+    if (options.session) headers.Authorization = `Bearer ${options.session}`;
+    else if (!options.anonymous) headers["X-Api-Key"] = this.keyFor(options.principal);
     if (options.body !== undefined) headers["Content-Type"] = "application/json";
     if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
     const started = Date.now();
     let status = 0;
     let text = "";
     try {
-      const response = await this.fetchImpl(this.config.nodeUrl + options.path, {
+      // redirect:"manual": a 3xx would forward X-Api-Key cross-origin (and a 307 replays the body), so it is an error.
+      const response = await this.fetchImpl(url, {
         method: options.method,
         headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        redirect: "manual",
         signal: AbortSignal.timeout(45_000),
       });
       status = response.status;
       text = await response.text();
     } catch (error) {
-      this.log.append({ ...this.base(options), status: "error", note: scrub(String(error), [this.config.apiKey]) });
+      this.log.append({ ...this.base(options), status: "error", note: scrub(String(error), secrets) });
       return { status: 0, ok: false, body: null, result: null, message: "network error", code: "NETWORK" };
+    }
+    this.log.append({ ...this.base(options), status, ms: Date.now() - started });
+    if (status >= 300 && status < 400) {
+      return { status, ok: false, body: null, result: null, message: "redirect refused (3xx responses are never followed)", code: "REDIRECT" };
     }
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-    this.log.append({ ...this.base(options), status, ms: Date.now() - started });
     const envelope = body && typeof body === "object" ? body : {};
-    const message = typeof envelope.message === "string" ? envelope.message : typeof body === "string" ? body.slice(0, 200) : "";
+    const message = typeof envelope.message === "string" ? envelope.message : typeof body === "string" ? body : "";
     return {
       status,
       ok: status >= 200 && status < 300 && envelope.isError !== true,
       body,
       result: envelope.result !== undefined ? envelope.result : body,
-      message: scrub(message, [this.config.apiKey]),
-      code: typeof envelope.code === "string" ? envelope.code : undefined,
+      message: clean(scrub(message, secrets)),
+      code: typeof envelope.code === "string" ? clean(envelope.code, 64) : undefined,
     };
+  }
+
+  private keyFor(principal: Principal | undefined): string {
+    if (principal === "onchain") {
+      if (!this.config.onchainKey) throw new MissingCredential("no on-chain key: run `azoa-sim setup` (or set AZOA_ONCHAIN_KEY_FILE)");
+      return this.config.onchainKey;
+    }
+    return this.config.apiKey;
   }
 
   private base(options: CallOptions) {
     return {
       runId: options.runId, scenario: options.scenario, step: options.step, method: options.method,
-      path: options.path, keyId: this.config.apiKeyId, idempotencyKey: options.idempotencyKey,
+      path: options.path, keyId: options.session ? "session" : options.principal === "onchain" ? this.config.onchainKeyId : this.config.apiKeyId,
+      idempotencyKey: options.idempotencyKey, ...(options.reason && { reason: options.reason }),
     };
   }
 }

@@ -15,6 +15,7 @@ export interface SubOutcome { scenario: string; stop?: { kind: string; message: 
 export async function runBody(run: Run, scenario: Scenario): Promise<SubOutcome> {
   run.scenario = scenario.name;
   try {
+    await run.ensurePosture(true);
     await scenario.run(run);
     return { scenario: scenario.name };
   } catch (error) {
@@ -31,7 +32,8 @@ const STEPS: Scenario[] = [members, token, allocate, exchange, commerce, holds, 
 export const dayInTheLife: Scenario = {
   name: "day-in-the-life",
   summary: "members -> token -> allocate -> exchange -> commerce -> holds -> dex-quote -> fiat-checkout-intent, small counts",
-  principal: "tenant API key",
+  principal: "tenant key + on-chain key",
+  credentials: ["tenant", "onchain"],
   gates: { kyb: "approved", kyc: "per part", stepUp: "none reachable", funding: "ALGO for on-chain parts", keyScope: "per part" },
   needsGenesis: true,
   routes: STEPS.flatMap((s) => s.routes),

@@ -7,6 +7,7 @@ export const members: Scenario = {
   name: "members",
   summary: "Create N tenant-owned custodial members (user + wallet) and read each back",
   principal: "tenant API key",
+  credentials: ["tenant"],
   gates: { kyb: "approved", kyc: "none to create; value routes later need consent/KYC", stepUp: "none", funding: "none (no chain tx)", keyScope: "tenant:provision, wallet:manage, kyc:read" },
   needsGenesis: false,
   routes: ["PUT /api/tenant/custodial-accounts/{externalSubject} (Controllers/TenantController.cs:52)", "GET /api/tenant/custodial-accounts/{externalSubject} (:78)"],

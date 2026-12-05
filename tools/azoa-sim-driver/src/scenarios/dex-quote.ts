@@ -6,6 +6,7 @@ export const dexQuote: Scenario = {
   name: "dex-quote",
   summary: "Read DEX capabilities; quote only when a module is ready (none is: skipped with the reason)",
   principal: "tenant API key for capabilities; quotes need a member signing credential",
+  credentials: ["tenant"],
   gates: { kyb: "n/a", kyc: "n/a", stepUp: "swap signing on submit (never reached)", funding: "none for quotes", keyScope: "swap:sign on the wallet owner" },
   needsGenesis: false,
   routes: ["GET /api/dex/capabilities (Controllers/DexController.cs:19)", "POST /api/dex/quotes (:24) not sent"],

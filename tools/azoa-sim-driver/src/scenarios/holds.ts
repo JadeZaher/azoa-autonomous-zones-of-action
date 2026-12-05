@@ -7,6 +7,7 @@ export const holds: Scenario = {
   name: "holds",
   summary: "Read the tenant's hold liabilities and reserve assets; start/accept/cancel need a member session (skipped)",
   principal: "tenant API key for reads; member session needed for start/accept/cancel",
+  credentials: ["tenant"],
   gates: { kyb: "n/a for reads", kyc: "n/a", stepUp: "hold.start / hold.accept / hold.cancel (member)", funding: "sender wallet balance", keyScope: "signing scopes on the sender" },
   needsGenesis: false,
   routes: ["GET /api/hold-commands/liabilities (Controllers/HoldCommandsController.cs:21)", "GET /api/hold-commands/reserve-assets (:39)", "POST /api/hold-commands (:49), /{id}/accept (:94), /{id}/cancel (:158) skipped"],

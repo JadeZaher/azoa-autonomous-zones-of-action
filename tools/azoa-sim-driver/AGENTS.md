@@ -16,5 +16,14 @@ type: directory-doc
 - **Observed on the production testnet node (2026-12-05):** the tenant key is stamped `tenant:provision,wallet:manage,kyc:read,kyc:submit` only (`ApiKeyController.CreateTenantKey`), so `token` (needs `token:create:sign`) and `allocate` (needs `units:issue`/`nft:mint`) are refused with 403 until the owner decides how to grant them.
 - Fiat checkout: stops at the intent; `cs_live_` references abort. Stripe completion is human/Stripe-test-API work.
 
+## Credential model and review hardening
+- Principals: tenant key (provisioning, commerce, reads) and the self-issued on-chain key (signing scopes). `CallOptions.principal` picks the header; a missing on-chain key is a gated stop that says "run azoa-sim setup". The first-party session token exists only inside `setup` and is scrubbed like a key.
+- Commercial pay/void act on records the caller OWNS (FindOwnedInvoiceAsync keys on the caller), so the tenant, as issuer, marks them Paid; no payer session is needed.
+- Holds need a step-up approval header from an enrolled device (HoldCommandsController RequireStepUpAsync): not automatable, skipped.
+- Ledger (`ledger.ts`): every mutation is read-modify-write with no await and an atomic unique-temp rename; rolling windows (`tryReserve`) check and reserve in one step; `claimToken` makes "create the token once" atomic; `pending` markers make non-idempotent writes reconcile by read-back before any re-send. State is namespaced by node origin + key id. All mutating tool calls run through `mutex.ts`.
+- Ids from the node are validated (`ids.ts`) before storage and path use; read-backs compare with what the driver sent.
+- Node text reaches output only via `untrusted.ts`; driver text and node text are separate fields (`note` vs `serverText`).
+- Posture is re-read at each scenario and every 30s; fiat needs an explicit test value (unknown refuses the checkout scenario, non-test refuses everything); `networks.mainnet` must be present and fully disabled.
+
 ## Extending
 Add a file in `scenarios/`, register it in `scenarios/index.ts`; put its gates in the header comment and `gates` object. Fake-node tests live in `test/fakeNode.ts`.

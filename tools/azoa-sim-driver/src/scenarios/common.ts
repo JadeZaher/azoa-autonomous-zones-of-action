@@ -1,30 +1,37 @@
+import { expectId, seg } from "../ids.ts";
 import type { LedgerMember } from "../ledger.ts";
 import type { Run } from "../run.ts";
 
 const PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000";
 
-/** Creates one tenant-owned child (user + custodial wallet) and reads it back. */
+/** Creates one tenant-owned child (user + custodial wallet) and reads it back against what the driver sent. */
 export async function createMember(run: Run, ordinal: number): Promise<LedgerMember> {
   const subject = run.name("member", ordinal);
   const step = `member-${ordinal}`;
-  const path = `/api/tenant/custodial-accounts/${subject}`;
+  const path = `/api/tenant/custodial-accounts/${seg(subject)}`;
   const kept = await run.write({
     step, method: "PUT", path, idempotent: true,
-    keep: (r) => ({ subject, userId: r?.userId, walletId: r?.walletId, walletAddress: r?.walletAddress, walletReady: r?.walletReady }),
+    keep: (r) => ({
+      subject,
+      userId: expectId("guid", r?.userId, step),
+      ...(r?.walletId ? { walletId: expectId("guid", r.walletId, step) } : {}),
+      ...(typeof r?.walletAddress === "string" ? { walletAddress: expectId("safe", r.walletAddress, step) } : {}),
+    }),
   });
   if (run.dryRun) return { subject, userId: PLACEHOLDER_ID, runId: run.runId };
+  const userId = expectId("guid", kept.userId, step);
   const back = await run.read(`${step}-readback`, path);
-  run.verify(step, Boolean(kept.userId) && back?.result?.userId === kept.userId, "GET returned a different userId than the PUT");
-  run.verify(step, back?.result?.externalSubject === subject || back?.result?.ardanovaUserId === subject, "GET did not echo the externalSubject");
-  const member: LedgerMember = { subject, userId: String(kept.userId), runId: run.runId, ...(kept.walletId ? { walletId: String(kept.walletId) } : {}), ...(kept.walletAddress ? { walletAddress: String(kept.walletAddress) } : {}) };
-  const known = run.ledger.state.members;
-  if (!known.some((m) => m.subject === subject)) { known.push(member); run.ledger.save(); }
+  // Compare with the subject WE sent: a node that echoes a different subject, or a different user, fails the step.
+  run.verify(step, back?.result?.externalSubject === subject, "GET did not echo the externalSubject the driver sent");
+  run.verify(step, back?.result?.userId === userId, "GET returned a different userId than the PUT");
+  const member: LedgerMember = { subject, userId, runId: run.runId, ...(kept.walletId ? { walletId: String(kept.walletId) } : {}), ...(kept.walletAddress ? { walletAddress: String(kept.walletAddress) } : {}) };
+  run.ledger.addMember(member);
   return member;
 }
 
-/** Reuses earlier sim members; creates only the shortfall (counted against the event cap). */
+/** Reuses earlier sim members; creates only the shortfall (counted against every cap). */
 export async function ensureMembers(run: Run, wanted: number): Promise<LedgerMember[]> {
-  const existing = run.ledger.state.members.slice(0, wanted);
+  const existing = run.ledger.view().members.slice(0, wanted);
   const created: LedgerMember[] = [];
   const missing = wanted - existing.length;
   if (missing > 0) {

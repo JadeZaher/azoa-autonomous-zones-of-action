@@ -15,8 +15,10 @@ export interface Gates {
 export interface Scenario {
   name: string;
   summary: string;
-  /** Who each step runs as. */
+  /** Who each step runs as (human text). */
   principal: string;
+  /** Credentials this scenario needs: the tenant key, the self-issued on-chain key, or both. */
+  credentials: ("tenant" | "onchain")[];
   gates: Gates;
   /** Depends on platform token genesis or a treasury destination (not approved on this node yet). */
   needsGenesis: boolean;
