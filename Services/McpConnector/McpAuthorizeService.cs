@@ -25,7 +25,8 @@ public sealed class McpClientDirectory(IOidcStore store, IMcpClientMetadataFetch
     public async Task<McpClientDescriptor?> ResolveAsync(string clientId, CancellationToken ct)
     {
         if (McpClientRules.IsMetadataDocumentUrl(clientId, out _)) return (await fetcher.FetchAsync(clientId, ct)).Client;
-        return await store.GetClientAsync(clientId, ct) is { Status: "active" } client
+        // A registered relying party is a connector client only when the operator flagged it so.
+        return await store.GetClientAsync(clientId, ct) is { Status: "active", McpConnector: true } client
             ? new McpClientDescriptor(client.Id, client.DisplayName, client.VerifiedDomain, client.RedirectUris)
             : null;
     }
@@ -66,9 +67,9 @@ public sealed class McpAuthorizeService(
     /// <summary>Plain sentences for each scope; the consent page shows exactly these.</summary>
     public static readonly IReadOnlyDictionary<string, string> ScopeSentences = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [McpClaims.ScopeRead] = "See your name, your workflows, their previews and your runs.",
-        [McpClaims.ScopeDevelop] = "Save and publish workflows as you (needs developer access).",
-        [McpClaims.ScopeExecute] = "Start test runs and send signals to your runs, on the test network only.",
+        [McpClaims.ScopeRead] = "Read your AZOA profile and workflows, and the runs it starts.",
+        [McpClaims.ScopeDevelop] = "Create and publish workflows as you (needs developer access).",
+        [McpClaims.ScopeExecute] = "Run workflows for you on this test node. Anything that changes your wallets, votes, loans or data, or that signs a payment, waits for you to approve it in AZOA.",
         [McpClaims.ScopeOfflineAccess] = "Stay connected for up to 30 days without signing in again.",
     };
 
@@ -150,15 +151,7 @@ public sealed class McpAuthorizeService(
 
         var now = clock.GetUtcNow();
         var userIdN = caller.UserId.ToString("N");
-        await store.UpsertConsentAsync(new OidcClientConsent
-        {
-            Id = OidcIds.Hash(userIdN, pending.ClientId),
-            UserId = userIdN,
-            ClientId = pending.ClientId,
-            GrantedScopes = string.Join(' ', granted),
-            GrantedAt = now,
-        }, ct);
-
+        // The connector grant (created at token exchange) is the consent record; relying-party consent rows are never touched (L3).
         var code = OidcIds.RandomToken();
         await store.CreateCodeAsync(new OidcAuthorizationCode
         {

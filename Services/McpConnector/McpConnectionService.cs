@@ -1,10 +1,9 @@
 using AZOA.WebAPI.Models.Oidc;
-using AZOA.WebAPI.Services.Oidc;
 
 namespace AZOA.WebAPI.Services.McpConnector;
 
 /// <summary>The member's own view of connected MCP clients, and revocation.</summary>
-public sealed class McpConnectionService(IMcpGrantStore grants, IOidcStore oidc, TimeProvider clock)
+public sealed class McpConnectionService(IMcpGrantStore grants, TimeProvider clock)
 {
     /// <summary>Live grants, newest first.</summary>
     public async Task<IReadOnlyList<ConnectorGrantView>> ListAsync(Guid userId, CancellationToken ct)
@@ -18,9 +17,7 @@ public sealed class McpConnectionService(IMcpGrantStore grants, IOidcStore oidc,
     {
         var userIdN = userId.ToString("N");
         if (await grants.GetGrantAsync(grantId, ct) is not { } grant || grant.UserId != userIdN) return false;
-        var now = clock.GetUtcNow();
-        await grants.RevokeGrantAsync(grant.Id, "member", now, ct);
-        await oidc.RevokeConsentAsync(userIdN, grant.ClientId, now, ct);
+        await grants.RevokeGrantAsync(grant.Id, "member", clock.GetUtcNow(), ct);
         return true;
     }
 }

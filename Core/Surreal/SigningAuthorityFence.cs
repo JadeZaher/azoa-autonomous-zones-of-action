@@ -91,6 +91,10 @@ public static class SigningAuthorityFence
                 || value.OperatorSessionRevision is null or < 0)) return null;
         var nodeAdmin = value.TokenUse == NodeAdminClaims.TokenUseNodeAdmin;
         if (nodeAdmin != (value.NodeAdmin is not null) || (nodeAdmin && !IsNodeAdminEvidence(value))) return null;
+        // A connector credential names its grant; revoking the grant stops every later admission (Services/McpConnector/AGENTS.md §run-policy).
+        var connector = value.TokenUse == AZOA.WebAPI.Services.McpConnector.McpClaims.TokenUseMcpAccess;
+        if (connector != (value.McpGrantId is not null)
+            || (connector && (value.TenantId is not null || value.OwnerAuthority || value.McpGrantId!.Length is 0 or > 64))) return null;
         var result = new List<SurrealQuery>
         {
             Sql("""
@@ -124,6 +128,15 @@ public static class SigningAuthorityFence
                 result.Add(Sql("IF $_sa_operator = NONE { THROW 'SIGNING_AUTHORITY_CHANGED' }", prefix));
             }
             if (nodeAdmin) result.AddRange(NodeAdminSession(value.NodeAdmin!, prefix));
+            if (connector)
+            {
+                // raw: locks the connector grant inside the admitting transaction; a revoked grant throws.
+                result.Add(Sql("""
+                    LET $_sa_mcp = (UPDATE ONLY type::record('mcp_grant', $_sa_mcp_id) SET revoked_at = revoked_at
+                        WHERE revoked_at = NONE AND user_id = $_sa_mcp_user RETURN AFTER)
+                    """, prefix).WithParam(prefix + "_mcp_id", value.McpGrantId).WithParam(prefix + "_mcp_user", value.ActorUserId.ToString("N")));
+                result.Add(Sql("IF $_sa_mcp = NONE { THROW 'SIGNING_AUTHORITY_CHANGED' }", prefix));
+            }
         }
         else
         {

@@ -820,14 +820,15 @@ builder.Services.AddRateLimiter(options =>
             })
             : RateLimitPartition.GetNoLimiter("disabled"));
 
-    // /mcp: one budget per bearer token (hashed, never logged), else per address; see Mcp/AGENTS.md §limits.
+    // /mcp: one budget per connector grant, else per address; see Mcp/AGENTS.md §limits.
     options.AddPolicy(AZOA.WebAPI.Services.McpConnector.McpAccessAuthentication.RateLimitPolicy, httpContext =>
     {
         if (!rlEnabled)
             return RateLimitPartition.GetNoLimiter("disabled");
-        var header = httpContext.Request.Headers.Authorization.ToString();
-        var key = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-            ? "mcp:token:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(header)))[..32]
+        // Runs after authorization: an authenticated /mcp request carries its grant id; anything else is keyed by address,
+        // so junk tokens cannot mint fresh buckets.
+        var key = httpContext.User.FindFirst(AZOA.WebAPI.Services.McpConnector.McpClaims.GrantId)?.Value is { } grantId
+            ? "mcp:grant:" + grantId
             : "mcp:addr:" + RateLimitPartitionKey.Address(httpContext.Connection.RemoteIpAddress);
         return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
@@ -836,6 +837,18 @@ builder.Services.AddRateLimiter(options =>
             QueueLimit = 0
         });
     });
+
+    // connect/token: a per-address backstop only (claude.ai refreshes for many members from few addresses); the real
+    // budgets are per client_id and per grant in OidcTokenController / McpTokenService.
+    options.AddPolicy(AZOA.WebAPI.Controllers.Oidc.OidcTokenController.RateLimitPolicy, httpContext =>
+        rlEnabled
+            ? RateLimitPartition.GetFixedWindowLimiter($"oauth-token:{RateLimitPartitionKey.Address(httpContext.Connection.RemoteIpAddress)}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Clamp(builder.Configuration.GetValue("RateLimiting:OAuthToken:PermitLimit", 600), 1, 100_000),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            })
+            : RateLimitPartition.GetNoLimiter("disabled"));
 
     // Strict named policy for irreversible / value-moving endpoints.
     options.AddPolicy("financial", httpContext =>

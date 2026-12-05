@@ -1,0 +1,256 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using AZOA.WebAPI.Core;
+using AZOA.WebAPI.IntegrationTests.Factories;
+using AZOA.WebAPI.IntegrationTests.Oidc;
+using AZOA.WebAPI.Interfaces.Stores;
+using AZOA.WebAPI.Models.Actions;
+using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Xunit;
+
+namespace AZOA.WebAPI.IntegrationTests.McpConnector;
+
+/// <summary>
+/// Review fixes, driven through the connector the way an assistant drives it: the member-completion guardrail (auto vs member
+/// steps), another publisher's workflow needing the member's one-time yes for that exact version, revocation stopping a run,
+/// code replay ending its grant, entitlements re-evaluated on every call, and the per-grant refresh budget.
+/// See Services/McpConnector/AGENTS.md §run-policy.
+/// </summary>
+public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposable
+{
+    private static readonly string HolonConfig = """{"name":"Receipt","description":"Receipt","providerName":"AZOA"}""";
+    private static readonly string LoanConfig = """{"principal":"12000","currencyCode":"USD","currencyKind":"FiatCurrency","name":"Invoice 7"}""";
+    private readonly McpConnectorHost _host;
+
+    public McpConnectorRunPolicyTests(AZOATestWebApplicationFactory factory) : base(factory) => _host = new McpConnectorHost(factory);
+
+    public void Dispose() => _host.Dispose();
+
+    private async Task<Guid> MemberAsync(string role = AzoaDappRoles.Developer)
+    {
+        var id = await OidcFlow.SeedUserAsync(_host.Services);
+        using var scope = _host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<IUserStore>();
+        (await users.TryAssignDappRoleAsync(id, AzoaDappRoles.User, role)).IsError.Should().BeFalse();
+        return id;
+    }
+
+    private static object Body(string name, params (string Kind, string Config)[] steps) => new
+    {
+        name,
+        nodes = steps.Select((step, index) => new { name = $"Step_{index}", nodeType = step.Kind, config = step.Config, isEntry = index == 0, isTerminal = index == steps.Length - 1 }),
+        edges = steps.Skip(1).Select((_, index) => new { sourceNodeId = index, targetNodeId = index + 1 }),
+    };
+
+    private static JsonElement Json(CallToolResult result)
+        => JsonDocument.Parse(string.Join("", result.Content.OfType<TextContentBlock>().Select(block => block.Text))).RootElement.Clone();
+
+    private async Task<(Guid ActionId, string Hash)> PublishAsync(McpClient client, object body)
+    {
+        var published = Json(await client.CallToolAsync("publish_workflow", new Dictionary<string, object?> { ["body"] = JsonSerializer.SerializeToElement(body), ["agreed"] = true }));
+        published.GetProperty("published").GetBoolean().Should().BeTrue(published.ToString());
+        return (published.GetProperty("actionId").GetGuid(), published.GetProperty("publishedVersionHash").GetString()!);
+    }
+
+    private static async Task<JsonElement> RunAsync(McpClient client, Guid actionId, string hash)
+        => Json(await client.CallToolAsync("run_workflow", new Dictionary<string, object?> { ["actionId"] = actionId, ["previewHash"] = hash, ["agreed"] = true }));
+
+    private async Task<McpClient> ConnectAsync(Guid member)
+        => await _host.McpClientAsync((await _host.ConnectAsync(member, "mcp:read dapp:develop action:execute", grantExecute: true)).GetProperty("access_token").GetString()!);
+
+    [Fact]
+    public async Task An_owned_workflow_of_auto_steps_runs_to_completion_through_the_connector()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (actionId, hash) = await PublishAsync(client, Body("Receipts", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+
+        var run = await RunAsync(client, actionId, hash);
+        var runId = run.GetProperty("runId").GetGuid();
+        var state = await SettleRunAsync(_host.Session(member), runId, _host.Services);
+
+        state.Status.Should().Be(ActionRunStatus.Succeeded);
+        Json(await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = runId })).GetProperty("waitingForMember").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_member_step_parks_for_the_member_who_completes_it_on_the_node_and_the_connector_cannot()
+    {
+        var member = await MemberAsync();
+        var access = (await _host.ConnectAsync(member, "mcp:read dapp:develop action:execute", grantExecute: true)).GetProperty("access_token").GetString()!;
+        await using var client = await _host.McpClientAsync(access);
+        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
+
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("runId").GetGuid();
+        var parked = await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        parked.Status.Should().Be(ActionRunStatus.AwaitingReconciliation);
+
+        var read = Json(await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = runId }));
+        var waiting = read.GetProperty("waitingForMember").EnumerateArray().Single();
+        waiting.GetProperty("reason").GetString().Should().Be("MEMBER_ACTION_REQUIRED");
+        waiting.GetProperty("kind").GetString().Should().Be("LoanOpen");
+        waiting.GetProperty("completeAt").GetString().Should().Be($"{McpConnectorHost.FrontendBaseUrl}/runs/{runId}");
+        waiting.GetProperty("message").GetString().Should().Contain("The assistant cannot do this step");
+        parked.NodeExecutions.Should().NotContain(node => node.State == ActionNodeState.Succeeded, "nothing was recorded in the member's account yet");
+
+        // No tool completes it, and the completion endpoint refuses the connector token.
+        (await client.ListToolsAsync()).Select(tool => tool.Name).Should().NotContain(name => name.Contains("complete") || name.Contains("continue") || name.Contains("approve"));
+        var view = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}");
+        var executionId = view.GetProperty("waitingForYou")[0].GetProperty("executionId").GetGuid();
+        var asConnector = _host.Server.CreateClient();
+        asConnector.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        (await asConnector.PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null)).IsSuccessStatusCode.Should().BeFalse();
+
+        // The member completes it with their own session; the run finishes.
+        using var completed = await _host.Session(member).PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null);
+        completed.StatusCode.Should().Be(HttpStatusCode.OK, await completed.Content.ReadAsStringAsync());
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task Revoking_the_connection_stops_the_run_even_when_the_member_completes_the_parked_step()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("runId").GetGuid();
+        await SettleRunAsync(_host.Session(member), runId, _host.Services);
+
+        var grantId = (await _host.Session(member).GetFromJsonAsync<JsonElement>("connect/account/connectors"))[0].GetProperty("grantId").GetString();
+        (await _host.Session(member).DeleteAsync($"connect/account/connectors/{grantId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var executionId = (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("waitingForYou")[0].GetProperty("executionId").GetGuid();
+        await _host.Session(member).PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null);
+
+        var state = await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        state.Status.Should().NotBe(ActionRunStatus.Succeeded);
+        state.NodeExecutions.Should().NotContain(node => node.State == ActionNodeState.Succeeded);
+    }
+
+    [Fact]
+    public async Task Another_publishers_workflow_waits_for_the_members_yes_for_that_exact_version()
+    {
+        var publisher = await MemberAsync();
+        await using var publisherClient = await ConnectAsync(publisher);
+        var (actionId, hash) = await PublishAsync(publisherClient, Body("Shared receipts", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+        await MakePublicAsync(actionId);
+
+        var runner = await MemberAsync(AzoaDappRoles.User);
+        await using var runnerClient = await _host.McpClientAsync((await _host.ConnectAsync(runner, "mcp:read action:execute", grantExecute: true)).GetProperty("access_token").GetString()!);
+
+        var waiting = await RunAsync(runnerClient, actionId, hash);
+        waiting.GetProperty("started").GetBoolean().Should().BeFalse();
+        waiting.GetProperty("status").GetString().Should().Be("MEMBER_CONFIRMATION_REQUIRED");
+        var url = waiting.GetProperty("completeAt").GetString()!;
+        var confirmationId = url[(url.LastIndexOf('/') + 1)..];
+        (await RunAsync(runnerClient, actionId, hash)).GetProperty("started").GetBoolean().Should().BeFalse("nothing runs until the member says yes");
+
+        // A confirmation for another version (hash B) does not authorise this one (hash A).
+        (await _host.Session(runner).PostAsync($"api/connector/confirmations/{AZOA.WebAPI.Services.McpConnector.McpMemberRunService.ConfirmationId(runner, actionId, "B" + hash[1..])}/confirm", null))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await RunAsync(runnerClient, actionId, hash)).GetProperty("started").GetBoolean().Should().BeFalse();
+
+        (await _host.Session(runner).PostAsync($"api/connector/confirmations/{confirmationId}/confirm", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var started = await RunAsync(runnerClient, actionId, hash);
+        started.GetProperty("runId").GetGuid().Should().NotBeEmpty(started.ToString());
+    }
+
+    [Fact]
+    public async Task Replaying_an_authorization_code_ends_the_grant_its_first_exchange_made_in_either_order()
+    {
+        var member = await MemberAsync(AzoaDappRoles.User);
+        // Legitimate exchange first, replay second: the grant dies.
+        var clientId = _host.PublishClient();
+        var verifier = OidcFlow.NewVerifier();
+        var code = await _host.CodeAsync(member, clientId, verifier);
+        var tokens = await _host.ExchangeAsync(clientId, code, verifier);
+        (await _host.RawMcpAsync(tokens.GetProperty("access_token").GetString())).StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var replay = await _host.TokenAsync(new Dictionary<string, string>
+               {
+                   ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = McpConnectorHost.ClaudeCallback,
+                   ["client_id"] = clientId, ["code_verifier"] = verifier, ["resource"] = McpConnectorHost.Resource,
+               }))
+            replay.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _host.RawMcpAsync(tokens.GetProperty("access_token").GetString())).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Attacker first (wrong verifier burns the code), legitimate client second: no grant is ever made.
+        var second = await _host.CodeAsync(member, clientId, verifier);
+        using (var attacker = await _host.TokenAsync(new Dictionary<string, string>
+               {
+                   ["grant_type"] = "authorization_code", ["code"] = second, ["redirect_uri"] = McpConnectorHost.ClaudeCallback,
+                   ["client_id"] = clientId, ["code_verifier"] = OidcFlow.NewVerifier(), ["resource"] = McpConnectorHost.Resource,
+               }))
+            attacker.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var legitimate = async () => await _host.ExchangeAsync(clientId, second, verifier);
+        await legitimate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*invalid_grant*");
+        (await _host.Session(member).GetFromJsonAsync<JsonElement>("connect/account/connectors")).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Entitlements_are_re_evaluated_on_every_call_and_every_refresh()
+    {
+        var member = await MemberAsync();
+        var clientId = _host.PublishClient();
+        var verifier = OidcFlow.NewVerifier();
+        var tokens = await _host.ExchangeAsync(clientId, await _host.CodeAsync(member, clientId, verifier, "mcp:read dapp:develop action:execute offline_access", grantExecute: true), verifier);
+        await using var client = await _host.McpClientAsync(tokens.GetProperty("access_token").GetString()!);
+        Scopes(Json(await client.CallToolAsync("whoami"))).Should().Contain(["dapp:develop", "action:execute"]);
+
+        // Developer role removed: dapp:develop is gone on the next call and the next refresh.
+        using (var scope = _host.Services.CreateScope())
+            (await scope.ServiceProvider.GetRequiredService<IUserStore>().TryAssignDappRoleAsync(member, AzoaDappRoles.Developer, AzoaDappRoles.User)).IsError.Should().BeFalse();
+        Scopes(Json(await client.CallToolAsync("whoami"))).Should().NotContain("dapp:develop");
+        using var refreshed = await _host.RefreshAsync(clientId, tokens.GetProperty("refresh_token").GetString()!);
+        (await refreshed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("scope").GetString()!.Split(' ').Should().NotContain("dapp:develop");
+
+        // Posture flips: action:execute is gone.
+        var configuration = (IConfigurationRoot)_host.Services.GetRequiredService<IConfiguration>();
+        configuration["Blockchain:Bridge:RealValueEnabled"] = "true";
+        try { Scopes(Json(await client.CallToolAsync("whoami"))).Should().NotContain("action:execute"); }
+        finally { configuration["Blockchain:Bridge:RealValueEnabled"] = "false"; }
+    }
+
+    [Fact]
+    public async Task A_connection_can_refresh_only_so_often_per_minute()
+    {
+        using var host = new McpConnectorHost(Factory, false, ("McpConnector:RefreshesPerGrantPerMinute", "1"));
+        var member = await OidcFlow.SeedUserAsync(host.Services);
+        var clientId = host.PublishClient();
+        var verifier = OidcFlow.NewVerifier();
+        var tokens = await host.ExchangeAsync(clientId, await host.CodeAsync(member, clientId, verifier, "mcp:read offline_access"), verifier);
+        using var first = await host.RefreshAsync(clientId, tokens.GetProperty("refresh_token").GetString()!);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var second = await host.RefreshAsync(clientId, (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("refresh_token").GetString()!);
+        second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task A_refused_client_document_stays_refused_briefly_so_retries_cannot_drive_fetches()
+    {
+        var clientId = $"https://c{Guid.NewGuid():N}.example.test/oauth/client.json";
+        _host.Documents.Serve(clientId, "{}");
+        var first = await _host.AuthorizeAsync(clientId, McpConnectorHost.ClaudeCallback, OidcFlow.NewVerifier(), "mcp:read");
+        OidcFlow.Param(first, "code").Should().Be("unknown_client");
+        _host.Documents.Serve(clientId, JsonSerializer.Serialize(new { client_id = clientId, client_name = "Fixed", redirect_uris = new[] { McpConnectorHost.ClaudeCallback } }));
+        var second = await _host.AuthorizeAsync(clientId, McpConnectorHost.ClaudeCallback, OidcFlow.NewVerifier(), "mcp:read");
+        OidcFlow.Param(second, "code").Should().Be("unknown_client");
+        _host.Documents.Requested.Count(url => url == clientId).Should().Be(1);
+    }
+
+    private static string[] Scopes(JsonElement whoami) => whoami.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()!).ToArray();
+
+    private async Task MakePublicAsync(Guid actionId)
+    {
+        using var scope = _host.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IActionStore>();
+        var action = (await store.GetActionAsync(actionId)).Result!;
+        action.IsPublic = true;
+        (await store.UpsertActionAsync(action)).IsError.Should().BeFalse();
+    }
+}

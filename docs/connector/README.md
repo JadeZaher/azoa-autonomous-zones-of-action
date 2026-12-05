@@ -62,9 +62,9 @@ The discovery documents are public:
 
 | Scope | What it allows | When it is granted |
 | --- | --- | --- |
-| `mcp:read` | See your name, your workflows, their previews and your runs. | Always. |
-| `dapp:develop` | Save and publish workflows as you. | Only if your account has developer access. |
-| `action:execute` | Start test runs and send signals to your runs. | Only if you tick it, and only while the node is a test network. |
+| `mcp:read` | Read your AZOA profile and workflows, and the runs it starts. | Always. |
+| `dapp:develop` | Create and publish workflows as you. | While your account has developer access (re-checked on every call). |
+| `action:execute` | Run workflows for you on this test node. Anything that changes your wallets, votes, loans or data, or that signs a payment, waits for you to approve it in AZOA. | Only if you tick it, and only while the node is a test network. |
 | `offline_access` | Stay connected for up to 30 days without signing in again. | If the client asks for it. |
 
 ## Tools
@@ -107,6 +107,7 @@ AZOA themselves, and Claude asks the viewer before the artifact uses it. An arti
 
 ## Limits and safety
 
+- **Steps that change your account wait for you.** A run the assistant starts executes reads and records on its own; any step that changes your wallets, votes, loans or records, or signs a payment, pauses until you approve it at `https://<node>/runs/<run>` (the tool tells the assistant the link). A workflow someone else published starts only after you allow it once for that version.
 - **Test network only for runs.** `run_workflow` and `send_signal` work only while the node is a test network; on a real-value
   node they refuse. Phase 1 moves no money.
 - **Short-lived access.** Access tokens last 10 minutes and work only at the connector URL; they are refused everywhere else in

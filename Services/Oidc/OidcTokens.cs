@@ -130,7 +130,12 @@ public sealed class OidcTokenService(
         if (!await store.TryConsumeCodeAsync(codeId, now, ct))
         {
             // The row read above predates the CAS; only a fresh read says whether the code was really spent (vs merely expired).
-            if (await store.GetCodeAsync(codeId, ct) is { ConsumedAt: not null }) await store.RevokeCodeAsync(codeId, now, ct);
+            if (await store.GetCodeAsync(codeId, ct) is { ConsumedAt: not null })
+            {
+                await store.RevokeCodeAsync(codeId, now, ct);
+                // The first exchange may already hold a connector grant: a replayed code ends it (Services/McpConnector/AGENTS.md §refresh).
+                if (connector is not null) await connector.RevokeForCodeAsync(codeId, ct);
+            }
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
         }
 

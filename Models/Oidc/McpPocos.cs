@@ -12,6 +12,7 @@ namespace AZOA.WebAPI.Models.Oidc;
 [SurrealNote("Created when a member approves an MCP client. Every access and refresh token names it (fid); revoked_at ends them all. Record id is random.")]
 [Slice("identity")]
 [Index("mcp_grant_user", Fields = new[] { "user_id" })]
+[Index("mcp_grant_code", Fields = new[] { "code_id" })]
 public partial class McpGrant : ISurrealRecord
 {
     public const string SchemaNameConst = "mcp_grant";
@@ -40,6 +41,9 @@ public partial class McpGrant : ISurrealRecord
     /// <summary>Space-separated granted scopes.</summary>
     public string Scope { get; set; } = string.Empty;
 
+    /// <summary>Digest id of the authorization code that created the grant; a replay of that code revokes it.</summary>
+    public string? CodeId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>Absolute end of the family (refresh tokens never outlive it).</summary>
@@ -48,7 +52,7 @@ public partial class McpGrant : ISurrealRecord
     public DateTimeOffset? LastUsedAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
 
-    [Inside("member", "reuse", "watermark", "account")]
+    [Inside("member", "reuse", "watermark", "account", "code_reuse")]
     public string? RevokedReason { get; set; }
 }
 
@@ -113,4 +117,43 @@ public sealed partial class McpToolAudit : ISurrealRecord
 
     [Default("time::now()"), ReadOnly]
     public DateTimeOffset OccurredAt { get; set; }
+}
+
+[SurrealTable("mcp_run_confirmation", Aggregate = "McpRunConfirmation (member's one-time yes to run another publisher's workflow version)", Guardrail = "G6 SCHEMAFULL")]
+[SurrealNote("Record id = SHA-256(member|workflow|published version hash): a confirmation authorises exactly that version, never a later one.")]
+[Slice("identity")]
+[Index("mcp_run_confirmation_user", Fields = new[] { "user_id" })]
+public partial class McpRunConfirmation : ISurrealRecord
+{
+    public const string SchemaNameConst = "mcp_run_confirmation";
+    public string SchemaName => SchemaNameConst;
+
+    [Id]
+    [Required(NotEmpty = true)]
+    public string Id { get; set; } = string.Empty;
+
+    [Required(NotEmpty = true)]
+    public string UserId { get; set; } = string.Empty;
+
+    [Required(NotEmpty = true)]
+    public string ActionId { get; set; } = string.Empty;
+
+    [Required(NotEmpty = true)]
+    public string PublishedVersionHash { get; set; } = string.Empty;
+
+    [Required(NotEmpty = true)]
+    public string ActionName { get; set; } = string.Empty;
+
+    /// <summary>Publisher member id, N format (shown to the member as the publisher's name).</summary>
+    [Required(NotEmpty = true)]
+    public string PublisherId { get; set; } = string.Empty;
+
+    /// <summary>Grant that asked; only shown for context.</summary>
+    public string? GrantId { get; set; }
+
+    [Inside("pending", "confirmed", "declined")]
+    public string Status { get; set; } = "pending";
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
 }

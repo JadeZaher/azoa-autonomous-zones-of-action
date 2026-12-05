@@ -17,7 +17,8 @@ public sealed class BlockchainExecuteNodeHandler : IActionNodeHandler
     {
         if (!ActionNodeConfig.TryDeserialize<IdConfig>(context.Node.Config, nameof(ActionNodeType.BlockchainExecute), out var cfg, out var cfgError))
             return ActionNodeResults.Fail(cfgError);
-        var r = await _blockchainManager.GetAsync(cfg.Id);
+        // Owner-scoped: a run can only read operations of the member it acts for.
+        var r = await _blockchainManager.GetAsync(cfg.Id, context.ActingUserId);
         var outputJson = ActionNodeOutputProjection.SerializeOperation(r);
         if (r.IsError) return ActionNodeResults.Fail(r.Message);
         return ActionNodeResults.Ok(outputJson);

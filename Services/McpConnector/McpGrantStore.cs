@@ -10,6 +10,9 @@ public interface IMcpGrantStore
     Task CreateGrantAsync(McpGrant grant, CancellationToken ct);
     Task<McpGrant?> GetGrantAsync(string grantId, CancellationToken ct);
 
+    /// <summary>The grant created by exchanging the code with digest id <paramref name="codeId"/>, if any.</summary>
+    Task<McpGrant?> GetGrantByCodeAsync(string codeId, CancellationToken ct);
+
     /// <summary>The member's grants that are neither revoked nor past their absolute end.</summary>
     Task<IReadOnlyList<McpGrant>> ListLiveGrantsAsync(string userId, DateTimeOffset now, CancellationToken ct);
 
@@ -25,6 +28,14 @@ public interface IMcpGrantStore
     Task<bool> TryConsumeRefreshAsync(string tokenId, DateTimeOffset now, CancellationToken ct);
 
     Task AppendAuditAsync(McpToolAudit audit, CancellationToken ct);
+
+    Task<McpRunConfirmation?> GetConfirmationAsync(string confirmationId, CancellationToken ct);
+
+    /// <summary>Creates the pending confirmation unless one exists; returns the stored row.</summary>
+    Task<McpRunConfirmation> GetOrCreateConfirmationAsync(McpRunConfirmation candidate, CancellationToken ct);
+
+    /// <summary>CAS pending to <paramref name="status"/>; true for the caller that decided it.</summary>
+    Task<bool> DecideConfirmationAsync(string confirmationId, string status, DateTimeOffset now, CancellationToken ct);
 }
 
 /// <inheritdoc/>
@@ -36,6 +47,10 @@ public sealed class SurrealMcpGrantStore(ISurrealExecutor executor) : IMcpGrantS
     /// <inheritdoc/>
     public Task<McpGrant?> GetGrantAsync(string grantId, CancellationToken ct)
         => executor.QuerySingleAsync<McpGrant>(SurrealQuery<McpGrant>.Key(grantId), ct);
+
+    /// <inheritdoc/>
+    public Task<McpGrant?> GetGrantByCodeAsync(string codeId, CancellationToken ct)
+        => executor.QuerySingleAsync<McpGrant>(SurrealQuery<McpGrant>.From().Where(g => g.CodeId == codeId).Limit(1), ct);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<McpGrant>> ListLiveGrantsAsync(string userId, DateTimeOffset now, CancellationToken ct)
@@ -69,6 +84,24 @@ public sealed class SurrealMcpGrantStore(ISurrealExecutor executor) : IMcpGrantS
 
     /// <inheritdoc/>
     public Task AppendAuditAsync(McpToolAudit audit, CancellationToken ct) => CreateAsync(audit, ct);
+
+    /// <inheritdoc/>
+    public Task<McpRunConfirmation?> GetConfirmationAsync(string confirmationId, CancellationToken ct)
+        => executor.QuerySingleAsync<McpRunConfirmation>(SurrealQuery<McpRunConfirmation>.Key(confirmationId), ct);
+
+    /// <inheritdoc/>
+    public async Task<McpRunConfirmation> GetOrCreateConfirmationAsync(McpRunConfirmation candidate, CancellationToken ct)
+    {
+        if (await GetConfirmationAsync(candidate.Id, ct) is { } existing) return existing;
+        try { await CreateAsync(candidate, ct); }
+        catch (SurrealStatementException ex) when (SurrealForge.Client.Idempotency.SurrealIdempotencyLedger.IsUniqueViolation(ex.Message)) { }
+        return await GetConfirmationAsync(candidate.Id, ct) ?? candidate;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> DecideConfirmationAsync(string confirmationId, string status, DateTimeOffset now, CancellationToken ct)
+        => await AffectedOneAsync<McpRunConfirmation>(SurrealWriter.UpdateOnly<McpRunConfirmation>(confirmationId)
+            .Where(c => c.Status == "pending").Set(c => c.Status, status).Set(c => c.DecidedAt, now).Build(), ct);
 
     private async Task CreateAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord, new()
         => (await executor.ExecuteAsync(SurrealWriter.Create(row), ct)).EnsureAllOk();

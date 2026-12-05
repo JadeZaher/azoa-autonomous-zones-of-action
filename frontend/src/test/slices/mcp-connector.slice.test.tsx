@@ -28,9 +28,9 @@ function connectorAuthorizeApi(options: { executeAvailable: boolean }) {
     http.get(apiUrl('/connect/authorize/r1/context'), () => HttpResponse.json({
       membershipExists: true, consentRequired: true, azoaScopeOffered: false, emailOffered: false, emailProven: false, tenantName: 'Example Agent',
       connectorScopes: [
-        { scope: 'mcp:read', description: 'See your name, your workflows, their previews and your runs.', optional: false, available: true, unavailableReason: null },
-        { scope: 'dapp:develop', description: 'Save and publish workflows as you (needs developer access).', optional: false, available: false, unavailableReason: 'You do not have developer access.' },
-        { scope: 'action:execute', description: 'Start test runs and send signals to your runs, on the test network only.', optional: true,
+        { scope: 'mcp:read', description: 'Read your AZOA profile and workflows, and the runs it starts.', optional: false, available: true, unavailableReason: null },
+        { scope: 'dapp:develop', description: 'Create and publish workflows as you (needs developer access).', optional: false, available: false, unavailableReason: 'You do not have developer access.' },
+        { scope: 'action:execute', description: 'Run workflows for you on this test node. Anything that changes your wallets, votes, loans or data, or that signs a payment, waits for you to approve it in AZOA.', optional: true,
           available: options.executeAvailable, unavailableReason: options.executeAvailable ? null : 'This node is not a test network.' },
       ],
     })),
@@ -50,9 +50,9 @@ describe('an AI tool asking to connect over MCP', () => {
 
     expect(await screen.findByRole('heading', { name: 'Connect this tool to AZOA?' })).toBeInTheDocument()
     expect(screen.getByText('agent.example.test')).toBeInTheDocument()
-    expect(screen.getByText('See your name, your workflows, their previews and your runs.')).toBeInTheDocument()
-    expect(screen.getByText(/Not included: Save and publish workflows/)).toBeInTheDocument()
-    const execute = screen.getByRole('checkbox', { name: /Start test runs/ })
+    expect(screen.getByText('Read your AZOA profile and workflows, and the runs it starts.')).toBeInTheDocument()
+    expect(screen.getByText(/Not included: Create and publish workflows/)).toBeInTheDocument()
+    const execute = screen.getByRole('checkbox', { name: /Run workflows for you/ })
     expect(execute).not.toBeChecked()
 
     await user.click(execute)
@@ -65,7 +65,7 @@ describe('an AI tool asking to connect over MCP', () => {
     const api = connectorAuthorizeApi({ executeAvailable: false })
     const { user } = await renderSliceWithAuth(<OidcConsentPage />, { apis: [api] })
 
-    const execute = await screen.findByRole('checkbox', { name: /Start test runs/ })
+    const execute = await screen.findByRole('checkbox', { name: /Run workflows for you/ })
     expect(execute).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('This node is not a test network.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Connect' }))

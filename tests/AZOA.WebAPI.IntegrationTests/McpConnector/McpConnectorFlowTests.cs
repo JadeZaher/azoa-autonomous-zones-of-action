@@ -108,7 +108,7 @@ public sealed class McpConnectorFlowTests : IntegrationTestBase, IDisposable
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(access);
         jwt.Audiences.Should().Equal(McpConnectorHost.Resource);
         jwt.Claims.Single(c => c.Type == "token_use").Value.Should().Be("mcp_access");
-        jwt.Subject.Should().Be(member.ToString());
+        jwt.Subject.Should().NotContain(member.ToString("N")).And.NotContain(member.ToString(), "the client sees a pairwise subject, never the internal account id");
         (jwt.ValidTo - jwt.IssuedAt).Should().BeCloseTo(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(5));
 
         // 5. initialize + tools/list + whoami over Streamable HTTP with the official client.
@@ -125,7 +125,8 @@ public sealed class McpConnectorFlowTests : IntegrationTestBase, IDisposable
             tool.ProtocolTool.Annotations.DestructiveHint.Should().Be(!ReadTools.Contains(tool.Name), tool.Name);
         }
         var whoami = Json(await client.CallToolAsync("whoami"));
-        whoami.GetProperty("memberId").GetGuid().Should().Be(member);
+        whoami.GetProperty("memberId").GetString().Should().Be(jwt.Subject);
+        whoami.ToString().Should().NotContain(member.ToString()).And.NotContain(member.ToString("N")).And.NotContain("@person.test", "no internal id or email reaches a third-party tool");
         whoami.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()).Should().BeEquivalentTo("mcp:read", "offline_access");
         whoami.GetProperty("client").GetProperty("host").GetString().Should().Be(new Uri(clientId).Host);
         whoami.TryGetProperty("untrusted_server_text", out _).Should().BeTrue();
@@ -363,7 +364,7 @@ public sealed class McpConnectorFlowTests : IntegrationTestBase, IDisposable
             await using var client = await _host.McpClientAsync(ticked.GetProperty("access_token").GetString()!);
             var refused = await client.CallToolAsync("run_workflow", new Dictionary<string, object?> { ["actionId"] = Guid.NewGuid(), ["previewHash"] = "x", ["agreed"] = true });
             refused.IsError.Should().BeTrue();
-            Text(refused).Should().Contain("not a test network");
+            Text(refused).Should().Contain("action:execute", "the scope is dropped as soon as the node stops being a test network");
 
             var verifier = OidcFlow.NewVerifier();
             var clientId = _host.PublishClient();

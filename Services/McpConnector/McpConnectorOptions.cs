@@ -23,6 +23,12 @@ public sealed class McpConnectorOptions
     /// <summary>Requests one access token may make per minute on <c>/mcp</c>.</summary>
     public int RequestsPerMinute { get; set; } = 120;
 
+    /// <summary>Token-endpoint requests per client_id per minute (shared egress IPs make a per-address limit useless).</summary>
+    public int TokenRequestsPerClientPerMinute { get; set; } = 600;
+
+    /// <summary>Refreshes per grant per minute.</summary>
+    public int RefreshesPerGrantPerMinute { get; set; } = 6;
+
     public McpClientMetadataLimits ClientMetadata { get; set; } = new();
 
     /// <summary>The resource URL without a trailing slash.</summary>
@@ -54,6 +60,9 @@ public sealed class McpClientMetadataLimits
 
     /// <summary>Fetches allowed per host per minute (cache hits are free).</summary>
     public int FetchesPerHostPerMinute { get; set; } = 10;
+
+    /// <summary>Uncached fetches per minute across all hosts (global bucket).</summary>
+    public int FetchesPerMinute { get; set; } = 60;
 }
 
 /// <summary>Startup guard: an enabled connector needs an absolute https resource URL (loopback http is allowed for local runs).</summary>
@@ -92,6 +101,9 @@ public static class McpClaims
     public const string TokenUseMcpAccess = "mcp_access";
     public const string GrantId = "fid";
     public const string ClientId = "client_id";
+
+    /// <summary>Server-side claim carrying the pairwise subject the client sees (the token's <c>sub</c>).</summary>
+    public const string PairwiseSubject = "mcp_sub";
 
     public const string ScopeRead = "mcp:read";
     public const string ScopeDevelop = AZOA.WebAPI.Core.AzoaScopes.DappDevelop;

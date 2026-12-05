@@ -62,3 +62,21 @@ its scope explicitly, so value-moving steps that need other scopes fail.
 - Elicitation on the default stateless transport (writes use the recorded `agreed` path).
 - Browser-based MCP clients calling `/mcp` cross-origin (no CORS on `/mcp`).
 - `continue_run` and the other DevKit-only helpers.
+
+## Since the security review
+
+- **Guardrails for runs.** Steps that change your wallets, loans, votes, records or credentials, or that sign anything, park with
+  `MEMBER_ACTION_REQUIRED` until you complete them on the node; a connector token cannot complete them. Running another member's
+  workflow needs your one-time yes for that exact version. Revoking the connection stops the run's further steps.
+- **No internal ids.** The token's `sub` is a per-client pairwise id; `whoami` returns only that id, a display name, your role and scopes.
+- **Live entitlements.** Losing developer access or the node leaving test posture removes `dapp:develop` / `action:execute` on the next
+  request and the next refresh.
+- **Code replay** ends the connection the first exchange created.
+- **Crash during rotation fails closed.** A refresh token is spent before its successor is written; if the node stops between the two,
+  the client's refresh fails and the member signs in again. No token is ever valid twice.
+- **CSRF / clickjacking.** The consent, disconnect and run-completion calls authenticate with a bearer header, not a cookie, so a
+  cross-site form cannot make them; every web page is served with `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- **Request limits.** `/mcp` bodies are capped at 256 KB; the SDK's JSON reader bounds depth; tool failures return a message, never a
+  stack trace. The stateless transport keeps no long-lived streams, so per-grant concurrency is bounded by the per-grant rate limit.
+- **Logs.** The connector logs grant ids, client hosts and exception types only — never codes, verifiers, access or refresh tokens, or
+  fetched documents (asserted by the flow test that captures all log levels).

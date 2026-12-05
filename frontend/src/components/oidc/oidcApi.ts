@@ -140,6 +140,14 @@ export const oidcApi = {
   listConnectors: () => listBare<ConnectorView>('/connect/account/connectors'),
   disconnect: (grantId: string) => call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}`),
 
+  readMemberRun: (runId: string) => call<MemberRunView>('GET', `/api/connector/runs/${id(runId)}`),
+  completeMemberStep: (runId: string, executionId: string) =>
+    call<unknown>('POST', `/api/connector/runs/${id(runId)}/steps/${id(executionId)}/complete`, {}),
+  cancelMemberRun: (runId: string) => call<unknown>('POST', `/api/connector/runs/${id(runId)}/cancel`, {}),
+  readRunConfirmation: (confirmationId: string) => call<RunConfirmationView>('GET', `/api/connector/confirmations/${id(confirmationId)}`),
+  decideRunConfirmation: (confirmationId: string, confirm: boolean) =>
+    call<unknown>('POST', `/api/connector/confirmations/${id(confirmationId)}/${confirm ? 'confirm' : 'decline'}`, {}),
+
   listDevices: () => listBare<DeviceView>('/api/stepup/devices'),
   createEnrolmentToken: () => callEnvelope<EnrolmentTokenView>('POST', '/api/stepup/enrolment-tokens', {}),
   readEnrolment: (approvalId: string) => callEnvelope<EnrolmentStatusView>('GET', `/api/stepup/enrolment-tokens/${id(approvalId)}`),
@@ -155,4 +163,23 @@ export function navigateToClient(redirectUri: string): boolean {
     window.location.assign(url.toString())
     return true
   } catch { return false }
+}
+
+/** `GET /api/connector/runs/{id}` (Services/McpConnector/McpMemberRunService.cs). */
+export interface MemberRunView {
+  runId: string
+  workflowName: string
+  status: string
+  waitingForYou: { executionId: string; nodeId: string; stepName: string; stepKind: string; whatHappens: string }[]
+}
+
+/** `GET /api/connector/confirmations/{id}`. */
+export interface RunConfirmationView {
+  confirmationId: string
+  workflowName: string
+  publisherName: string
+  versionHash: string
+  status: 'pending' | 'confirmed' | 'declined'
+  stepKinds: string[]
+  asksYouFirst: string[]
 }

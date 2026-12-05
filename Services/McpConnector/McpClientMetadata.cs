@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -56,6 +55,23 @@ public static class McpClientRules
     public static bool IsDeclarableRedirect(string? value)
         => Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Fragment.Length == 0 && uri.UserInfo.Length == 0
            && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && IsLoopbackHost(uri.Host)));
+
+    /// <summary>One line, at most 60 characters, with control and Unicode format characters (bidi overrides, zero-width) removed:
+    /// the name is the client's own claim, shown under its verified host.</summary>
+    public static string CleanName(string? value)
+    {
+        var text = new string((value ?? string.Empty)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format)
+            .Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        return text.Length > 60 ? text[..60] : text;
+    }
+
+    /// <summary>The last two labels of a host (approximate registrable domain; a public-suffix list is not shipped).</summary>
+    public static string RegistrableDomain(string host)
+    {
+        var labels = host.TrimEnd('.').Split('.');
+        return labels.Length <= 2 ? host.ToLowerInvariant() : string.Join('.', labels[^2..]).ToLowerInvariant();
+    }
 
     private static bool IsLoopbackHost(string host)
         => host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host == "127.0.0.1" || host == "[::1]" || host == "::1";
@@ -138,11 +154,11 @@ public static class McpOutboundAddressGuard
 // Registered as a singleton: the per-host fetch budget is instance state.
 public sealed class McpClientMetadataFetcher(
     IHttpClientFactory httpClients, IMemoryCache cache, IOptions<McpConnectorOptions> options, TimeProvider clock,
-    ILogger<McpClientMetadataFetcher> logger) : IMcpClientMetadataFetcher
+    ILogger<McpClientMetadataFetcher> logger, McpBudget budget) : IMcpClientMetadataFetcher
 {
     public const string HttpClientName = "mcp-client-metadata";
     private const int MaxRedirectUris = 20;
-    private readonly ConcurrentDictionary<string, (long Window, int Count)> hostBudget = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan RefusalCacheLifetime = TimeSpan.FromSeconds(30);
 
     /// <inheritdoc/>
     public async Task<McpClientMetadataResult> FetchAsync(string clientId, CancellationToken ct)
@@ -150,13 +166,27 @@ public sealed class McpClientMetadataFetcher(
         if (!McpClientRules.IsMetadataDocumentUrl(clientId, out var url)) return McpClientMetadataResult.Refuse("client_id is not an https metadata document URL.");
         var cacheKey = "mcp:cimd:" + clientId;
         if (cache.TryGetValue(cacheKey, out McpClientDescriptor? cached) && cached is not null) return new(cached, null);
+        // Refusals are cached briefly too, so retrying a bad document cannot drive outbound fetches.
+        if (cache.TryGetValue("mcp:cimd:refused:" + clientId, out string? refusedBefore) && refusedBefore is not null)
+            return McpClientMetadataResult.Refuse(refusedBefore);
+        var result = await FetchUncachedAsync(clientId, url, ct);
+        if (result.Refusal is { } refusal)
+            cache.Set("mcp:cimd:refused:" + clientId, refusal, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = RefusalCacheLifetime });
+        return result;
+    }
 
+    private async Task<McpClientMetadataResult> FetchUncachedAsync(string clientId, Uri url, CancellationToken ct)
+    {
+        var cacheKey = "mcp:cimd:" + clientId;
         // An IP-literal host is checked before any connection; hostnames are checked on the connected socket.
         if (IPAddress.TryParse(url.Host.Trim('[', ']'), out var literal) && !McpOutboundAddressGuard.IsPublic(literal))
             return McpClientMetadataResult.Refuse("The client metadata host is not a public address.");
-        if (!TakeHostBudget(url.IdnHost)) return McpClientMetadataResult.Refuse("Too many metadata fetches for this host; try again in a minute.");
-
         var limits = options.Value.ClientMetadata;
+        // Per registrable domain (so subdomains share one budget) and one global bucket for all outbound fetches.
+        if (!budget.TryTake("cimd:domain:" + McpClientRules.RegistrableDomain(url.IdnHost), limits.FetchesPerHostPerMinute, TimeSpan.FromMinutes(1))
+            || !budget.TryTake("cimd:global", limits.FetchesPerMinute, TimeSpan.FromMinutes(1)))
+            return McpClientMetadataResult.Refuse("Too many metadata fetches; try again in a minute.");
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(limits.TimeoutSeconds));
         try
@@ -186,14 +216,6 @@ public sealed class McpClientMetadataFetcher(
         }
     }
 
-    private bool TakeHostBudget(string host)
-    {
-        var window = clock.GetUtcNow().ToUnixTimeSeconds() / 60;
-        var limit = Math.Max(1, options.Value.ClientMetadata.FetchesPerHostPerMinute);
-        var updated = hostBudget.AddOrUpdate(host, _ => (window, 1), (_, current) => current.Window == window ? (window, current.Count + 1) : (window, 1));
-        if (hostBudget.Count > 10_000) hostBudget.Clear();
-        return updated.Count <= limit;
-    }
 
     private static McpClientMetadataResult Parse(string clientId, Uri url, ReadOnlySpan<byte> json)
     {
@@ -227,6 +249,5 @@ public sealed class McpClientMetadataFetcher(
         => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     /// <summary>One line, no control characters, at most 80 characters: the name is the client's claim, shown beside its verified host.</summary>
-    private static string Clean(string? value)
-        => new string((value ?? string.Empty).Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim() is var text && text.Length > 80 ? text[..80] : text;
+    private static string Clean(string? value) => McpClientRules.CleanName(value);
 }

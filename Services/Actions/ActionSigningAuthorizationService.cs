@@ -21,6 +21,8 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
             || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length is < 20 or > 1000)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("Exact version, intent hash, request ID and a 20–1000 character authorization reason are required.");
         var captured = await authority.CaptureCredentialAsync(principal, ct);
+        if (captured.Result?.TokenUse == AZOA.WebAPI.Services.McpConnector.McpClaims.TokenUseMcpAccess)
+            return AZOA.WebAPI.Models.Responses.AZOAResult<ActionSigningAuthorizationReceipt>.Failure("A connector token cannot complete a step; the member completes it on the node.");
         if (captured.IsError || captured.Result is not { } credential)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure(captured.Message);
         var id = CanonicalJson.Hash(new { Domain = "action-participant-authorization-v1", credential.ActorUserId, credential.TenantId, request.RequestId })[..32];
@@ -32,7 +34,7 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
         var loaded = await executions.GetByIdAsync(executionId, ct);
         if (loaded.IsError || loaded.Result is not { } execution || execution.Version != request.ExpectedVersion
             || execution.State is not (ActionNodeState.Pending or ActionNodeState.Running)
-            || execution.RecoveryState is not ("NeedsParticipantAuthorization" or "NeedsOperator")
+            || execution.RecoveryState is not ("NeedsParticipantAuthorization" or "NeedsOperator" or AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction)
             || execution.SigningAuthorityJson is not null || execution.AdmissionRejection is not null || execution.FrozenInput is null)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("The unchanged node is not awaiting participant signing authorization.");
         var runResult = await runs.GetByIdAsync(execution.RunId, ct);
@@ -48,6 +50,8 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
             || run.DefinitionSnapshotJson is null || ActionRunSnapshot.Read(run).Nodes.SingleOrDefault(node => node.Id == input.NodeId)?.NodeType != input.NodeType)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("Frozen operation and original workflow authority differ.");
         var scopes = ActionSigningScopes.Required(input.NodeType, input.Config.GetRawText());
+        // A member step of a connector-started run carries no signing scope; the member's own first-party consent is recorded as action:execute.
+        if (execution.RecoveryState == AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction && scopes is { Count: 0 }) scopes = [AZOA.WebAPI.Core.AzoaScopes.ActionExecute];
         if (scopes is null || scopes.Count == 0)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("This node has no supported signing authorization contract.");
         var selected = await authority.SelectWorkflowAsync(credential, new(run.Id, execution.NodeId, run.UserId, run.ActingTenantId, request.IntentHash), scopes, ct);

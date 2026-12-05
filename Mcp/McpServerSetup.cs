@@ -25,6 +25,8 @@ public static class McpServerSetup
         services.AddScoped<IMcpTokenService, McpTokenService>();
         services.AddScoped<IMcpAuthorizeService, McpAuthorizeService>();
         services.AddScoped<McpConnectionService>();
+        services.AddSingleton<McpBudget>();
+        services.AddScoped<McpMemberRunService>();
         // Guarded connect (public addresses only, checked on the connected socket), no redirects, no proxy.
         services.AddHttpClient(McpClientMetadataFetcher.HttpClientName).ConfigurePrimaryHttpMessageHandler(McpOutboundAddressGuard.CreateHandler);
 
@@ -62,7 +64,9 @@ public static class McpServerSetup
             .RequireAuthorization(McpAccessAuthentication.PolicyName)
             .RequireRateLimiting(McpAccessAuthentication.RateLimitPolicy)
             // The default multi-scheme must not try the login JWT or API-key handlers on this path.
-            .WithMetadata(new CredentialFreePublicEndpointAttribute());
+            .WithMetadata(new CredentialFreePublicEndpointAttribute())
+            // One JSON-RPC message never needs more than this; Kestrel's ~30 MB default would let one call pin memory.
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(256 * 1024));
         return app;
     }
 

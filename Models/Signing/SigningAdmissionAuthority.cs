@@ -9,7 +9,8 @@ public sealed record SigningCredentialWitness(int Version, string Kind, Guid Act
     Guid? ApiKeyId, string? ApiKeyIdentityHash, IReadOnlyList<string> Scopes, bool OwnerAuthority,
     IReadOnlyList<string>? StoredApiKeyScopes = null, string? TokenUse = null,
     long? OperatorCredentialRevision = null, long? OperatorSessionRevision = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NodeAdminAuthorityWitness? NodeAdmin = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NodeAdminAuthorityWitness? NodeAdmin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? McpGrantId = null);
 
 /// <summary>Node-admin session evidence behind operator authority (admin or root revisions); omitted from JSON when absent so legacy witness hashes are unchanged.</summary>
 public sealed record NodeAdminAuthorityWitness(string Principal, string SessionRecordId,

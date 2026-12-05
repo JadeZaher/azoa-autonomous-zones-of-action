@@ -42,10 +42,13 @@ public sealed class AzoaConnectorTools
         var user = (await services.GetRequiredService<AZOA.WebAPI.Interfaces.Stores.IUserStore>().GetByIdAsync(caller.UserId, ct)).Result;
         var grant = await services.GetRequiredService<IMcpGrantStore>().GetGrantAsync(caller.GrantId, ct);
         var posture = OperatorAttestationPosture.Evaluate(services.GetRequiredService<IConfiguration>());
+        // Only what a third-party tool should know: a per-client id, a display name and the dApp role. No email, internal id,
+        // KYC state or wallet address; anything more needs its own scope (Services/McpConnector/AGENTS.md §whoami).
         return Ok(new
         {
-            memberId = caller.UserId,
-            untrusted_server_text = new { username = user?.Username, firstName = user?.FirstName, lastName = user?.LastName },
+            memberId = caller.Subject,
+            dappRole = user?.DappRole,
+            untrusted_server_text = new { displayName = user?.Username },
             scopes = caller.Scopes.Order(StringComparer.Ordinal),
             client = grant is null ? null : new { name = grant.ClientName, host = grant.ClientHost },
             connectionExpiresAt = grant?.ExpiresAt,
@@ -123,11 +126,13 @@ public sealed class AzoaConnectorTools
         if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
         var manager = Services(context).GetRequiredService<IActionManager>();
         var run = await manager.GetRunAsync(runId, caller.UserId);
-        if (run.IsError || run.Result is null) return Refuse("Run not found.");
-        if (!includeSteps) return Ok(new { untrusted_server_text = new { run = run.Result } });
+        // Connector reads only runs the member started.
+        if (run.IsError || run.Result is null || run.Result.UserId != caller.UserId) return Refuse("Run not found.");
+        var waiting = await WaitingForMemberAsync(context, runId, ct);
+        if (!includeSteps) return Ok(new { waitingForMember = waiting, untrusted_server_text = new { run = run.Result } });
         var state = await manager.GetExecutionStateAsync(runId, caller.UserId);
         var steps = state is { IsError: false, Result: { } value } ? ActionNodeOutputProjection.ToPublic(value) : null;
-        return Ok(new { untrusted_server_text = new { run = run.Result, steps } });
+        return Ok(new { waitingForMember = waiting, untrusted_server_text = new { run = run.Result, steps } });
     }
 
     [McpServerTool(Name = "publish_workflow", Title = "Publish a workflow", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
@@ -166,6 +171,8 @@ public sealed class AzoaConnectorTools
             actionId = created.Result.Id;
             audit.Target = actionId.ToString();
         }
+        // Publishing is allowed on any posture: connector-started runs park every consequential step for the member (§run-policy).
+        audit.Detail = OperatorAttestationPosture.Evaluate(services.GetRequiredService<IConfiguration>()).Allowed ? "posture=test" : "posture=real-value";
         var published = await manager.PublishAsync(actionId!.Value, caller.UserId);
         if (published.IsError) return await audit.FailedAsync(Ok(new { published = false, actionId, confirmedBy = confirmation.By, untrusted_server_text = published.Message }, isError: true), confirmation.By, ct);
         return await audit.OkAsync(Ok(new
@@ -193,12 +200,32 @@ public sealed class AzoaConnectorTools
             return await audit.RefusedAsync(Refuse("idempotencyKey must be 1-200 letters, digits and . _ : -"), "idempotency_key", ct);
 
         var manager = services.GetRequiredService<IActionManager>();
+        if (await manager.GetAsync(actionId, caller.UserId) is not { IsError: false, Result: { } workflow })
+            return await audit.RefusedAsync(Refuse("Workflow not found."), "not_found", ct);
         var preview = await manager.PreviewRunAsync(actionId, caller.UserId);
         if (preview.IsError || preview.Result is not { PublishedVersionHash: { } hash } manifest)
             return await audit.RefusedAsync(Refuse("Not started: the workflow has no published version you can run.", preview.Message), "no_preview", ct);
         if (!string.Equals(hash, previewHash, StringComparison.Ordinal))
             return await audit.RefusedAsync(Refuse("Not started: previewHash is not the current published version. Call preview_workflow again."), "stale_preview", ct);
-        var name = (await manager.GetAsync(actionId, caller.UserId)).Result?.Name ?? "this workflow";
+        // Another member's workflow starts only after this member's one-time yes on the node for exactly this version
+        // (Services/McpConnector/AGENTS.md §run-policy, rule 3); the assistant has no way to give it.
+        if (workflow.UserId != caller.UserId)
+        {
+            var memberRuns = services.GetRequiredService<McpMemberRunService>();
+            var pending = await memberRuns.RequestConfirmationAsync(caller.UserId, workflow, hash, caller.GrantId, ct);
+            if (pending.Status != "confirmed")
+            {
+                var url = WebUrl(services, McpMemberRunService.ConfirmationPath(pending.Id));
+                return await audit.RefusedAsync(Ok(new
+                {
+                    started = false,
+                    status = "MEMBER_CONFIRMATION_REQUIRED",
+                    completeAt = url,
+                    message = $"Not started. This workflow was published by another member, so the member must confirm it once in AZOA at {url}. The assistant cannot confirm it. After the member confirms, call run_workflow again.",
+                }), pending.Status == "declined" ? "member_declined" : "member_confirmation_required", ct);
+            }
+        }
+        var name = workflow.Name;
         var question = $"Start a test run of \"{Clip(name, 80)}\"? {manifest.Entries.Count} step(s) are listed in the preview as moving value. {Clip(manifest.AccountEffectsSummary, 200)} Version {hash[..Math.Min(12, hash.Length)]}.";
         var confirmation = await ConfirmAsync(context, agreed, question, ct);
         if (confirmation.Refusal is { } declined) return await audit.RefusedAsync(declined, "not_confirmed", ct);
@@ -214,8 +241,10 @@ public sealed class AzoaConnectorTools
         return await audit.OkAsync(Ok(new
         {
             runId = run.Result.Id, idempotencyKey = key, confirmedBy = confirmation.By, confirmationNote = confirmation.Note,
+            waitingForMember = await WaitingForMemberAsync(context, run.Result.Id, ct),
             untrusted_server_text = run.Result,
-            note = "Recorded on the test network. This is a run identity, not proof the steps finished: read_run shows progress.",
+            note = "Recorded on the test network. This is a run identity, not proof the steps finished: read_run shows progress. "
+                + "Steps that change the member's wallets, votes, loans or data, or sign a payment, wait for the member to complete them in AZOA; the assistant cannot do them.",
         }), confirmation.By, ct);
     }
 
@@ -236,15 +265,39 @@ public sealed class AzoaConnectorTools
         if (payload?.Length > 4000) return await audit.RefusedAsync(Refuse("payload is limited to 4000 characters."), "payload", ct);
 
         var manager = services.GetRequiredService<IActionManager>();
-        if (await manager.GetRunAsync(runId, caller.UserId) is not { IsError: false, Result: not null })
-            return await audit.RefusedAsync(Refuse("Run not found."), "not_found", ct);
+        if (await manager.GetRunAsync(runId, caller.UserId) is not { IsError: false, Result: { } run } || run.UserId != caller.UserId)
+            return await audit.RefusedAsync(Refuse("Through the connector you can only signal runs you started."), "not_owner", ct);
         var confirmation = await ConfirmAsync(context, agreed, $"Send the signal \"{Clip(gateId, 80)}\" to your run {runId}?", ct);
         if (confirmation.Refusal is { } declined) return await audit.RefusedAsync(declined, "not_confirmed", ct);
 
         var signalled = await manager.SignalAsync(runId, gateId, payload, caller.UserId);
         if (signalled.IsError || signalled.Result is null) return await audit.FailedAsync(Refuse("Signal not delivered.", signalled.Message), confirmation.By, ct);
-        return await audit.OkAsync(Ok(new { delivered = true, confirmedBy = confirmation.By, confirmationNote = confirmation.Note, untrusted_server_text = signalled.Result }), confirmation.By, ct);
+        return await audit.OkAsync(Ok(new
+        {
+            delivered = true, confirmedBy = confirmation.By, confirmationNote = confirmation.Note,
+            waitingForMember = await WaitingForMemberAsync(context, runId, ct), untrusted_server_text = signalled.Result,
+        }), confirmation.By, ct);
     }
+
+    /// <summary>Steps the member must complete on the node, in driver-authored words (no tool here can complete them).</summary>
+    private static async Task<object[]> WaitingForMemberAsync(RequestContext<CallToolRequestParams> context, Guid runId, CancellationToken ct)
+    {
+        var services = Services(context);
+        var view = await services.GetRequiredService<McpMemberRunService>().GetRunAsync(Caller(context).UserId, runId, ct);
+        if (view is null || view.WaitingForYou.Count == 0) return [];
+        var url = WebUrl(services, McpMemberRunService.RunPath(runId));
+        return view.WaitingForYou.Select(step => (object)new
+        {
+            step = step.StepName,
+            kind = step.StepKind,
+            reason = McpRunPolicy.MemberActionRequired,
+            completeAt = url,
+            message = $"The member must complete the {step.StepKind} step in AZOA at {url}: {step.WhatHappens} The assistant cannot do this step.",
+        }).ToArray();
+    }
+
+    private static string WebUrl(IServiceProvider services, string path)
+        => services.GetRequiredService<IOptions<AZOA.WebAPI.Services.Oidc.OidcOptions>>().Value.FrontendBaseUrl.TrimEnd('/') + path;
 
     /// <summary>The member's yes. Elicitation when the client offers it (the agreed flag is then ignored); otherwise only agreed=true, and the result says so.</summary>
     private static async Task<Confirmation> ConfirmAsync(RequestContext<CallToolRequestParams> context, bool? agreed, string question, CancellationToken ct)
@@ -339,6 +392,9 @@ public sealed class AzoaConnectorTools
 /// <summary>The member behind a validated <c>mcp_access</c> principal.</summary>
 public sealed record McpCaller(Guid UserId, string GrantId, string ClientId, IReadOnlySet<string> Scopes, DateTimeOffset? ExpiresAt, ClaimsPrincipal Principal)
 {
+    /// <summary>The pairwise subject this client knows the member by; the internal id never leaves the server.</summary>
+    public string Subject => Principal.FindFirst(McpClaims.PairwiseSubject)?.Value ?? string.Empty;
+
     /// <summary>Reads the principal the <c>McpAccess</c> scheme built; anything else is refused upstream by the endpoint policy.</summary>
     public static McpCaller From(ClaimsPrincipal? principal)
     {

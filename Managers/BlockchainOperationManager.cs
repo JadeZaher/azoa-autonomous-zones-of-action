@@ -465,9 +465,11 @@ public partial class BlockchainOperationManager : IBlockchainOperationManager
 
     public async Task<AZOAResult<IBlockchainOperation>> GetAsync(Guid id, Guid? userId = null, AZOARequest? request = null)
     {
+        // Fail closed: every read names the owner it is for (a missing owner used to read anyone's operation).
+        if (userId is null) return new AZOAResult<IBlockchainOperation> { IsError = true, Message = "An owner is required to read an operation." };
         var result = await _blockchainOperationStore.GetByIdAsync(id, default);
         if (result.IsError || result.Result == null) return result;
-        if (userId.HasValue && result.Result.UserId != userId.Value)
+        if (result.Result.UserId != userId.Value)
             return new AZOAResult<IBlockchainOperation> { IsError = true, Message = "Operation is owned by a different user." };
         await RefreshNativeAsync(result.Result);
         return result;

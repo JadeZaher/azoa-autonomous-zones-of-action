@@ -67,3 +67,54 @@ IP-literal host must be public before any connection; the named client's primary
 5 s, 64 KB (header and streamed count), `application/json` only, `client_id` in the document equals the URL, 1-20 redirect URIs
 each https or loopback http, `token_endpoint_auth_method` absent or `none`; successes cached 5 min; 10 uncached fetches per host per
 minute. The consent page leads with the host (`IdnHost`, so punycode is visible); the name is the client's own claim.
+
+## §run-policy
+
+Owner guardrail model: an assistant may drive a workflow end to end, but anything that changes the member's profile, keys,
+custody, credentials, memberships, consents, funds or data waits for the member on the node.
+
+- **One classification** (`McpRunPolicy.Classes`): every `ActionNodeType` is `Auto` or `Member`; an unclassified kind is `Member`
+  and fails `McpRunPolicyTests.Every_step_kind_is_classified_explicitly`. Auto: control flow (Condition, GateCheck, ComposeOutputs),
+  Emit, reads (Holon/Nft/Wallet get/query, Search, UserNFTGetComposite, BlockchainExecute — an owner-scoped read of an operation),
+  LoanBalance and HolonCreate (a new record in the member's own account). Member: every signing step, Wallet create/update/delete/
+  set-default, LoanOpen and LoanRepaymentRecord (LoanOpen creates a LoanTracker holon plus a disbursement ledger entry in the
+  member's account; it moves no value but is the member's financial record), governance proposal/vote/tally (`GovernanceVote` casts
+  a vote as the member through `ConsumerGovernanceService.VoteAsync`), holon update/delete/move/clone/compose/propagate/interact and
+  bundle generate/deploy.
+- **Parking**: `ActionNodeStepHandler` parks a `Member` step of a run whose credential is `mcp_access` exactly like a missing signing
+  authorization (`RecoveryState=NeedsMemberAction`, error `MEMBER_ACTION_REQUIRED: …`, run `AwaitingReconciliation`). The member
+  completes it on `/runs/<runId>` (`McpMemberRunsController`, FirstPartyLogin only), which goes through
+  `ActionSigningAuthorizationService` with the member's own first-party credential, the exact execution version and frozen-intent
+  hash (a scope-less member step records `action:execute` as the member's consent). `ActionSigningAuthorizationService` refuses an
+  `mcp_access` credential outright; no connector tool completes a step. `read_run`, `run_workflow` and `send_signal` return
+  `waitingForMember` (step, kind, reason, completion URL, a driver-authored sentence).
+- **Another member's workflow**: `run_workflow` on a workflow the caller does not own creates a pending `mcp_run_confirmation` whose
+  id is SHA-256(member|workflow|published version hash) and returns `MEMBER_CONFIRMATION_REQUIRED` with `/runs/confirm/<id>`;
+  nothing starts. After the member confirms on the node, `run_workflow` starts it; a different published version has a different
+  id and asks again. Owned workflows start immediately.
+- **`send_signal` and `read_run`** act only on runs the member started (`run.UserId == caller`).
+- **Revocation**: the connector credential carries `McpGrantId`; `ActionNodeStepHandler` refuses every further step of a run whose
+  grant is revoked (disconnect, refresh reuse, code replay, sign-out-everywhere), and `SigningAuthorityFence.Credential` locks the
+  `mcp_grant` row inside every signing admission.
+- **Publishing** stays allowed on any posture (`mcp_tool_audit.detail` records `posture=test|real-value`): a connector run of a
+  published workflow cannot complete a consequential step without the member.
+
+## §whoami
+
+`whoami` returns the pairwise subject (`sub`), the username as display name, the dApp role, granted scopes and connection expiry.
+No email, internal id, KYC state or wallet address; adding any needs its own scope.
+
+## §review-fixes (2026-12)
+
+- Access-token `sub` is the OIDC pairwise subject for (client, member) (`IPairwiseSubjectService`, existing pairwise secret);
+  `ValidateAccessAsync` resolves the member from the grant and the reverse map.
+- `Effective(grant, user)` intersects the stored scopes with what the member may hold now (developer role for `dapp:develop`, test
+  posture for `action:execute`) on every refresh and every `/mcp` request.
+- A replayed authorization code revokes the grant its first exchange made (`mcp_grant.code_id`, reason `code_reuse`); an exchange that
+  raced a replay re-reads the code after creating its grant and revokes it.
+- Connector consent no longer writes relying-party `oidc_client_consent` rows; a registered OIDC client is a connector client only with
+  `oidc_client.mcp_connector=true`.
+- Limits: `/mcp` per grant (else per address); `connect/token` per `client_id` (`TokenRequestsPerClientPerMinute`, 600) plus a
+  per-address backstop (`RateLimiting:OAuthToken:PermitLimit`, 600) and per grant for refresh (`RefreshesPerGrantPerMinute`, 6);
+  client documents per registrable domain (last two labels) and a global bucket (`ClientMetadata:FetchesPerMinute`, 60), refusals cached
+  30 s, bounded counters (`McpBudget`) that never reset live keys. `/mcp` bodies are capped at 256 KB.

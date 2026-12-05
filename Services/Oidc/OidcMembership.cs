@@ -165,6 +165,7 @@ public sealed class OidcClientRegistry(IOidcStore store, IUserStore users, IHost
             TenantId = tenantId,
             FirstParty = request.FirstParty,
             AllowSignup = request.AllowSignup,
+            McpConnector = request.McpConnector,
             TokenEndpointAuthMethod = secret is null ? "none" : "client_secret_basic",
             SecretDigest = secret is null ? null : OpaqueTokenDigest.Compute(secret),
             RedirectUris = request.RedirectUris.ToList(),

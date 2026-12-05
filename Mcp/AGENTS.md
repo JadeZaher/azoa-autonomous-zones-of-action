@@ -37,8 +37,8 @@ in-process as the member (`McpCaller.From(context.User)`); no token is forwarded
 | preview_workflow | mcp:read | read-only | `PreviewRunAsync` |
 | read_run | mcp:read | read-only | `GetRunAsync` + `GetExecutionStateAsync` (public projection) |
 | publish_workflow | dapp:develop + live developer role | destructive | `CreateAsync` (body) then `PublishAsync` |
-| run_workflow | action:execute + test posture | destructive | `PreviewRunAsync` hash check, `CaptureCredentialAsync`, `StartWorkflowRunAsync` |
-| send_signal | action:execute + test posture | destructive | `SignalAsync` |
+| run_workflow | action:execute + test posture | destructive | hash check; another publisher's workflow needs the member's confirmation; member-class steps park (Services/McpConnector/AGENTS.md §run-policy) |
+| send_signal | action:execute + test posture | destructive | `SignalAsync`, runs the member started only |
 
 Differences from the local DevKit server, each deliberate: `validate_workflow` never saves a draft (so it is truly read-only;
 `publish_workflow` takes `body` instead); `run_workflow` binds to the current `publishedVersionHash` instead of a local preview

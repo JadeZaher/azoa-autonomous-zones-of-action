@@ -53,6 +53,7 @@ public sealed class RegisterClientRequest
     public string? TenantId { get; set; }
     public bool FirstParty { get; set; }
     public bool AllowSignup { get; set; }
+    public bool McpConnector { get; set; }
     public bool Confidential { get; set; }
     public List<string> RedirectUris { get; set; } = new();
     public List<string> PostLogoutRedirectUris { get; set; } = new();

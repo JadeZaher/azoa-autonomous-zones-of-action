@@ -7,7 +7,7 @@ import type { AuthorizeContext, AuthorizeRequestPublic } from './oidcApi'
 export function ConnectorHeader({ request }: { request: AuthorizeRequestPublic }) {
   return (
     <section aria-label="Requesting tool" className="space-y-1 border-y border-border py-3">
-      <p className="break-all font-mono text-base font-semibold">{request.clientDomain}</p>
+      <p className="break-all font-mono text-lg font-semibold">{request.clientDomain}</p>
       <p className="text-sm text-muted-foreground">Calls itself “{request.clientName}”</p>
     </section>
   )
@@ -45,7 +45,7 @@ export function ConnectorScopes({ request, context, grantExecute, onExecuteChang
       {unavailable.map(offer => (
         <p key={offer.scope} className="text-muted-foreground">Not included: {offer.description} {offer.unavailableReason}</p>
       ))}
-      <p className="text-muted-foreground">It cannot move money. You can disconnect it at any time from your account page.</p>
+      <p className="text-muted-foreground">You can disconnect it at any time from your account page.</p>
     </section>
   )
 }

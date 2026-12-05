@@ -38,6 +38,9 @@ namespace AZOA.WebAPI.Models.Oidc
         /// <summary>Operator opt-in: a pending authorize request with <c>prompt=create</c> for this client may create an account.</summary>
         public bool AllowSignup { get; set; }
 
+        /// <summary>Operator opt-in: this registered client may also use the MCP connector (Services/McpConnector/AGENTS.md §authorize).</summary>
+        public bool McpConnector { get; set; }
+
         [Inside("none", "client_secret_basic")]
         public string TokenEndpointAuthMethod { get; set; } = "none";
 

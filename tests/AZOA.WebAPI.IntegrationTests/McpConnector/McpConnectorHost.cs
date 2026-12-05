@@ -35,7 +35,7 @@ public sealed class McpConnectorHost : IDisposable
 
     private readonly bool _realBearer;
 
-    public McpConnectorHost(AZOATestWebApplicationFactory factory, bool realBearer = false)
+    public McpConnectorHost(AZOATestWebApplicationFactory factory, bool realBearer = false, params (string Key, string Value)[] settings)
     {
         _realBearer = realBearer;
         Server = factory.WithWebHostBuilder(host =>
@@ -47,6 +47,7 @@ public sealed class McpConnectorHost : IDisposable
             host.UseSetting("McpConnector:ResourceUrl", Resource);
             host.UseSetting("McpConnector:RequestsPerMinute", "10000");
             host.UseSetting("RateLimiting:Financial:PermitLimit", "100000");
+            foreach (var (key, value) in settings) host.UseSetting(key, value);
             host.ConfigureLogging(logging => logging.AddProvider(Log).AddFilter<ServerLog>(null, LogLevel.Trace));
             host.ConfigureTestServices(services =>
             {

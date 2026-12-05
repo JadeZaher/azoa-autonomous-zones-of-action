@@ -24,12 +24,17 @@ public interface IMcpTokenService
 
     /// <summary>Null for anything but a live <c>mcp_access</c> token for this resource whose grant and member are still good.</summary>
     Task<McpAccess?> ValidateAccessAsync(string token, CancellationToken ct);
+
+    /// <summary>A replayed authorization code: revokes the grant its first exchange produced, if any.</summary>
+    Task RevokeForCodeAsync(string codeId, CancellationToken ct);
 }
 
 /// <inheritdoc/>
 public sealed class McpTokenService(
-    IMcpGrantStore grants, IUserStore users, IOidcSigningKeyService keys, IMcpClientDirectory clients,
-    IOptions<McpConnectorOptions> options, IOptions<OidcOptions> oidc, TimeProvider clock, ILogger<McpTokenService> logger) : IMcpTokenService
+    IMcpGrantStore grants, IUserStore users, IOidcSigningKeyService keys, IMcpClientDirectory clients, IPairwiseSubjectService pairwise,
+    IOidcStore oidcStore, IConfiguration configuration,
+    IOptions<McpConnectorOptions> options, IOptions<OidcOptions> oidc, TimeProvider clock, ILogger<McpTokenService> logger,
+    McpBudget? budget = null) : IMcpTokenService
 {
     private const string AccessTokenType = "at+jwt";
     private static readonly JsonWebTokenHandler Handler = new() { MapInboundClaims = false };
@@ -52,11 +57,37 @@ public sealed class McpTokenService(
             ClientHost = client.Host,
             Resource = connector.Resource,
             Scope = code.Scope,
+            CodeId = code.Id,
             CreatedAt = now,
             ExpiresAt = now + connector.RefreshAbsoluteLifetime,
         };
         await grants.CreateGrantAsync(grant, ct);
-        return await IssueAsync(grant, user.Id, Scopes(grant.Scope), now, ct);
+        // A replay that raced this exchange revoked the code after our CAS; it must take the grant down with it.
+        if (await oidcStore.GetCodeAsync(code.Id, ct) is not { RevokedAt: null })
+        {
+            await grants.RevokeGrantAsync(grant.Id, "code_reuse", now, ct);
+            return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
+        }
+        return await IssueAsync(grant, user.Id, Effective(grant, user), now, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task RevokeForCodeAsync(string codeId, CancellationToken ct)
+    {
+        if (await grants.GetGrantByCodeAsync(codeId, ct) is { } grant)
+            await grants.RevokeGrantAsync(grant.Id, "code_reuse", clock.GetUtcNow(), ct);
+    }
+
+    /// <summary>
+    /// What the member may hold right now: the stored grant, minus <c>dapp:develop</c> once the developer role is gone and minus
+    /// <c>action:execute</c> once the node is no longer a test posture. Evaluated on every refresh and every /mcp request.
+    /// </summary>
+    private HashSet<string> Effective(McpGrant grant, AZOA.WebAPI.Interfaces.IUser user)
+    {
+        var scopes = Scopes(grant.Scope);
+        if (!AzoaDappRoles.CanDevelop(user.DappRole)) scopes.Remove(McpClaims.ScopeDevelop);
+        if (!AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationPosture.Evaluate(configuration).Allowed) scopes.Remove(McpClaims.ScopeExecute);
+        return scopes;
     }
 
     /// <inheritdoc/>
@@ -77,6 +108,9 @@ public sealed class McpTokenService(
             || !string.Equals(grant.ClientId, request.ClientId, StringComparison.Ordinal))
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
 
+        if (budget is not null && !budget.TryTake("refresh:grant:" + grant.Id, connector.RefreshesPerGrantPerMinute, TimeSpan.FromMinutes(1)))
+            return OidcTokenOutcome.Fail("slow_down", "Too many refreshes for this connection; wait a minute.", 429);
+
         // Spend first. Losing the CAS on a token that was already used is a replay: the whole family dies.
         if (!await grants.TryConsumeRefreshAsync(tokenId, now, ct))
         {
@@ -94,7 +128,7 @@ public sealed class McpTokenService(
             return OidcTokenOutcome.Fail(OidcErrors.InvalidGrant);
         }
 
-        var granted = Scopes(grant.Scope);
+        var granted = Effective(grant, user);
         var scopes = granted;
         if (request.Scope is { Length: > 0 } narrowed)
         {
@@ -123,18 +157,21 @@ public sealed class McpTokenService(
         });
         // Token kind and audience are both pinned: an oidc_access token (audience userinfo) or a login JWT (HS256) never passes.
         if (!result.IsValid || Claim(result, AzoaClaims.TokenUse) != McpClaims.TokenUseMcpAccess) return null;
-        if (Claim(result, "sub") is not { } sub || !Guid.TryParse(sub, out var userId)
+        if (Claim(result, "sub") is not { } sub
             || Claim(result, McpClaims.GrantId) is not { } grantId || Claim(result, McpClaims.ClientId) is not { } clientId
             || !long.TryParse(Claim(result, "exp"), out var exp)) return null;
 
+        // sub is the per-client pairwise subject; the member is resolved server-side from the grant and the reverse map only.
         var now = clock.GetUtcNow();
         if (await grants.GetGrantAsync(grantId, ct) is not { RevokedAt: null } grant || grant.ExpiresAt <= now
-            || grant.UserId != userId.ToString("N") || grant.ClientId != clientId || !connector.IsResource(grant.Resource)) return null;
+            || grant.ClientId != clientId || !connector.IsResource(grant.Resource)
+            || await pairwise.ResolveAsync(clientId, sub, ct) != grant.UserId || !Guid.TryParseExact(grant.UserId, "N", out var userId)) return null;
         var user = await LoadMemberAsync(grant.UserId, ct);
         if (user is null || AuthWatermark.IsTokenStale(grant.CreatedAt.UtcDateTime, user.AuthNotBefore)) return null;
 
         var scopes = Scopes(Claim(result, "scope") ?? string.Empty);
         if (!scopes.IsSubsetOf(Scopes(grant.Scope))) return null;
+        scopes.IntersectWith(Effective(grant, user));
 
         var claims = new List<Claim>
         {
@@ -146,6 +183,7 @@ public sealed class McpTokenService(
             new("exp", exp.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new(McpClaims.GrantId, grant.Id),
             new(McpClaims.ClientId, grant.ClientId),
+            new(McpClaims.PairwiseSubject, sub),
         };
         claims.AddRange(scopes.Order(StringComparer.Ordinal).Select(scope => new Claim("scope", scope)));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, McpAccessAuthentication.SchemeName));
@@ -162,7 +200,8 @@ public sealed class McpTokenService(
         var payload = new JwtPayload
         {
             ["iss"] = oidc.Value.IssuerBase,
-            ["sub"] = userId.ToString(),
+            // Never the internal account id: the client sees the OIDC pairwise subject for (client, member).
+            ["sub"] = await pairwise.GetOrCreateAsync(grant.ClientId, grant.UserId, ct),
             ["aud"] = connector.Resource,
             [McpClaims.ClientId] = grant.ClientId,
             ["scope"] = scope,
