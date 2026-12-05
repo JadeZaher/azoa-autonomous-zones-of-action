@@ -62,6 +62,32 @@ Known limits (SurrealForge, owner repo; harmless while nothing reconciles or pas
 - `DEFINE PARAM IF NOT EXISTS` never updates an `[Inside]` list on an existing database; an
   upgraded database needs a `DEFINE PARAM OVERWRITE` migration.
 
+## §shipped-files
+
+**Rule for changing an existing table (enforced since 2026-12-05).** A file under `Generated/Schemas/`,
+`CompatibilityBaselines/` or `Migrations/` that has shipped is immutable: production's `schema_migration` ledger holds its
+SHA-256 and `surrealforge up` aborts the whole run on any change. To add or change a field/index on an existing table:
+(1) copy the shipped bytes into `CompatibilityBaselines/<same name>` and pin its checksum in
+`SurrealDeploymentLeastPrivilegeContractTests`; (2) regenerate the golden; (3) add
+`Migrations/<yyyyMMdd_HHmmss>__<what>.surql` with the same clauses as `DEFINE … OVERWRITE` plus a NONE backfill for any
+new required field (§old-row-rule); (4) `node scripts/check-schema-ledger.mjs --record`. New tables need only step 4.
+`--force` is never the fix: it cannot be scoped to files and re-runs `IF NOT EXISTS` definitions that do not change
+existing fields.
+
+`shipped-schema-ledger.json` mirrors the production ledger (deployed bytes: generated overlaid by baselines, plus
+migrations). `scripts/check-schema-ledger.mjs` (CI, `.NET build + tests` job) fails on a changed or removed entry and on
+any unrecorded file; `--record` only appends. If you edit a file your own unmerged branch added, delete its ledger line
+and re-record. Precedent: PR #70 edited `oidc_authorization_code`, `oidc_client`, `oidc_pending_request` in place, the
+production schema job stopped, and `Migrations/20261205_230000__add_mcp_connector_oidc_fields` recovered it.
+
+## §schema-health
+
+`/health` `schema-version` (`Observability/SchemaLedgerHealthCheck.cs`) recomputes the same deployed checksum set from
+the image's `persistence/SurrealDb` and compares it with `schema_migration` (read with the runtime account). Missing or
+different files make it **Degraded**, naming them, so a failed schema job shows on `/health` instead of as 500s. Degraded,
+not Unhealthy, because the API and schema deploy in parallel (known-gaps #1): Unhealthy would fail every API rollout that
+lands before its schema job. `kyc-schema` stays the hard gate for KYC.
+
 ## §compatibility-baselines
 
 A baselined table's generated golden is **not** what a deployment applies; only baseline +
@@ -194,6 +220,7 @@ submitted group) — a write of either fails the ASSERT, closed.
 - `20261017_130000__add_operation_log_needs_operator_status`: D-3 `NeedsOperator` status param overwrite.
 - `20261018_090000__add_user_discoverable`: user-discoverable (§compatibility-baselines below); `user`
   gains `discoverable` (`DEFAULT ALWAYS false`) plus a one-shot NONE backfill.
+- `20261205_230000__add_mcp_connector_oidc_fields`: §shipped-files recovery (connector fields on three `oidc_*` tables; `mcp_connector` backfilled false).
 - `20261018_120000__add_operator_actor_to_domain_audits`: node-admin lane A2; `actor option<string>` on
   `kyc_control_audit`, `node_governance_audit`, `node_fee_audit`, `node_treasury_audit`, `action_recovery_audit`
   (all five baselined at their pre-change goldens, §compatibility-baselines). Design: `Services/NodeAdmin/AGENTS.md`

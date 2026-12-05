@@ -48,6 +48,10 @@ public sealed class SurrealDeploymentLeastPrivilegeContractTests
     [InlineData("kyc_identity.surql", "3fe81f5ed93668445d8cb9f340c4a979de33b802dea55742fe92c8438fecb835")]
     [InlineData("kyc_screening_result.surql", "5b07165569bdb5344f20a646592beb5a4132b39316d4f28958c50eba52520120")]
     [InlineData("kyc_screening_monitor.surql", "034b97fff1786fe5cc399d72d854dac37fda564559bfa33443919a6a67942171")]
+    // OIDC tables joined 2026-12-05 (MCP connector recovery): the bytes the production ledger recorded at 854d5a7c.
+    [InlineData("oidc_authorization_code.surql", "19b7c77e24a375e763885004b22e0d0f6f1ec6af4de93ca9b226b581fcc1ff6d")]
+    [InlineData("oidc_client.surql", "e60e14cec63d199f14a2c07a65b8b286972445d151648fd159b155c723535b98")]
+    [InlineData("oidc_pending_request.surql", "96aeedffce75fec3e959fc5e3bb08c79d7709a5fd04ca6fa44f5f478b9bb1793")]
     public void CompatibilityBaseline_RetainsTheShippedChecksum(string fileName, string expectedChecksum)
     {
         var path = Path.Combine(

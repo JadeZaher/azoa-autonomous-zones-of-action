@@ -42,6 +42,7 @@ Bash equivalents (`./dev-up.sh`, `./dev-down.sh`) use same flags in `--kebab-cas
 - Connection: `SurrealDb:Endpoint=http://surrealdb:8000` (from-API), namespace `azoa`, database `azoa`, user/pass `root`/`root`.
 - Schema: lives in `Persistence/SurrealDb/Generated/Schemas/` (`.surql` files emitted from C# POCOs).
 - Schema sync: idempotent; runs from API entrypoint on boot and from host via `surrealforge up`.
+- **Never edit a shipped schema or migration file** (production checksums it; the schema job aborts). Changing an existing table = baseline the shipped bytes in `Persistence/SurrealDb/CompatibilityBaselines/` + a forward `Migrations/` file with `DEFINE … OVERWRITE` + backfill, then `node scripts/check-schema-ledger.mjs --record`. Rule: `Persistence/SurrealDb/AGENTS.md` §shipped-files.
 - Healthcheck: `/surreal isready --conn http://localhost:8000`.
 - REPL: `podman exec -it azoa-dev-surrealdb /surreal sql --conn http://localhost:8000 --user root --pass root --ns azoa --db azoa`
 

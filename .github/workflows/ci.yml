@@ -43,6 +43,11 @@ jobs:
       - name: Test sources are not git-ignored
         run: node scripts/check-ignored-tests.mjs
 
+      - name: Shipped schema files are not edited in place
+        run: |
+          node --test scripts/schema-ledger/lib.test.mjs
+          node scripts/check-schema-ledger.mjs
+
       - name: Load Surreal release contract
         run: python3 deploy/railway/surreal_contract.py --github-env >> "$GITHUB_ENV"
 

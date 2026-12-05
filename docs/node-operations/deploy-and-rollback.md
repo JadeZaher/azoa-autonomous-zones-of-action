@@ -26,7 +26,28 @@ What partly protects the window: `/health` includes `kyc-schema`, which stays Un
 writes exists, so an API built ahead of its schema should not take traffic if Railway's healthcheck path is `/health`
 (`Services/Kyc/AGENTS.md` §deploy-order). The healthcheck path configured on the live service is **unverified**; the
 committed template sets it (`deploy/railway/template.json`, `azoa-api` `healthcheckPath` `/health`, timeout 300 s).
-That guard covers one migration, not schema changes in general.
+That guard covers one migration. Since 2026-12-05 the general `schema-version` check covers the rest: it compares every
+schema and migration file packaged in the API image with the `schema_migration` ledger and reports **Degraded** (200,
+does not block a rollout), naming each file "not applied" or "differs" (`Observability/SchemaLedgerHealthCheck.cs`).
+
+## How the schema job works
+
+`azoa-schema` runs `docker-entrypoint.sh schema` once per deploy: it copies `Generated/Schemas/*.surql`, overlays
+`CompatibilityBaselines/*.surql` (same file names, the bytes that shipped), and runs `surrealforge up --no-reconcile`:
+schema files, then `Migrations/` in name order. SurrealForge records each file's name and SHA-256 in the
+`schema_migration` table and skips files it has already applied. Success ends with `Schema job completed successfully.`
+
+**A checksum mismatch** means a file that already shipped now has different bytes. The job stops before applying
+anything, so every table and field in that release is missing while the API (deployed in parallel) already expects it.
+Do not add `--force`: it re-runs the whole batch accepting every mismatch (it cannot be scoped to named files), and
+because the definitions use `IF NOT EXISTS` it adds brand-new fields but silently leaves any changed definition and any
+old row unbackfilled.
+The sanctioned recovery is [runbooks/schema-job-failed.md](runbooks/schema-job-failed.md).
+
+**Rule for changing an existing table:** never edit a shipped file. Copy the shipped bytes into
+`Persistence/SurrealDb/CompatibilityBaselines/`, regenerate the golden, and add a `Migrations/<yyyyMMdd_HHmmss>__*.surql`
+with `DEFINE FIELD/INDEX ... OVERWRITE` plus a backfill for any new required field. CI enforces this with
+`node scripts/check-schema-ledger.mjs` (`Persistence/SurrealDb/AGENTS.md` §shipped-files).
 
 ## Ordering rule to follow regardless
 

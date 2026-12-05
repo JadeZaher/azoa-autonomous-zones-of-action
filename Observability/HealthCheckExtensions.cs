@@ -26,6 +26,10 @@ public static class HealthCheckExtensions
                 name: "kyc-schema",
                 failureStatus: HealthStatus.Unhealthy,
                 tags: ["ready", "db"])
+            .AddCheck<SchemaLedgerHealthCheck>(
+                name: "schema-version",
+                failureStatus: HealthStatus.Degraded,
+                tags: ["ready", "db"])
             .AddCheck<ProviderHealthMonitorHealthCheck>(
                 name: "provider-monitor",
                 failureStatus: HealthStatus.Degraded,
