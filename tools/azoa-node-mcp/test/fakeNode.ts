@@ -58,11 +58,17 @@ export class FakeNode {
   recentWindowMs: number;
   sessionMs: number;
   alwaysStepUp = false;
+  /** Every authenticated request answers 401, even with a fresh token. */
+  rejectTokens = false;
   custodyDisabled = false;
   lastTotpStep = -1;
   stepUpResponses = 0;
   sessionAttempts = 0;
+  readonly sessionAttemptTimes: number[] = [];
   audienceOverride: string | undefined;
+  sessionExpiresAtOverride: string | undefined;
+  /** When set, every login challenge fails with the next entry (cycled): a hostile node answering differently each time. */
+  challengeFailures: { status: number; code: string }[] = [];
 
   constructor(private readonly options: FakeNodeOptions) {
     this.permissions = options.permissions;
@@ -121,11 +127,17 @@ export class FakeNode {
 
     const header = request.headers.authorization;
     const session = header?.startsWith("Bearer ") ? this.sessions.get(header.slice(7)) : undefined;
-    if (!session || session.revoked || this.options.clock.now() >= session.expiresAt) return this.send(response, 401, undefined);
+    if (this.rejectTokens || !session || session.revoked || this.options.clock.now() >= session.expiresAt) return this.send(response, 401, undefined);
     return this.route(method, url, body, session, response);
   }
 
+  private challengeCount = 0;
+
   private challenge(response: ServerResponse): void {
+    if (this.challengeFailures.length > 0) {
+      const failure = this.challengeFailures[this.challengeCount++ % this.challengeFailures.length]!;
+      return this.fail(response, failure.status, failure.code, "no");
+    }
     const challengeId = randomUUID();
     const nonce = randomBytes(16).toString("base64url");
     const expiresAt = new Date(this.options.clock.now() + 60_000).toISOString();
@@ -135,6 +147,7 @@ export class FakeNode {
 
   private login(body: Record<string, string>, response: ServerResponse): void {
     this.sessionAttempts += 1;
+    this.sessionAttemptTimes.push(this.options.clock.now());
     const challenge = this.challenges.get(body.challengeId ?? "");
     if (!challenge || challenge.used || body.publicKey !== this.options.publicKey) return this.fail(response, 401, "AUTH_FAILED", "Authentication failed.");
     challenge.used = true;
@@ -151,7 +164,7 @@ export class FakeNode {
     this.sessions.set(accessToken, { principal: "admin:ai-operator-id", authTime: now, expiresAt: now + this.sessionMs, revoked: false });
     this.ok(response, {
       accessToken,
-      expiresAt: new Date(now + this.sessionMs).toISOString(),
+      expiresAt: this.sessionExpiresAtOverride ?? new Date(now + this.sessionMs).toISOString(),
       handle: `h-${randomUUID()}`,
       principal: "admin:ai-operator-id",
       permissions: this.permissions,
@@ -192,7 +205,11 @@ export class FakeNode {
     if (method === "GET" && path === "/api/operator/invitations") return need("invites.manage") ? this.send(response, 200, { items: [] }) : undefined;
     if (method === "POST" && path === "/api/operator/invitations") {
       if (!need("invites.manage")) return;
-      return this.send(response, 200, { id: randomUUID(), kind: (body as { kind: string }).kind, status: "pending", inviteUrl: "https://app.example/invite#one-time-token-value" });
+      const requested = body as { kind: string; verified?: boolean; nodeAdminRole?: string };
+      return this.send(response, 200, {
+        id: randomUUID(), kind: requested.kind, status: "pending", verified: requested.verified ?? false, nodeAdminRole: requested.nodeAdminRole ?? null,
+        expiresAt: "2027-02-01T00:00:00Z", createdBy: "admin:ai-operator-id", token: "raw-token-extra-field", inviteUrl: "https://app.example/invite#one-time-token-value",
+      });
     }
     if (method === "GET" && path.startsWith("/api/admin/fiat-payouts")) return need("money.read") ? this.ok(response, { id: path.split("/").pop(), status: "Parked" }) : undefined;
     if (method === "POST" && /^\/api\/admin\/fiat-payouts\/[^/]+\/(return|advance)$/.test(path)) return need("money.operate") ? this.ok(response, { status: "Returned" }) : undefined;

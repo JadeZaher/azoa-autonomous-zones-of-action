@@ -1,5 +1,9 @@
 // Argument validation helpers shared by the tools. Every refusal is local: no HTTP call has happened yet.
-export const ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
+/** One character class for ids and for allow-list placeholder segments, so an accepted id always matches its route. */
+export const SEGMENT_CHARACTERS = "A-Za-z0-9._~:-";
+export const ID_PATTERN = new RegExp(`^[${SEGMENT_CHARACTERS}]{1,200}$`);
+/** Roles an invitation may name; node-owner is deliberately absent. */
+export const INVITABLE_ADMIN_ROLES = ["governance", "operations", "compliance", "auditor", "custody-operator"] as const;
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A refusal made locally, before any HTTP call. */
@@ -25,7 +29,7 @@ export function text(args: Args, name: string, options: { required?: boolean; ma
 
 export function identifier(args: Args, name: string, required = true): string | undefined {
   const value = text(args, name, { required });
-  if (value !== undefined && !ID_PATTERN.test(value)) throw new ToolRefusal(`${name} has characters an id never contains.`);
+  if (value !== undefined && (!ID_PATTERN.test(value) || value === "." || value === "..")) throw new ToolRefusal(`${name} has characters an id never contains.`);
   return value;
 }
 
@@ -65,4 +69,14 @@ export function queryString(query: unknown): string {
   }
   const rendered = params.toString();
   return rendered ? `?${rendered}` : "";
+}
+
+/** Strict confirmation gate for consequential writes: nothing is sent unless the caller said yes explicitly. */
+export function requireConfirm(args: Args, what: string): void {
+  if (args.confirm !== true) throw new ToolRefusal(`Not done: ${what} needs confirm: true. Ask the owner first, then repeat with confirm: true.`);
+}
+
+export function pickFields(source: unknown, keys: string[]): Record<string, unknown> {
+  const from = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
+  return Object.fromEntries(keys.filter((key) => key in from).map((key) => [key, from[key]]));
 }

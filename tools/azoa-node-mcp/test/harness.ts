@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
+import { encryptWithPassphrase } from "../../azoa-node-cli/src/crypto/passphrase.js";
 import { exportPkcs8Der, generateEd25519KeyPair } from "../../azoa-node-cli/src/crypto/keys.js";
 import { ActivityLog } from "../src/activityLog.js";
 import { loadConfig } from "../src/config.js";
@@ -37,14 +38,16 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function createHarness(options: { permissions?: string[]; recentWindowMs?: number; sessionMs?: number; realTime?: boolean } = {}): Promise<Harness> {
+export async function createHarness(options: { permissions?: string[]; recentWindowMs?: number; sessionMs?: number; realTime?: boolean; env?: Record<string, string>; passphrase?: string; sessionExpiresAt?: string } = {}): Promise<Harness> {
   const directory = mkdtempSync(join(tmpdir(), "azoa-node-mcp-"));
   const virtual = new VirtualClock(START_TIME);
   const clock = options.realTime ? realClock : virtual;
   const keyPair = generateEd25519KeyPair();
-  const privateKeyField = exportPkcs8Der(keyPair.privateKey).toString("base64");
+  const der = exportPkcs8Der(keyPair.privateKey);
+  const encrypted = options.passphrase ? await encryptWithPassphrase(der, options.passphrase) : null;
+  const privateKeyField = encrypted ? encrypted.ciphertext.toString("base64") : der.toString("base64");
   const keyFile = join(directory, "ai-operator.key");
-  writeFileSync(keyFile, JSON.stringify({ version: 1, kind: "admin", publicKey: keyPair.publicKeyB64Url, fingerprint: keyPair.fingerprint, encryption: null, privateKey: privateKeyField }));
+  writeFileSync(keyFile, JSON.stringify({ version: 1, kind: "admin", publicKey: keyPair.publicKeyB64Url, fingerprint: keyPair.fingerprint, encryption: encrypted ? encrypted.encryption : null, privateKey: privateKeyField }));
   const totpFile = join(directory, "ai-operator.totp");
   const totpBase32 = TOTP_SECRET_BASE32;
   writeFileSync(totpFile, `${totpBase32}\n`);
@@ -62,7 +65,9 @@ export async function createHarness(options: { permissions?: string[]; recentWin
   });
   origin = await node.listen();
 
-  const config = loadConfig({ AZOA_NODE_URL: origin, AZOA_NODE_ADMIN_KEY_FILE: keyFile, AZOA_NODE_ADMIN_TOTP_FILE: totpFile, AZOA_NODE_ADMIN_USERNAME: "ai-operator" });
+  const env = { AZOA_NODE_URL: origin, AZOA_NODE_ADMIN_KEY_FILE: keyFile, AZOA_NODE_ADMIN_TOTP_FILE: totpFile, AZOA_NODE_ADMIN_USERNAME: "ai-operator", AZOA_ALLOW_INSECURE: "1", ...options.env };
+  const config = loadConfig(env);
+  node.sessionExpiresAtOverride = options.sessionExpiresAt;
   const session = new NodeSession(config, clock);
   const logPath = config.activityLogPath;
   const input = new PassThrough();
@@ -85,8 +90,8 @@ export async function createHarness(options: { permissions?: string[]; recentWin
     });
 
   return {
-    node, clock: virtual, session, env: { AZOA_NODE_URL: origin, AZOA_NODE_ADMIN_KEY_FILE: keyFile, AZOA_NODE_ADMIN_TOTP_FILE: totpFile, AZOA_NODE_ADMIN_USERNAME: "ai-operator" }, directory, logPath, transcript, rpc,
-    secrets: () => [privateKeyField, totpBase32, ...node.acceptedCodes, ...node.issuedTokens],
+    node, clock: virtual, session, env, directory, logPath, transcript, rpc,
+    secrets: () => [privateKeyField, totpBase32, ...node.issuedTokens],
     async call(tool, args = {}) {
       const reply = await rpc("tools/call", { name: tool, arguments: args });
       const { text, isError } = { text: reply.result.content[0].text as string, isError: reply.result.isError as boolean };

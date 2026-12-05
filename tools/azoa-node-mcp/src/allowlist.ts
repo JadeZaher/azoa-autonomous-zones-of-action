@@ -1,3 +1,4 @@
+import { SEGMENT_CHARACTERS } from "./input.js";
 import allowlistDocument from "./route-allowlist.json";
 
 export interface AllowedRoute {
@@ -19,7 +20,7 @@ const getRoutes: AllowedRoute[] = (allowlistDocument.entries as Entry[])
 /** Reads that can return secrets even though the map allows them; never offered through the generic tool. */
 const DENIED_PATTERNS: RegExp[] = [/webhook-registration/i];
 
-const PLACEHOLDER_VALUE = /^[A-Za-z0-9._~:-]+$/;
+const PLACEHOLDER_VALUE = new RegExp(`^[${SEGMENT_CHARACTERS}]+$`);
 
 /** Splits a request path into segments, refusing anything that could escape a template (encoding, dot segments, empties). */
 function safeSegments(path: string): string[] | null {

@@ -13,7 +13,10 @@ const EXPIRY_SKEW_MS = 30_000;
 const TOTP_STEP_MS = 30_000;
 /** A code generated this close to a window edge could expire in transit, so wait for the next one. */
 const WINDOW_EDGE_MS = 2_000;
-const LOGIN_FAILURE_COOLDOWN_MS = 5 * 60_000;
+const AUTH_FAILURE_COOLDOWN_MS = 5 * 60_000;
+const OTHER_FAILURE_COOLDOWN_MS = 60_000;
+/** Hard cap on login attempts per minute, whatever the node answers. */
+export const MAX_LOGINS_PER_MINUTE = 4;
 
 export interface Clock {
   now(): number;
@@ -77,6 +80,7 @@ export class NodeSession {
   private lastTotpStep = -1;
   private cooldownUntilMs = 0;
   private cooldownError: NodeError | undefined;
+  private readonly loginTimes: number[] = [];
   private readonly client: AzoaHttpClient;
 
   constructor(
@@ -141,24 +145,46 @@ export class NodeSession {
   private async login(): Promise<void> {
     if (this.cooldownError && this.clock.now() < this.cooldownUntilMs) throw this.cooldownError;
     for (let attempt = 0; attempt < 2; attempt++) {
+      this.reserveLoginSlot();
       try {
         await this.loginAttempt();
         this.cooldownError = undefined;
         return;
       } catch (error) {
-        if (!(error instanceof AzoaCliError)) throw error;
-        const failure = new NodeError(error.code ?? "LOGIN_FAILED", error.message, null);
+        const failure = this.asLoginFailure(error);
         // Only a rejected second factor is worth one more try (its window may have been spent elsewhere); never loop.
-        if (failure.code !== "AUTH_FAILED" || attempt === 1) {
-          if (failure.code === "AUTH_FAILED") {
-            this.cooldownError = new NodeError("AUTH_FAILED", `${failure.message} (login suspended for 5 minutes to avoid locking the account)`, null);
-            this.cooldownUntilMs = this.clock.now() + LOGIN_FAILURE_COOLDOWN_MS;
-          }
-          throw failure;
+        if (failure.code === "AUTH_FAILED" && attempt === 0) {
+          await this.waitForNextTotpWindow();
+          continue;
         }
-        await this.waitForNextTotpWindow();
+        throw this.startCooldown(failure);
       }
     }
+  }
+
+  // Rate cap: whatever a hostile or broken node answers, at most MAX_LOGINS_PER_MINUTE logins start per minute.
+  private reserveLoginSlot(): void {
+    const now = this.clock.now();
+    while (this.loginTimes.length > 0 && now - this.loginTimes[0]! >= 60_000) this.loginTimes.shift();
+    if (this.loginTimes.length >= MAX_LOGINS_PER_MINUTE) {
+      throw new NodeError("LOGIN_RATE_LIMITED", "Too many login attempts in the last minute; the server refuses to try again yet.", null);
+    }
+    this.loginTimes.push(now);
+  }
+
+  private asLoginFailure(error: unknown): NodeError {
+    if (error instanceof NodeError) return error;
+    if (error instanceof AzoaCliError) return new NodeError(error.code ?? "LOGIN_FAILED", error.message, null);
+    return new NodeError("LOGIN_FAILED", error instanceof Error ? error.message : "Login failed.", null);
+  }
+
+  // Cooldown after ANY login failure: the same error is replayed instead of touching the node again.
+  private startCooldown(failure: NodeError): NodeError {
+    const authLike = failure.code === "AUTH_FAILED" || failure.code === "ADMIN_LOCKED";
+    const duration = authLike ? AUTH_FAILURE_COOLDOWN_MS : OTHER_FAILURE_COOLDOWN_MS;
+    this.cooldownError = new NodeError(failure.code, `${failure.message} (login suspended for ${duration / 60_000 >= 1 ? `${duration / 60_000} minutes` : "1 minute"}; not retried until then)`, null);
+    this.cooldownUntilMs = this.clock.now() + duration;
+    return this.cooldownError;
   }
 
   private async loginAttempt(): Promise<void> {
@@ -197,7 +223,8 @@ export class NodeSession {
     });
     registerSecret(sessionResponse.data.accessToken);
     this.token = sessionResponse.data.accessToken;
-    this.expiresAtMs = Date.parse(sessionResponse.data.expiresAt);
+    const expiresAt = Date.parse(sessionResponse.data.expiresAt);
+    this.expiresAtMs = Number.isFinite(expiresAt) ? expiresAt : 0; // unparseable expiry counts as already expired
     this.authTimeMs = loginStartedAt;
     this.loginCount += 1;
   }
@@ -212,7 +239,6 @@ export class NodeSession {
     }
     this.lastTotpStep = Math.floor(now / TOTP_STEP_MS);
     const code = totp(this.config.totpSecret, now / 1000);
-    registerSecret(code);
     return code;
   }
 

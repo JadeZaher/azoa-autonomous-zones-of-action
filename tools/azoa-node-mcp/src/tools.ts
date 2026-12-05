@@ -2,7 +2,7 @@ import { verifyChain, type AuditRow } from "../../azoa-node-cli/src/audit/chain.
 import type { ActivityEntry, ActivityLog } from "./activityLog.js";
 import { matchAllowedGet } from "./allowlist.js";
 import type { Config } from "./config.js";
-import { type Args, exactKeys, identifier, integer, oneOf, queryString, reasonOf, text, ToolRefusal, UUID_PATTERN, uuid } from "./input.js";
+import { type Args, exactKeys, identifier, INVITABLE_ADMIN_ROLES, integer, oneOf, pickFields, queryString, reasonOf, requireConfirm, text, ToolRefusal, UUID_PATTERN, uuid } from "./input.js";
 import { MONEY_READ_RESOURCES, MONEY_RECOVER_ACTIONS, type MoneyResource } from "./moneyRoutes.js";
 import { scrub } from "./scrub.js";
 import { NodeError, type NodeSession } from "./session.js";
@@ -61,12 +61,14 @@ function errorBody(error: unknown): { code: string; message: string; hint?: stri
   return { code: "INTERNAL_ERROR", message: error instanceof Error ? error.message : "Unexpected failure." };
 }
 
-const pick = (source: unknown, key: string): unknown => ((source ?? {}) as Record<string, unknown>)[key];
+const confirmProperty = { type: "boolean", description: "Must be true. Ask the owner first." };
+const WALLET_FIELDS = ["id", "chain", "address", "label", "purpose", "status", "custodianAdminId", "createdAt"];
+const INVITATION_FIELDS = ["id", "kind", "email", "displayName", "nodeAdminRole", "verified", "status", "createdAt", "expiresAt", "acceptedAt"];
 const noArguments = { type: "object", properties: {}, additionalProperties: false };
-const idSchema = (extra: Record<string, unknown> = {}, required: string[] = []) => ({
+const idSchema = (extra: Record<string, unknown> = {}, required: string[] = [], confirm = false) => ({
   type: "object",
-  properties: { id: { type: "string" }, ...extra, reason: reasonProperty },
-  required: ["id", ...required, "reason"],
+  properties: { id: { type: "string" }, ...extra, ...(confirm ? { confirm: confirmProperty } : {}), reason: reasonProperty },
+  required: ["id", ...required, ...(confirm ? ["confirm"] : []), "reason"],
   additionalProperties: false,
 });
 
@@ -88,7 +90,7 @@ const tools: ToolDefinition[] = [
         permissions: data.permissions,
         nodeUrl: config.nodeOrigin,
         sessionAgeSeconds: session.sessionAgeSeconds(),
-        sessionExpiresAt: pick(data.session, "expiresAt"),
+        sessionExpiresAt: pickFields(data.session, ["expiresAt"]).expiresAt,
       };
     },
   },
@@ -122,7 +124,8 @@ const tools: ToolDefinition[] = [
     async handler(args, { session }) {
       exactKeys(args, ["status"]);
       const status = identifier(args, "status", false);
-      return (await session.request("GET", `/api/operator/custody/wallets${status ? `?status=${encodeURIComponent(status)}` : ""}`)).data;
+      const data = (await session.request<{ items?: unknown[] }>("GET", `/api/operator/custody/wallets${status ? `?status=${encodeURIComponent(status)}` : ""}`)).data;
+      return { items: (data?.items ?? []).map((wallet) => pickFields(wallet, WALLET_FIELDS)) };
     },
   },
   {
@@ -141,7 +144,7 @@ const tools: ToolDefinition[] = [
       const chain = text(args, "chain", { required: true, max: 64 })!;
       const body = { chain, label: text(args, "label", { required: true, max: 200 }), purpose: text(args, "purpose", { max: 500 }) };
       const response = await session.request<{ id?: string }>("POST", "/api/operator/custody/wallets", { body, needsRecent: true });
-      return written(response.status, response.data, String(response.data?.id ?? `chain:${chain}`));
+      return written(response.status, pickFields(response.data, WALLET_FIELDS), String(response.data?.id ?? `chain:${chain}`));
     },
   },
   {
@@ -156,34 +159,36 @@ const tools: ToolDefinition[] = [
       const body = { label: text(args, "label", { max: 200 }), purpose: text(args, "purpose", { max: 500 }) };
       if (body.label === undefined && body.purpose === undefined) throw new ToolRefusal("Give label and/or purpose.");
       const response = await session.request("PATCH", `/api/operator/custody/wallets/${id}`, { body, needsRecent: true });
-      return written(response.status, response.data, id);
+      return written(response.status, pickFields(response.data, WALLET_FIELDS), id);
     },
   },
   {
     name: "custody_wallet_archive",
     description: "Archive a system custodial wallet.",
-    inputSchema: idSchema(),
+    inputSchema: idSchema({}, [], true),
     write: true,
     describe: (args) => ({ action: "custody.wallet.archive", target: String(args.id) }),
     async handler(args, { session }) {
-      exactKeys(args, ["id", "reason"]);
+      exactKeys(args, ["id", "confirm", "reason"]);
+      requireConfirm(args, "archiving a wallet");
       const id = uuid(args, "id");
       const response = await session.request("POST", `/api/operator/custody/wallets/${id}/archive`, { needsRecent: true });
-      return written(response.status, response.data, id);
+      return written(response.status, pickFields(response.data, ["id", "status"]), id);
     },
   },
   {
     name: "custody_wallet_transfer_custodian",
     description: "Hand a system custodial wallet to another node admin.",
-    inputSchema: idSchema({ toAdminId: { type: "string" } }, ["toAdminId"]),
+    inputSchema: idSchema({ toAdminId: { type: "string" } }, ["toAdminId"], true),
     write: true,
     describe: (args) => ({ action: "custody.wallet.transfer-custodian", target: String(args.id) }),
     async handler(args, { session }) {
-      exactKeys(args, ["id", "toAdminId", "reason"]);
+      exactKeys(args, ["id", "toAdminId", "confirm", "reason"]);
+      requireConfirm(args, "transferring custody of a wallet");
       const id = uuid(args, "id");
       const toAdminId = uuid(args, "toAdminId");
       const response = await session.request("POST", `/api/operator/custody/wallets/${id}/transfer-custodian`, { body: { toAdminId }, needsRecent: true });
-      return written(response.status, response.data, id);
+      return written(response.status, pickFields(response.data, WALLET_FIELDS), id);
     },
   },
   {
@@ -194,7 +199,8 @@ const tools: ToolDefinition[] = [
     async handler(args, { session }) {
       exactKeys(args, ["status"]);
       const status = oneOf(args, "status", ["pending", "accepted", "revoked", "expired"], false);
-      return (await session.request("GET", `/api/operator/invitations${status ? `?status=${status}` : ""}`)).data;
+      const data = (await session.request<{ items?: unknown[] }>("GET", `/api/operator/invitations${status ? `?status=${status}` : ""}`)).data;
+      return { items: (data?.items ?? []).map((invitation) => pickFields(invitation, INVITATION_FIELDS)) };
     },
   },
   {
@@ -208,7 +214,8 @@ const tools: ToolDefinition[] = [
         email: { type: "string" },
         displayName: { type: "string" },
         nodeAdminRole: { type: "string", description: "Built-in role for kind=node-admin (never node-owner)." },
-        verified: { type: "boolean" },
+        verified: { type: "boolean", description: "Verified invitations need confirm: true." },
+        confirm: { type: "boolean", description: "Must be true for kind=node-admin or verified=true. Ask the owner first." },
         expiresInHours: { type: "integer", minimum: 1, maximum: 720 },
         note: { type: "string" },
         reason: reasonProperty,
@@ -218,12 +225,19 @@ const tools: ToolDefinition[] = [
     },
     write: true,
     describe: (args) => ({ action: "invitation.create", target: `kind:${String(args.kind)}` }),
-    async handler(args, { session }) {
-      exactKeys(args, ["kind", "email", "displayName", "nodeAdminRole", "verified", "expiresInHours", "note", "reason"]);
+    async handler(args, { session, config }) {
+      exactKeys(args, ["kind", "email", "displayName", "nodeAdminRole", "verified", "confirm", "expiresInHours", "note", "reason"]);
       const kind = oneOf(args, "kind", ["dapp-builder", "node-admin"])!;
       if (args.verified !== undefined && typeof args.verified !== "boolean") throw new ToolRefusal("verified must be a boolean.");
-      const nodeAdminRole = text(args, "nodeAdminRole", { max: 64 });
-      if (nodeAdminRole === "node-owner") throw new ToolRefusal("node-owner invitations are not offered through this server.");
+      if (kind === "node-admin" && !config.allowAdminInvites) {
+        throw new ToolRefusal("node-admin invitations are disabled on this server (set AZOA_NODE_MCP_ALLOW_ADMIN_INVITES=1 to enable).");
+      }
+      if (kind === "node-admin" || args.verified === true) requireConfirm(args, kind === "node-admin" ? "a node-admin invitation" : "a verified invitation");
+      // Role names are normalised, then checked against the fixed built-in list; node-owner is never invitable.
+      const roleText = text(args, "nodeAdminRole", { max: 64 })?.trim().toLowerCase();
+      const nodeAdminRole = roleText === undefined ? undefined : oneOf({ role: roleText }, "role", INVITABLE_ADMIN_ROLES);
+      if (kind === "node-admin" && nodeAdminRole === undefined) throw new ToolRefusal("nodeAdminRole is required for node-admin invitations.");
+      if (kind === "dapp-builder" && nodeAdminRole !== undefined) throw new ToolRefusal("nodeAdminRole applies to node-admin invitations only.");
       const body = {
         kind,
         email: text(args, "email", { max: 320 }),
@@ -234,20 +248,22 @@ const tools: ToolDefinition[] = [
         note: text(args, "note", { max: 500 }),
       };
       const response = await session.request<{ id?: string }>("POST", "/api/operator/invitations", { body, needsRecent: true });
-      return written(response.status, response.data, String(response.data?.id ?? `kind:${kind}`));
+      // Only these fields leave the tool; inviteUrl is the one-time credential the caller asked for.
+      return written(response.status, pickFields(response.data, ["id", "kind", "inviteUrl", "expiresAt", "verified", "nodeAdminRole"]), String(response.data?.id ?? `kind:${kind}`));
     },
   },
   {
     name: "invitation_revoke",
     description: "Revoke a platform invitation.",
-    inputSchema: idSchema(),
+    inputSchema: idSchema({}, [], true),
     write: true,
     describe: (args) => ({ action: "invitation.revoke", target: String(args.id) }),
     async handler(args, { session }) {
-      exactKeys(args, ["id", "reason"]);
+      exactKeys(args, ["id", "confirm", "reason"]);
+      requireConfirm(args, "revoking an invitation");
       const id = uuid(args, "id");
       const response = await session.request("POST", `/api/operator/invitations/${id}/revoke`, { needsRecent: true });
-      return written(response.status, response.data, id);
+      return written(response.status, pickFields(response.data, ["id", "status"]), id);
     },
   },
   {
@@ -269,7 +285,7 @@ const tools: ToolDefinition[] = [
       const resource = oneOf(args, "resource", Object.keys(MONEY_READ_RESOURCES) as MoneyResource[])!;
       const id = identifier(args, "id", false);
       const spec: { path: string | null; withId?: string } = MONEY_READ_RESOURCES[resource];
-      const base = id === undefined ? spec.path : spec.withId?.replace("{id}", encodeURIComponent(id));
+      const base = id === undefined ? spec.path : spec.withId?.replace("{id}", id);
       if (!base) throw new ToolRefusal(id === undefined ? `${resource} needs an id.` : `${resource} does not take an id.`);
       if (!matchAllowedGet(base)) throw new ToolRefusal(`${resource} is not an allowed read route.`);
       return (await session.request("GET", `${base}${queryString(args.query)}`)).data;
@@ -300,10 +316,10 @@ const tools: ToolDefinition[] = [
       const action = oneOf(args, "action", Object.keys(MONEY_RECOVER_ACTIONS))!;
       const reason = reasonOf(args);
       // Confirmation gate: nothing leaves this process unless the caller said yes explicitly.
-      if (args.confirm !== true) throw new ToolRefusal("Not done: confirm must be true. Ask the owner first, then repeat with confirm: true.");
+      requireConfirm(args, "a money recovery action");
       const spec = MONEY_RECOVER_ACTIONS[action]!;
       const id = spec.path.includes("{id}") ? identifier(args, "id")! : undefined;
-      const path = id === undefined ? spec.path : spec.path.replace("{id}", encodeURIComponent(id));
+      const path = id === undefined ? spec.path : spec.path.replace("{id}", id);
       let body: Record<string, unknown> | undefined = spec.noBody ? undefined : { reason };
       let target = id ?? "treasury";
       if (spec.needs === "treasury") {

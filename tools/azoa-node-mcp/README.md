@@ -6,14 +6,16 @@ A stdio MCP server that lets an AI operate an AZOA node **as one named node-admi
 
 | Variable | Meaning |
 |---|---|
-| `AZOA_NODE_URL` | Node API origin, e.g. `https://api.azoa.ardanova.com` (no path). Pinned as the login audience. |
+| `AZOA_NODE_URL` | Node API origin, e.g. `https://api.azoa.ardanova.com` (no path). **https only**; plain http is accepted solely for localhost/127.0.0.1/::1 together with `AZOA_ALLOW_INSECURE=1`. Pinned as the login audience. |
 | `AZOA_NODE_ADMIN_KEY_FILE` | Path to the admin key in the CLI's key-file format. |
 | `AZOA_NODE_ADMIN_TOTP_FILE` or `AZOA_NODE_ADMIN_TOTP_SECRET` | The TOTP seed: bare base32, an `otpauth://` URI, or JSON with `totpSecretBase32`. |
-| `AZOA_KEY_PASSPHRASE` | Only if the key is passphrase-protected. |
+| `AZOA_KEY_PASSPHRASE` | Only if the key is passphrase-protected (the `ai-operator` key is not). This server reads it from the environment itself. The CLI differs: `azoa-node login` reads the key passphrase only from stdin, and `AZOA_KEY_PASSPHRASE` works there only when creating keys. |
 | `AZOA_NODE_ADMIN_USERNAME` | Optional label for `whoami`. |
-| `AZOA_NODE_MCP_LOG` | Local activity log (default: beside the key file). |
+| `AZOA_NODE_MCP_LOG` | Local activity log (default: `azoa-node-mcp.activity.jsonl` in the key file's directory). |
+| `AZOA_NODE_MCP_ALLOW_ADMIN_INVITES` | `1` lets `invitation_create` make `node-admin` invitations (default off). |
+| `AZOA_ALLOW_INSECURE` | `1` with a loopback http URL, for local testing only. |
 
-See [.env.example](.env.example). Credential files live outside the repo (Drive: `AZOA release keys/node/ai-operator.*`).
+See [.env.example](.env.example). Credential files live outside the repo. For `ai-operator` on the owner's machine: key `C:\Users\<you>\.azoa-keys\node\home\keys\ai-operator.key` (CLI key-file format, no passphrase) and TOTP seed `C:\Users\<you>\.azoa-keys\node\ai-operator.totp` (Drive: `AZOA release keys/home-keys-ai-operator.key`, `ai-operator.totp`). The server refuses symlinked credential files and warns once on stderr when they are readable by other users. On Windows it inspects `icacls` and skips silently if that fails, so the user-profile ACLs, not mode bits, are what protect the key, the seed and the activity log.
 
 ## Build and register
 
@@ -23,7 +25,7 @@ npm install && npm run build        # dist/index.js is self-contained (bundles t
 
 claude mcp add azoa-node --scope user \
   --env AZOA_NODE_URL=https://api.azoa.ardanova.com \
-  --env AZOA_NODE_ADMIN_KEY_FILE=C:\\Users\\you\\.azoa-keys\\node\\ai-operator.key \
+  --env AZOA_NODE_ADMIN_KEY_FILE=C:\\Users\\you\\.azoa-keys\\node\\home\\keys\\ai-operator.key \
   --env AZOA_NODE_ADMIN_TOTP_FILE=C:\\Users\\you\\.azoa-keys\\node\\ai-operator.totp \
   -- node <abs path>/tools/azoa-node-mcp/dist/index.js
 ```
@@ -46,7 +48,7 @@ Requires Node 24 or newer.
 | `audit_tail` / `audit_verify` | read | Recent audit rows; server and local hash-chain verification. |
 | `api_get` | read | Generic GET, only for routes in `src/route-allowlist.json`. |
 
-Every write tool requires a `reason`. Errors come back as `{error: {code, message, hint?}}` with the node's code and message verbatim.
+Every write tool requires a `reason`. `money_recover`, `custody_wallet_archive`, `custody_wallet_transfer_custodian`, `invitation_revoke` and `invitation_create` (for `node-admin` or `verified: true`) also need `confirm: true` and are refused locally otherwise. `node-admin` invitations are off unless `AZOA_NODE_MCP_ALLOW_ADMIN_INVITES=1`, and never for `node-owner`. Errors come back as `{error: {code, message, hint?}}` with the node's code and message verbatim.
 
 ## Security model
 
