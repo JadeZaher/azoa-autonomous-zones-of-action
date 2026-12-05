@@ -76,7 +76,7 @@ describe("B: cross-process ledger lock", () => {
     const path = join(dir, "shared-state.json");
     new Ledger(path, "ns").addMember({ subject: "seed", userId: "u", runId: "r" });
     const worker = (tag: string) => new Promise<{ reserved: number; claim: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [join(import.meta.dirname, "ledgerWorker.ts"), path, tag], { stdio: ["ignore", "pipe", "inherit"] });
+      const child = spawn(process.execPath, [join(import.meta.dirname, "ledgerWorker.ts"), path, tag, join(dir, "journal-b.txt")], { stdio: ["ignore", "pipe", "inherit"] });
       let out = "";
       child.stdout.on("data", (chunk) => { out += chunk; });
       child.on("error", reject);
@@ -224,20 +224,47 @@ describe("follow-ups: lock protocol", () => {
     expect(readFileSync(`${path}.lock`, "utf8")).toBe("99999999:1:someoneelse");
   });
 
-  it("three real processes under forced contention (stale threshold well above a loaded machine's write latency) still reserve exactly the cap", async () => {
+  it("three real processes under forced contention never overlap in a critical section, even when a holder is slower than the stale threshold", async () => {
     const path = join(dir, "contended-state.json");
+    const journal = join(dir, "journal.txt");
     const worker = (tag: string) => new Promise<{ reserved: number; claim: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [join(import.meta.dirname, "ledgerWorker.ts"), path, tag], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, AZOA_SIM_LOCK_STALE_MS: "3000" } });
+      const child = spawn(process.execPath, [join(import.meta.dirname, "ledgerWorker.ts"), path, tag, journal], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, AZOA_SIM_LOCK_STALE_MS: "150", AZOA_SIM_LOCK_WAIT_MS: "30000" } });
       let out = "";
       child.stdout.on("data", (chunk) => { out += chunk; });
       child.on("error", reject);
       child.on("close", (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error(`worker exited ${code}`))));
     });
     const results = await Promise.all([worker("a"), worker("b"), worker("c")]);
+    // Direct invariant: the shared journal strictly alternates enter/exit of the SAME process.
+    const lines = readFileSync(journal, "utf8").trim().split(String.fromCharCode(10));
+    expect(lines).toHaveLength(3 * 40 * 2);
+    for (let i = 0; i < lines.length; i += 2) {
+      const [enterTag, enter] = lines[i]!.split(" ");
+      const [exitTag, exit] = lines[i + 1]!.split(" ");
+      expect([enter, exit, enterTag]).toEqual(["enter", "exit", exitTag]);
+    }
     expect(results.reduce((sum, r) => sum + r.reserved, 0)).toBe(40);
     expect(new Ledger(path, "ns").view().events).toHaveLength(40);
     expect(results.filter((r) => r.claim === "claimed")).toHaveLength(1);
-  }, 60_000);
+  }, 90_000);
+});
+
+describe("simulated rail", () => {
+  it("token and allocate run on --chain Simulated with their own token, leaving the Algorand token alone", async () => {
+    const config = configFor({ AZOA_SIM_SIMULATED_PACE_MS: "0" });
+    expect((await runScenario(config, { scenario: "token", chain: "Simulated", runId: "simtok" })).status).toBe("ok");
+    const view = new Ledger(config.statePath, config.namespace).view();
+    expect(view.simToken?.assetId).toBe("424242");
+    expect(view.token).toBeUndefined();
+    expect(fake.requests.find((r) => r.path === "/api/nft/fungible-mint")?.body.chainType).toBe("Simulated");
+    const alloc = await runScenario(config, { scenario: "allocate", chain: "Simulated", count: 2, runId: "simalloc" });
+    expect(alloc.status).toBe("ok");
+    const sent = fake.requests.filter((r) => r.path.startsWith("/api/allocation/") && !r.path.endsWith("#preview"));
+    expect(sent).toHaveLength(2);
+    expect(sent.every((r) => r.body.chainType === "Simulated" && r.body.assetId === "424242")).toBe(true);
+    expect((await runScenario(config, { scenario: "exchange", chain: "Simulated", runId: "simex" })).steps.some((s) => s.outcome === "skipped")).toBe(true);
+    expect((await runScenario(config, { scenario: "members", chain: "Mainnet", runId: "badchain" })).stop?.message).toMatch(/--chain/);
+  });
 });
 
 describe("follow-ups: token claim, setup, commerce, wrapper", () => {

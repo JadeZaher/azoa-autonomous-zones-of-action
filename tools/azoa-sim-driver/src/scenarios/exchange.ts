@@ -16,6 +16,7 @@ export const exchange: Scenario = {
   needsGenesis: true,
   routes: ["POST /api/exchange/{userId} (Controllers/ExchangeController.cs:107)", "GET /api/exchange/receipt/{idempotencyKey} (:163)"],
   async run(run) {
+    if (run.chain === "Simulated") { run.skip("exchange", say`reserve exchange is refused on the Simulated rail (it needs the live platform unit)`, "unavailable"); return; }
     const assetId = run.ledger.view().token?.assetId ?? run.config.assetId;
     if (!assetId) throw new StopRun("failed", say`exchange needs an asset id (run \`token\` or set AZOA_SIM_ASSET_ID)`);
     const amount = run.checkAmount("1").toString();

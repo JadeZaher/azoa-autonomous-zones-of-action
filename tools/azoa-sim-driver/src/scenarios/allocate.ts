@@ -19,12 +19,13 @@ export const allocate: Scenario = {
   needsGenesis: false,
   routes: ["POST /api/allocation/{userId} (Controllers/AllocationController.cs:60)", "GET /api/blockchainoperation/{id} (Controllers/BlockchainOperationController.cs:34)"],
   async run(run) {
-    const assetId = run.ledger.view().token?.assetId ?? run.config.assetId;
+    const view = run.ledger.view();
+    const assetId = (run.chain === "Simulated" ? view.simToken?.assetId : view.token?.assetId ?? run.config.assetId);
     if (!assetId) { run.skip("asset", say`no sim token yet: run \`token\` first or set AZOA_SIM_ASSET_ID`, "failed"); throw new StopRun("failed", say`allocate needs an asset id (run \`token\` or set AZOA_SIM_ASSET_ID)`); }
     const amount = run.checkAmount(AMOUNT).toString();
     const members = await ensureMembers(run, run.count);
     for (const [index, member] of members.entries()) {
-      const body = { kind: 2, chainType: "Algorand", amount, assetId, partition: run.config.partition, purpose: `zz-sim ${run.runId}`, memo: run.name("alloc", index + 1) };
+      const body = { kind: 2, chainType: run.chain, amount, assetId, partition: run.config.partition, purpose: `zz-sim ${run.runId}`, memo: run.name("alloc", index + 1) };
       const route = `/api/allocation/${seg(expectId("guid", member.userId, "member"))}`;
       await run.read(`preview-${index + 1}`, route, { method: "POST", body: { ...body, previewOnly: true }, principal: "onchain" });
       const kept = await run.write({
@@ -34,6 +35,7 @@ export const allocate: Scenario = {
       if (run.dryRun) continue;
       run.verify(`allocate-${index + 1}`, Boolean(kept.operationId) && kept.operationId !== "00000000-0000-0000-0000-000000000000", say`response carried no operation id`);
       const operation = await run.read(`allocate-${index + 1}-readback`, `/api/blockchainoperation/${seg(String(kept.operationId))}`, { tolerate: true, principal: "onchain" });
+      // The Simulated ledger resets when the node restarts: a missing simulated operation or balance is expected, not a failure.
       if (operation && !operation.ok) run.record(`allocate-${index + 1}-readback`, "skipped", "GET", "-", operation.status, say`operation not readable with the tenant key; response id accepted`);
     }
   },

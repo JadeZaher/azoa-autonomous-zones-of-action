@@ -6,7 +6,7 @@ export const ONCHAIN_KEY = "azk_live_ONCHAINKEY9876543210zyxwvutsrqponm";
 export const SESSION_TOKEN = "eyJhbGciOiJIUzI1NiJ9.SESSIONPAYLOAD123456.SESSIONSIG123456";
 export const LOGIN = { email: "zz-sim-tenant2@example.invalid", password: "correct-horse-battery" };
 
-export interface FakeRequest { method: string; path: string; idempotencyKey?: string; authenticated: boolean; credential: "tenant" | "onchain" | "session" | "none" }
+export interface FakeRequest { method: string; path: string; idempotencyKey?: string; authenticated: boolean; credential: "tenant" | "onchain" | "session" | "none"; body?: any }
 
 export interface FakeNode {
   url: string;
@@ -69,7 +69,7 @@ export async function startFakeNode(): Promise<FakeNode> {
     const keyHeader = req.headers["x-api-key"];
     const credential: FakeRequest["credential"] = keyHeader === API_KEY ? "tenant" : keyHeader === ONCHAIN_KEY ? "onchain" : req.headers.authorization === `Bearer ${SESSION_TOKEN}` ? "session" : "none";
     const isPreview = body?.previewOnly === true;
-    fake.requests.push({ method, path: isPreview ? `${path}#preview` : path, idempotencyKey: req.headers["idempotency-key"] as string | undefined, authenticated: credential !== "none", credential });
+    fake.requests.push({ method, path: isPreview ? `${path}#preview` : path, idempotencyKey: req.headers["idempotency-key"] as string | undefined, authenticated: credential !== "none", credential, body });
     const anonymous = ["/health", "/api/node-transparency/current", "/api/user/login"].includes(path);
     if (!anonymous && credential === "none") return reply(res, 401, { isError: true, message: "Unauthorized" });
 

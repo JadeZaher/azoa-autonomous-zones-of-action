@@ -70,6 +70,8 @@ export interface RunOptions {
   dryRun: boolean;
   count: number;
   seed: string;
+  /** Rail the scenario targets: the live Algorand testnet or the node's Simulated rail. */
+  chain?: "Algorand" | "Simulated";
   reason?: string;
   /** Fiat environment the node stated at posture time. */
   fiat?: "test" | "unknown" | "other";
@@ -84,6 +86,7 @@ export class Run {
   readonly dryRun: boolean;
   count: number;
   readonly seed: string;
+  readonly chain: "Algorand" | "Simulated";
   scenario = "";
   readonly fiat: "test" | "unknown" | "other";
   writesSent = 0;
@@ -108,6 +111,7 @@ export class Run {
     this.dryRun = options.dryRun;
     this.count = options.count;
     this.seed = options.seed;
+    this.chain = options.chain ?? "Algorand";
     this.reason = options.reason;
     this.fiat = options.fiat ?? "unknown";
     this.recheckPosture = options.recheckPosture;
@@ -200,7 +204,8 @@ export class Run {
     if (refusal) throw new StopRun("capped", say`${ours(refusal)}; stopped before ${ours(ident(spec.step))}.`);
     this.writesSent += 1;
     if (spec.reconcile) this.ledger.markPending(ledgerKey, spec.reconcile.correlation);
-    if (this.writesSent > 1 && this.config.paceMs > 0) await new Promise((done) => setTimeout(done, this.config.paceMs));
+    const pace = this.chain === "Simulated" ? Math.max(this.config.paceMs, this.config.simPaceMs) : this.config.paceMs;
+    if (this.writesSent > 1 && pace > 0) await new Promise((done) => setTimeout(done, pace));
     const response = await this.send({
       method: spec.method, path: spec.path, body: spec.body, runId: this.runId, scenario: this.scenario, step: spec.step,
       write: true, ...(this.reason && { reason: this.reason }), ...(spec.principal && { principal: spec.principal }),
