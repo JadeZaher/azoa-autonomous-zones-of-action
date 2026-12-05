@@ -121,14 +121,20 @@ No email, internal id, KYC state or wallet address; adding any needs its own sco
 
 ## §approval (re-review fixes)
 
-- **What the member approves is written by the node.** `McpStepRenderer` renders every `Member` step kind from its FROZEN input
-  (never the author's labels): NFT transfers/refunds (asset, recipient with "you"/"not you", source wallet label·chain·address),
-  wallet create/update/delete/set-default (label, chain incl. "simulated", address), governance vote (proposal id and choice),
-  LoanOpen / LoanRepaymentRecord (amount, ledger), holon update/delete/move (record id, owner, new parent). The remaining member kinds
-  (mint, burn, swap, grant, token create, bridge, credential revoke, hold/release, holon interact/propagate/compose/clone, governance
-  proposal/tally, bundle generate/deploy) render every frozen parameter verbatim. Any signing scope is added in words. A kind with
-  no renderer, unreadable input, or a referenced wallet/record the node cannot resolve renders "This step cannot be described, so it
-  cannot be approved here" and is not approvable. `Every_member_step_kind_has_a_node_authored_renderer` keeps the table complete.
+- **What the member approves is written by the node, from what the handler executes.** `McpStepRenderer.Typed<T>` runs a
+  duplicate-key guard (`ActionNodeConfigRegistry.HasDuplicateKeys`, case-insensitive, any depth — also refused at publish time in
+  `ActionNodeConfigRegistry.Validate`), then the handler's own `ActionNodeConfig.TryDeserialize<T>` (strict options, unknown members
+  refused) into the kind's registered config type. Rendered kinds: WalletDelete/HolonDelete (`IdConfig`), WalletSetDefault,
+  WalletCreate, HolonMoveSubtree, LoanOpen, GovernanceVote (currently blocked by `NotEnabledActionNodeTypes` anyway) and Transfer (NFT;
+  a present FeeAuthorization makes it not approvable). `Coverage` lists, per config type, every property rendered or declared not to
+  affect the action; `Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant` fails on a new field. Every
+  reference (wallet, record, recipient, proposal, new parent) must resolve or the step is not approvable; no blanket "moves money"
+  statements. All other member kinds are in `NotApprovableHere` (Refund among them: it acts on the source transfer resolved from
+  earlier executions, so it may not reuse the transfer renderer); `Every_member_step_kind_is_rendered_or_explicitly_not_approvable_here`
+  keeps the two lists complete. Shared renderers: WalletDelete and HolonDelete share `IdConfig` parsing (their handlers both take
+  `IdConfig.Id`) but have separate renderers (wallet vs record resolution). No kind resolves a value at execution time that the
+  renderer does not (no default-wallet or balance lookups among rendered kinds), so the digest over the rendered facts covers
+  everything the handler acts on.
 - **Bound to what was shown.** The view returns `Digest = H(run, step, kind, frozen-input hash, title, facts)`; approving must send it;
   `CompleteStepAsync` re-renders and refuses on mismatch. Single use: the authorization store's CAS needs `signing_authority_json = NONE`.
 - **One completion path.** `ActionSigningAuthorizationService` refuses `NeedsMemberAction` unless called with `memberApproval` (only

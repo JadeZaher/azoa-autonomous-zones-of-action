@@ -130,12 +130,35 @@ public static class ActionNodeConfigRegistry
     /// node that exists ANYWHERE in the action (run.-root is run-scoped, not
     /// edge-scoped). Pass null at definition-time (grammar-only check still runs).
     /// </param>
+    /// <summary>True when any JSON object in <paramref name="json"/> repeats a property name, compared ignoring case.</summary>
+    public static bool HasDuplicateKeys(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            return Repeats(document.RootElement);
+        }
+        catch (System.Text.Json.JsonException) { return false; } // malformed JSON is refused by the typed parse that follows
+
+        static bool Repeats(System.Text.Json.JsonElement element) => element.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.Object => element.EnumerateObject().GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)
+                || element.EnumerateObject().Any(p => Repeats(p.Value)),
+            System.Text.Json.JsonValueKind.Array => element.EnumerateArray().Any(Repeats),
+            _ => false,
+        };
+    }
+
     public static string? Validate(
         ActionNodeType nodeType,
         string? configJson,
         IReadOnlySet<string>? directUpstreamNames = null,
         IReadOnlySet<string>? allNodeNames = null)
     {
+        // Step 0: a property repeated ignoring case (any depth) could display one value and execute another; never publishable.
+        if (HasDuplicateKeys(configJson)) return $"[{nodeType}] config repeats a property name (names are compared ignoring case).";
+
         // Step 1: binding structural check + path grammar.
         var bindingErr = ValidateBindings(configJson, directUpstreamNames, allNodeNames);
         if (bindingErr is not null) return bindingErr;

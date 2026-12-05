@@ -90,8 +90,8 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
     private async Task<Guid> WalletAsync(Guid member, string label)
     {
         using var created = await _host.Session(member).PostAsJsonAsync("api/wallet",
-            new { chainType = "Simulated", address = $"sim:simulated:{Guid.NewGuid():N}", label });
-        created.EnsureSuccessStatusCode();
+            new { chainType = "Simulated", address = $"sim{Guid.NewGuid():N}", label });
+        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
     }
 
@@ -115,7 +115,7 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
 
         var step = await ApprovalViewAsync(_host.Session(member), runId);
         step.GetProperty("title").GetString().Should().StartWith("Delete wallet Savings");
-        step.GetProperty("facts").EnumerateArray().Select(f => f.GetProperty("value").GetString()).Should().Contain(value => value!.StartsWith("sim:simulated:"));
+        step.GetProperty("facts").EnumerateArray().Select(f => f.GetProperty("value").GetString()).Should().Contain(value => value!.StartsWith("sim"));
 
         // The connector token cannot approve, and neither can a stale digest.
         var asConnector = _host.Server.CreateClient();
@@ -146,15 +146,17 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         };
         var (actionId, hash) = await PublishAsync(client, body);
         var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
-        await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        var settled = await SettleRunAsync(_host.Session(member), runId, _host.Services);
 
-        var step = await ApprovalViewAsync(_host.Session(member), runId);
-        step.GetProperty("title").GetString().Should().StartWith("Send NFT").And.NotContain("email");
-        var facts = step.GetProperty("facts").EnumerateArray().ToDictionary(f => f.GetProperty("label").GetString()!, f => f.GetProperty("value").GetString()!);
-        facts["To"].Should().Contain("not you");
-        facts["From wallet"].Should().Contain("Main");
-        facts.Should().ContainKey("Signs with your authority");
-        step.GetProperty("authorStepName").GetString().Should().Be("Confirm your email", "the author's label is kept, but only as secondary text");
+        // The transfer never runs on the assistant's authority. Where this node can admit it at all (a real NFT rail), it parks and the
+        // page shows the renderer's facts (McpRunPolicyTests.Rendered_facts_are_the_values_the_handler_parses); here the value rail refuses it.
+        settled.Status.Should().NotBe(ActionRunStatus.Succeeded);
+        var waiting = (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("waitingForYou");
+        foreach (var step in waiting.EnumerateArray())
+        {
+            step.GetProperty("title").GetString().Should().StartWith("Send NFT").And.NotContain("email");
+            step.GetProperty("authorStepName").GetString().Should().Be("Confirm your email", "the author's label is only secondary text");
+        }
     }
 
     [Fact]
@@ -182,14 +184,14 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         await SettleRunAsync(_host.Session(member), runId, _host.Services);
         var step = await ApprovalViewAsync(_host.Session(member), runId);
         var executionId = step.GetProperty("executionId").GetGuid();
-        var view = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/action/runs/{runId}/execution-state");
-        var node = view.GetProperty("result").GetProperty("nodeExecutions").EnumerateArray().Single(n => n.GetProperty("id").GetGuid() == executionId);
-        object Generic() => new { requestId = Guid.NewGuid(), expectedVersion = node.GetProperty("version").GetInt64(), intentHash = new string('a', 64), reason = "Approving the parked member step from a script." };
+        object Generic() => new { requestId = Guid.NewGuid(), expectedVersion = step.GetProperty("expectedVersion").GetInt64(), intentHash = step.GetProperty("intentHash").GetString(), reason = "Approving the parked member step from a script." };
 
         // The generic participant route refuses it for an API key and for the member's own session alike.
         using (var minted = await _host.Session(member).PostAsJsonAsync("api/apikey", new { name = "script", scopes = "action:execute" }))
         {
-            var key = (await minted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("key").GetString()!;
+            var mintedBody = await minted.Content.ReadAsStringAsync();
+            minted.IsSuccessStatusCode.Should().BeTrue(mintedBody);
+            var key = JsonDocument.Parse(mintedBody).RootElement.GetProperty("result").GetProperty("key").GetString()!;
             var withKey = _host.Server.CreateClient();
             withKey.DefaultRequestHeaders.Add("X-Api-Key", key);
             (await withKey.PostAsJsonAsync($"api/action/executions/{executionId}/signing-authorization", Generic())).IsSuccessStatusCode.Should().BeFalse();

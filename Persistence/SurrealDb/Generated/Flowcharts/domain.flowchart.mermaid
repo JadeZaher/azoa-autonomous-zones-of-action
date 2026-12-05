@@ -94,7 +94,8 @@ graph LR
     %%   kyc_submission.provider: MANUAL, VERIFF, GENERIC_HOSTED, IDENTOMAT, DIDIT  (KycSubmission.KycProvider)
     %%   kyc_submission.status: PENDING, IN_REVIEW, APPROVED, REJECTED, EXPIRED  (KycSubmission.KycStatus)
     %%   mcp_grant.revoked_reason: member, reuse, watermark, account, code_reuse
-    %%   mcp_run_confirmation.status: pending, confirmed, declined
+    %%   mcp_run_confirmation.kind: once, standing
+    %%   mcp_run_confirmation.status: pending, confirmed, declined, used, revoked
     %%   mcp_tool_audit.outcome: ok, refused, failed
     %%   member_authoring_counter.kind: workflow, publish, blueprint, preset
     %%   node_admin.status: PendingEnrollment, PendingActivation, Active, Suspended, Revoked

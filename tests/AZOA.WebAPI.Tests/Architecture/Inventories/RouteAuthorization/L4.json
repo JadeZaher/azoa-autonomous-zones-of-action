@@ -483,7 +483,7 @@
     "action": "Authorize",
     "class": "value-moving",
     "scope": "action:execute + per-node signing scopes (ActionSigningScopes.Required)",
-    "enforcement": "participant credential captured and frozen per execution (ActionSigningAuthorizationService, SigningAuthorityFence.ForRunAdmission + ForNodeAdmission); only the run's own actor in its exact tenant context, only for a node parked NeedsParticipantAuthorization or NeedsOperator with a non-empty signing-scope contract; never an mcp_access credential; connector member steps (NeedsMemberAction) are refused here and complete only through McpMemberRunsController.Complete (FirstPartyLogin, digest-bound)",
+    "enforcement": "participant credential captured and frozen per execution (ActionSigningAuthorizationService, SigningAuthorityFence.ForRunAdmission + ForNodeAdmission); only the run's own actor in its exact tenant context, only for a node parked NeedsParticipantAuthorization or NeedsOperator with a non-empty signing-scope contract; never an mcp_access credential; connector member steps (NeedsMemberAction) are refused here and complete only through McpMemberRunsController.Complete (member login session, digest-bound)",
     "policies": [
       "authenticated"
     ]

@@ -2,11 +2,14 @@ using System.Text.Json;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Actions;
+using AZOA.WebAPI.Models.Requests;
+using AZOA.WebAPI.Services.Actions;
+using AZOA.WebAPI.Services.Actions.Handlers;
 using AZOA.WebAPI.Services.Oidc;
 
 namespace AZOA.WebAPI.Services.McpConnector;
 
-/// <summary>One fact the node states about a step, generated from its frozen input.</summary>
+/// <summary>One fact the node states about a step, generated from its typed, frozen config.</summary>
 public sealed record StepFact(string Label, string Value);
 
 /// <summary>What the member approves: a node-authored title and facts, and whether it can be approved here at all.</summary>
@@ -17,48 +20,70 @@ public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, b
 }
 
 /// <summary>
-/// Describes a parked member step from its FROZEN input, never from author-written text; see Services/McpConnector/AGENTS.md
-/// §approval. Every <see cref="McpStepClass.Member"/> kind has an entry (asserted by a test); anything else is not approvable.
+/// Describes a parked member step from the SAME typed config its handler executes: the frozen (binding-resolved) config passes a
+/// duplicate-key guard and is deserialised into the kind's config type with the handler's own <see cref="ActionNodeConfig.TryDeserialize{T}"/>
+/// (<see cref="ActionNodeConfig.StrictOptions"/>). Facts cover every config property (<see cref="Coverage"/>) and every reference
+/// must resolve, or the step is not approvable. See Services/McpConnector/AGENTS.md §approval.
 /// </summary>
 public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users)
 {
-    private delegate Task<RenderedStep> Renderer(McpStepRenderer self, Guid member, JsonElement config, ActionNodeType kind);
+    /// <summary>
+    /// For each config type a renderer reads: the property paths it renders, and those declared not to affect the action.
+    /// <c>McpRunPolicyTests.Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant</c> enumerates each type's
+    /// properties against this table, so a new config field breaks the test until someone decides.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<Type, (string[] Rendered, string[] DoesNotAffectTheAction)> Coverage =
+        new Dictionary<Type, (string[], string[])>
+        {
+            [typeof(IdConfig)] = (["Id"], []),
+            [typeof(WalletSetDefaultNodeConfig)] = (["WalletId"], []),
+            [typeof(WalletCreateModel)] = (["ChainType", "Address", "PublicKey", "Label", "IsDefault"], []),
+            [typeof(HolonMoveNodeConfig)] = (["HolonId", "NewParentId"], []),
+            [typeof(LoanOpenNodeConfig)] = (["Principal", "CurrencyCode", "CurrencyKind", "Name"], []),
+            [typeof(GovernanceVoteNodeConfig)] = (["ProposalHolonId", "Option"], []),
+            // A present FeeAuthorization makes the step not approvable here (see NftTransferAsync), so it is covered.
+            [typeof(TransferNodeConfig)] = (["NftId", "Request.TargetUserId", "Request.WalletId", "Request.Memo", "Request.FeeAuthorization"], []),
+        };
+
+    private delegate Task<RenderedStep> Renderer(McpStepRenderer self, Guid member, string configJson);
 
     private static readonly IReadOnlyDictionary<ActionNodeType, Renderer> Renderers = new Dictionary<ActionNodeType, Renderer>
     {
-        [ActionNodeType.Transfer] = (self, member, config, _) => self.NftMoveAsync("Send", member, config),
-        [ActionNodeType.NftTransfer] = (self, member, config, _) => self.NftMoveAsync("Send", member, config),
-        [ActionNodeType.Refund] = (self, member, config, _) => self.NftMoveAsync("Refund", member, config),
-        [ActionNodeType.WalletDelete] = (self, member, config, _) => self.WalletAsync("Delete wallet", member, IdOf(config, "id")),
-        [ActionNodeType.WalletSetDefault] = (self, member, config, _) => self.WalletAsync("Make default wallet", member, IdOf(config, "walletId")),
-        [ActionNodeType.WalletUpdate] = (self, member, config, _) => self.WalletAsync("Change wallet", member, IdOf(config, "walletId") ?? IdOf(config, "id"), Parameters(config)),
-        [ActionNodeType.WalletCreate] = (_, _, config, _) => Task.FromResult(new RenderedStep(
-            $"Add a {Text(config, "chainType") ?? "?"} wallet {Short(Text(config, "address"))}",
-            [new("Chain", Text(config, "chainType") ?? "not set"), new("Address", Text(config, "address") ?? "not set"),
-             new("Becomes default", Bool(config, "isDefault") ? "yes" : "no")], Text(config, "address") is not null)),
-        [ActionNodeType.GovernanceVote] = (self, member, config, _) => self.VoteAsync(member, config),
-        [ActionNodeType.LoanOpen] = (_, _, config, _) => Task.FromResult(new RenderedStep(
-            $"Open a ledger of {Money(config, "principal")} {Text(config, "currencyCode")}",
-            [new("Amount owed", $"{Money(config, "principal")} {Text(config, "currencyCode")}"), new("Recorded in", "your account"),
-             new("Moves money", "no — it records a debt")], Text(config, "principal") is not null)),
-        [ActionNodeType.LoanRepaymentRecord] = (self, member, config, _) => self.LedgerAsync(member, config),
-        [ActionNodeType.HolonDelete] = (self, member, config, _) => self.HolonAsync("Delete", member, IdOf(config, "id"), null),
-        [ActionNodeType.HolonMoveSubtree] = (self, member, config, _) => self.HolonAsync("Move", member, IdOf(config, "holonId"), IdOf(config, "newParentId")),
-        [ActionNodeType.HolonUpdate] = (self, member, config, _) => self.HolonAsync("Change", member, IdOf(config, "holonId"), null, Parameters(Child(config, "model"))),
-        // The remaining member kinds: every frozen parameter verbatim, plus the signing permission in words.
-        [ActionNodeType.HolonInteract] = Generic, [ActionNodeType.HolonPropagate] = Generic, [ActionNodeType.HolonCompose] = Generic,
-        [ActionNodeType.HolonClone] = Generic, [ActionNodeType.GovernanceProposalCreate] = Generic, [ActionNodeType.GovernanceTally] = Generic,
-        [ActionNodeType.ActionGraphBundleGenerate] = Generic, [ActionNodeType.ActionGraphBundleDeploy] = Generic,
-        [ActionNodeType.NftMint] = Generic, [ActionNodeType.NftBurn] = Generic, [ActionNodeType.Swap] = Generic, [ActionNodeType.Grant] = Generic,
-        [ActionNodeType.FungibleTokenCreate] = Generic, [ActionNodeType.Bridge] = Generic, [ActionNodeType.Back] = Generic,
-        [ActionNodeType.CredentialRevoke] = Generic, [ActionNodeType.Hold] = Generic, [ActionNodeType.Release] = Generic,
-        [ActionNodeType.HoldRefund] = Generic, [ActionNodeType.ReleaseIntoHold] = Generic,
+        [ActionNodeType.WalletDelete] = (self, member, json) => Typed<IdConfig>(ActionNodeType.WalletDelete, json, c => self.WalletAsync("Delete wallet", member, c.Id)),
+        [ActionNodeType.WalletSetDefault] = (self, member, json) => Typed<WalletSetDefaultNodeConfig>(ActionNodeType.WalletSetDefault, json, c => self.WalletAsync("Make default wallet", member, c.WalletId)),
+        [ActionNodeType.WalletCreate] = (_, _, json) => Typed<WalletCreateModel>(ActionNodeType.WalletCreate, json, c => Task.FromResult(new RenderedStep(
+            $"Add a {c.ChainType} wallet {Short(c.Address)}",
+            [new("Chain", c.ChainType), new("Address", c.Address), new("Public key", c.PublicKey ?? "none"), new("Label (as written in the workflow)", c.Label ?? "none"),
+             new("Becomes your default wallet", c.IsDefault ? "yes" : "no")],
+            !string.IsNullOrWhiteSpace(c.ChainType) && !string.IsNullOrWhiteSpace(c.Address)))),
+        [ActionNodeType.HolonDelete] = (self, member, json) => Typed<IdConfig>(ActionNodeType.HolonDelete, json, c => self.HolonAsync("Delete", member, c.Id, null)),
+        [ActionNodeType.HolonMoveSubtree] = (self, member, json) => Typed<HolonMoveNodeConfig>(ActionNodeType.HolonMoveSubtree, json, c => self.HolonAsync("Move", member, c.HolonId, c.NewParentId)),
+        [ActionNodeType.LoanOpen] = (_, _, json) => Typed<LoanOpenNodeConfig>(ActionNodeType.LoanOpen, json, c => Task.FromResult(new RenderedStep(
+            $"Open a ledger owing {c.Principal} base units of {c.CurrencyCode}",
+            [new("Amount owed (base units)", c.Principal), new("Currency", c.CurrencyCode), new("Currency kind", c.CurrencyKind ?? "not set"),
+             new("Ledger name (as written in the workflow)", c.Name ?? "none"), new("Recorded in", "your account")],
+            !string.IsNullOrWhiteSpace(c.Principal) && !string.IsNullOrWhiteSpace(c.CurrencyCode)))),
+        [ActionNodeType.GovernanceVote] = (self, member, json) => Typed<GovernanceVoteNodeConfig>(ActionNodeType.GovernanceVote, json, c => self.VoteAsync(member, c)),
+        [ActionNodeType.Transfer] = (self, member, json) => Typed<TransferNodeConfig>(ActionNodeType.Transfer, json, c => self.NftTransferAsync(member, c)),
     };
 
-    /// <summary>Kinds this renderer can describe (a test asserts it covers every member kind).</summary>
+    /// <summary>
+    /// Member kinds with no renderer yet: NOT approvable on the connector page (the member can stop the run). A renderer built from
+    /// that kind's own handler inputs must be added first. Refund, for example, acts on the source transfer resolved from earlier
+    /// executions, not on its request fields, so it must not reuse the transfer renderer.
+    /// </summary>
+    public static readonly IReadOnlySet<ActionNodeType> NotApprovableHere = new HashSet<ActionNodeType>
+    {
+        ActionNodeType.Refund, ActionNodeType.NftTransfer, ActionNodeType.WalletUpdate, ActionNodeType.LoanRepaymentRecord,
+        ActionNodeType.HolonUpdate, ActionNodeType.HolonInteract, ActionNodeType.HolonPropagate, ActionNodeType.HolonCompose,
+        ActionNodeType.HolonClone, ActionNodeType.GovernanceProposalCreate, ActionNodeType.GovernanceTally,
+        ActionNodeType.ActionGraphBundleGenerate, ActionNodeType.ActionGraphBundleDeploy, ActionNodeType.NftMint, ActionNodeType.NftBurn,
+        ActionNodeType.Swap, ActionNodeType.Grant, ActionNodeType.FungibleTokenCreate, ActionNodeType.Bridge, ActionNodeType.Back,
+        ActionNodeType.CredentialRevoke, ActionNodeType.Hold, ActionNodeType.Release, ActionNodeType.HoldRefund, ActionNodeType.ReleaseIntoHold,
+    };
+
     public static IReadOnlyCollection<ActionNodeType> DescribableKinds => Renderers.Keys.ToList();
 
-    /// <summary>Renders the frozen input; any kind without a renderer, or unreadable input, is not approvable.</summary>
     public async Task<RenderedStep> RenderAsync(Guid member, ActionNodeType kind, string frozenInput)
     {
         if (!Renderers.TryGetValue(kind, out var render)) return RenderedStep.Undescribable;
@@ -66,103 +91,79 @@ public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons
         try { input = JsonSerializer.Deserialize<ActionFrozenNodeInput>(frozenInput); }
         catch (JsonException) { return RenderedStep.Undescribable; }
         if (input is null || input.NodeType != kind) return RenderedStep.Undescribable;
-        var config = input.Config.ValueKind == JsonValueKind.String && JsonDocument.Parse(input.Config.GetString()!) is { } nested
-            ? nested.RootElement.Clone() : input.Config;
-        var rendered = await render(this, member, config, kind);
-        var scopes = ActionSigningScopes.Required(kind, config.GetRawText()) ?? [];
-        return scopes.Count == 0 ? rendered
+        var configJson = input.Config.ValueKind == JsonValueKind.String ? input.Config.GetString()! : input.Config.GetRawText();
+        var scopes = AZOA.WebAPI.Helpers.ActionSigningScopes.Required(kind, configJson);
+        if (scopes is null) return RenderedStep.Undescribable;
+        var rendered = await render(this, member, configJson);
+        return !rendered.Approvable || scopes.Count == 0 ? rendered
             : rendered with { Facts = [.. rendered.Facts, new StepFact("Signs with your authority", string.Join(", ", scopes.Select(ScopeInWords)))] };
     }
 
-    /// <summary>Digest binding an approval to exactly what was shown: run, step, kind, frozen-input hash and the rendered facts.</summary>
     public static string Digest(Guid runId, Guid nodeId, ActionNodeType kind, string frozenInputHash, RenderedStep rendered)
         => OidcIds.Hash(["mcp-step-approval-v1", runId.ToString("N"), nodeId.ToString("N"), kind.ToString(), frozenInputHash, rendered.Title,
             .. rendered.Facts.Select(fact => fact.Label + "=" + fact.Value)]);
 
-    private static Task<RenderedStep> Generic(McpStepRenderer _, Guid __, JsonElement config, ActionNodeType kind)
-        => Task.FromResult(new RenderedStep($"{Words(kind)} with the parameters below", Parameters(config), true));
-
-    private async Task<RenderedStep> NftMoveAsync(string verb, Guid member, JsonElement config)
+    /// <summary>The handler's own parsing: duplicate-key guard, then the kind's config type with the executor's strict options.</summary>
+    private static Task<RenderedStep> Typed<T>(ActionNodeType kind, string configJson, Func<T, Task<RenderedStep>> render) where T : new()
     {
-        var request = Child(config, "request");
-        var target = IdOf(request, "targetUserId");
-        var recipient = target is { } id ? (await users.GetByIdAsync(id)).Result : null;
-        var from = IdOf(request, "walletId") is { } walletId ? (await wallets.GetAsync(walletId, member)).Result : null;
-        var nft = IdOf(config, "nftId");
-        if (nft is null || recipient is null) return RenderedStep.Undescribable;
-        var toYou = target == member;
-        return new($"{verb} NFT {Short(nft.ToString())} to {(toYou ? "yourself" : recipient.Username)}",
+        var registered = ActionNodeConfigRegistry.GetConfigType(kind);
+        if ((registered is not null && registered != typeof(T)) || ActionNodeConfigRegistry.HasDuplicateKeys(configJson)
+            || !ActionNodeConfig.TryDeserialize<T>(configJson, kind.ToString(), out var config, out _))
+            return Task.FromResult(RenderedStep.Undescribable);
+        return render(config);
+    }
+
+    private async Task<RenderedStep> NftTransferAsync(Guid member, TransferNodeConfig config)
+    {
+        var request = config.Request;
+        if (request.FeeAuthorization is not null || config.NftId == Guid.Empty) return RenderedStep.Undescribable;
+        var recipient = (await users.GetByIdAsync(request.TargetUserId)).Result;
+        var from = request.WalletId == Guid.Empty ? null : (await wallets.GetAsync(request.WalletId, member)).Result;
+        if (recipient is null || from is null) return RenderedStep.Undescribable;
+        var toYou = request.TargetUserId == member;
+        return new($"Send NFT {Short(config.NftId.ToString())} to {(toYou ? "yourself" : recipient.Username)}",
         [
-            new("Asset", $"NFT {nft}"),
+            new("Asset", $"NFT {config.NftId}"),
             new("To", $"{recipient.Username} ({(toYou ? "you" : "not you")})"),
-            new("From wallet", from is null ? "a wallet that is not yours" : $"{from.Label ?? "unnamed"} · {from.ChainType} · {from.Address}"),
-        ], from is not null);
+            new("From wallet", $"{from.Label ?? "unnamed"} · {Chain(from)} · {from.Address}"),
+            new("Memo", request.Memo ?? "none"),
+        ], true);
     }
 
-    private async Task<RenderedStep> WalletAsync(string verb, Guid member, Guid? walletId, IReadOnlyList<StepFact>? extra = null)
+    private async Task<RenderedStep> WalletAsync(string verb, Guid member, Guid walletId)
     {
-        if (walletId is null || (await wallets.GetAsync(walletId.Value, member)).Result is not { } wallet) return RenderedStep.Undescribable;
+        if (walletId == Guid.Empty || (await wallets.GetAsync(walletId, member)).Result is not { } wallet) return RenderedStep.Undescribable;
         return new($"{verb} {wallet.Label ?? "unnamed"} ({wallet.ChainType} {Short(wallet.Address)})",
-            [new("Wallet", wallet.Label ?? "unnamed"), new("Chain", wallet.Simulated ? $"{wallet.ChainType} (simulated, no real value)" : wallet.ChainType), new("Address", wallet.Address), .. extra ?? []], true);
+            [new("Wallet", wallet.Label ?? "unnamed"), new("Chain", Chain(wallet)), new("Address", wallet.Address)], true);
     }
 
-    private async Task<RenderedStep> VoteAsync(Guid member, JsonElement config)
+    private async Task<RenderedStep> VoteAsync(Guid member, GovernanceVoteNodeConfig config)
     {
-        if (IdOf(config, "proposalHolonId") is not { } proposal || (await holons.GetAsync(proposal, member)).Result is not { } holon)
+        if (string.IsNullOrWhiteSpace(config.Option) || (await holons.GetAsync(config.ProposalHolonId, member)).Result is not { } proposal)
             return RenderedStep.Undescribable;
-        var choice = Text(config, "option") ?? "?";
-        return new($"Vote \"{choice}\" on proposal {Short(proposal.ToString())}",
-            [new("Proposal", $"{proposal}"), new("Proposal record name (set by its author)", holon.Name), new("Your choice", choice)], true);
+        return new($"Vote \"{config.Option}\" on proposal {Short(config.ProposalHolonId.ToString())}",
+            [new("Proposal", config.ProposalHolonId.ToString()), new("Proposal name (set by its author)", proposal.Name), new("Your vote", config.Option)], true);
     }
 
-    private async Task<RenderedStep> LedgerAsync(Guid member, JsonElement config)
+    private async Task<RenderedStep> HolonAsync(string verb, Guid member, Guid holonId, Guid? parent)
     {
-        var ledger = IdOf(config, "loanHolonId");
-        var known = ledger is { } id && (await holons.GetAsync(id, member)).Result is not null;
-        return new($"Record a payment of {Money(config, "amount")} against ledger {Short(ledger?.ToString())}",
-            [new("Amount", Money(config, "amount")), new("Ledger", ledger?.ToString() ?? "from an earlier step"), new("Moves money", "no — it records a payment")],
-            ledger is null || known);
+        if (holonId == Guid.Empty || (await holons.GetAsync(holonId, member)).Result is not { } holon) return RenderedStep.Undescribable;
+        List<StepFact> facts = [new("Record", holonId.ToString()), new("Record name (set by its author)", holon.Name), new("Owner", holon.UserId == member ? "you" : "not you")];
+        if (parent is { } p)
+        {
+            if (p == Guid.Empty || (await holons.GetAsync(p, member)).Result is not { } target) return RenderedStep.Undescribable;
+            facts.Add(new("New parent record", $"{p} ({target.Name})"));
+        }
+        return new($"{verb} record {Short(holonId.ToString())}", facts, true);
     }
 
-    private async Task<RenderedStep> HolonAsync(string verb, Guid member, Guid? holonId, Guid? parent, IReadOnlyList<StepFact>? extra = null)
-    {
-        if (holonId is null || (await holons.GetAsync(holonId.Value, member)).Result is not { } holon) return RenderedStep.Undescribable;
-        List<StepFact> facts = [new("Record", holonId.Value.ToString()), new("Record name (set by its author)", holon.Name), new("Owner", holon.UserId == member ? "you" : "not you")];
-        if (parent is { } p) facts.Add(new("New parent record", p.ToString()));
-        return new($"{verb} record {Short(holonId.Value.ToString())}", [.. facts, .. extra ?? []], true);
-    }
-
-    private static IReadOnlyList<StepFact> Parameters(JsonElement config)
-        => config.ValueKind != JsonValueKind.Object ? [new("Parameters", config.GetRawText())]
-            : config.EnumerateObject().Select(property => new StepFact(property.Name,
-                property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString()! : property.Value.GetRawText())).ToList();
+    private static string Chain(AZOA.WebAPI.Interfaces.IWallet wallet) => wallet.Simulated ? $"{wallet.ChainType} (simulated, no real value)" : wallet.ChainType;
 
     private static string ScopeInWords(string scope) => scope switch
     {
         "transfer:sign" => "send assets from your wallets",
-        "nft:mint" => "mint NFTs as you",
-        "nft:burn" => "destroy NFTs you hold",
-        "swap:sign" => "swap assets in your wallets",
-        "token:create:sign" => "create tokens as you",
-        "credential:revoke:sign" => "revoke credentials as you",
         _ => scope,
     };
-
-    private static string Words(ActionNodeType kind)
-        => string.Concat(kind.ToString().Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
-
-    private static JsonElement Child(JsonElement element, string name)
-        => element.ValueKind == JsonValueKind.Object && element.EnumerateObject().FirstOrDefault(p => p.NameEquals(name) || string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) is { Value.ValueKind: not JsonValueKind.Undefined } found
-            ? found.Value : default;
-
-    private static string? Text(JsonElement element, string name) => Child(element, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
-
-    private static bool Bool(JsonElement element, string name) => Child(element, name).ValueKind == JsonValueKind.True;
-
-    private static Guid? IdOf(JsonElement element, string name) => Guid.TryParse(Text(element, name), out var id) ? id : null;
-
-    private static string Money(JsonElement element, string name)
-        => decimal.TryParse(Text(element, name), out var cents) ? (cents / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "an amount from an earlier step";
 
     private static string Short(string? value) => value is null ? "?" : value.Length <= 12 ? value : $"{value[..6]}…{value[^4..]}";
 }
