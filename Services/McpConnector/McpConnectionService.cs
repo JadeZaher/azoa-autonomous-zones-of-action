@@ -2,22 +2,38 @@ using AZOA.WebAPI.Models.Oidc;
 
 namespace AZOA.WebAPI.Services.McpConnector;
 
-/// <summary>The member's own view of connected MCP clients, and revocation.</summary>
+/// <summary>The member's own view of connected MCP clients, their standing run authorisations, and revocation.</summary>
 public sealed class McpConnectionService(IMcpGrantStore grants, TimeProvider clock)
 {
-    /// <summary>Live grants, newest first.</summary>
+    /// <summary>Live grants, newest first, each with its live "always allow this version" authorisations.</summary>
     public async Task<IReadOnlyList<ConnectorGrantView>> ListAsync(Guid userId, CancellationToken ct)
-        => (await grants.ListLiveGrantsAsync(userId.ToString("N"), clock.GetUtcNow(), ct))
-            .Select(grant => new ConnectorGrantView(grant.Id, grant.ClientName, grant.ClientHost,
-                grant.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries), grant.CreatedAt, grant.LastUsedAt, grant.ExpiresAt))
-            .ToList();
+    {
+        var now = clock.GetUtcNow();
+        var views = new List<ConnectorGrantView>();
+        foreach (var grant in await grants.ListLiveGrantsAsync(userId.ToString("N"), now, ct))
+        {
+            var standing = (await grants.ListConfirmationsByGrantAsync(grant.Id, ct))
+                .Where(row => row is { Status: "confirmed", Kind: "standing" } && row.ExpiresAt > now && row.UserId == grant.UserId)
+                .Select(row => new StandingRunView(row.Id, row.ActionName, row.PublishedVersionHash, row.ExpiresAt)).ToList();
+            views.Add(new ConnectorGrantView(grant.Id, grant.ClientName, grant.ClientHost, grant.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+                grant.CreatedAt, grant.LastUsedAt, grant.ExpiresAt, standing));
+        }
+        return views;
+    }
 
-    /// <summary>Ends the grant: its refresh tokens stop working at once and its access tokens on their next request. False when not the member's.</summary>
+    /// <summary>Ends the grant and voids its standing authorisations. False when not the member's.</summary>
     public async Task<bool> RevokeAsync(Guid userId, string grantId, CancellationToken ct)
     {
-        var userIdN = userId.ToString("N");
-        if (await grants.GetGrantAsync(grantId, ct) is not { } grant || grant.UserId != userIdN) return false;
-        await grants.RevokeGrantAsync(grant.Id, "member", clock.GetUtcNow(), ct);
+        if (await grants.GetGrantAsync(grantId, ct) is not { } grant || grant.UserId != userId.ToString("N")) return false;
+        var now = clock.GetUtcNow();
+        await grants.RevokeGrantAsync(grant.Id, "member", now, ct);
+        foreach (var row in (await grants.ListConfirmationsByGrantAsync(grant.Id, ct)).Where(row => row.Status == "confirmed"))
+            await grants.RevokeConfirmationAsync(row.Id, now, ct);
         return true;
     }
+
+    /// <summary>Withdraws one standing authorisation of the member's grant.</summary>
+    public async Task<bool> RevokeStandingAsync(Guid userId, string grantId, string confirmationId, CancellationToken ct)
+        => await grants.GetConfirmationAsync(confirmationId, ct) is { } row && row.UserId == userId.ToString("N") && row.GrantId == grantId
+           && await grants.RevokeConfirmationAsync(confirmationId, clock.GetUtcNow(), ct);
 }

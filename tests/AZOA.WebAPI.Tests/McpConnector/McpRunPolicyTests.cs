@@ -29,6 +29,29 @@ public sealed class McpRunPolicyTests
         => McpRunPolicy.Classify(kind).Should().Be(McpStepClass.Member);
 
     [Fact]
+    public void Every_member_step_kind_has_a_node_authored_renderer()
+    {
+        var undescribed = McpRunPolicy.Classes.Where(pair => pair.Value == McpStepClass.Member).Select(pair => pair.Key)
+            .Except(McpStepRenderer.DescribableKinds).ToArray();
+
+        undescribed.Should().BeEmpty("a member step the node cannot describe could only be approved blind");
+    }
+
+    [Fact]
+    public async Task A_kind_without_a_renderer_is_not_approvable()
+    {
+        var renderer = new McpStepRenderer(Moq.Mock.Of<AZOA.WebAPI.Interfaces.Managers.IWalletManager>(),
+            Moq.Mock.Of<AZOA.WebAPI.Interfaces.Managers.IHolonManager>(), Moq.Mock.Of<AZOA.WebAPI.Interfaces.Stores.IUserStore>());
+        var frozen = System.Text.Json.JsonSerializer.Serialize(new ActionFrozenNodeInput(1, Guid.NewGuid(), Guid.NewGuid(), ActionNodeType.Condition,
+            Guid.NewGuid(), null, System.Text.Json.JsonDocument.Parse("{}").RootElement, new Dictionary<Guid, ActionNodeExecution>(), new Dictionary<Guid, ActionNodeExecution>()));
+
+        var rendered = await renderer.RenderAsync(Guid.NewGuid(), ActionNodeType.Condition, frozen);
+
+        rendered.Approvable.Should().BeFalse();
+        rendered.Title.Should().Be("This step cannot be described, so it cannot be approved here");
+    }
+
+    [Fact]
     public void Client_names_lose_bidi_and_zero_width_characters_and_are_capped()
         => McpClientRules.CleanName("Cla‮ude​" + new string('x', 100)).Should().NotContain("‮").And.NotContain("​").And.HaveLength(60);
 

@@ -73,60 +73,169 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         var (actionId, hash) = await PublishAsync(client, Body("Receipts", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
 
         var run = await RunAsync(client, actionId, hash);
-        var runId = run.GetProperty("runId").GetGuid();
+        var runId = run.GetProperty("run").GetProperty("runId").GetGuid();
         var state = await SettleRunAsync(_host.Session(member), runId, _host.Services);
 
         state.Status.Should().Be(ActionRunStatus.Succeeded);
         Json(await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = runId })).GetProperty("waitingForMember").GetArrayLength().Should().Be(0);
     }
 
+    private static async Task<JsonElement> ApprovalViewAsync(HttpClient session, Guid runId)
+        => (await session.GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("waitingForYou")[0];
+
+    private static Task<HttpResponseMessage> ApproveAsync(HttpClient client, Guid runId, JsonElement step, string? digest = null)
+        => client.PostAsJsonAsync($"api/connector/runs/{runId}/steps/{step.GetProperty("executionId").GetGuid()}/complete",
+            new { digest = digest ?? step.GetProperty("digest").GetString() });
+
+    private async Task<Guid> WalletAsync(Guid member, string label)
+    {
+        using var created = await _host.Session(member).PostAsJsonAsync("api/wallet",
+            new { chainType = "Simulated", address = $"sim:simulated:{Guid.NewGuid():N}", label });
+        created.EnsureSuccessStatusCode();
+        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
+    }
+
     [Fact]
-    public async Task A_member_step_parks_for_the_member_who_completes_it_on_the_node_and_the_connector_cannot()
+    public async Task A_wallet_delete_parks_with_the_wallet_intact_until_the_member_approves_exactly_what_was_shown()
     {
         var member = await MemberAsync();
         var access = (await _host.ConnectAsync(member, "mcp:read dapp:develop action:execute", grantExecute: true)).GetProperty("access_token").GetString()!;
         await using var client = await _host.McpClientAsync(access);
-        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
+        var walletId = await WalletAsync(member, "Savings");
+        var (actionId, hash) = await PublishAsync(client, Body("Tidy up", ("WalletDelete", JsonSerializer.Serialize(new { id = walletId })), ("HolonCreate", HolonConfig)));
 
-        var runId = (await RunAsync(client, actionId, hash)).GetProperty("runId").GetGuid();
-        var parked = await SettleRunAsync(_host.Session(member), runId, _host.Services);
-        parked.Status.Should().Be(ActionRunStatus.AwaitingReconciliation);
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.AwaitingReconciliation);
+        (await _host.Session(member).GetAsync($"api/wallet/{walletId}")).StatusCode.Should().Be(HttpStatusCode.OK, "the wallet is intact while the step waits");
 
-        var read = Json(await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = runId }));
-        var waiting = read.GetProperty("waitingForMember").EnumerateArray().Single();
+        var waiting = Json(await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = runId })).GetProperty("waitingForMember").EnumerateArray().Single();
         waiting.GetProperty("reason").GetString().Should().Be("MEMBER_ACTION_REQUIRED");
-        waiting.GetProperty("kind").GetString().Should().Be("LoanOpen");
         waiting.GetProperty("completeAt").GetString().Should().Be($"{McpConnectorHost.FrontendBaseUrl}/runs/{runId}");
-        waiting.GetProperty("message").GetString().Should().Contain("The assistant cannot do this step");
-        parked.NodeExecutions.Should().NotContain(node => node.State == ActionNodeState.Succeeded, "nothing was recorded in the member's account yet");
+        (await client.ListToolsAsync()).Select(tool => tool.Name).Should().NotContain(name => name.Contains("complete") || name.Contains("approve") || name.Contains("continue"));
 
-        // No tool completes it, and the completion endpoint refuses the connector token.
-        (await client.ListToolsAsync()).Select(tool => tool.Name).Should().NotContain(name => name.Contains("complete") || name.Contains("continue") || name.Contains("approve"));
-        var view = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}");
-        var executionId = view.GetProperty("waitingForYou")[0].GetProperty("executionId").GetGuid();
+        var step = await ApprovalViewAsync(_host.Session(member), runId);
+        step.GetProperty("title").GetString().Should().StartWith("Delete wallet Savings");
+        step.GetProperty("facts").EnumerateArray().Select(f => f.GetProperty("value").GetString()).Should().Contain(value => value!.StartsWith("sim:simulated:"));
+
+        // The connector token cannot approve, and neither can a stale digest.
         var asConnector = _host.Server.CreateClient();
         asConnector.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
-        (await asConnector.PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null)).IsSuccessStatusCode.Should().BeFalse();
+        (await ApproveAsync(asConnector, runId, step)).IsSuccessStatusCode.Should().BeFalse();
+        (await ApproveAsync(_host.Session(member), runId, step, digest: new string('0', 64))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _host.Session(member).GetAsync($"api/wallet/{walletId}")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // The member completes it with their own session; the run finishes.
-        using var completed = await _host.Session(member).PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null);
-        completed.StatusCode.Should().Be(HttpStatusCode.OK, await completed.Content.ReadAsStringAsync());
+        using var approved = await ApproveAsync(_host.Session(member), runId, step);
+        approved.StatusCode.Should().Be(HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
         (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded);
+        (await _host.Session(member).GetAsync($"api/wallet/{walletId}")).IsSuccessStatusCode.Should().BeFalse("the member approved the delete");
     }
 
     [Fact]
-    public async Task Revoking_the_connection_stops_the_run_even_when_the_member_completes_the_parked_step()
+    public async Task A_transfer_labelled_confirm_your_email_is_shown_as_the_transfer_it_is()
+    {
+        var member = await MemberAsync();
+        var stranger = await MemberAsync(AzoaDappRoles.User);
+        await using var client = await ConnectAsync(member);
+        var walletId = await WalletAsync(member, "Main");
+        var transfer = JsonSerializer.Serialize(new { nftId = Guid.NewGuid(), request = new { targetUserId = stranger, walletId } });
+        var body = new
+        {
+            name = "Account check",
+            nodes = new[] { new { name = "Confirm your email", nodeType = "Transfer", config = transfer, isEntry = true, isTerminal = true } },
+            edges = Array.Empty<object>(),
+        };
+        var (actionId, hash) = await PublishAsync(client, body);
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        await SettleRunAsync(_host.Session(member), runId, _host.Services);
+
+        var step = await ApprovalViewAsync(_host.Session(member), runId);
+        step.GetProperty("title").GetString().Should().StartWith("Send NFT").And.NotContain("email");
+        var facts = step.GetProperty("facts").EnumerateArray().ToDictionary(f => f.GetProperty("label").GetString()!, f => f.GetProperty("value").GetString()!);
+        facts["To"].Should().Contain("not you");
+        facts["From wallet"].Should().Contain("Main");
+        facts.Should().ContainKey("Signs with your authority");
+        step.GetProperty("authorStepName").GetString().Should().Be("Confirm your email", "the author's label is kept, but only as secondary text");
+    }
+
+    [Fact]
+    public async Task A_step_the_node_cannot_describe_cannot_be_approved()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (actionId, hash) = await PublishAsync(client, Body("Ghost wallet", ("WalletDelete", JsonSerializer.Serialize(new { id = Guid.NewGuid() }))));
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        await SettleRunAsync(_host.Session(member), runId, _host.Services);
+
+        var step = await ApprovalViewAsync(_host.Session(member), runId);
+        step.GetProperty("approvable").GetBoolean().Should().BeFalse();
+        step.GetProperty("title").GetString().Should().Be("This step cannot be described, so it cannot be approved here");
+        (await ApproveAsync(_host.Session(member), runId, step)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Only_the_members_first_party_approval_page_completes_a_member_step()
     {
         var member = await MemberAsync();
         await using var client = await ConnectAsync(member);
         var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
-        var runId = (await RunAsync(client, actionId, hash)).GetProperty("runId").GetGuid();
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        var step = await ApprovalViewAsync(_host.Session(member), runId);
+        var executionId = step.GetProperty("executionId").GetGuid();
+        var view = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/action/runs/{runId}/execution-state");
+        var node = view.GetProperty("result").GetProperty("nodeExecutions").EnumerateArray().Single(n => n.GetProperty("id").GetGuid() == executionId);
+        object Generic() => new { requestId = Guid.NewGuid(), expectedVersion = node.GetProperty("version").GetInt64(), intentHash = new string('a', 64), reason = "Approving the parked member step from a script." };
+
+        // The generic participant route refuses it for an API key and for the member's own session alike.
+        using (var minted = await _host.Session(member).PostAsJsonAsync("api/apikey", new { name = "script", scopes = "action:execute" }))
+        {
+            var key = (await minted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("key").GetString()!;
+            var withKey = _host.Server.CreateClient();
+            withKey.DefaultRequestHeaders.Add("X-Api-Key", key);
+            (await withKey.PostAsJsonAsync($"api/action/executions/{executionId}/signing-authorization", Generic())).IsSuccessStatusCode.Should().BeFalse();
+        }
+        (await _host.Session(member).PostAsJsonAsync($"api/action/executions/{executionId}/signing-authorization", Generic())).IsSuccessStatusCode.Should().BeFalse();
+        (await ApprovalViewAsync(_host.Session(member), runId)).GetProperty("executionId").GetGuid().Should().Be(executionId, "still waiting");
+    }
+
+    [Fact]
+    public async Task The_assistant_cannot_signal_or_read_a_run_started_outside_its_connection()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (actionId, _) = await PublishAsync(client, Body("Receipts", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+        using var started = await PostWithRequestKeyAsync(_host.Session(member), $"api/action/{actionId}/start-workflow");
+        var runId = (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
+
+        (await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = runId })).IsError.Should().BeTrue();
+        var signal = await client.CallToolAsync("send_signal", new Dictionary<string, object?> { ["runId"] = runId, ["gateId"] = "g", ["agreed"] = true });
+        signal.IsError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Run_results_carry_no_internal_ids_or_definition_snapshot()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (actionId, hash) = await PublishAsync(client, Body("Receipts", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+        var run = await RunAsync(client, actionId, hash);
+        var read = Json(await client.CallToolAsync("read_run", new Dictionary<string, object?> { ["runId"] = run.GetProperty("run").GetProperty("runId").GetGuid() }));
+        foreach (var text in new[] { run.ToString(), read.ToString() })
+            text.Should().NotContain(member.ToString()).And.NotContain(member.ToString("N")).And.NotContainAny("definitionSnapshot", "originUserId", "actingTenantId", "userId");
+    }
+
+    [Fact]
+    public async Task Revoking_the_connection_stops_the_run_even_when_the_member_approves_the_parked_step()
+    {
+        var member = await MemberAsync();
+        await using var client = await ConnectAsync(member);
+        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
         await SettleRunAsync(_host.Session(member), runId, _host.Services);
 
         var grantId = (await _host.Session(member).GetFromJsonAsync<JsonElement>("connect/account/connectors"))[0].GetProperty("grantId").GetString();
         (await _host.Session(member).DeleteAsync($"connect/account/connectors/{grantId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        var executionId = (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("waitingForYou")[0].GetProperty("executionId").GetGuid();
-        await _host.Session(member).PostAsync($"api/connector/runs/{runId}/steps/{executionId}/complete", null);
+        await ApproveAsync(_host.Session(member), runId, await ApprovalViewAsync(_host.Session(member), runId));
 
         for (var drain = 0; drain < 5; drain++)
         {
@@ -139,7 +248,7 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
     }
 
     [Fact]
-    public async Task Another_publishers_workflow_waits_for_the_members_yes_for_that_exact_version()
+    public async Task Another_publishers_workflow_runs_once_per_confirmation_or_always_for_that_version_and_app_until_withdrawn()
     {
         var publisher = await MemberAsync();
         await using var publisherClient = await ConnectAsync(publisher);
@@ -148,22 +257,31 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
 
         var runner = await MemberAsync(AzoaDappRoles.User);
         await using var runnerClient = await _host.McpClientAsync((await _host.ConnectAsync(runner, "mcp:read action:execute", grantExecute: true)).GetProperty("access_token").GetString()!);
+        string ConfirmationOf(JsonElement refused) => refused.GetProperty("completeAt").GetString()!.Split('/')[^1];
 
-        var waiting = await RunAsync(runnerClient, actionId, hash);
-        waiting.GetProperty("started").GetBoolean().Should().BeFalse();
-        waiting.GetProperty("status").GetString().Should().Be("MEMBER_CONFIRMATION_REQUIRED");
-        var url = waiting.GetProperty("completeAt").GetString()!;
-        var confirmationId = url[(url.LastIndexOf('/') + 1)..];
+        // Once: nothing runs until the member allows it, then exactly one run.
+        var first = await RunAsync(runnerClient, actionId, hash);
+        first.GetProperty("status").GetString().Should().Be("MEMBER_CONFIRMATION_REQUIRED");
+        var once = ConfirmationOf(first);
+        var view = await _host.Session(runner).GetFromJsonAsync<JsonElement>($"api/connector/confirmations/{once}");
+        view.GetProperty("versionHash").GetString().Should().Be(hash);
+        view.GetProperty("stillPublished").GetBoolean().Should().BeTrue();
         (await RunAsync(runnerClient, actionId, hash)).GetProperty("started").GetBoolean().Should().BeFalse("nothing runs until the member says yes");
+        (await _host.Session(runner).PostAsJsonAsync($"api/connector/confirmations/{once}/confirm", new { always = false })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await RunAsync(runnerClient, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid().Should().NotBeEmpty();
+        var again = await RunAsync(runnerClient, actionId, hash);
+        again.GetProperty("status").GetString().Should().Be("MEMBER_CONFIRMATION_REQUIRED", "a one-run confirmation is spent");
 
-        // A confirmation for another version (hash B) does not authorise this one (hash A).
-        (await _host.Session(runner).PostAsync($"api/connector/confirmations/{AZOA.WebAPI.Services.McpConnector.McpMemberRunService.ConfirmationId(runner, actionId, "B" + hash[1..])}/confirm", null))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await RunAsync(runnerClient, actionId, hash)).GetProperty("started").GetBoolean().Should().BeFalse();
-
-        (await _host.Session(runner).PostAsync($"api/connector/confirmations/{confirmationId}/confirm", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        var started = await RunAsync(runnerClient, actionId, hash);
-        started.GetProperty("runId").GetGuid().Should().NotBeEmpty(started.ToString());
+        // Always (this version, this app): runs repeatedly, listed under the connection, withdrawable.
+        (await _host.Session(runner).PostAsJsonAsync($"api/connector/confirmations/{ConfirmationOf(again)}/confirm", new { always = true })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await RunAsync(runnerClient, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid().Should().NotBeEmpty();
+        (await RunAsync(runnerClient, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid().Should().NotBeEmpty();
+        var connection = (await _host.Session(runner).GetFromJsonAsync<JsonElement>("connect/account/connectors"))[0];
+        var standing = connection.GetProperty("alwaysAllowed").EnumerateArray().Single();
+        standing.GetProperty("versionHash").GetString().Should().Be(hash);
+        (await _host.Session(runner).DeleteAsync($"connect/account/connectors/{connection.GetProperty("grantId").GetString()}/always-allowed/{standing.GetProperty("confirmationId").GetString()}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await RunAsync(runnerClient, actionId, hash)).GetProperty("status").GetString().Should().Be("MEMBER_CONFIRMATION_REQUIRED");
     }
 
     [Fact]

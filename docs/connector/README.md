@@ -107,7 +107,7 @@ AZOA themselves, and Claude asks the viewer before the artifact uses it. An arti
 
 ## Limits and safety
 
-- **Steps that change your account wait for you.** A run the assistant starts executes reads and records on its own; any step that changes your wallets, votes, loans or records, or signs a payment, pauses until you approve it at `https://<node>/runs/<run>` (the tool tells the assistant the link). A workflow someone else published starts only after you allow it once for that version.
+- **Steps that change your account wait for you.** A run the assistant starts executes reads and records on its own; any step that changes your wallets, votes, loans or records, or signs a payment, pauses until you approve it at `https://<node>/runs/<run>` (the tool tells the assistant the link). A workflow someone else published starts only after you allow it — for one run, or always for that version and that app for 30 days (withdraw it under Connected AI tools).
 - **Test network only for runs.** `run_workflow` and `send_signal` work only while the node is a test network; on a real-value
   node they refuse. Phase 1 moves no money.
 - **Short-lived access.** Access tokens last 10 minutes and work only at the connector URL; they are refused everywhere else in

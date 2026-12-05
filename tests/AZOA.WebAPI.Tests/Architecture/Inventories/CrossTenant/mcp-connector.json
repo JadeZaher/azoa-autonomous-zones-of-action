@@ -56,12 +56,27 @@
   },
   {
     "store": "IMcpGrantStore",
-    "method": "GetOrCreateConfirmationAsync",
+    "method": "DecideConfirmationAsync",
     "tenantCheck": "Confirmation rows are keyed by SHA-256(member|workflow|version) with the member id from the validated session or mcp_access principal; McpMemberRunService re-checks row.user_id against the session before showing or deciding it."
   },
   {
     "store": "IMcpGrantStore",
-    "method": "DecideConfirmationAsync",
-    "tenantCheck": "Confirmation rows are keyed by SHA-256(member|workflow|version) with the member id from the validated session or mcp_access principal; McpMemberRunService re-checks row.user_id against the session before showing or deciding it."
+    "method": "ListConfirmationsByGrantAsync",
+    "tenantCheck": "Confirmation rows are random ids bound to member, workflow, version and the asking grant with the member id from the validated session or mcp_access principal; McpMemberRunService re-checks row.user_id against the session before showing or deciding it."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "CreateConfirmationAsync",
+    "tenantCheck": "Confirmation rows are random ids bound to member, workflow, version and the asking grant with the member id from the validated session or mcp_access principal; McpMemberRunService re-checks row.user_id against the session before showing or deciding it."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "TryUseConfirmationAsync",
+    "tenantCheck": "Confirmation rows are random ids bound to member, workflow, version and the asking grant with the member id from the validated session or mcp_access principal; McpMemberRunService re-checks row.user_id against the session before showing or deciding it."
+  },
+  {
+    "store": "IMcpGrantStore",
+    "method": "RevokeConfirmationAsync",
+    "tenantCheck": "Confirmation rows are random ids bound to member, workflow, version and the asking grant with the member id from the validated session or mcp_access principal; McpMemberRunService re-checks row.user_id against the session before showing or deciding it."
   }
 ]

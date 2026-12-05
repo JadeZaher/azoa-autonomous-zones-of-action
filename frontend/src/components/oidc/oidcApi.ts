@@ -32,6 +32,7 @@ export interface ConnectorView {
   connectedAt: string
   lastUsedAt?: string | null
   expiresAt: string
+  alwaysAllowed: { confirmationId: string; workflowName: string; versionHash: string; expiresAt: string }[]
 }
 
 export interface AuthorizeContext {
@@ -141,12 +142,14 @@ export const oidcApi = {
   disconnect: (grantId: string) => call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}`),
 
   readMemberRun: (runId: string) => call<MemberRunView>('GET', `/api/connector/runs/${id(runId)}`),
-  completeMemberStep: (runId: string, executionId: string) =>
-    call<unknown>('POST', `/api/connector/runs/${id(runId)}/steps/${id(executionId)}/complete`, {}),
+  completeMemberStep: (runId: string, executionId: string, digest: string) =>
+    call<unknown>('POST', `/api/connector/runs/${id(runId)}/steps/${id(executionId)}/complete`, { digest }),
   cancelMemberRun: (runId: string) => call<unknown>('POST', `/api/connector/runs/${id(runId)}/cancel`, {}),
   readRunConfirmation: (confirmationId: string) => call<RunConfirmationView>('GET', `/api/connector/confirmations/${id(confirmationId)}`),
-  decideRunConfirmation: (confirmationId: string, confirm: boolean) =>
-    call<unknown>('POST', `/api/connector/confirmations/${id(confirmationId)}/${confirm ? 'confirm' : 'decline'}`, {}),
+  decideRunConfirmation: (confirmationId: string, confirm: boolean, always = false) =>
+    call<unknown>('POST', `/api/connector/confirmations/${id(confirmationId)}/${confirm ? 'confirm' : 'decline'}`, { always }),
+  revokeAlwaysAllowed: (grantId: string, confirmationId: string) =>
+    call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}/always-allowed/${id(confirmationId)}`),
 
   listDevices: () => listBare<DeviceView>('/api/stepup/devices'),
   createEnrolmentToken: () => callEnvelope<EnrolmentTokenView>('POST', '/api/stepup/enrolment-tokens', {}),
@@ -165,21 +168,35 @@ export function navigateToClient(redirectUri: string): boolean {
   } catch { return false }
 }
 
-/** `GET /api/connector/runs/{id}` (Services/McpConnector/McpMemberRunService.cs). */
+/** `GET /api/connector/runs/{id}`: node-authored title and facts first; the author's names are secondary. */
 export interface MemberRunView {
   runId: string
-  workflowName: string
   status: string
-  waitingForYou: { executionId: string; nodeId: string; stepName: string; stepKind: string; whatHappens: string }[]
+  startedAt: string
+  startedBy?: { clientName: string; clientHost: string } | null
+  authorWorkflowName: string
+  waitingForYou: {
+    executionId: string
+    stepKind: string
+    title: string
+    facts: { label: string; value: string }[]
+    approvable: boolean
+    digest: string
+    authorStepName: string
+  }[]
 }
 
-/** `GET /api/connector/confirmations/{id}`. */
+/** `GET /api/connector/confirmations/{id}`: describes the confirmed version. */
 export interface RunConfirmationView {
   confirmationId: string
-  workflowName: string
+  status: 'pending' | 'confirmed' | 'declined' | 'used' | 'revoked'
+  kind: 'once' | 'standing'
+  expiresAt: string
+  stillPublished: boolean
   publisherName: string
   versionHash: string
-  status: 'pending' | 'confirmed' | 'declined'
+  askedBy?: { clientName: string; clientHost: string } | null
   stepKinds: string[]
-  asksYouFirst: string[]
+  pausesForYou: string[]
+  authorWorkflowName: string
 }

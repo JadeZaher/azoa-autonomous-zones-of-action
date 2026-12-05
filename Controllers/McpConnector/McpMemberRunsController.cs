@@ -21,10 +21,10 @@ public sealed class McpMemberRunsController(McpMemberRunService runs) : Controll
         => CallerId() is { } userId && await runs.GetRunAsync(userId, runId, ct) is { } view ? Ok(view) : NotFound();
 
     [HttpPost("runs/{runId:guid}/steps/{executionId:guid}/complete")]
-    public async Task<IActionResult> Complete(Guid runId, Guid executionId, CancellationToken ct)
+    public async Task<IActionResult> Complete(Guid runId, Guid executionId, [FromBody] MemberApprovalBody body, CancellationToken ct)
     {
         if (CallerId() is not { } userId) return Unauthorized();
-        var result = await runs.CompleteStepAsync(userId, runId, executionId, User, ct);
+        var result = await runs.CompleteStepAsync(userId, runId, executionId, body?.Digest, User, ct);
         return result.IsError ? BadRequest(result) : Ok(result);
     }
 
@@ -37,13 +37,19 @@ public sealed class McpMemberRunsController(McpMemberRunService runs) : Controll
         => CallerId() is { } userId && await runs.GetConfirmationAsync(userId, confirmationId, ct) is { } view ? Ok(view) : NotFound();
 
     [HttpPost("confirmations/{confirmationId}/confirm")]
-    public async Task<IActionResult> Confirm(string confirmationId, CancellationToken ct)
-        => CallerId() is { } userId && await runs.DecideAsync(userId, confirmationId, true, ct) ? NoContent() : NotFound();
+    public async Task<IActionResult> Confirm(string confirmationId, [FromBody] RunConfirmationBody? body, CancellationToken ct)
+        => CallerId() is { } userId && await runs.DecideAsync(userId, confirmationId, true, body?.Always == true, ct) ? NoContent() : NotFound();
 
     [HttpPost("confirmations/{confirmationId}/decline")]
     public async Task<IActionResult> Decline(string confirmationId, CancellationToken ct)
-        => CallerId() is { } userId && await runs.DecideAsync(userId, confirmationId, false, ct) ? NoContent() : NotFound();
+        => CallerId() is { } userId && await runs.DecideAsync(userId, confirmationId, false, false, ct) ? NoContent() : NotFound();
 
     private Guid? CallerId()
         => Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value, out var id) ? id : null;
 }
+
+/// <summary>The digest the member's page showed for the step being approved.</summary>
+public sealed record MemberApprovalBody(string? Digest);
+
+/// <summary><c>Always</c>: allow this version for this connection for 30 days instead of this run only.</summary>
+public sealed record RunConfirmationBody(bool Always);

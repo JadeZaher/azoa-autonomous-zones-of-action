@@ -24,6 +24,11 @@ public sealed class McpConnectionsController(McpConnectionService connections) :
         return grantId.Length is > 0 and <= 64 && await connections.RevokeAsync(userId, grantId, ct) ? NoContent() : NotFound();
     }
 
+    /// <summary>Withdraws one "always allow this version" authorisation of the connection.</summary>
+    [HttpDelete("connect/account/connectors/{grantId}/always-allowed/{confirmationId}")]
+    public async Task<IActionResult> RevokeStanding(string grantId, string confirmationId, CancellationToken ct)
+        => CallerId() is { } userId && await connections.RevokeStandingAsync(userId, grantId, confirmationId, ct) ? NoContent() : NotFound();
+
     private Guid? CallerId()
         => Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value, out var id) ? id : null;
 }

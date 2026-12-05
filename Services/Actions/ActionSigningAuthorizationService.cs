@@ -15,7 +15,7 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
     SurrealActionSigningAuthorizationStore store, IActionNodeExecutionStore executions, IActionRunStore runs)
 {
     public async Task<AZOAResult<ActionSigningAuthorizationReceipt>> AuthorizeAsync(Guid executionId,
-        ActionSigningAuthorizationRequest request, ClaimsPrincipal principal, CancellationToken ct)
+        ActionSigningAuthorizationRequest request, ClaimsPrincipal principal, CancellationToken ct, bool memberApproval = false)
     {
         if (request.RequestId == Guid.Empty || request.ExpectedVersion < 0 || request.IntentHash?.Length != 64
             || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length is < 20 or > 1000)
@@ -37,6 +37,13 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
             || execution.RecoveryState is not ("NeedsParticipantAuthorization" or "NeedsOperator" or AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction)
             || execution.SigningAuthorityJson is not null || execution.AdmissionRejection is not null || execution.FrozenInput is null)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("The unchanged node is not awaiting participant signing authorization.");
+        // A connector member step (Services/McpConnector/AGENTS.md §approval) has exactly one completion path: the member's digest-bound
+        // approval page, with their own first-party login (no API or DevKit key, no OIDC or connector token, no acting tenant).
+        if (execution.RecoveryState == AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction
+            && (!memberApproval || credential is not { Kind: "Jwt", TokenUse: AZOA.WebAPI.Core.AzoaClaims.TokenUseLogin, TenantId: null }))
+            return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("This step can only be approved by the member on the node's approval page.");
+        if (memberApproval && execution.RecoveryState != AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction)
+            return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("Only connector member steps are approved on the approval page.");
         var runResult = await runs.GetByIdAsync(execution.RunId, ct);
         if (runResult.IsError || runResult.Result is not { } run || run.UserId != credential.ActorUserId || run.ActingTenantId != credential.TenantId
             || run.Status is not (ActionRunStatus.Running or ActionRunStatus.AwaitingReconciliation))

@@ -25,6 +25,13 @@ export function ConnectorList() {
 
   useEffect(() => { void refresh() }, [refresh])
 
+  async function withdraw(grantId: string, confirmationId: string) {
+    setBusy(confirmationId); setError(null)
+    const result = await oidcApi.revokeAlwaysAllowed(grantId, confirmationId)
+    setBusy(null)
+    if (result.ok) await refresh(); else setError(result.message)
+  }
+
   async function disconnect(grantId: string) {
     setBusy(grantId); setError(null)
     const result = await oidcApi.disconnect(grantId)
@@ -45,6 +52,13 @@ export function ConnectorList() {
               <div className="space-y-1">
                 <p className="break-all font-mono text-sm font-semibold">{connector.clientHost}</p>
                 <p className="text-sm text-muted-foreground">{connector.clientName} · {connector.scopes.map(scope => SCOPE_LABEL[scope] ?? scope).join(', ')}</p>
+                {(connector.alwaysAllowed ?? []).map(allowed => (
+                  <p key={allowed.confirmationId} className="flex items-center gap-2 text-sm">
+                    <span>Always allowed: “{allowed.workflowName}” ({allowed.versionHash.slice(0, 8)}) until {new Date(allowed.expiresAt).toLocaleDateString()}</span>
+                    <Button variant="link" className="h-auto p-0" disabled={busy === allowed.confirmationId}
+                      onClick={() => void withdraw(connector.grantId, allowed.confirmationId)}>Withdraw</Button>
+                  </p>
+                ))}
               </div>
               <Button variant="outline" disabled={busy === connector.grantId} onClick={() => void disconnect(connector.grantId)}
                 aria-label={`Disconnect ${connector.clientHost}`}>

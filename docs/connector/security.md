@@ -80,3 +80,12 @@ its scope explicitly, so value-moving steps that need other scopes fail.
   stack trace. The stateless transport keeps no long-lived streams, so per-grant concurrency is bounded by the per-grant rate limit.
 - **Logs.** The connector logs grant ids, client hosts and exception types only — never codes, verifiers, access or refresh tokens, or
   fetched documents (asserted by the flow test that captures all log levels).
+
+## Approving steps (after the second review)
+
+The approval page shows what AZOA reads from the step's frozen input — amounts, assets, wallets, recipients, the permission it signs
+with — never the workflow author's labels as the headline. Approving sends a digest of exactly what was shown; a changed step or a stale
+page is refused, and a step AZOA cannot describe cannot be approved. Only your own signed-in session can approve: API keys, DevKit keys,
+other apps' tokens and the connector itself cannot. A workflow someone else published runs once per "Allow" (15 minutes), or always for
+that version and app for 30 days if you tick it; you can withdraw that on the account page. The assistant only sees and signals runs it
+started itself.

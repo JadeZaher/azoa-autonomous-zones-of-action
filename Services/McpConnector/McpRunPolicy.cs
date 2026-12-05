@@ -28,7 +28,7 @@ public static class McpRunPolicy
         [ActionNodeType.Condition] = McpStepClass.Auto,
         [ActionNodeType.GateCheck] = McpStepClass.Auto,
         [ActionNodeType.ComposeOutputs] = McpStepClass.Auto,
-        [ActionNodeType.Emit] = McpStepClass.Auto, // sends to the publisher's destination: a non-owned workflow needs the member's start confirmation
+        [ActionNodeType.Emit] = McpStepClass.Auto, // delivers only to the acting tenant's registration (SurrealActionEmitStore); connector runs have no tenant, so it sends nothing out
         [ActionNodeType.HolonGet] = McpStepClass.Auto,
         [ActionNodeType.HolonQuery] = McpStepClass.Auto,
         [ActionNodeType.HolonGetChildren] = McpStepClass.Auto,

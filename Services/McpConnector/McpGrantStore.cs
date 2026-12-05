@@ -31,11 +31,19 @@ public interface IMcpGrantStore
 
     Task<McpRunConfirmation?> GetConfirmationAsync(string confirmationId, CancellationToken ct);
 
-    /// <summary>Creates the pending confirmation unless one exists; returns the stored row.</summary>
-    Task<McpRunConfirmation> GetOrCreateConfirmationAsync(McpRunConfirmation candidate, CancellationToken ct);
+    /// <summary>Every confirmation the grant asked for.</summary>
+    Task<IReadOnlyList<McpRunConfirmation>> ListConfirmationsByGrantAsync(string grantId, CancellationToken ct);
 
-    /// <summary>CAS pending to <paramref name="status"/>; true for the caller that decided it.</summary>
-    Task<bool> DecideConfirmationAsync(string confirmationId, string status, DateTimeOffset now, CancellationToken ct);
+    Task CreateConfirmationAsync(McpRunConfirmation row, CancellationToken ct);
+
+    /// <summary>CAS live pending to <paramref name="status"/> (with its kind and new expiry); true for the caller that decided it.</summary>
+    Task<bool> DecideConfirmationAsync(string confirmationId, string status, string kind, DateTimeOffset expiresAt, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Single use: CAS a live confirmed one-run confirmation to used; true for exactly one caller.</summary>
+    Task<bool> TryUseConfirmationAsync(string confirmationId, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>CAS confirmed to revoked.</summary>
+    Task<bool> RevokeConfirmationAsync(string confirmationId, DateTimeOffset now, CancellationToken ct);
 }
 
 /// <inheritdoc/>
@@ -90,18 +98,27 @@ public sealed class SurrealMcpGrantStore(ISurrealExecutor executor) : IMcpGrantS
         => executor.QuerySingleAsync<McpRunConfirmation>(SurrealQuery<McpRunConfirmation>.Key(confirmationId), ct);
 
     /// <inheritdoc/>
-    public async Task<McpRunConfirmation> GetOrCreateConfirmationAsync(McpRunConfirmation candidate, CancellationToken ct)
-    {
-        if (await GetConfirmationAsync(candidate.Id, ct) is { } existing) return existing;
-        try { await CreateAsync(candidate, ct); }
-        catch (SurrealStatementException ex) when (SurrealForge.Client.Idempotency.SurrealIdempotencyLedger.IsUniqueViolation(ex.Message)) { }
-        return await GetConfirmationAsync(candidate.Id, ct) ?? candidate;
-    }
+    public async Task<IReadOnlyList<McpRunConfirmation>> ListConfirmationsByGrantAsync(string grantId, CancellationToken ct)
+        => await executor.QueryAsync<McpRunConfirmation>(SurrealQuery<McpRunConfirmation>.From().Where(c => c.GrantId == grantId), ct);
 
     /// <inheritdoc/>
-    public async Task<bool> DecideConfirmationAsync(string confirmationId, string status, DateTimeOffset now, CancellationToken ct)
+    public Task CreateConfirmationAsync(McpRunConfirmation row, CancellationToken ct) => CreateAsync(row, ct);
+
+    /// <inheritdoc/>
+    public async Task<bool> DecideConfirmationAsync(string confirmationId, string status, string kind, DateTimeOffset expiresAt, DateTimeOffset now, CancellationToken ct)
         => await AffectedOneAsync<McpRunConfirmation>(SurrealWriter.UpdateOnly<McpRunConfirmation>(confirmationId)
-            .Where(c => c.Status == "pending").Set(c => c.Status, status).Set(c => c.DecidedAt, now).Build(), ct);
+            .Where(c => c.Status == "pending" && c.ExpiresAt > now)
+            .Set(c => c.Status, status).Set(c => c.Kind, kind).Set(c => c.ExpiresAt, expiresAt).Set(c => c.DecidedAt, now).Build(), ct);
+
+    /// <inheritdoc/>
+    public async Task<bool> TryUseConfirmationAsync(string confirmationId, DateTimeOffset now, CancellationToken ct)
+        => await AffectedOneAsync<McpRunConfirmation>(SurrealWriter.UpdateOnly<McpRunConfirmation>(confirmationId)
+            .Where(c => c.Status == "confirmed" && c.Kind == "once" && c.ExpiresAt > now).Set(c => c.Status, "used").Build(), ct);
+
+    /// <inheritdoc/>
+    public async Task<bool> RevokeConfirmationAsync(string confirmationId, DateTimeOffset now, CancellationToken ct)
+        => await AffectedOneAsync<McpRunConfirmation>(SurrealWriter.UpdateOnly<McpRunConfirmation>(confirmationId)
+            .Where(c => c.Status == "confirmed").Set(c => c.Status, "revoked").Set(c => c.DecidedAt, now).Build(), ct);
 
     private async Task CreateAsync<T>(T row, CancellationToken ct) where T : class, ISurrealRecord, new()
         => (await executor.ExecuteAsync(SurrealWriter.Create(row), ct)).EnsureAllOk();

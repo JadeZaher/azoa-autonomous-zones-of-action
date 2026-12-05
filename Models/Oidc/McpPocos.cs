@@ -120,9 +120,10 @@ public sealed partial class McpToolAudit : ISurrealRecord
 }
 
 [SurrealTable("mcp_run_confirmation", Aggregate = "McpRunConfirmation (member's one-time yes to run another publisher's workflow version)", Guardrail = "G6 SCHEMAFULL")]
-[SurrealNote("Record id = SHA-256(member|workflow|published version hash): a confirmation authorises exactly that version, never a later one.")]
+[SurrealNote("Random id. Bound to member + workflow + published version hash + the grant that asked. once = one run, 15 min; standing = every run of that version by that grant, 30 days.")]
 [Slice("identity")]
 [Index("mcp_run_confirmation_user", Fields = new[] { "user_id" })]
+[Index("mcp_run_confirmation_grant", Fields = new[] { "grant_id" })]
 public partial class McpRunConfirmation : ISurrealRecord
 {
     public const string SchemaNameConst = "mcp_run_confirmation";
@@ -148,10 +149,17 @@ public partial class McpRunConfirmation : ISurrealRecord
     [Required(NotEmpty = true)]
     public string PublisherId { get; set; } = string.Empty;
 
-    /// <summary>Grant that asked; only shown for context.</summary>
-    public string? GrantId { get; set; }
+    /// <summary>The grant (connection) that asked; only that grant may use the confirmation.</summary>
+    [Required(NotEmpty = true)]
+    public string GrantId { get; set; } = string.Empty;
 
-    [Inside("pending", "confirmed", "declined")]
+    [Inside("once", "standing")]
+    public string Kind { get; set; } = "once";
+
+    /// <summary>Pending: when the request lapses. once: when the single run must have started. standing: end of the pre-authorisation.</summary>
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    [Inside("pending", "confirmed", "declined", "used", "revoked")]
     public string Status { get; set; } = "pending";
 
     public DateTimeOffset CreatedAt { get; set; }

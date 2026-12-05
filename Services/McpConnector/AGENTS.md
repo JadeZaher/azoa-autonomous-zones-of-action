@@ -118,3 +118,30 @@ No email, internal id, KYC state or wallet address; adding any needs its own sco
   per-address backstop (`RateLimiting:OAuthToken:PermitLimit`, 600) and per grant for refresh (`RefreshesPerGrantPerMinute`, 6);
   client documents per registrable domain (last two labels) and a global bucket (`ClientMetadata:FetchesPerMinute`, 60), refusals cached
   30 s, bounded counters (`McpBudget`) that never reset live keys. `/mcp` bodies are capped at 256 KB.
+
+## §approval (re-review fixes)
+
+- **What the member approves is written by the node.** `McpStepRenderer` renders every `Member` step kind from its FROZEN input
+  (never the author's labels): NFT transfers/refunds (asset, recipient with "you"/"not you", source wallet label·chain·address),
+  wallet create/update/delete/set-default (label, chain incl. "simulated", address), governance vote (proposal id and choice),
+  LoanOpen / LoanRepaymentRecord (amount, ledger), holon update/delete/move (record id, owner, new parent). The remaining member kinds
+  (mint, burn, swap, grant, token create, bridge, credential revoke, hold/release, holon interact/propagate/compose/clone, governance
+  proposal/tally, bundle generate/deploy) render every frozen parameter verbatim. Any signing scope is added in words. A kind with
+  no renderer, unreadable input, or a referenced wallet/record the node cannot resolve renders "This step cannot be described, so it
+  cannot be approved here" and is not approvable. `Every_member_step_kind_has_a_node_authored_renderer` keeps the table complete.
+- **Bound to what was shown.** The view returns `Digest = H(run, step, kind, frozen-input hash, title, facts)`; approving must send it;
+  `CompleteStepAsync` re-renders and refuses on mismatch. Single use: the authorization store's CAS needs `signing_authority_json = NONE`.
+- **One completion path.** `ActionSigningAuthorizationService` refuses `NeedsMemberAction` unless called with `memberApproval` (only
+  `McpMemberRunService`) by a `Jwt`/`login` credential with no acting tenant: API and DevKit keys, OIDC and connector tokens are refused,
+  including on `POST api/action/executions/{id}/signing-authorization`.
+- **Registering that service (it was never registered, so its route 500ed)** now lets the run's own actor authorize a node parked
+  `NeedsParticipantAuthorization`/`NeedsOperator` that has a non-empty signing-scope contract, with fresh credential evidence and the
+  fences — the documented intent of the participant flow, nothing broader.
+- **Assistant visibility.** `read_run` and `send_signal` act only on runs whose witness carries the caller's own grant id
+  (`OnThisConnection`): a run started with a normal session never parks, so the assistant may not feed it. Signal payloads are only a
+  "delivered" marker (`ActionStepPayload.SignalPayload`); no input binding reads them. Tool results project runs to id, workflow id,
+  status and times; no member id, tenant, origin or snapshot.
+- **Another member's workflow.** Default confirmation = this run only: random id bound to member, workflow, version hash and the asking
+  grant, 15 minutes, spent by the run it allowed. "Always allow this version for this app" = standing for 30 days for that grant, listed
+  under Connected AI tools, withdrawable, voided when the connection is revoked. At most 5 pending requests per grant and 10 new ones per
+  hour. The view describes the confirmed version (the published definition whose hash matches; otherwise "no longer published").
