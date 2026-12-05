@@ -97,6 +97,19 @@ public sealed class FiatCreditCapabilityProbeTenantScopeTests
         capability.Detail.Should().Contain("retired or out of date");
     }
 
+    [Fact]
+    public async Task A_direct_buyer_with_no_tenant_is_priced_from_the_node_scope_alone()
+    {
+        // No tenant on the payment means the settlement handler reads the node scope and nothing else, so a price that
+        // only another tenant holds must not admit the checkout (the boot question would).
+        var services = BuildProvider(pricedScopes: [PriceScheduleScope.For(OtherTenant)]);
+
+        var capability = await FiatCreditCapabilityProbe.ProbeAsync(services, Now, tenantId: null, forPayment: true);
+
+        capability.CanCredit.Should().BeFalse();
+        capability.OperatorAction.Should().Contain("/api/operator/fiat/price-schedule");
+    }
+
     // ── Boot keeps the boot-shaped question ──────────────────────────────────
 
     [Fact]

@@ -564,17 +564,20 @@ public sealed partial class FiatRailProvider : IValueRailProvider, IFiatOnRampRa
         // the declared on-ramp partition and the registered price -- so they are proved HERE, at
         // the counter, immediately before a real card is charged, and not only at boot. Nothing
         // durable has been written yet, so a refusal leaves no claimed intent behind.
-        if (_environment.Kind == RailEnvironmentKind.Live)
+        // Test mode runs the same per-payment probe as live: a sandbox card that clears into an unpriced or
+        // exhausted node parks the lot Stuck exactly as a real one would. Only the BOOT guard stays live-only.
+        // A tenant float top-up is credited by TenantPayoutTopUpHandler, never priced by the on-ramp, so it is not probed.
+        if (!topUp)
         {
             // request.TenantId, not null: the probe now asks whether the price that would settle
             // THIS payment exists, which is the question the settlement handler will ask an hour
             // later. Passing null here would keep the boot-shaped answer at a per-payment counter.
             var capability = await FiatCreditCapabilityProbe.ProbeAsync(
-                scope.ServiceProvider, _clock.GetUtcNow(), request.TenantId, ct);
+                scope.ServiceProvider, _clock.GetUtcNow(), request.TenantId, ct, forPayment: true);
             if (!capability.CanCredit)
             {
                 _logger.LogError(
-                    "A live funding checkout was refused because this node cannot credit a cleared "
+                    "A funding checkout was refused because this node cannot credit a cleared "
                     + "payment: {Detail}. {OperatorAction}.",
                     capability.Detail, capability.OperatorAction);
                 return FiatConsumerErrors.RailUnavailable<FiatCheckoutIntent>();
@@ -1452,7 +1455,8 @@ public static class FiatCreditCapabilityProbe
         IServiceProvider services,
         DateTimeOffset asOf,
         Guid? tenantId = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool forPayment = false)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -1521,7 +1525,7 @@ public static class FiatCreditCapabilityProbe
             return FiatCreditCapability.Unable(
                 $"the '{partitionName}' partition is not declared on {asset}, so every issuance from a "
                 + "cleared payment would be refused by the reserve",
-                $"declare it with POST /api/reserve/{definition.AssetId}/partitions?chain={definition.ChainType}");
+                $"declare it with POST /api/admin/platform-token/partitions");
         }
 
         // Declared-but-exhausted is the same outcome as undeclared for the next payer: the draw is
@@ -1530,7 +1534,7 @@ public static class FiatCreditCapabilityProbe
         {
             return FiatCreditCapability.Unable(
                 $"the '{partitionName}' partition on {asset} has no units left to draw",
-                $"re-declare it larger with POST /api/reserve/{definition.AssetId}/partitions?chain={definition.ChainType}");
+                "re-declare it larger with POST /api/admin/platform-token/partitions");
         }
 
         // The price question is asked at the granularity the caller actually has. At boot there is
@@ -1539,8 +1543,10 @@ public static class FiatCreditCapabilityProbe
         // asking the node-wide question there ADMITS the very checkout OI-45 describes — on a node
         // where only tenant U has registered a price, a checkout for tenant T passed, the card was
         // charged and the lot parked Stuck.
-        return tenantId is { } payingTenant
-            ? await ProbeTenantPriceAsync(schedules, onRamp, definition, asset, payingTenant, asOf, ct)
+        // forPayment with no tenant is a DIRECT buyer: the settlement handler prices it from the node scope
+        // alone, so "some tenant has a price" must not admit it.
+        return tenantId is not null || forPayment
+            ? await ProbeTenantPriceAsync(schedules, onRamp, definition, asset, tenantId, asOf, ct)
             : await ProbeAnyPriceAsync(schedules, definition, asset, asOf, ct);
     }
 
@@ -1567,7 +1573,7 @@ public static class FiatCreditCapabilityProbe
             : FiatCreditCapability.Unable(
                 $"no current price is registered for {asset}, so a cleared payment has nothing to "
                 + "convert money into units with",
-                "register one with POST /api/fiat/price-schedule");
+                "register one with POST /api/operator/fiat/price-schedule");
     }
 
     /// <summary>
@@ -1583,7 +1589,7 @@ public static class FiatCreditCapabilityProbe
         OnRampOptions onRamp,
         PlatformTokenDefinition definition,
         string asset,
-        Guid tenantId,
+        Guid? tenantId,
         DateTimeOffset asOf,
         CancellationToken ct)
     {
@@ -1615,7 +1621,7 @@ public static class FiatCreditCapabilityProbe
             return FiatCreditCapability.Unable(
                 $"this tenant has registered no price for {asset} and the node default may not "
                 + "stand in for it, so a cleared payment has nothing to convert money into units with",
-                "register one with POST /api/fiat/price-schedule, or enable "
+                "register one with POST /api/operator/fiat/price-schedule, or enable "
                 + "Fiat:OnRamp:AllowNodeDefaultScheduleFallback");
         }
 
@@ -1633,7 +1639,7 @@ public static class FiatCreditCapabilityProbe
             : FiatCreditCapability.Unable(
                 $"no current price is registered for {asset} by this tenant or by the node, so a "
                 + "cleared payment has nothing to convert money into units with",
-                "register one with POST /api/fiat/price-schedule");
+                "register one with POST /api/operator/fiat/price-schedule");
     }
 
     /// <summary>Mirrors the on-ramp read exactly: active, not future-dated, not stale.</summary>

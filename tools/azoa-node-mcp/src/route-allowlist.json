@@ -519,6 +519,36 @@
       "recent": false
     },
     {
+      "method": "GET",
+      "template": "api/admin/platform-token/partitions",
+      "permission": "money.read",
+      "recent": false
+    },
+    {
+      "method": "GET",
+      "template": "api/operator/fiat/checkout-capabilities",
+      "permission": "money.read",
+      "recent": false
+    },
+    {
+      "method": "GET",
+      "template": "api/operator/fiat/price-schedule/{chaintype}/{assetid}",
+      "permission": "governance.read",
+      "recent": false
+    },
+    {
+      "method": "GET",
+      "template": "api/operator/fiat/price-schedule/{chaintype}/{assetid}/versions",
+      "permission": "governance.read",
+      "recent": false
+    },
+    {
+      "method": "POST",
+      "template": "api/operator/fiat/price-schedule",
+      "permission": "governance.write",
+      "recent": true
+    },
+    {
       "method": "POST",
       "template": "api/admin/platform-token/genesis",
       "permission": "platform.genesis",

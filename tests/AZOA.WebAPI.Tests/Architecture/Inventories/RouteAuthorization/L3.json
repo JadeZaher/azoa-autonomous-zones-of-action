@@ -121,6 +121,17 @@
     ]
   },
   {
+    "route": "POST api/operator/fiat/price-schedule",
+    "controller": "NodePriceScheduleOperatorController",
+    "action": "Register",
+    "class": "value-moving",
+    "scope": "node scope only (no tenant input)",
+    "enforcement": "RecentNodeOperatorSession (node admins need governance.write + recent login); same PriceScheduleValidator and append-only versioned store as the tenant route; actor stamped in the row note and logged as NodePriceRegistered; financial limiter",
+    "policies": [
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
     "route": "GET api/fiat/price-schedule/{chainType}/{assetId}",
     "controller": "TenantPriceScheduleController",
     "action": "GetCurrent",

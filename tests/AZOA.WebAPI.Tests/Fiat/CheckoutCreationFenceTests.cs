@@ -64,6 +64,7 @@ public sealed class CheckoutCreationFenceTests
     {
         public ManualClock Clock { get; } = new(new DateTimeOffset(2026, 10, 17, 12, 0, 0, TimeSpan.Zero));
         public IdempotentStripe Stripe { get; } = new();
+        public CreditReadinessStubs Readiness { get; } = new();
         private readonly FiatRailProvider _rail;
 
         public Harness()
@@ -80,9 +81,9 @@ public sealed class CheckoutCreationFenceTests
             var kyc = new Mock<IRealValueKycGate>();
             kyc.Setup(gate => gate.RequireCurrentApprovalAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<bool>.Success(true));
-            var services = new ServiceCollection()
+            var services = Readiness.AddTo(new ServiceCollection()
                 .AddSingleton<IHostedSessionStore>(new InMemoryHostedSessionStore())
-                .AddSingleton(kyc.Object)
+                .AddSingleton(kyc.Object))
                 .BuildServiceProvider();
 
             _rail = new FiatRailProvider(options, Stripe, services.GetRequiredService<IServiceScopeFactory>(),

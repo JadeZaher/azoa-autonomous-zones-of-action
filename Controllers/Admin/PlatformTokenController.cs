@@ -104,6 +104,34 @@ public sealed class PlatformTokenController : ControllerBase
         return outcome.Result.Operation is { State: not "Completed" } ? Accepted(response) : Ok(response);
     }
 
+    /// <summary>Reads where this node's platform unit partitions stand (the operator twin of <c>GET /api/reserve/{asset}/partitions</c>, which only tenants reach).</summary>
+    [HttpGet("partitions")]
+    [ProducesResponseType(typeof(AZOAResult<ReservePartitionsView>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AZOAResult<ReservePartitionsView>>> GetPartitions(CancellationToken ct)
+    {
+        var reserve = _reserve ?? throw new InvalidOperationException("The platform reserve is not registered.");
+        var state = await _genesis.GetStateAsync(ct);
+        if (state.IsError || state.Result is null)
+        {
+            var failure = AZOAResult<ReservePartitionsView>.FailureWithCode(state.Message, state.Code ?? AzoaErrorCodes.InvalidRequest);
+            return state.Code == PlatformTokenGenesisCodes.NotGenesised ? NotFound(failure) : BadRequest(failure);
+        }
+
+        var unit = state.Result.Definition;
+        var ledger = await reserve.GetLedgerAsync(unit.ChainType, unit.AssetId, ct);
+        if (ledger.IsError || ledger.Result is null)
+        {
+            var failure = AZOAResult<ReservePartitionsView>.FailureWithCode(ledger.Message, ledger.Code ?? AzoaErrorCodes.InvalidRequest);
+            return ledger.Code == AzoaErrorCodes.NotFound ? NotFound(failure) : BadRequest(failure);
+        }
+
+        var partitions = ReservePartitionCodec.Decode(ledger.Result.Partitions, out var decodeError);
+        if (partitions is null)
+            return BadRequest(AZOAResult<ReservePartitionsView>.FailureWithCode(decodeError, AzoaErrorCodes.DependencyUnavailable));
+
+        return Ok(AZOAResult<ReservePartitionsView>.Success(ReservePartitionsView.From(ledger.Result, partitions), "Success"));
+    }
+
     /// <summary>Declares (re-declare SETS, never adds) named reserve partitions on this node's platform unit; see Controllers/AGENTS.md §platform-unit-partitions.</summary>
     [HttpPost("partitions")]
     [Authorize(Policy = "RecentNodeOperatorSession")]

@@ -26,6 +26,8 @@ public sealed class ClaimedContinuityWebApplicationFactory : HttpFlowWebApplicat
         {
             ["CustodialAccounts:CustodyMode"] = "Platform",
             ["Tenant:ClaimInvites:ReturnTokenToTenant"] = "true",
+            // A tenant-driven checkout is priced from the tenant scope; the operator's node price stands in only where the operator allows it.
+            ["Fiat:OnRamp:AllowNodeDefaultScheduleFallback"] = "true",
         };
         foreach (var (key, value) in settings)
             builder.UseSetting(key, value);
@@ -35,6 +37,8 @@ public sealed class ClaimedContinuityWebApplicationFactory : HttpFlowWebApplicat
         // (header-selected, no token) keep reaching TestAuthHandler, including through Bearer-only policies.
         builder.ConfigureTestServices(services =>
         {
+            // This flow takes a card payment, which the checkout counter refuses unless the node could credit it (test mode included).
+            CreditableNodeEdge.Apply(services);
             services.Configure<PolicySchemeOptions>("TestAuthForward", options => options.ForwardDefaultSelector = context =>
                 HasBearer(context) ? JwtBearerDefaults.AuthenticationScheme
                     : context.Request.Headers.ContainsKey("X-Api-Key") ? ApiKeyAuthenticationHandler.SchemeName : TestAuthHandler.SchemeName);

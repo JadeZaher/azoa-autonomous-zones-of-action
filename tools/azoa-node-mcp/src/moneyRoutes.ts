@@ -15,6 +15,8 @@ export const MONEY_READ_RESOURCES = {
   "tenant-payout-floats": { path: null, withId: "/api/admin/tenant-payout-floats/{id}" },
   "platform-token": { path: "/api/admin/platform-token" },
   "platform-token-creation": { path: null, withId: "/api/admin/platform-token/creation/{id}" },
+  "platform-token-partitions": { path: "/api/admin/platform-token/partitions" },
+  "checkout-capabilities": { path: "/api/operator/fiat/checkout-capabilities" },
 } as const satisfies Record<string, { path: string | null; withId?: string }>;
 
 export type MoneyResource = keyof typeof MONEY_READ_RESOURCES;
