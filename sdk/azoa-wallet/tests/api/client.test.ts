@@ -273,6 +273,17 @@ describe("AzoaApiClient", () => {
       expect(debugLogger.error).toHaveBeenCalled(); // error logged
     });
 
+    it("does not log an unknown or used invitation as an error, but still returns it", async () => {
+      const debugLogger = { debug: vi.fn(), error: vi.fn() };
+      const dbgClient = new AzoaApiClient({ baseUrl: "http://localhost:5000", token: "t", debug: true, debugLogger });
+      mockFetch.mockReturnValueOnce(
+        Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ isError: true, code: "INVITATION_INVALID", message: "no" }) })
+      );
+      const result = await dbgClient.previewInvitation("tok");
+      expect(!result.ok && result.error.serverCode).toBe("INVITATION_INVALID");
+      expect(debugLogger.error).not.toHaveBeenCalled();
+    });
+
     it("never logs a DevKit pairing code, user code or verifier", async () => {
       const debugLogger = { debug: vi.fn(), error: vi.fn() };
       const dbgClient = new AzoaApiClient({ baseUrl: "http://localhost:5000", token: "t", debug: true, debugLogger });

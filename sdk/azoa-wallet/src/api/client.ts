@@ -4721,7 +4721,8 @@ export class AzoaApiClient {
   }
 
   private fail<T>(e: SdkError): Result<T, SdkError> {
-    this.logError(e);
+    // An unusable invitation link is an expected outcome of previewing it, not a fault worth a console.error.
+    if (!(e.status === 404 && e.serverCode === "INVITATION_INVALID")) this.logError(e);
     return err(e);
   }
 

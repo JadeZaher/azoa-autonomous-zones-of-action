@@ -206,6 +206,7 @@ pnpm-lock.yaml
 # recompute, the fake-node e2e flows, the root-env injection regression tests)
 # is the primary evidence this package works — not scratch either.
 !tools/azoa-node-cli/test/**/*.test.ts
+!tools/azoa-node-mcp/test/**/*.test.ts
 
 # Build artifacts
 dist/
