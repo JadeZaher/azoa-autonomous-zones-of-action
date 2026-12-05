@@ -9,7 +9,7 @@ public sealed record PlatformInvitationView(
 public sealed record PlatformInvitationCreatedView(
     string Id, string Kind, string? Email, string? DisplayName, string? NodeAdminRole, bool Verified, string Status,
     DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string CreatedBy, string Token, string InviteUrl,
-    bool? ActivationAvailable = null);
+    bool? ActivationAvailable = null, bool EmailSent = false, string? EmailStatus = null);
 
 /// <summary><paramref name="ActivationAvailable"/>: whether anything can activate a node-admin enrolment on this node right now.</summary>
 public sealed record PlatformInvitationListView(IReadOnlyList<PlatformInvitationView> Items, bool ActivationAvailable = true);

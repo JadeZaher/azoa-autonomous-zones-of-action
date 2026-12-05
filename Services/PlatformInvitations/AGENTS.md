@@ -37,8 +37,9 @@ creates the account with the default role and a `platform_invite_attestation` ro
 `grants_verification` = the invitation's `verified`). The existing AZOA mailbox proof (`POST connect/account/email-proof/confirm`)
 calls `ApplyEmailProofAsync` on success; when the proven address is the bound one it flips the row (CAS), raises the user to
 `dapp:developer` and chains `invite.attestation_granted`. OAuth users carry synthetic emails, so their withheld grants stay withheld
-(ExternalIdentity exposes no provider `email_verified` flag to short-circuit it). The mail sender is still the stub, so in practice
-the proof completes only where codes are readable (Development logs).
+(ExternalIdentity exposes no provider `email_verified` flag to short-circuit it). With `Email:Provider=resend` the code is mailed and
+the invite link is emailed on create (`EmailInviteAsync`; see `Services/Auth/AGENTS.md` §email); with the stub the proof completes only
+where codes are readable (Development logs).
 
 ## §permissions
 

@@ -37,12 +37,24 @@ The link is `https://azoa.ardanova.com/invite#<token>` (`{base}/invite#{token}`)
 POSTs the token to `POST /api/invitations/preview` (JSON `{token}`, never a query string). The link is shown **once** at creation.
 Deliver it out of band; never paste it into a ticket or log. Nothing server-side logs the raw token (`§token-logging`).
 
-## Email-bound invitations cannot complete yet
+## Email
 
-An email-bound invite withholds the role and verification until the mailbox is proven (`§email-binding`). The node's only mail
-sender is a stub, `ProtectedStubEmailSender` (`Program.cs:1062`, `Services/Auth/IOutboundEmailSender.cs:14`), so the proof
-completes only where codes are readable (Development logs). **Do not bind invitations to an email on this node.** Listed in
-[known-gaps.md](known-gaps.md).
+An email-bound invite withholds the role and verification until the mailbox is proven (`§email-binding`). With
+`Email__Provider=resend` the node mails real messages through Resend (`Services/Auth/IOutboundEmailSender.cs`, `ResendEmailSender`):
+
+- **Invite email.** Creating an email-bound invite mails `{base}/invite#{token}` to that address, stating that the link works once and
+  when it expires. `POST /api/operator/invitations` takes `sendEmail` (default true when an address is bound and a real provider is
+  configured; `false` to hand the link over yourself) and answers `emailSent` and `emailStatus` (`sent` | `failed`). A failed send never
+  loses the invite: copy the link from the response and deliver it yourself. The console shows an "Email this invite" checkbox once an
+  address is typed, and "Sent to a***@..." after creation.
+- **Email proof.** `POST connect/account/email-proof` mails the 8-digit code (15 minutes). A failed send answers 400, so retry.
+- **Audit copy.** Every provider-bound message leaves an `email_outbox` row: masked recipient, protected and REDACTED body (no invite
+  token, no code), provider message id, status, attempts. The chained node-admin audit gets `invite.emailed` (masked address, provider id).
+- **Retries.** Up to three attempts on 429/5xx/timeouts with backoff; the `Idempotency-Key` is derived from the message id
+  (`azoa-<kind>-<id>`), so a retry never double-sends.
+
+With `Email__Provider=stub` (the default) nothing is sent and email-bound invitations can only be proven where codes are readable
+(Development logs). Keys: [configuration.md](configuration.md#email), [secrets.md](secrets.md).
 
 ## Verified invitation and the KYC gate
 

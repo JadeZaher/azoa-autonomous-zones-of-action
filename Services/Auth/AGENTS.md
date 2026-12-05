@@ -130,3 +130,18 @@ A never sees it, and V's partner session is not S_A, so the partner refuses to c
   keep a live link or revoke the tenant, not rely on deactivating the retired child.
 - **Residual.** Chain balances are read before the transaction; the child retire (which fails any concurrent custody fence) is
   the backstop. Linked members report `ownership: claimed`.
+
+## §email
+
+`Email:Provider` = `stub` (default) | `resend` (`EmailOptions.FromConfiguration`, resolved at boot: resend without `Resend:ApiKey` or a
+valid `From`, or an unknown provider, refuses to start). `IOutboundEmailSender` keeps `Prepare/Read` (the protected message used by the
+member-handoff delivery row) and adds `SendAsync`; the stub returns `NotSent`. `ResendEmailSender` POSTs `/emails` over the named
+`azoa-resend` HttpClient (timeout from config) with `Idempotency-Key = azoa-<kind>-<message id>`, retries 429/409/5xx/timeouts with
+doubling backoff (default 3 attempts) and returns a typed `EmailDispatchResult`; it never logs bodies, codes or full addresses.
+
+`OutboundMailService` is the one caller seam: with a real provider it writes the `email_outbox` row (protected REDACTED body, masked
+recipient) BEFORE the send and completes it with provider id/status/attempts after; with the stub it does nothing. Callers: invitation
+create (message id = invitation id), `OidcEmailProofService.StartAsync` (fresh id per code; a failed send returns false) and
+`MemberHandoffService.IssueAsync` (message id = hash of request id + row version). Redaction lives in `EmailTemplates` so the
+plaintext and its redacted twin are built together. The `email` health check reports configuration only; probing Resend on every
+`/health` would couple liveness to a third party.

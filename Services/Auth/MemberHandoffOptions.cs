@@ -20,10 +20,10 @@ public sealed class MemberHandoffOptions
         };
     }
 
-    public void Validate(bool local)
+    public void Validate(bool local, bool realMailProvider = false)
     {
         if (!Enabled) return;
-        if (!StubDeliveryAcknowledged && !local)
+        if (!StubDeliveryAcknowledged && !local && !realMailProvider)
             throw new InvalidOperationException("Enabled member handoffs use an operator delivery stub; Tenant:ClaimInvites:StubDeliveryAcknowledged must be explicitly true.");
         if (!SafeOrigin(HostedBaseUrl, local) || AllowedReturnOrigins.Length == 0
             || AllowedReturnOrigins.Any(origin => !SafeOrigin(origin, local)))

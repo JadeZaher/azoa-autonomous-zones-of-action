@@ -56,6 +56,18 @@ Rollback: set `ASPNETCORE_ENVIRONMENT=Staging` (one variable change, redeploys).
 | `NodeAdmin__EnrollmentMinutes`, `__ChallengeKey` | enrollment window (10-240), optional MAC key | 240 / derived | default | `Services/NodeAdmin/AGENTS.md` §configuration |
 | `AdminBootstrap__SeedEmail/SeedSecret` | legacy; do not use | empty | unset | `appsettings.json:90-94` |
 
+## Email
+
+| Key | Does | Default | Prod class | Source |
+|---|---|---|---|---|
+| `Email__Provider` | `stub` (nothing sent) or `resend`; anything else, or `resend` without key/From, refuses to boot | `stub` | set | `Services/Auth/EmailOptions.cs` |
+| `Email__From` | sender, e.g. `AZOA <no-reply@mail.azoa.ardanova.com>`; the domain must be verified at Resend | empty | set | `Services/Auth/EmailOptions.cs` |
+| `Email__ReplyTo` | optional reply-to address | empty | optional | `Services/Auth/EmailOptions.cs` |
+| `Email__Resend__ApiKey` | Resend API key | empty | secret | `Services/Auth/EmailOptions.cs` |
+| `Email__Resend__BaseUrl`, `__TimeoutSeconds`, `__MaxAttempts`, `__RetryBaseDelayMs` | tuning (10 s, 3 attempts, 500 ms doubling) | see left | default | `Services/Auth/EmailOptions.cs` |
+
+`GET /health` lists an `email` check: the configured provider, not a live send. Set `Provider`, `From` and `ApiKey` in ONE variable change.
+
 ## Registration and onboarding
 
 | Key | Does | Default | Prod class | Source |

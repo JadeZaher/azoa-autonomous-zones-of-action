@@ -20,6 +20,12 @@ const SELECT_CLASS = 'min-h-11 w-full rounded-none border border-input bg-backgr
 
 const NO_ACTIVATION = 'No admin can activate this yet: the node has no root key.'
 
+/** `a***@example.com`: enough to confirm the recipient without repeating the address. */
+function maskEmail(address: string) {
+  const at = address.indexOf('@')
+  return at > 0 ? `${address[0]}***${address.slice(at)}` : '***'
+}
+
 function statusTone(status: InvitationStatus) {
   return status === 'pending' ? 'ready' : status === 'accepted' ? 'neutral' : 'attention'
 }
@@ -37,13 +43,17 @@ export default function OperatorInvitationsPage() {
   const [verified, setVerified] = useState(true)
   const [days, setDays] = useState<number>(7)
   const [note, setNote] = useState('')
+  const [sendEmail, setSendEmail] = useState(true)
   const [created, setCreated] = useState<OperatorInvitationCreated | null>(null)
   const [copied, setCopied] = useState(false)
   const [revoking, setRevoking] = useState<string | null>(null)
 
   async function create() {
     const body: Record<string, unknown> = { kind, expiresInHours: days * 24 }
-    if (email.trim()) body.email = email.trim()
+    if (email.trim()) {
+      body.email = email.trim()
+      if (!sendEmail) body.sendEmail = false
+    }
     if (displayName.trim()) body.displayName = displayName.trim()
     if (note.trim()) body.note = note.trim()
     if (kind === 'node-admin') body.nodeAdminRole = role
@@ -96,6 +106,8 @@ export default function OperatorInvitationsPage() {
                 <Copy className="mr-2 h-4 w-4" aria-hidden="true" />{copied ? 'Copied' : 'Copy link'}
               </Button>
             </div>
+            {created.email && created.emailSent && <p>Sent to {maskEmail(created.email)}</p>}
+            {created.email && created.emailStatus === 'failed' && <p role="alert" className="text-destructive">The email could not be sent. Copy the link and send it yourself.</p>}
             <p className="font-medium">This link will not be shown again.</p>
             <Button type="button" variant="outline" className="rounded-none" onClick={() => setCreated(null)}>Done</Button>
           </CardContent>
@@ -146,6 +158,12 @@ export default function OperatorInvitationsPage() {
                 <Input id="invite-email" type="email" className="min-h-11 rounded-none" value={email} maxLength={254} onChange={event => setEmail(event.target.value)} aria-describedby="invite-email-note" />
                 <p id="invite-email-note" className="mt-1 text-xs text-muted-foreground">Role and verification apply after they confirm this address.</p>
               </div>
+              {email.trim() && (
+                <div className="flex items-start gap-3 sm:col-span-2">
+                  <input id="invite-send-email" type="checkbox" className="mt-1 h-4 w-4" checked={sendEmail} onChange={event => setSendEmail(event.target.checked)} />
+                  <Label htmlFor="invite-send-email">Email this invite</Label>
+                </div>
+              )}
               <div>
                 <Label htmlFor="invite-name">Display name (optional)</Label>
                 <Input id="invite-name" className="min-h-11 rounded-none" value={displayName} maxLength={80} onChange={event => setDisplayName(event.target.value)} />
