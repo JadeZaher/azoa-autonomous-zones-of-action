@@ -253,3 +253,7 @@ folded in here, each with new coverage (`test/cliProcess.test.ts`, `test/httpCli
    self-signed on whichever machine runs the command, never derived from an existing key.
 6. **`login --totp <code>`** is an additional non-interactive escape hatch for scripting; H3's
    "never argv" rule is scoped to the enrollment *token* specifically, not every TOTP code.
+
+## See also
+
+`tools/azoa-node-mcp` runs the same login for an AI-operated service account (MCP server). It reuses this package's crypto, HTTP and key-file modules.

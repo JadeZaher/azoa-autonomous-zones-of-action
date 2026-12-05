@@ -1,0 +1,22 @@
+{
+  "name": "azoa-node-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets an AI operate an AZOA node as a named node-admin service account",
+  "private": true,
+  "type": "module",
+  "bin": { "azoa-node-mcp": "./dist/index.js" },
+  "scripts": {
+    "build": "tsup",
+    "generate:allowlist": "node scripts/generate-route-allowlist.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.0"
+  },
+  "engines": { "node": ">=24.0.0" },
+  "license": "Apache-2.0"
+}
