@@ -4,6 +4,7 @@ Welcome to the AZOA developer documentation. This document serves as a comprehen
 
 For local development environment setup, docker-compose runtime commands, and troubleshooting, refer to [DEVELOPMENT.md](../DEVELOPMENT.md).
 For production deployment checklists, secrets audits, and operations tasks, refer to [RUNBOOK.md](../RUNBOOK.md).
+For running a deployed node (identities, invitations, custody, audit, deploy checks, AI-operator rules), refer to the [node operations handbook](node-operations/README.md).
 
 ---
 
