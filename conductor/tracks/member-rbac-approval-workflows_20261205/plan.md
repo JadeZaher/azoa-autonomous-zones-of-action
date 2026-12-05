@@ -63,6 +63,18 @@ Tasks: `member_group` + membership; role/group admin UI in tenant and dapp conso
 behind equivalence tests; per-member authority revision for caching; `executeAs: approving-role` for scope-owned resources with the
 fence checks in spec §C; audit views.
 
+NFT-driven grants (spec §A.1), in this phase because they are a grant source for roles/groups:
+1. Confirm freeze/clawback authority call sites; `role_asset_binding` model; binding create with double no-escalation check.
+2. Holding evaluator over node wallet/asset records (custodial + external with proof ≤ 30 d; holds/escrow excluded), 60 s cache,
+   forced fresh read on approval and admission; holding period; rail isolation via `RealValuePosture`.
+3. Approval snapshots carry grant state; quorum re-evaluation on holder change.
+Possible earlier slice: if the owner picks soulbound-only (decision 6), a soulbound-credential binding can ride Phase 2 cheaply
+(no transfer semantics, revocation already exists).
+
+Flows to prove (NFT): transferring the token moves the role and drops the old holder's unexecuted approval; token acquired after
+the approval request cannot approve it; burned/revoked/frozen token stops granting before the bound step admits; Simulated-rail
+token cannot satisfy a permission on an Economic step; binding by a member who could not assign the role is refused.
+
 Flows to prove: group grant gives run to all members and revocation removes it mid-run for not-yet-admitted steps; `executeAs`
 cannot touch a runner-personal resource or any never-delegable kind; non-escalating admin cannot create a role with permissions
 they lack.
@@ -81,5 +93,8 @@ Must NOT change: node-admin RBAC (separate system); credential ceiling semantics
    `member` prompts on most commerce workflows.
 5. **Who may define roles in a tenant?** Default: tenant `owner` only in Phase 2; delegable via `roles.manage` in Phase 3. Earlier
    delegation means building escalation UI sooner.
-6. **Maximum approval expiry on this node?** Default: 7 days, gate default 2 days. Longer windows raise stale-approval risk;
-   shorter ones fail real multi-party flows across weekends.
+6. **NFT-granted roles that can approve: soulbound only, or transferable with a holding period?** Default: soulbound only for
+   approval-bearing roles (transferable allowed for run/view roles). Transferable approval roles make roles tradable and need the
+   full holding-period/snapshot machinery to resist borrow-and-approve.
+
+Assumption (not asked): maximum approval expiry 7 days, gate default 2 days; reversible by configuration.

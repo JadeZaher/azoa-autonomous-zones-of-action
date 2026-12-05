@@ -87,6 +87,51 @@ all writes CAS on `revision`.
 managed-tenant `ManagerGrant` resolver). Per-request memo only; no cross-request cache in Phase 1-2 (the sets are small, an indexed
 read is cheaper than invalidation bugs). Phase 3 adds a per-member authority revision counter to cache safely.
 
+### A.1 Grant sources: direct assignment and NFT-driven grants
+
+Owner (2026-12-05): "For the RBAC it may be nice to allow for NFT driven role grants." A `member_role_assignment` has a
+**source**: `direct` (above) or `asset` (a `role_asset_binding`). Both feed the same evaluator; nothing downstream knows which.
+
+What exists to build on: NFT lifecycle with mint/transfer/burn/revoke stages (`Controllers/NftController.cs`,
+`Helpers/NftLifecycleIntentFactory.cs:14-43`); soulbound tokens are a metadata flag (`IsSoulbound`) whose create/deliver/revoke
+stages are platform-authorised and whose signing grant must have issuer = actor (`Helpers/NftTransactionAuthorization.cs:27-28`);
+credential revocation by `credential:revoke:sign` (`Controllers/CredentialController.cs:95`,
+`Services/Actions/Handlers/CredentialRevokeNodeHandler.cs`); external-wallet ownership by a signed challenge, 5-minute lifetime
+(`Managers/WalletAuthManager.cs:21,61`); the single real-value evaluator that the simulated rail also reads
+(`Services/Posture/RealValuePosture.cs:17-40`, `Managers/WalletManager.cs:561`). Freeze/clawback authority held by the platform
+reserve is per the brief; its exact call sites were not traced for this design and must be confirmed in Phase 3 task 1.
+
+1. **Binding.** `role_asset_binding {scope, role, chain, rail, match: asset_id | collection | fungible_threshold, attribute?,
+   soulbound_required, min_holding_period, created_by, revision}`. Creating a binding needs `roles.manage` in the scope **and** the
+   no-escalation rule applied twice: the creator must hold every permission in the role, and the *issuer authority* of the asset
+   (who can mint into the collection, or the credential issuer) becomes a role-granting authority, so binding is refused unless the
+   issuer is the scope itself (tenant/dapp-controlled issuer key) or a member who could assign the role directly. A later change of
+   issuer/mint authority suspends the binding until re-confirmed.
+2. **Evaluation.** Against the node's own wallet/asset records, refreshed by the existing chain indexer, not a live chain call per
+   check. "Holding" = the asset sits in the member's custodial wallet, or in an external wallet with an ownership proof younger
+   than 30 days (re-proved by the signed challenge); units under a hold, in escrow, listed or lent do not count. Snapshot is cached
+   per member with a staleness window of 60 s for ordinary permissions; **any approval or bound-step admission forces a fresh read**
+   of the node's records (one indexed query), plus `min_holding_period` (default 24 h for approval-bearing roles).
+3. **Transfer.** The role moves with the token. In-flight runs: no effect on steps already admitted; later steps re-evaluate at
+   admission. Approvals record approver identity **and** the grant snapshot (binding id, asset, holding-since); at bound-step
+   admission each approval is re-checked, and an approval whose approver no longer holds the grant is dropped and quorum
+   re-evaluated (the gate re-parks if short). Borrow-approve-return (flash/loan) is closed by: holding period ≥ 24 h before the
+   grant counts for approvals, snapshot taken at approval-request time (a holder acquired after the request cannot approve it),
+   re-check at execution, and `soulbound_required` for sensitive roles.
+4. **Revocation.** Burn, credential revoke, clawback and freeze all end the grant; a frozen asset is not "held". Effect: next
+   indexer refresh (seconds) for evaluation, and immediately for approvals because admission forces a fresh read. A binding can
+   also be revoked directly by the scope.
+5. **Rail isolation.** A binding's rail must equal the posture of the action it gates: an asset on the Simulated rail or any
+   non-real-value network can grant roles only while `RealValuePosture.Evaluate` reports `simulated`/`test-network`, and can
+   **never** satisfy a permission on an Economic step, a real-value route, or a cross-rail action. Checked in the evaluator from the
+   same posture evaluator the simulated rail uses, not from a per-binding flag.
+6. **Privacy.** Holding is public on-chain, so a bound role is public too. Bindings are opt-in per role and flagged "public
+   membership" in the admin UI; the node maps wallets to members off-chain only (no member id in token metadata), and pairwise
+   subject identifiers stay as today for relying parties.
+7. **Never NFT-granted.** Node-admin roles (separate system), custody, key export/rotation, role/grant administration
+   (`roles.manage`), and everything on the never-pre-authorisable list (§D). Approval-bearing roles require soulbound tokens by
+   default (§I decision 6).
+
 **Audit.** Every role/group/assignment/grant write and every approval decision appends to the existing audit stream with actor,
 before/after and scope.
 
@@ -227,6 +272,8 @@ the approvers in a multi-party gate (approvals require a first-party session or 
 | DoS by never approving | mandatory `expiresIn` (max set per node), `onExpire` path, runner may cancel |
 | Publisher changes workflow between approval and run | run frozen at start (`ActionRunSnapshot`); approvals bind frozen input hashes; a republish changes the hash and voids start confirmations and pre-authorisations |
 | Tenant isolation | every assignment scoped; evaluator never unions across tenants; approver lists resolve inside the run's `ActingTenantId` |
+| NFT borrow/flash-approve, mint-to-grant | holding period, request-time snapshot, execution re-check, soulbound for approval roles; binding refused unless issuer could assign the role (§A.1) |
+| Simulated NFT unlocking real value | rail isolation from `RealValuePosture` (§A.1-5) |
 | Prompt-injected assistant spamming approvals | per-member cap on open approval requests and per-grant rate (reuse `RequestsPerMinute` budget); collapsed duplicate requests (same digest); one-tap "disconnect assistant" revokes the grant (`mcp_grant` revocation) |
 
 ## G. Options
