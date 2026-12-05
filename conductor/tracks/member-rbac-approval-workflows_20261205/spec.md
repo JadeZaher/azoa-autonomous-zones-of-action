@@ -3,6 +3,7 @@ type: track-spec
 track: member-rbac-approval-workflows_20261205
 created: 2026-12-05
 status: pending
+updated: 2026-12-05
 related:
   - user-dapp-rbac
   - node-admin-rbac-cli_20261018
@@ -21,7 +22,7 @@ on the node."
 
 **Goal.** An AI assistant (or any automation) can drive a workflow end to end, pausing only where a person's authority is genuinely
 required; when it pauses, the right person (the member, or a quorum of role holders) completes it on the node, bound to exactly
-what will execute. This track is a design; nothing here is implemented. Decisions the owner must take are in §I.
+what will execute. This track is a design; nothing here is implemented. Owner decisions D1-D6 (all defaults accepted 2026-12-05) are recorded in plan.md §Decisions.
 
 Trigger: the public MCP connector security review (PR #70) found (a) any member can run a published workflow they can see but do
 not own, (b) several step kinds need no signing scope, (c) the only confirmation of a write is the model passing `agreed: true`.
@@ -130,7 +131,7 @@ reserve is per the brief; its exact call sites were not traced for this design a
    subject identifiers stay as today for relying parties.
 7. **Never NFT-granted.** Node-admin roles (separate system), custody, key export/rotation, role/grant administration
    (`roles.manage`), and everything on the never-pre-authorisable list (§D). Approval-bearing roles require soulbound tokens by
-   default (§I decision 6).
+   by owner decision D6; transferable tokens grant run/view roles only.
 
 **Audit.** Every role/group/assignment/grant write and every approval decision appends to the existing audit stream with actor,
 before/after and scope.
@@ -231,7 +232,7 @@ Every node kind gets a **policy class**, derived from `ActionNodeClassification`
 
 | Class | Meaning | Kinds |
 |-------|---------|-------|
-| `auto` | runs without a person when the credential ceiling allows | ReadOnly kinds (Get/Query/Search/Condition/ComposeOutputs/GateCheck/Tally/Balance), HolonCreate/Update/Clone/Compose/Propagate/Interact, Emit (*ReadOnly today, `ActionNodeClassification.cs:82`; it hands settlement to the tenant — keep `auto` but require `step.emit` permission on the tenant, see §I-4*) |
+| `auto` | runs without a person when the credential ceiling allows | ReadOnly kinds (Get/Query/Search/Condition/ComposeOutputs/GateCheck/Tally/Balance), HolonCreate/Update/Clone/Compose/Propagate/Interact, Emit (*ReadOnly today, `ActionNodeClassification.cs:82`; it hands settlement to the tenant — keep `auto` but require `step.emit` permission on the tenant, owner decision D4*) |
 | `member` | needs the acting member's own completion on the node | anything needing a signing scope (fact 4 non-empty list), plus WalletCreate/Update/Delete/SetDefault, GovernanceVote, GovernanceProposalCreate, LoanOpen, LoanRepaymentRecord, HolonDelete, HolonMoveSubtree, BlockchainExecute, ActionGraphBundleDeploy, and anything changing keys, custody, credentials, memberships, consents or funds |
 | default | **unclassified = `member`** | new kinds fail safe until classified |
 
@@ -287,4 +288,6 @@ the approvers in a multi-party gate (approvals require a first-party session or 
 3. **Assignment granularity.** (a) tenant/dapp/workflow scopes (above). (b) also per-run assignments. **Recommend (a)**; per-run
    needs are met by ApprovalGate member lists, avoiding a run-scoped role table that never gets cleaned up.
 
-## I. Open decisions — see plan.md §I (duplicated there so the owner reads one list).
+## I. Decisions
+
+Recorded in [plan.md §Decisions](plan.md#decisions-owner-2026-12-05): D1-D6 accepted 2026-12-05.

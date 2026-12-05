@@ -2,99 +2,103 @@
 type: track-plan
 track: member-rbac-approval-workflows_20261205
 created: 2026-12-05
+updated: 2026-12-05
 status: pending
 ---
 
 # Plan — member RBAC and approval-gated workflows
 
-Design: [spec.md](spec.md). Nothing starts until the owner answers §I. Tests are real flows through the HTTP seam
-(`tests/` integration host), one sweep at the end of each phase.
+Design: [spec.md](spec.md). Owner decisions are recorded below (all six defaults accepted 2026-12-05). Tests are real flows
+through the HTTP seam (`tests/` integration host), one sweep at the end of each phase.
 
-## Phase 1 — drop the connector stopgap safely (M, ~1.5-2 weeks)
+## Sequencing
 
-Smallest slice: engine-owned policy class, per-workflow run grants, single-approver member gate (node UI + authenticator).
+Phase 1 starts **after PR #70 (public MCP connector) merges**: Phase 1 moves the connector's interim `auto`/`member`
+classification, member-completion parking (`MEMBER_ACTION_REQUIRED`) and start confirmation into the engine, then removes the
+interim checks from the connector. PR #70 is still open at the time of writing, so the files to supersede are provisional (from the
+PR diff); re-verify on main when it merges:
+- `Mcp/Tools/AzoaConnectorTools.cs` (interim run-start / member-step checks), `Mcp/ToolCallContext.cs`, `Mcp/McpToolBridge.cs`
+- `tests/AZOA.WebAPI.IntegrationTests/McpConnector/McpConnectorFlowTests.cs`,
+  `tests/AZOA.WebAPI.IntegrationTests/Mcp/McpAuthScopingIntegrationTests.cs`,
+  `tests/AZOA.WebAPI.IntegrationTests/Mcp/McpInjectionSuiteTests.cs` (interim-rule assertions move to engine flow tests; the
+  observable connector behaviour must stay the same)
+
+## Phase 1 — engine-owned member gate; drop the connector stopgap (M, ~1.5-2 weeks)
 
 Tasks
 1. `Services/Actions/ActionStepPolicy.cs` (new): `auto`/`member` per `ActionNodeType` from `ActionNodeClassification` + explicit
-   table; unclassified = `member`; never-pre-authorisable list. Architecture test: every enum value classified.
+   table; unclassified = `member`; Emit = `auto` (D4); never-pre-authorisable list. Architecture test: every enum value classified.
 2. `Models/Actions/WorkflowAccessGrant.cs` + Surreal model/migration; `ActionManager.LoadStartableActionAsync`
-   (`Managers/ActionManager.cs:166`) reads grants; migration writes `any-member` grants for existing `Open` published workflows and
-   member grants for `InviteOnly` lists.
+   (`Managers/ActionManager.cs:166`) reads grants; migration writes a visible, revocable `any-member` run grant for every existing
+   `Open` published workflow (D1) and member grants for `InviteOnly` lists.
 3. Member approval gate (single approver = runner): `Services/Actions/Workflow/MemberApprovalGate.cs`; step handler
    (`ActionNodeStepHandler.cs:193-207`) parks `member` steps of delegated-session runs with `MEMBER_ACTION_REQUIRED` + completion
-   URL, binding the frozen input hash; approval through `ApprovalEnvelope` (device) or recent-login session; internal un-park.
-4. Start confirmation for non-owned workflows from delegated sessions, binding `{workflowId, publishedVersionHash}`; optional
-   remembered pre-authorisation per (member, workflow, hash).
-5. Frontend: "Action required" page per parked step; authenticator `features/approvals` renders the node-generated summary.
-6. Connector: remove the interim checks in favour of the engine policy (same observable behaviour).
+   URL, binding the frozen input hash. Tier (D2): authenticator device (`ApprovalEnvelope`) for Economic and custody kinds,
+   recent-login session for the rest; internal un-park.
+4. Start confirmation for non-owned workflows from delegated sessions, binding `{workflowId, publishedVersionHash}`; per-hash
+   pre-authorisation of non-custody `member` steps for an assistant, never-list excluded (D3).
+5. Frontend "Action required" page; authenticator `features/approvals` renders the node-generated summary.
+6. Connector: remove the interim checks listed under Sequencing (same observable behaviour).
 
 Security properties to prove (flows)
-- Assistant starts an owned workflow with only `auto` steps → completes, no prompt.
-- Assistant hits a `member` step → run parks `MEMBER_ACTION_REQUIRED`; no connector tool completes it; member completes on node → run continues.
-- Approval for step X with params p cannot admit X with params p' (edit/republish between) → parks again.
+- Assistant starts an owned workflow with only `auto` steps (incl. Emit) → completes, no prompt.
+- Assistant hits a `member` step → parks `MEMBER_ACTION_REQUIRED`; no connector tool completes it; member completes on node → continues.
+- Economic/custody step cannot be completed with a session alone; needs the device approval.
+- Approval for step X with params p cannot admit X with params p' → parks again.
 - Non-owned workflow started by assistant parks at start; republish after confirmation → `WorkflowChanged`.
-- Non-granted member cannot start a non-public workflow (answers "not found").
-- Never-pre-authorisable kind still prompts even with a pre-authorisation grant.
+- Grandfathered public workflow still runnable by a non-owner; owner revokes the grant → "not found".
+- Never-list kind still prompts despite a pre-authorisation.
 
-Must NOT change: owner-started first-party (non-delegated) runs; signing-scope admission for scoped steps; `LoadOwnedRunAsync`
-privacy; step-up wire format.
+Must NOT change: owner-started first-party runs; signing-scope admission; `LoadOwnedRunAsync` privacy; step-up wire format.
 
-## Phase 2 — RoleCheck + multi-party ApprovalGate (L, ~3 weeks)
+## Phase 2 — roles, RoleCheck, multi-party ApprovalGate, soulbound-credential bindings (L, ~3.5 weeks)
 
 Tasks
-1. `member_role`, `member_role_assignment` (seeded roles mirroring `TenantRoles` and `AzoaDappRoles`, read-only), `IMemberAuthority`
-   resolver; no-escalation + last-owner invariants as pure functions (`Services/MemberAuthority/MemberAuthorityInvariants.cs`),
-   modelled on `Services/NodeAdmin/NodeAdminInvariants.cs`.
-2. `ActionNodeType.RoleCheck`, `ActionNodeType.ApprovalGate`: config registry, output schema, classification (ReadOnly), handlers;
-   approval-set rows, quorum, ordering, SoD, expiry, withdrawal; admission re-check of eligibility on bound nodes.
-3. Step permissions for scope-less kinds (`step.*`), seeded to `tenant.member`/`dapp.user` for own resources.
-4. Approver inbox (node UI) + authenticator multi-request list; rate caps on open requests.
-5. DevKit/plugin skills + `docs/DAPP-DEVELOPER-GUIDE.md` authoring docs for the two nodes.
+1. `member_role`, `member_role_assignment` (seeded read-only roles mirroring `TenantRoles` and `AzoaDappRoles`), `IMemberAuthority`
+   resolver; no-escalation + last-owner invariants (`Services/MemberAuthority/MemberAuthorityInvariants.cs`, modelled on
+   `Services/NodeAdmin/NodeAdminInvariants.cs`). Only the tenant owner defines roles in a tenant (D5).
+2. `ActionNodeType.RoleCheck`, `ActionNodeType.ApprovalGate`: config registry, output schema, classification, handlers; approval
+   sets, quorum, ordering, SoD, expiry (max 7 d, default 2 d), withdrawal; admission re-check of eligibility on bound nodes.
+3. `step.*` permissions for scope-less kinds (incl. tenant `step.emit` switch-off), seeded for own resources.
+4. Soulbound-credential role binding (D6): `role_asset_binding` limited to `soulbound_required = true` credential tokens; binding
+   create with the double no-escalation check (spec §A.1-1); holding = present and not revoked in the node's records; revocation via
+   existing credential revoke. These bindings may carry approval-bearing roles.
+5. Approver inbox (node UI) + authenticator multi-request list; rate caps on open requests.
+6. DevKit/plugin skills + `docs/DAPP-DEVELOPER-GUIDE.md` authoring docs.
 
-Flows to prove: 2-of-3 finance approvers release a transfer; requester's own approval does not count; approver removed from role
-before admission → step parks; approvals expire → run fails/branches; quorum > eligible set refused at gate; approval from tenant A
-cannot satisfy tenant B gate; assistant token cannot approve.
+Flows to prove: 2-of-3 finance approvers release a transfer; requester's approval does not count; approver removed from role
+before admission → step parks; approvals expire → fail/branch; quorum > eligible set refused; tenant A approval cannot satisfy a
+tenant B gate; assistant token cannot approve; non-owner member cannot define a tenant role; soulbound credential grants an approver
+role and revoking it before admission drops that approval and re-parks the gate; a transferable token cannot be bound to an
+approval-bearing role; a simulated-rail credential cannot satisfy a permission on an Economic step.
 
-Must NOT change: existing tenant-role policy outcomes (`Program.cs:617`) and dapp-role checks — equivalence tests.
+Must NOT change: existing tenant-role policy outcomes (`Program.cs:617`) and dapp-role checks (equivalence tests).
 
-## Phase 3 — groups, admin UI, role-scoped execution (L, ~3-4 weeks)
+## Phase 3 — groups, admin UI, transferable-token grants, role-scoped execution (L, ~3.5 weeks)
 
-Tasks: `member_group` + membership; role/group admin UI in tenant and dapp consoles; move legacy role checks onto the evaluator
-behind equivalence tests; per-member authority revision for caching; `executeAs: approving-role` for scope-owned resources with the
-fence checks in spec §C; audit views.
+Tasks
+1. `member_group` + membership; role/group admin UI in tenant and dapp consoles; `roles.manage` delegable (D5).
+2. Move legacy role checks onto the evaluator behind equivalence tests; per-member authority revision for caching.
+3. Transferable-token grants for run/view roles only (D6): confirm freeze/clawback authority call sites; collection and fungible
+   threshold matches; holding evaluator (custodial + external with proof ≤ 30 d; holds/escrow/listed excluded), 60 s cache, forced
+   fresh read on admission, holding period, request-time snapshots; rail isolation via `RealValuePosture`.
+4. `executeAs: approving-role` for scope-owned resources with the fence checks in spec §C; audit views.
 
-NFT-driven grants (spec §A.1), in this phase because they are a grant source for roles/groups:
-1. Confirm freeze/clawback authority call sites; `role_asset_binding` model; binding create with double no-escalation check.
-2. Holding evaluator over node wallet/asset records (custodial + external with proof ≤ 30 d; holds/escrow excluded), 60 s cache,
-   forced fresh read on approval and admission; holding period; rail isolation via `RealValuePosture`.
-3. Approval snapshots carry grant state; quorum re-evaluation on holder change.
-Possible earlier slice: if the owner picks soulbound-only (decision 6), a soulbound-credential binding can ride Phase 2 cheaply
-(no transfer semantics, revocation already exists).
+Flows to prove: group grant gives run to all members and revocation affects not-yet-admitted steps; `executeAs` cannot touch a
+runner-personal resource or a never-delegable kind; non-escalating admin cannot create a role with permissions they lack; token
+transfer moves a run grant; a token acquired after a run request does not count; burned/frozen token stops granting.
 
-Flows to prove (NFT): transferring the token moves the role and drops the old holder's unexecuted approval; token acquired after
-the approval request cannot approve it; burned/revoked/frozen token stops granting before the bound step admits; Simulated-rail
-token cannot satisfy a permission on an Economic step; binding by a member who could not assign the role is refused.
+Must NOT change: node-admin RBAC; credential ceiling semantics.
 
-Flows to prove: group grant gives run to all members and revocation removes it mid-run for not-yet-admitted steps; `executeAs`
-cannot touch a runner-personal resource or any never-delegable kind; non-escalating admin cannot create a role with permissions
-they lack.
+## Decisions (owner, 2026-12-05)
 
-Must NOT change: node-admin RBAC (separate system); credential ceiling semantics.
+All six recommended defaults accepted.
+- **D1** Existing public workflows are grandfathered as a visible, revocable "any member may run" grant.
+- **D2** Approval tier for `member` steps: authenticator device for Economic and custody steps; recent-login session for the rest.
+- **D3** A member may pre-authorise non-custody `member` steps for an assistant per workflow hash, except the never-list.
+- **D4** Emit is `auto`, with a tenant `step.emit` permission to switch it off.
+- **D5** Roles in a tenant are defined by the tenant owner only in Phase 2; delegable via `roles.manage` in Phase 3.
+- **D6** NFT-granted roles that can approve require a soulbound token; transferable tokens are allowed for run/view roles only.
+  Consequence: soulbound-credential bindings move to Phase 2; transferable-token grants stay in Phase 3.
 
-## I. Open decisions for the owner
-
-1. **Grandfather existing public workflows as "any member may run"?** Default: yes, as a visible, revocable grant. Alternative
-   (owner-only) breaks every current non-owner user of a published workflow.
-2. **Approval tier for `member` steps: session or device?** Default: device (authenticator) for Economic and custody kinds,
-   recent-login session for the rest. All-device blocks members without an enrolled device.
-3. **May a member pre-authorise a non-custody `member` step for an assistant per workflow hash?** Default: yes, except the
-   never-list. No means the assistant pauses on every wallet-free write too, which defeats end-to-end driving.
-4. **Is `Emit` `auto`?** Default: `auto` with a tenant `step.emit` permission (it hands settlement to the tenant, not funds). Making it
-   `member` prompts on most commerce workflows.
-5. **Who may define roles in a tenant?** Default: tenant `owner` only in Phase 2; delegable via `roles.manage` in Phase 3. Earlier
-   delegation means building escalation UI sooner.
-6. **NFT-granted roles that can approve: soulbound only, or transferable with a holding period?** Default: soulbound only for
-   approval-bearing roles (transferable allowed for run/view roles). Transferable approval roles make roles tradable and need the
-   full holding-period/snapshot machinery to resist borrow-and-approve.
-
-Assumption (not asked): maximum approval expiry 7 days, gate default 2 days; reversible by configuration.
+Assumption (configurable): maximum approval expiry 7 days, gate default 2 days.
