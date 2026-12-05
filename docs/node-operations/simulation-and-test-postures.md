@@ -16,7 +16,7 @@ It exists for development, tests and demos.
 
 | Guard | Effect | Source |
 |---|---|---|
-| Boot refusal in Production | `Blockchain:Mode=Simulated` refuses boot, **only when `IsProduction()`** (not on Staging) | `Providers/Blockchain/BlockchainProviderFactory.cs:162-172`, `Program.cs:149-150` |
+| Boot refusal in Production | `Blockchain:Mode=Simulated` refuses boot, **only when `IsProduction()`** (keyed on the environment name) | `Providers/Blockchain/BlockchainProviderFactory.cs:162-172`, `Program.cs:149-150` |
 | Platform custody | `Platform`/`Node` custody is unavailable while Simulated ("Node key custody requires a live blockchain mode") | `Services/Custody/CustodyModeResolver.cs:68-69`, `:132-133` |
 | Simulated wallets | a `Simulated`-chain wallet is refused unless the node is in Simulated mode or serves the simulated rail (below) | `Managers/WalletManager.cs` (`RefuseSimulatedChainOffSimulatedNode`) |
 | Simulated rail | `Blockchain:SimulatedRail:Enabled=true` refuses boot on any real-value posture, and every Simulated-chain call re-checks the posture | `Providers/Blockchain/SimulatedRail.cs`, `Program.cs` (`SimulatedRail.GuardStartup`) |
@@ -24,7 +24,7 @@ It exists for development, tests and demos.
 | Operator attestation | allowed when Simulated or on Devnet/Testnet; refused on real-value posture | `Services/OperatorAttestation/AGENTS.md` §Posture |
 | KYC mock/manual | allowed only in Development/Local/Test/CI/Testnet/IntegrationTest | `Services/Kyc/KycRuntimeSafety.cs:72` |
 
-So on this node (Staging) the Production boot guard would **not** stop someone setting Simulated; the protection is that custody, wallet minting and
+The Production boot guard depends on the environment name; beyond it, the protection is that custody, wallet minting and
 fiat-live each fail closed afterwards. Treat `Blockchain__Mode` as a never-touch variable ([ai-operator-governance.md](ai-operator-governance.md)).
 The simulated-chain platform seed (`AZOA:Simulated:PlatformSeed`) is committed only in `appsettings.Development.json` and signs nothing real
 (`Services/Custody/AGENTS.md` §simulated-platform-key).
@@ -59,13 +59,11 @@ name chain `Simulated` go to `SimulatedBlockchainProvider`; Algorand keeps its l
    `zz-` system wallet with `chain: "simulated"` (address starts `sim:simulated:`) and an Algorand one still works.
 6. Roll back by unsetting the variable; sim rows remain, labelled by chain and `sim:` addresses.
 
-**Operator steps (b: Algorand testnet platform-token genesis) - irreversible, owner go-ahead required.** Independent of (a).
-A node-owner admin (`platform.genesis`) with a session under 10 minutes old runs, per `docs/PLATFORM-TOKEN-GENESIS.md` section 3
-with `"expectedNetwork":"Testnet"`: read `GET /api/admin/platform-token` (expect `PLATFORM_TOKEN_NOT_GENESISED`), then
-`POST /api/admin/platform-token/genesis` with `{"expectedNetwork":"Testnet","confirmIrreversible":true}` (defaults: Algorand,
-`ARDA`, 2 decimals), then read it back and verify the asset on the testnet indexer. Preconditions: Algorand platform key set,
-`Reserve__ExpectedAddresses__Algorand` matches, the operator passes the value-access gate. This creates the node's one
-platform unit on Testnet; it cannot be moved to another chain afterwards.
+**Operator steps (b: Algorand testnet platform-token genesis).** Already performed on 2026-12-05 (asset `778954680`); record
+and call sequence: [runbooks/platform-token-genesis.md](runbooks/platform-token-genesis.md). It is independent of (a): genesis is
+irreversible, the node holds one platform unit per network, and with the rail on, a genesis request naming chain `Simulated` is
+refused (`SIMULATED_RAIL_CROSS_RAIL`), so the Testnet unit stays on Algorand. Verify with `GET /api/admin/platform-token`
+(node-owner): `definition.chainType` is `Algorand`, `assetId` is `778954680`.
 
 ## The posture this node runs (as observed on 2026-12-05)
 

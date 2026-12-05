@@ -379,7 +379,7 @@ keeps its live provider. `Blockchain:Mode=Simulated` keeps its global meaning; t
 - **One posture definition.** `SimulatedRail.Evaluate` = switch AND `OperatorAttestationPosture.Evaluate(...).Allowed`
   (refused on mainnet default network or an enabled mainnet endpoint, live fiat, a live commerce key, real-value
   bridging, unreadable config). It is checked at boot (`SimulatedRail.GuardStartup` in `Program.cs`, independent of
-  `ASPNETCORE_ENVIRONMENT`, since the live node runs as Staging) and on every factory call before the provider cache,
+  `ASPNETCORE_ENVIRONMENT`, because an environment rename silently disables `IsProduction()` guards) and on every factory call before the provider cache,
   so a posture flip refuses at use (`SimulatedRailUnavailableException`, codes `SIMULATED_RAIL_DISABLED` /
   `SIMULATED_RAIL_REAL_VALUE_POSTURE`). `WalletManager` asks the same `SimulatedRail.RefusalFor`.
 - **Custody.** No special case: Platform custody is available on a Live node, and `WalletKeyService` mints the
