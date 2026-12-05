@@ -47,6 +47,17 @@ public sealed partial class SurrealKycStore : IKycStore, IKycCustodialAdmissionS
     }
 
     /// <inheritdoc/>
+    public async Task<AZOAResult<KycSubmission>> GetLatestDecisiveSubmissionAsync(Guid userId, Guid? tenantId, CancellationToken ct = default)
+    {
+        var user = SurrealLink.ToLink("user", userId.ToString("N"));
+        var tenant = tenantId is null ? null : SurrealLink.ToLink("user", tenantId.Value.ToString("N"));
+        var row = await Submissions().Where(item => item.UserId == user && item.TenantId == tenant
+            && (item.Status == KycStatus.APPROVED || item.Status == KycStatus.REJECTED))
+            .OrderByDescending(item => item.SubmittedAt).FirstOrDefaultAsync(ct);
+        return AZOAResult<KycSubmission>.Success(row is null ? null! : FromStorage(row));
+    }
+
+    /// <inheritdoc/>
     public Task<AZOAResult<KycSubmission>> GetActiveSubmissionByUserAsync(Guid userId, CancellationToken ct = default)
         => GetActiveSubmissionAsync(userId, null, ct);
 

@@ -358,7 +358,15 @@ export async function sanitizedOperatorResponse(
     options?: { bare?: boolean },
 ): Promise<NextResponse> {
     if (!response.ok) {
-        const upstreamCode = (await readUpstreamEnvelope<unknown>(response.clone()))?.code;
+        const upstreamEnvelope = await readUpstreamEnvelope<unknown>(response.clone());
+        const upstreamCode = upstreamEnvelope?.code;
+        // The one refusal whose fixed server sentence names what the caller lacks (invite escalation); bounded, never other upstream text.
+        if (upstreamCode === "ESCALATION_REFUSED" && response.status === 403 && typeof upstreamEnvelope?.message === "string" && upstreamEnvelope.message.trim()) {
+            return NextResponse.json(
+                { code: upstreamCode, message: upstreamEnvelope.message.trim().slice(0, 200) },
+                { status: 403, headers: NO_STORE_HEADERS },
+            );
+        }
         if (typeof upstreamCode === "string" && FORWARDED_UPSTREAM_CODES[upstreamCode]) {
             return NextResponse.json(
                 { code: upstreamCode, message: FORWARDED_UPSTREAM_CODES[upstreamCode] },

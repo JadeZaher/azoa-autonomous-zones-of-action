@@ -13,7 +13,9 @@ namespace AZOA.WebAPI.Controllers.Oidc;
 [Authorize(Policy = "FirstPartyLogin")]
 [EnableRateLimiting("financial")]
 public sealed class OidcAccountController(
-    IOidcAuthorizeService authorize, IOidcMembershipService memberships, IOidcEmailProofService emailProof) : ControllerBase
+    IOidcAuthorizeService authorize, IOidcMembershipService memberships, IOidcEmailProofService emailProof,
+    AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? invitations = null,
+    AZOA.WebAPI.Interfaces.Stores.IUserStore? users = null) : ControllerBase
 {
     [HttpGet("connect/authorize/{requestId}/context")]
     public async Task<IActionResult> Context(string requestId, CancellationToken ct)
@@ -66,9 +68,14 @@ public sealed class OidcAccountController(
 
     [HttpPost("connect/account/email-proof/confirm")]
     public async Task<IActionResult> ConfirmEmailProof([FromBody] EmailProofConfirmRequest body, CancellationToken ct)
-        => CallerId() is { } userId
-            ? (await emailProof.ConfirmAsync(userId, body.Code ?? string.Empty, ct) ? NoContent() : BadRequest(new OidcErrorResponse { Error = OidcErrors.InvalidGrant }))
-            : Unauthorized();
+    {
+        if (CallerId() is not { } userId) return Unauthorized();
+        if (!await emailProof.ConfirmAsync(userId, body.Code ?? string.Empty, ct)) return BadRequest(new OidcErrorResponse { Error = OidcErrors.InvalidGrant });
+        // A proven address releases an email-bound invitation's withheld role/verification (Services/PlatformInvitations/AGENTS.md §email-binding).
+        if (invitations is not null && users is not null && (await users.GetByIdAsync(userId, ct)).Result is { } user)
+            await invitations.ApplyEmailProofAsync(userId, user.Email, ct);
+        return NoContent();
+    }
 
     private IActionResult Respond(OidcCompleteOutcome outcome)
         => outcome.RedirectUri is { } uri

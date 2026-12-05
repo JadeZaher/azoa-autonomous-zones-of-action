@@ -25,6 +25,7 @@ public static class NodeAdminPermissions
     public const string CustodyWalletsRead = "custody.wallets.read";
     public const string CustodyWalletsCreate = "custody.wallets.create";
     public const string CustodyWalletsManage = "custody.wallets.manage";
+    public const string InvitesManage = "invites.manage";
 
     /// <summary>Every permission, in catalog order.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -32,7 +33,7 @@ public static class NodeAdminPermissions
         AdminsRead, AdminsManage, RolesRead, RolesManage, AuditRead,
         GovernanceRead, GovernanceWrite, KycRead, KycDecide, KycConfigure,
         UsersRead, UsersRolesAssign, TenantsKeysMint, MoneyRead, MoneyOperate,
-        PlatformGenesis, RecoveryOperate, KeysRotate, CatalogManage,
+        PlatformGenesis, RecoveryOperate, KeysRotate, CatalogManage, InvitesManage,
         CustodyWalletsRead, CustodyWalletsCreate, CustodyWalletsManage,
     ];
 
@@ -54,9 +55,9 @@ public static class NodeAdminPermissions
     public static readonly IReadOnlyList<NodeAdminBuiltInRole> BuiltInRoles =
     [
         new(NodeOwnerRoleId, "node-owner", All),
-        new("governance", "governance", Union([GovernanceRead, GovernanceWrite, AuditRead], Reads)),
+        new("governance", "governance", Union([GovernanceRead, GovernanceWrite, AuditRead, InvitesManage], Reads)),
         new("compliance", "compliance", [KycRead, KycDecide, KycConfigure, UsersRead, AuditRead]),
-        new("operations", "operations", Union([MoneyRead, MoneyOperate, RecoveryOperate], Reads)),
+        new("operations", "operations", Union([MoneyRead, MoneyOperate, RecoveryOperate, InvitesManage], Reads)),
         new("auditor", "auditor", Union([AuditRead], Reads)),
         new(CustodyOperatorRoleId, CustodyOperatorRoleId, [AuditRead, CustodyWalletsRead, CustodyWalletsCreate, CustodyWalletsManage]),
     ];

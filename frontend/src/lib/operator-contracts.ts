@@ -184,6 +184,35 @@ export type OperatorOnRampLot = import("azoa-sdk").OnRampLotView;
  */
 export type OperatorFiatEvent = import("azoa-sdk").FiatEventView;
 
+export type InvitationKind = "dapp-builder" | "node-admin";
+export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
+
+/** One platform invitation as listed by `GET /api/operator/invitations` (never carries the token). */
+export interface OperatorInvitation {
+    id: string;
+    kind: InvitationKind;
+    email?: string | null;
+    displayName?: string | null;
+    nodeAdminRole?: string | null;
+    verified: boolean;
+    status: InvitationStatus;
+    createdAt: string;
+    expiresAt: string;
+    createdBy: string;
+    acceptedAt?: string | null;
+    acceptedByUserId?: string | null;
+}
+
+/** The create answer: the only response that ever carries the token and link. */
+export interface OperatorInvitationCreated extends OperatorInvitation {
+    token: string;
+    inviteUrl: string;
+}
+
+export interface OperatorInvitationList {
+    items: OperatorInvitation[];
+}
+
 export interface OperatorResponse<T> {
     result: T;
 }

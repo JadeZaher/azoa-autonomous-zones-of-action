@@ -35,9 +35,10 @@ public class UserController : ControllerBase
     /// </summary>
     [HttpPost("register")]
     [AllowAnonymous]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("financial")]
     public async Task<ActionResult<AZOAResult<UserProfileResponse>>> Register([FromBody] UserRegisterModel model, [FromQuery] AZOARequest? request)
     {
-        if (!SelfRegistrationPolicy.IsAllowed(_configuration, _environment))
+        if (SelfRegistrationPolicy.ModeOf(_configuration, _environment) == RegistrationMode.Closed)
         {
             return StatusCode(
                 StatusCodes.Status403Forbidden,
@@ -45,6 +46,8 @@ public class UserController : ControllerBase
         }
 
         var result = UserProfileResponse.From(await _manager.RegisterAsync(model, request));
+        if (result.IsError && (PlatformInvitationErrorCodes.IsInvitationRefusal(result.Code) || result.Code == SelfRegistrationPolicy.DisabledCode))
+            return StatusCode(StatusCodes.Status403Forbidden, result);
         if (result.IsError) return BadRequest(result);
         return Ok(result);
     }

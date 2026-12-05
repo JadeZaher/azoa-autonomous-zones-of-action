@@ -3,6 +3,7 @@ import { runAdminsActivate, runAdminsCreate, runAdminsList, runAdminsReactivate,
 import { runApi } from "./commands/api.js";
 import { runAuditTail, runAuditVerify } from "./commands/audit.js";
 import { runEnroll } from "./commands/enroll.js";
+import { runInviteCreate, runInviteList, runInviteRevoke } from "./commands/invite.js";
 import { runKeygen } from "./commands/keygen.js";
 import { runKeysAdd, runKeysRevoke } from "./commands/keysCmd.js";
 import { runLogin } from "./commands/login.js";
@@ -257,6 +258,30 @@ program
       json: jsonFlag(cmd),
     });
   }));
+
+const inviteCmd = program.command("invite").description("platform invitations (dapp builders and node admins)");
+inviteCmd
+  .command("create")
+  .requiredOption("--kind <kind>", "dapp-builder | node-admin")
+  .option("--email <email>", "bind the invitation to this address")
+  .option("--display-name <name>")
+  .option("--role <roleId>", "node-admin only: a built-in role other than node-owner")
+  .option("--unverified", "dapp-builder only: do not grant invite verification", false)
+  .option("--expires-in-hours <n>", "1-720, default 168", Number)
+  .option("--note <note>")
+  .action(action(async (opts: { kind: "dapp-builder" | "node-admin"; email?: string; displayName?: string; role?: string; unverified: boolean; expiresInHours?: number; note?: string }, cmd: Command) => {
+    await runInviteCreate({
+      kind: opts.kind, email: opts.email, displayName: opts.displayName, nodeAdminRole: opts.role,
+      verified: opts.kind === "dapp-builder" ? !opts.unverified : undefined, expiresInHours: opts.expiresInHours, note: opts.note,
+    }, { profile: profileFlag(cmd), json: jsonFlag(cmd) });
+  }));
+inviteCmd
+  .command("list")
+  .option("--status <status>", "pending | accepted | revoked | expired")
+  .action(action(async (opts: { status?: string }, cmd: Command) => { await runInviteList(opts.status, { profile: profileFlag(cmd), json: jsonFlag(cmd) }); }));
+inviteCmd
+  .command("revoke <id>")
+  .action(action(async (id: string, _opts: Record<string, unknown>, cmd: Command) => runInviteRevoke(id, { profile: profileFlag(cmd), json: jsonFlag(cmd) })));
 
 const rolesCmd = program.command("roles").description("RBAC role CRUD");
 rolesCmd

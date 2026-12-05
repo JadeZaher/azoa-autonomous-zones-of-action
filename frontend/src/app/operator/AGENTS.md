@@ -195,3 +195,13 @@ transfers and archives them through `CONSOLE_ROUTES`. The console's BFF only spe
 console path `custody/wallets/{id}/relabel` (POST) mapped onto the upstream `PATCH` by the route's `upstreamMethod`.
 `CUSTODY_DISABLED` is a forwarded code with fixed copy; the create button is disabled with the node's own reason when
 custody is unavailable. Nothing on this page signs or spends. Backend: `Services/Custody/AGENTS.md` §system-wallets.
+
+## Invitations
+
+`/operator/invitations` lists, creates and revokes platform invitations (API permission `invites.manage`). The three
+console routes in `lib/operator-routes.ts` answer bare bodies and rebuild the create body field by field; `node-owner` is
+never an invitable role. The create answer is the only response carrying `token`/`inviteUrl`; the page keeps it in
+component state, shows it once, and the list endpoint never returns it. `Verified` on a dapp-builder invite skips identity
+verification, including for real-value actions, so the form states that consequence beside the toggle.
+The public `/invite#<token>` page (token in the fragment, never a path or query) previews the token via POST, registers with `inviteToken` (also forwarded through OAuth start as
+`inviteToken`), and offers the `azoa-auth://invite?token=&node=` authenticator link; node-admin invites use that link only.

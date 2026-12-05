@@ -123,6 +123,53 @@ function publishApprovalsQuery(params: URLSearchParams): string | null {
   return status ? `status=${status}&${limit}` : limit
 }
 
+/** Invitation list filter: optional single `status` from the server-known values. */
+function invitationQuery(params: URLSearchParams): string | null {
+  if ([...params.keys()].some(key => key !== 'status') || params.getAll('status').length > 1) return null
+  const status = params.get('status')
+  if (status === null) return ''
+  return ['pending', 'accepted', 'revoked', 'expired'].includes(status) ? `status=${status}` : null
+}
+
+/** Create-invite body: kind-specific fields only; the API stays the authority on roles and expiry. */
+function invitationBody(body: Body): Body | null {
+  if (!onlyKeys(body, ['kind', 'email', 'displayName', 'nodeAdminRole', 'verified', 'expiresInHours', 'note'])) return null
+  if (body.kind !== 'dapp-builder' && body.kind !== 'node-admin') return null
+  const rebuilt: Body = { kind: body.kind }
+  if (body.email !== undefined) {
+    const email = text(body, 'email', 3, 254)
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null
+    rebuilt.email = email
+  }
+  if (body.displayName !== undefined) {
+    const displayName = text(body, 'displayName', 1, 80)
+    if (!displayName) return null
+    rebuilt.displayName = displayName
+  }
+  if (body.note !== undefined) {
+    const note = text(body, 'note', 1, 500)
+    if (!note) return null
+    rebuilt.note = note
+  }
+  if (body.kind === 'node-admin') {
+    const role = text(body, 'nodeAdminRole', 1, 64)
+    if (!role || role === 'node-owner' || !/^[a-z0-9-]+$/.test(role) || (body.verified !== undefined && body.verified !== false)) return null
+    rebuilt.nodeAdminRole = role
+  } else {
+    if (body.nodeAdminRole !== undefined) return null
+    if (body.verified !== undefined) {
+      if (typeof body.verified !== 'boolean') return null
+      rebuilt.verified = body.verified
+    }
+  }
+  if (body.expiresInHours !== undefined) {
+    const hours = body.expiresInHours
+    if (typeof hours !== 'number' || !Number.isSafeInteger(hours) || hours < 1 || hours > 720) return null
+    rebuilt.expiresInHours = hours
+  }
+  return rebuilt
+}
+
 export const CONSOLE_ROUTES: ConsoleRoute[] = [
   // System custodial wallets (holding and managing only; no signing route exists).
   { method: 'GET', pattern: /^custody\/status$/, upstream: () => '/api/operator/custody/status' },
@@ -161,6 +208,13 @@ export const CONSOLE_ROUTES: ConsoleRoute[] = [
       return toAdminId && new RegExp(`^${UUID}$`, 'i').test(toAdminId) && onlyKeys(body, ['toAdminId'])
         ? { toAdminId: toAdminId.toLowerCase() } : null
     },
+  },
+  // Platform invitations (permission `invites.manage`); the API answers bare bodies. Token appears only in the create answer.
+  { method: 'GET', pattern: /^invitations$/, upstream: () => '/api/operator/invitations', query: invitationQuery, bare: true },
+  { method: 'POST', pattern: /^invitations$/, upstream: () => '/api/operator/invitations', body: invitationBody, bare: true },
+  {
+    method: 'POST', pattern: /^invitations\/([A-Za-z0-9-]{8,64})\/revoke$/,
+    upstream: (_path, match) => `/api/operator/invitations/${match[1]}/revoke`, body: emptyBody, bare: true,
   },
   { method: 'GET', pattern: /^member-handoff-deliveries$/, upstream: () => '/api/operator/member-handoff-deliveries' },
   { method: 'GET', pattern: new RegExp(`^member-handoff-deliveries/(${UUID})$`), upstream: (_path, match) => `/api/operator/member-handoff-deliveries/${match[1]}` },

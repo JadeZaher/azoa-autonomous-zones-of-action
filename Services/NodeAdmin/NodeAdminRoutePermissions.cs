@@ -58,6 +58,12 @@ public static partial class NodeAdminRoutePermissions
         ["GET api/operator/kyc/aml-reviews"] = Read(NodeAdminPermissions.KycRead),
         ["POST api/operator/kyc/aml-reviews/{userid}/decision"] = Recent(NodeAdminPermissions.KycDecide),
         ["GET api/operator/users/{userid}/kyc-attestation"] = Read(NodeAdminPermissions.KycRead),
+
+        // Platform invitations (PlatformInvitationOperatorController); no invites.read exists, reads need the manage grant.
+        ["POST api/operator/invitations"] = Recent(NodeAdminPermissions.InvitesManage),
+        ["GET api/operator/invitations"] = Read(NodeAdminPermissions.InvitesManage),
+        ["POST api/operator/invitations/{id}/revoke"] = Recent(NodeAdminPermissions.InvitesManage),
+        ["POST api/operator/users/{userid}/invite-attestation/revoke"] = Recent(NodeAdminPermissions.InvitesManage),
         ["POST api/operator/users/{userid}/kyc-attestation"] = Recent(NodeAdminPermissions.KycDecide),
         ["DELETE api/operator/users/{userid}/kyc-attestation"] = Recent(NodeAdminPermissions.KycDecide),
         ["GET api/operator/tenants/{tenantid}/kyb-attestation"] = Read(NodeAdminPermissions.KycRead),

@@ -20,6 +20,14 @@ export function validateRegistration(form: { username: string; email: string; pa
 /** Ordered: the first matching rule wins. */
 const REGISTRATION_RULES: ReadonlyArray<{ matches: (error: SdkError, text: string) => boolean; message: string }> = [
   {
+    matches: (error) => error.serverCode === 'INVITATION_REQUIRED',
+    message: 'Registration is by invitation. Ask the node operator for an invite link.',
+  },
+  {
+    matches: (error) => error.serverCode === 'INVITATION_INVALID',
+    message: 'This invite link is no longer valid. Ask for a new one.',
+  },
+  {
     matches: (error) => error.serverCode === 'SELF_REGISTRATION_DISABLED' || error.status === 403,
     message: 'Sign-ups are closed on this node. Ask the node operator for an account.',
   },

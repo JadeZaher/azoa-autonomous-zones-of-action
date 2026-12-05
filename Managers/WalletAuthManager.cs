@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
@@ -28,6 +29,7 @@ public sealed class WalletAuthManager : IWalletAuthManager
     private readonly IConfiguration _config;
     private readonly IHostEnvironment? _environment;
     private readonly ClaimInviteOptions _claimInvites;
+    private readonly AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? _invitations;
 
     public WalletAuthManager(
         IWalletAuthChallengeStore challenges,
@@ -36,8 +38,10 @@ public sealed class WalletAuthManager : IWalletAuthManager
         IWalletSignatureVerifier signatureVerifier,
         IConfiguration config,
         IHostEnvironment? environment = null,
-        ClaimInviteOptions? claimInvites = null)
+        ClaimInviteOptions? claimInvites = null,
+        AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? invitations = null)
     {
+        _invitations = invitations;
         _challenges = challenges ?? throw new ArgumentNullException(nameof(challenges));
         _claimTokens = claimTokens ?? throw new ArgumentNullException(nameof(claimTokens));
         _userStore = userStore ?? throw new ArgumentNullException(nameof(userStore));
@@ -136,7 +140,7 @@ public sealed class WalletAuthManager : IWalletAuthManager
 
     /// <inheritdoc/>
     public async Task<AZOAResult<WalletAuthTokenResponse>> VerifyAsync(
-        string address, string chainType, string signature, string? message, CancellationToken ct = default)
+        string address, string chainType, string signature, string? message, string? inviteToken = null, CancellationToken ct = default)
     {
         var result = new AZOAResult<WalletAuthTokenResponse>();
 
@@ -176,11 +180,18 @@ public sealed class WalletAuthManager : IWalletAuthManager
         {
             // H-A: a first wallet sign-in IS account creation, so it asks the node's
             // self-registration switch; an already-bound wallet above always signs in.
-            if (!SelfRegistrationPolicy.IsAllowed(_config, _environment))
+            var mode = SelfRegistrationPolicy.ModeOf(_config, _environment);
+            if (mode == RegistrationMode.Closed)
                 return AZOAResult<WalletAuthTokenResponse>.FailureWithCode(
                     SelfRegistrationPolicy.DisabledMessage, SelfRegistrationPolicy.DisabledCode);
+            var invited = !string.IsNullOrWhiteSpace(inviteToken);
+            if (!invited && mode == RegistrationMode.InviteOnly)
+                return AZOAResult<WalletAuthTokenResponse>.FailureWithCode(
+                    UserManager.InvitationRequiredMessage, PlatformInvitationErrorCodes.Required);
 
-            var createdUser = await CreateSelfOwnedWalletUserAsync(addr, chain, ct);
+            var createdUser = await CreateSelfOwnedWalletUserAsync(addr, chain, invited ? inviteToken : null, ct);
+            if (createdUser.IsError && PlatformInvitationErrorCodes.IsInvitationRefusal(createdUser.Code))
+                return AZOAResult<WalletAuthTokenResponse>.FailureWithCode(createdUser.Message, createdUser.Code!);
             if (createdUser.IsError || createdUser.Result is null)
             {
                 result.IsError = true;
@@ -554,7 +565,7 @@ public sealed class WalletAuthManager : IWalletAuthManager
 
 
     private async Task<AZOAResult<IUser>> CreateSelfOwnedWalletUserAsync(
-        string address, string chainType, CancellationToken ct)
+        string address, string chainType, string? inviteToken, CancellationToken ct)
     {
         var prefix = address.Length <= 12 ? address : address[..12];
         var digest = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"azoa-auth-wallet:v1:{chainType}:{address}"));
@@ -575,6 +586,16 @@ public sealed class WalletAuthManager : IWalletAuthManager
             AuthWalletChainType = chainType,
         };
 
+        if (inviteToken is not null)
+        {
+            // Email-bound invitations cannot be satisfied: a wallet proves no address (email = null).
+            if (_invitations is null)
+                return AZOAResult<IUser>.FailureWithCode("This invitation is not valid.", PlatformInvitationErrorCodes.Invalid);
+            var invited = await _invitations.CreateInvitedAccountAsync(inviteToken, user, null, ct);
+            if (!invited.IsError || PlatformInvitationErrorCodes.IsInvitationRefusal(invited.Code)) return invited;
+            var raced = await _userStore.GetByAuthWalletAsync(address, chainType, ct);
+            return !raced.IsError && raced.Result is { IsActive: true } ? raced : invited;
+        }
         var created = await _userStore.CreateIfAbsentAsync(user, ct);
         if (!created.IsError)
             return created.Result is { IsActive: true } existing && existing.AuthWalletAddress == address && existing.AuthWalletChainType == chainType

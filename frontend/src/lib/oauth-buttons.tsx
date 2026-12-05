@@ -60,10 +60,12 @@ export function ProviderMark({
 export function OAuthProviderButtons({
   returnTo,
   tenant,
+  inviteToken,
   label = 'or continue with',
 }: {
   returnTo?: string | null
   tenant?: string | null
+  inviteToken?: string | null
   label?: string
 }) {
   const [providers, setProviders] = useState<OAuthProvider[] | null>(null)
@@ -103,7 +105,7 @@ export function OAuthProviderButtons({
             disabled={pending !== null}
             onClick={() => {
               setPending(provider)
-              beginProviderSignIn(provider, { returnTo, tenant })
+              beginProviderSignIn(provider, { returnTo, tenant, inviteToken })
             }}
           >
             {pending === provider ? (

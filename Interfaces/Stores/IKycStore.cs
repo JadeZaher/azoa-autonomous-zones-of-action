@@ -23,6 +23,9 @@ public interface IKycStore
     /// </summary>
     Task<AZOAResult<KycSubmission>> GetLatestSubmissionByUserAsync(Guid userId, CancellationToken ct = default);
 
+    /// <summary>Newest APPROVED or REJECTED row (by stored status, ignoring PENDING/IN_REVIEW/EXPIRED and expiry mapping) for one user/tenant tuple; <c>Result == null</c> when none.</summary>
+    Task<AZOAResult<KycSubmission>> GetLatestDecisiveSubmissionAsync(Guid userId, Guid? tenantId, CancellationToken ct = default);
+
     /// <summary>Loads latest provenance for exactly one user/tenant authority tuple.</summary>
     Task<AZOAResult<KycSubmission>> GetLatestSubmissionAsync(
         Guid userId,

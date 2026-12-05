@@ -1320,6 +1320,10 @@ builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IMemberAuthoringCounter
 builder.Services.AddScoped<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationService>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IOperatorAttestationReader>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.OperatorAttestation.OperatorAttestationService>());
+// Platform invitations (Services/PlatformInvitations/AGENTS.md): invite-only onboarding + invite attestation read by KycGateService.
+builder.Services.AddScoped<AZOA.WebAPI.Services.PlatformInvitations.SurrealPlatformInvitationStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService>();
+builder.Services.AddScoped<AZOA.WebAPI.Interfaces.IPlatformInviteAttestationReader>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService>());
 builder.Services.AddScoped<AZOA.WebAPI.Services.Users.NftLifecycleService>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.NftWorkflowCostConsentService>();
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Managers.INftLifecycleService>(sp => sp.GetRequiredService<AZOA.WebAPI.Services.Users.NftLifecycleService>());

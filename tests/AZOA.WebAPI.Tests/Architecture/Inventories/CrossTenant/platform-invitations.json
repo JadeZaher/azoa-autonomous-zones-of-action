@@ -1,0 +1,27 @@
+[
+  {
+    "store": "IKycStore",
+    "method": "GetLatestDecisiveSubmissionAsync",
+    "tenantCheck": "(user, tenant) predicate; tenant NONE for first-party; same lineage as GetLatestSubmissionAsync"
+  },
+  {
+    "store": "SurrealPlatformInvitationStore",
+    "method": "CreateAccountAsync",
+    "tenantCheck": "platform-scoped (no tenant): invitation CAS pending to accepted pinned on token hash and expiry; user and attestation rows created for the one new user id in the same transaction"
+  },
+  {
+    "store": "SurrealPlatformInvitationStore",
+    "method": "GetAttestationAsync",
+    "tenantCheck": "keyed read by the subject user id; callers are the KYC gate (own user) and operator invitation routes guarded by invites.manage"
+  },
+  {
+    "store": "SurrealPlatformInvitationStore",
+    "method": "TryCompleteEmailProofAsync",
+    "tenantCheck": "keyed by the subject user id and CAS-pinned on AwaitingEmailProof; only the email-verification flow of that user calls it"
+  },
+  {
+    "store": "SurrealPlatformInvitationStore",
+    "method": "TryRevokeAttestationAsync",
+    "tenantCheck": "keyed by the subject user id; reachable only through the operator route guarded by invites.manage; CAS on RevokedAt null"
+  }
+]

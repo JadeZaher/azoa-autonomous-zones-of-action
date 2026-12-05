@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.azoa.authenticator",
+      "sha256_cert_fingerprints": [
+        "B5:EB:6D:D3:EA:CA:3C:29:21:08:69:19:96:7B:31:03:E6:E6:BA:26:BD:6A:65:A8:CF:8E:15:B5:10:90:E9:80"
+      ]
+    }
+  }
+]

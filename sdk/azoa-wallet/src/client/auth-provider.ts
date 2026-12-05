@@ -82,6 +82,7 @@ export class AzoaAuthProvider {
     username: string;
     firstName?: string;
     lastName?: string;
+    inviteToken?: string;
   }): Promise<Result<{ userId: string; token: string }, SdkError>> {
     const result = await this.session.register(this.api, params);
     if (!result.ok) return result;

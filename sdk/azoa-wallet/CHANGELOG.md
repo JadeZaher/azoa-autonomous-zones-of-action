@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Platform invitations: `register` and wallet-authentication proofs accept an optional `inviteToken`; `previewInvitation(token)` reads what a token grants (`InvitationPreview`). Additive.
+
 - Debug request logging also redacts `code`, `verifier`, `codeVerifier` and `userCode` body fields (DevKit pairing material).
 
 - 0.7.0: `AuthProfile` (from `auth.getProfile()`) now carries `dappRole` and `ownerTenantId`, and `UserResponse` gains

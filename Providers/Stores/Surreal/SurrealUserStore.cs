@@ -345,7 +345,7 @@ public sealed class SurrealUserStore : IUserStore
 
     private static AZOAResult<T> NotReady<T>() => AZOAResult<T>.FailureWithCode("Wallet identity migration is not ready.", AzoaErrorCodes.DependencyUnavailable);
 
-    private static GeneratedUser ToPoco(IUser a)
+    internal static GeneratedUser ToPoco(IUser a)
     {
         string? address = null;
         string? chain = null;

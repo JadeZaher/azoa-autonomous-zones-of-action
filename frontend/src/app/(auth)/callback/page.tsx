@@ -19,6 +19,8 @@ const ERROR_COPY: Record<string, string> = {
   link_failed: 'That account could not be linked. Start the linking flow again.',
   link_conflict: 'That provider account is already linked to a different user.',
   unsupported_provider: 'That sign-in provider is not available on this node.',
+  invitation_required: 'Registration is by invitation. Open the invite link you were sent, or ask the node operator for one.',
+  invitation_invalid: 'This invite link is no longer valid. Ask for a new one.',
   registration_closed: 'This node is not accepting new accounts, so that sign-in could not create one. An account that already exists can still sign in.',
 }
 

@@ -30,8 +30,9 @@ public interface IWalletAuthManager
     /// (<c>OwnerTenantId == null</c>); a wallet-bound address logs into THAT user.
     /// Returns the standard login JWT.
     /// </summary>
+    /// <param name="inviteToken">Platform invitation spent when this sign-in creates the account; see Services/PlatformInvitations/AGENTS.md.</param>
     Task<AZOAResult<WalletAuthTokenResponse>> VerifyAsync(
-        string address, string chainType, string signature, string? message, CancellationToken ct = default);
+        string address, string chainType, string signature, string? message, string? inviteToken = null, CancellationToken ct = default);
 
     /// <summary>
     /// AC2b: binds a wallet to the ALREADY-AUTHENTICATED user after a challenge+signature

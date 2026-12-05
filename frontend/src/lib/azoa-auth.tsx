@@ -22,7 +22,7 @@ interface LegacyAzoaAuthContextType {
   loading: boolean
   userId: string | null
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
-  register: (params: { username: string; email: string; password: string }) => Promise<{ success: boolean; error?: string }>
+  register: (params: { username: string; email: string; password: string; inviteToken?: string }) => Promise<{ success: boolean; error?: string; code?: string }>
   logout: () => Promise<void>
 }
 

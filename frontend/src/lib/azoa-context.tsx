@@ -71,7 +71,7 @@ export interface AzoaState {
   walletsError: string | null
   defaultWallet: WalletEntry | null
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
-  register: (params: { username: string; email: string; password: string }) => Promise<{ success: boolean; error?: string }>
+  register: (params: { username: string; email: string; password: string; inviteToken?: string }) => Promise<{ success: boolean; error?: string; code?: string }>
   logout: () => Promise<void>
   logoutEverywhere: () => Promise<{ success: boolean; error?: string }>
   refreshProfile: () => Promise<void>
@@ -181,18 +181,19 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   /**
    * Register + auto-login via SDK.
    */
-  const register = useCallback(async (params: { username: string; email: string; password: string }) => {
+  const register = useCallback(async (params: { username: string; email: string; password: string; inviteToken?: string }) => {
     const result = await azoa.auth.register({
       username: params.username,
       email: params.email,
       password: params.password,
+      ...(params.inviteToken ? { inviteToken: params.inviteToken } : {}),
     })
     if (isOk(result)) {
       const profileResult = await azoa.auth.getProfile()
       if (isOk(profileResult)) setUser(profileResult.value)
       return { success: true }
     }
-    return { success: false, error: registrationErrorMessage(result.error) }
+    return { success: false, error: registrationErrorMessage(result.error), code: result.error.serverCode }
   }, [])
 
   const logout = useCallback(async () => {

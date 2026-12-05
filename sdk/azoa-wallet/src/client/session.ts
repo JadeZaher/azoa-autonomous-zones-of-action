@@ -110,7 +110,7 @@ export class SessionManager {
   /** Register, then login. */
   async register(
     api: AzoaApiClient,
-    params: { email: string; password: string; username: string }
+    params: { email: string; password: string; username: string; inviteToken?: string }
   ): Promise<Result<{ user: UserResponse; session: SessionState }, SdkError>> {
     const regResult = await api.register(params);
     if (!regResult.ok) return regResult;

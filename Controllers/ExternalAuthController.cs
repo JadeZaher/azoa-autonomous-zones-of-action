@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Managers;
 using AZOA.WebAPI.Models.Auth;
 using AZOA.WebAPI.Models.Responses;
@@ -80,6 +81,31 @@ public sealed class ExternalAuthController : ControllerBase
         [FromQuery] string? returnTo = null,
         [FromQuery] string? tenant = null,
         [FromQuery] string? ticket = null)
+        => BeginSignIn(provider, returnTo, tenant, ticket, inviteToken: null);
+
+    /// <summary>
+    /// Same as the GET start, for an invited first sign-in: the invite token arrives in a form body so it never
+    /// appears in a URL or access log. Anonymous by design: it only starts a flow and never acts on a session.
+    /// </summary>
+    [HttpPost("{provider}/start")]
+    [AllowAnonymous]
+    [EnableRateLimiting("financial")]
+    [Consumes("application/x-www-form-urlencoded")]
+    public IActionResult StartWithInvite(
+        [FromRoute] string provider,
+        [FromForm] OAuthStartForm form)
+        => BeginSignIn(provider, form.ReturnTo, form.Tenant, form.Ticket, form.InviteToken);
+
+    /// <summary>Form fields of the POST start (invite token never travels in the query string).</summary>
+    public sealed class OAuthStartForm
+    {
+        public string? ReturnTo { get; set; }
+        public string? Tenant { get; set; }
+        public string? Ticket { get; set; }
+        public string? InviteToken { get; set; }
+    }
+
+    private IActionResult BeginSignIn(string provider, string? returnTo, string? tenant, string? ticket, string? inviteToken)
     {
         if (!TryResolveEnabledProvider(provider, out var resolved, out var failure))
             return failure;
@@ -104,6 +130,8 @@ public sealed class ExternalAuthController : ControllerBase
             properties.Items[ItemTenant] = tenantId.Value.ToString("N");
         if (!string.IsNullOrWhiteSpace(ticket))
             properties.Items[ItemLinkTicket] = ticket.Trim();
+        if (!string.IsNullOrWhiteSpace(inviteToken) && inviteToken.Length <= 128)
+            properties.Items[ItemInviteToken] = inviteToken.Trim();
 
         return Challenge(properties, ExternalAuthProviderNames.ToRouteSegment(resolved));
     }
@@ -145,11 +173,12 @@ public sealed class ExternalAuthController : ControllerBase
         items.TryGetValue(ItemReturnTo, out var returnTo);
         items.TryGetValue(ItemTenant, out var tenantRaw);
         items.TryGetValue(ItemLinkTicket, out var linkTicket);
+        items.TryGetValue(ItemInviteToken, out var inviteToken);
 
         Guid? tenantId = Guid.TryParse(tenantRaw, out var parsedTenant) ? parsedTenant : null;
 
         return string.IsNullOrWhiteSpace(linkTicket)
-            ? await CompleteSignInAsync(resolved, identity, tenantId, returnTo)
+            ? await CompleteSignInAsync(resolved, identity, tenantId, returnTo, inviteToken)
             : await CompleteLinkAsync(resolved, identity, linkTicket, returnTo);
     }
 
@@ -309,16 +338,22 @@ public sealed class ExternalAuthController : ControllerBase
     internal const string ItemReturnTo = "azoa.returnTo";
     internal const string ItemTenant = "azoa.tenant";
     internal const string ItemLinkTicket = "azoa.linkTicket";
+    internal const string ItemInviteToken = "azoa.inviteToken";
 
     private async Task<IActionResult> CompleteSignInAsync(
         ExternalAuthProvider provider,
         ExternalIdentity identity,
         Guid? tenantId,
-        string? returnTo)
+        string? returnTo,
+        string? inviteToken)
     {
-        var user = await _externalLogins.ResolveOrCreateAsync(identity, tenantId, HttpContext.RequestAborted);
+        var user = await _externalLogins.ResolveOrCreateAsync(identity, tenantId, inviteToken, HttpContext.RequestAborted);
         if (user.IsError && user.Code == SelfRegistrationPolicy.DisabledCode)
             return RedirectToFrontend(error: "registration_closed", returnTo: returnTo);
+        if (user.IsError && user.Code == PlatformInvitationErrorCodes.Required)
+            return RedirectToFrontend(error: "invitation_required", returnTo: returnTo);
+        if (user.IsError && user.Code == PlatformInvitationErrorCodes.Invalid)
+            return RedirectToFrontend(error: "invitation_invalid", returnTo: returnTo);
         if (user.IsError || user.Result is null)
             return RedirectToFrontend(error: "sign_in_failed", returnTo: returnTo);
 
