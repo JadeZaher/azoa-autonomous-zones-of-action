@@ -33,6 +33,8 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
     ['custody wallets filtered', 'custody/wallets', 'GET', '?status=archived', null, '/api/operator/custody/wallets?status=archived'],
     ['custody wallet create', 'custody/wallets', 'POST', '', { chain: 'Algorand', label: 'Fee float' }, '/api/operator/custody/wallets'],
     ['custody custodian transfer', `custody/wallets/${uuid}/transfer-custodian`, 'POST', '', { toAdminId: uuid }, `/api/operator/custody/wallets/${uuid}/transfer-custodian`],
+    ['node audit, custody only', 'node-audit', 'GET', '?category=custody&limit=20', null, '/api/operator/node-audit?category=custody&limit=20'],
+    ['node audit chain check', 'node-audit/verify', 'GET', '', null, '/api/operator/node-audit/verify'],
   ] as const)('%s', (_name, path, method, query, body, upstream) => {
     const resolved = resolveConsoleRoute(path, method, q(query), body ? { ...body } : null)
     expect(resolved).not.toBeNull()
@@ -41,6 +43,8 @@ describe('round-4 operator allowlist admits only the narrow action each page nee
   })
 
   it.each([
+    ['node audit unknown category', 'node-audit', 'GET', '?category=kyc'],
+    ['node audit is read-only', 'node-audit', 'POST', ''],
     ['limit above the page bound', 'blockchain-operations/stuck', 'GET', '?limit=201'],
     ['unknown query key', 'wallet-identities', 'GET', '?userId=x'],
     ['traversal in an id', `wtt/operations/../${hex64}`, 'GET', ''],

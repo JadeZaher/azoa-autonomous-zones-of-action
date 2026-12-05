@@ -53,5 +53,16 @@
     "policies": [
       "anonymous"
     ]
+  },
+  {
+    "route": "GET /api/registration/policy",
+    "controller": "RegistrationPolicyController",
+    "action": "Policy",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Anonymous read-only by design; answers only the node's public onboarding mode (Open, InviteOnly or Closed) from SelfRegistrationPolicy.ModeOf; carries no user data; public max-age=60; the global per-client limiter applies",
+    "policies": [
+      "anonymous"
+    ]
   }
 ]

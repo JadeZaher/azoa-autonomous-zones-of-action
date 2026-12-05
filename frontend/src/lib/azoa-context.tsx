@@ -87,6 +87,11 @@ export interface AzoaState {
   connectBrowserWallet: (chainType: string) => Promise<{ success: boolean; address?: string; error?: string }>
 }
 
+/** Operator console pages never use the member session (see `app/operator/AGENTS.md`). */
+export function isOperatorPath(pathname: string): boolean {
+  return pathname === '/operator' || pathname.startsWith('/operator/')
+}
+
 const AzoaContext = createContext<AzoaState | undefined>(undefined)
 export { AzoaContext }
 
@@ -104,6 +109,8 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
     const restore = async () => {
       // A public page cannot reach the API; keep any stored session instead of failing the profile read and clearing it.
       if (!hasBrowserApiOrigin()) { setAuthLoading(false); return }
+      // The operator console has its own cookie session; a stale member session there only produced 401 profile reads.
+      if (isOperatorPath(window.location.pathname)) { setAuthLoading(false); return }
       try {
         await azoa.session.restore()
         if (azoa.auth.isAuthenticated) {

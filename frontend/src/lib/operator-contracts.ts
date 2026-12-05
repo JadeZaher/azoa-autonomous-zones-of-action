@@ -207,10 +207,37 @@ export interface OperatorInvitation {
 export interface OperatorInvitationCreated extends OperatorInvitation {
     token: string;
     inviteUrl: string;
+    /** Node-admin invites only: false while no root key or active admin can activate an enrolment. */
+    activationAvailable?: boolean | null;
 }
 
 export interface OperatorInvitationList {
     items: OperatorInvitation[];
+    /** False while no root key or active admin holding admins.manage exists to activate a node-admin enrolment. */
+    activationAvailable?: boolean;
+}
+
+/** One hash-chained node-admin audit row, as `GET /api/operator/node-audit` shows it (no detail, request id or hashes). */
+export interface NodeAuditRow {
+    seq: number;
+    at: string;
+    actor: string;
+    action: string;
+    target: string;
+    outcome: string;
+}
+
+export interface NodeAuditPage {
+    rows: NodeAuditRow[];
+    headSeq: number;
+    scannedRows: number;
+}
+
+export interface NodeAuditVerification {
+    ok: boolean;
+    fromSeq: number;
+    verifiedThroughSeq: number;
+    firstBrokenSeq?: number | null;
 }
 
 export interface OperatorResponse<T> {

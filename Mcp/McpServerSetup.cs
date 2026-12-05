@@ -88,8 +88,9 @@ public static class McpServerSetup
         // get 401 at the framework layer. Per-tool user scoping is enforced
         // by McpAuthMiddleware (registered via UseMcpAuth) which populates
         // the ToolCallContext.UserId from claims.
+        // Phase 0: legacy surface, operator-only (never meant to be public; a protected connector replaces it).
         McpEndpointRouteBuilderExtensions.MapMcp(endpoints, "/mcp")
-            .RequireAuthorization();
+            .RequireAuthorization("Operator");
         return endpoints;
     }
 }

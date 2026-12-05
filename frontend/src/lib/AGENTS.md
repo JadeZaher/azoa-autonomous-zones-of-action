@@ -24,6 +24,8 @@ The module stays free of React/SDK imports to avoid a cycle when both the root l
 
 Public HTML omits the API origin (`injectsRuntimeApi`), and the SDK singleton reads its origin once at import. A client-side `Link` from a public page into `/login` or `/register` would therefore keep the production fallback origin for the whole session. Public entry points into the app (`LandingNav`, the landing CTAs, `WorkflowFunnelGate`) use plain `<a>` so the app route loads fresh with the injected origin.
 
+Every app route must be in `PRIVATE_PREFIXES` (`content/public-documents.ts`): the layout injects `__RUNTIME_CONFIG__` only for those, and an unlisted route silently gets none (live defect: `/invite` read every link as invalid because its preview call went to the page's own host). `public-documents.test.tsx` walks `src/app/**/page.tsx` and fails for any non-public route that does not inject. Pages that call the API also guard with `hasBrowserApiOrigin()` and show "Can't reach AZOA right now" rather than a misleading refusal.
+
 ## Canonical origin
 
 The API allows CORS only from `PUBLIC_ORIGIN`, so the app answers nowhere else: `proxy.ts` 308-redirects any request whose host (`x-forwarded-host`, else `host`) differs from `PUBLIC_ORIGIN`'s host to the same path and query there. Unset `PUBLIC_ORIGIN` disables it (local, compose). `/api/health` and `/health` (Railway's probes, `deploy/railway/template.json`) are exempt, and `_next` assets are outside the proxy matcher. Pure decision in `canonical-origin.ts`.

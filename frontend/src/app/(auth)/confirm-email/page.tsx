@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { oidcApi } from '@/components/oidc/oidcApi'
+import { deferEmailProof } from '@/lib/email-proof-gate'
 
 /** Mailbox proof for a new account; confirming releases an email-bound invite's withheld role and verification. */
 export default function ConfirmEmailPage() {
@@ -54,7 +55,7 @@ export default function ConfirmEmailPage() {
       </form>
       <div className="flex justify-between text-sm">
         <button type="button" className="underline underline-offset-4" onClick={() => void sendCode()}>{sent ? 'Send a new code' : 'Send code'}</button>
-        <Link href="/overview" className="underline underline-offset-4">Do this later</Link>
+        <Link href="/overview" onClick={deferEmailProof} className="underline underline-offset-4">Do this later</Link>
       </div>
     </div>
   )

@@ -37,6 +37,20 @@ describe('invite page', () => {
     expect(await screen.findByText('This invite link is no longer valid')).toBeInTheDocument()
   })
 
+  it('says it cannot reach AZOA, not that the link is invalid, when the API is unreachable or unconfigured', async () => {
+    vi.mocked(azoa.api.previewInvitation).mockResolvedValue({ ok: false, error: { status: 404 } } as never)
+    const view = render(<InvitePage />)
+    expect(await screen.findByText("Can't reach AZOA right now")).toBeInTheDocument()
+    view.unmount()
+
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.mocked(azoa.api.previewInvitation).mockClear()
+    render(<InvitePage />)
+    expect(await screen.findByText("Can't reach AZOA right now")).toBeInTheDocument()
+    expect(azoa.api.previewInvitation).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
   async function fillAndSubmit() {
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Username'), 'ada_l')

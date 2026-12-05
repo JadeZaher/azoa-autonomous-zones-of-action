@@ -68,6 +68,16 @@ function custodyStatusQuery(params: URLSearchParams): string | null {
   return status === 'active' || status === 'archived' ? `status=${status}` : null
 }
 
+/** Node audit read: optional `category=all|custody` and a bounded `limit`. */
+function nodeAuditQuery(params: URLSearchParams): string | null {
+  if ([...params.keys()].some(key => key !== 'category' && key !== 'limit') || params.getAll('category').length > 1) return null
+  const category = params.get('category')
+  if (category !== null && category !== 'all' && category !== 'custody') return null
+  const limit = limitQuery(100, 50)(new URLSearchParams(params.has('limit') ? { limit: params.get('limit')! } : {}))
+  if (!limit) return null
+  return category ? `category=${category}&${limit}` : limit
+}
+
 const emptyBody = (body: Body) => (Object.keys(body).length === 0 ? {} : null)
 
 /** `?limit=` only, bounded to [1, max]; default when absent. */
@@ -209,6 +219,9 @@ export const CONSOLE_ROUTES: ConsoleRoute[] = [
         ? { toAdminId: toAdminId.toLowerCase() } : null
     },
   },
+  // Hash-chained node-admin audit, read-only (permission `audit.read`); rows carry no detail or hashes.
+  { method: 'GET', pattern: /^node-audit$/, upstream: () => '/api/operator/node-audit', query: nodeAuditQuery },
+  { method: 'GET', pattern: /^node-audit\/verify$/, upstream: () => '/api/operator/node-audit/verify' },
   // Platform invitations (permission `invites.manage`); the API answers bare bodies. Token appears only in the create answer.
   { method: 'GET', pattern: /^invitations$/, upstream: () => '/api/operator/invitations', query: invitationQuery, bare: true },
   { method: 'POST', pattern: /^invitations$/, upstream: () => '/api/operator/invitations', body: invitationBody, bare: true },

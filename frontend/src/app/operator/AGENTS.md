@@ -205,3 +205,15 @@ component state, shows it once, and the list endpoint never returns it. `Verifie
 verification, including for real-value actions, so the form states that consequence beside the toggle.
 The public `/invite#<token>` page (token in the fragment, never a path or query) previews the token via POST, registers with `inviteToken` (also forwarded through OAuth start as
 `inviteToken`), and offers the `azoa-auth://invite?token=&node=` authenticator link; node-admin invites use that link only.
+
+## Node audit (custody trail)
+
+The Audit page ends with a read-only "Node audit" section (`components/operator/node-audit-section.tsx`) over `GET api/operator/node-audit?category=all|custody`
+and `node-audit/verify`. The node-admin audit route (`policy NodeAdmin:audit.read`) refuses the reserved legacy operator, so the console reads a separate
+`Operator`-policy route that projects only time, actor, action, target and outcome (no detail, request id or hashes), newest first from the last 500 chain entries.
+Named admins need `audit.read` (`NodeAdminRoutePermissions`). The chain pill reports the same recent-window verification as the node-admin verify.
+
+## No member session in the console
+
+`AzoaProvider` (root layout) skips session restore on `/operator/*` (`isOperatorPath`). A persisted member session otherwise fired `GET /api/user/{id}` -> 401 on every console page.
+

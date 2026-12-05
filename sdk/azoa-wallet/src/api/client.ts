@@ -205,6 +205,7 @@ export interface WalletAuthenticationProof {
   inviteToken?: string;
 }
 export interface WalletAuthenticationToken { token: string; userId: string }
+export type RegistrationMode = "Open" | "InviteOnly" | "Closed";
 export type PlatformInvitationKind = "dapp-builder" | "node-admin";
 /** Public, secret-free view of an invitation, answered by {@link AzoaApiClient.previewInvitation}. */
 export interface InvitationPreview {
@@ -2380,6 +2381,11 @@ export class AzoaApiClient {
     if (!result.ok) return result;
     const value = result.value;
     return ok(value && typeof value === "object" && "result" in value ? value.result : (value as InvitationPreview));
+  }
+
+  /** `GET /api/registration/policy`: how this node takes new accounts. Anonymous and cacheable. */
+  async getRegistrationPolicy(): Promise<Result<{ mode: RegistrationMode }, SdkError>> {
+    return this.requestBare<{ mode: RegistrationMode }>("GET", "/api/registration/policy");
   }
 
   async createWalletAuthenticationChallenge(address: string, chainType: WalletAuthenticationChain): Promise<Result<WalletAuthenticationChallenge, SdkError>> {

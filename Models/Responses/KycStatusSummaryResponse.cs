@@ -15,4 +15,7 @@ public sealed class KycStatusSummaryResponse
 
     /// <summary>True when <see cref="IsVerified"/> rests on a testing-only operator attestation, never vendor evidence.</summary>
     public bool AttestedInTestPosture { get; init; }
+
+    /// <summary>True while an email-bound invitation's grants wait on the mailbox proof; the app routes to /confirm-email.</summary>
+    public bool AwaitingEmailProof { get; init; }
 }

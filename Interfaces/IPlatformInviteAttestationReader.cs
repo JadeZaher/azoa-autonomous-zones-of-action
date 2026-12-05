@@ -8,4 +8,7 @@ public interface IPlatformInviteAttestationReader
     /// stored status, in the given tenant lineage) is not REJECTED. Store faults bubble (the gate fails closed).
     /// </summary>
     Task<bool> IsUsableAsync(Guid userId, Guid? tenantId, CancellationToken ct = default);
+
+    /// <summary>True while the user holds an unrevoked invite attestation still withheld until the bound mailbox is proven.</summary>
+    Task<bool> IsAwaitingEmailProofAsync(Guid userId, CancellationToken ct = default);
 }

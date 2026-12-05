@@ -399,18 +399,29 @@ public class WalletManager : IWalletManager
         var custody = CustodyModeResolver.Resolve(_config, _environment);
         if (!custody.Available)
             return AZOAResult<IWallet>.Failure($"{WalletCustodyUnavailable}{custody.UnavailableReason}");
-        if (RefuseSimulatedChainOffSimulatedNode(WalletBootstrapIdentity.CanonicalChain(model.ChainType)) is { } offSimulated)
+        // "Algorand" and "algorand" are one chain: normalise before lookup/creation, refuse anything unknown.
+        var chainType = WalletBootstrapIdentity.CanonicalChain(model.ChainType);
+        if (chainType is null)
+            return AZOAResult<IWallet>.Failure($"Chain type '{model.ChainType}' is not supported for wallet generation.");
+        if (RefuseSimulatedChainOffSimulatedNode(chainType) is { } offSimulated)
             return AZOAResult<IWallet>.Failure(offSimulated);
+
+        // One platform wallet per member per chain: a repeat call returns the existing one rather than minting a second key.
+        var owned = await _walletStore.GetByUserAsync(userId, default);
+        var current = owned?.Result?.FirstOrDefault(w => w.WalletType == WalletType.Platform
+            && w.ChainType.Equals(chainType, StringComparison.OrdinalIgnoreCase));
+        if (current is not null)
+            return AZOAResult<IWallet>.Success(current);
 
         try
         {
-            var (publicKey, privateKeyHex, address, seedPhrase) = _keyService.GenerateKeypair(model.ChainType);
+            var (publicKey, privateKeyHex, address, seedPhrase) = _keyService.GenerateKeypair(chainType);
 
             // Check uniqueness
             var all = await _walletStore.GetAllAsync(default);
             var existing = all.Result?.FirstOrDefault(w =>
                 w.Address.Equals(address, StringComparison.OrdinalIgnoreCase) &&
-                w.ChainType.Equals(model.ChainType, StringComparison.OrdinalIgnoreCase));
+                w.ChainType.Equals(chainType, StringComparison.OrdinalIgnoreCase));
 
             if (existing != null)
                 return new AZOAResult<IWallet> { IsError = true, Message = "Generated address collision — please retry." };
@@ -418,7 +429,7 @@ public class WalletManager : IWalletManager
             var wallet = new Wallet
             {
                 UserId = userId,
-                ChainType = model.ChainType,
+                ChainType = chainType,
                 Address = address,
                 PublicKey = publicKey,
                 Label = model.Label,
@@ -429,7 +440,7 @@ public class WalletManager : IWalletManager
             };
 
             if (model.IsDefault)
-                await UnsetPreviousDefaultAsync(userId, model.ChainType, wallet.Id);
+                await UnsetPreviousDefaultAsync(userId, chainType, wallet.Id);
 
             return await _walletStore.UpsertAsync(wallet, default);
         }

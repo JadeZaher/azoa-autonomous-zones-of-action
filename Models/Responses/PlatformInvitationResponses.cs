@@ -8,9 +8,11 @@ public sealed record PlatformInvitationView(
 /// <summary>Create response: the only place <c>token</c> and <c>inviteUrl</c> ever appear.</summary>
 public sealed record PlatformInvitationCreatedView(
     string Id, string Kind, string? Email, string? DisplayName, string? NodeAdminRole, bool Verified, string Status,
-    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string CreatedBy, string Token, string InviteUrl);
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string CreatedBy, string Token, string InviteUrl,
+    bool? ActivationAvailable = null);
 
-public sealed record PlatformInvitationListView(IReadOnlyList<PlatformInvitationView> Items);
+/// <summary><paramref name="ActivationAvailable"/>: whether anything can activate a node-admin enrolment on this node right now.</summary>
+public sealed record PlatformInvitationListView(IReadOnlyList<PlatformInvitationView> Items, bool ActivationAvailable = true);
 
 public sealed record PlatformInvitationRevokedView(string Id, string Status);
 

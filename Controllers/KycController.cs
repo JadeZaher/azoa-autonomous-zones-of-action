@@ -111,6 +111,9 @@ public sealed class KycController : ControllerBase
         var result = actingTenant is { } tenantId
             ? await _manager.GetStatusAsync(userId.Value, tenantId, ct)
             : await _manager.GetStatusAsync(userId.Value, ct);
+        // First-party only: a delegated tenant read never learns about the user's invitation state.
+        var awaitingProof = actingTenant is null && _inviteAttestations is not null
+            && await _inviteAttestations.IsAwaitingEmailProofAsync(userId.Value, ct);
         var vendorVerified = !result.IsError && result.Result!.Status == KycStatus.APPROVED;
         // Testing-only operator attestation: reported as such, and only when no vendor approval exists.
         var attestation = !vendorVerified && _attestations is not null
@@ -126,12 +129,13 @@ public sealed class KycController : ControllerBase
                 IsVerified = true,
                 Status = KycStatus.APPROVED.ToString(),
                 Source = InvitationSource,
+                AwaitingEmailProof = awaitingProof,
             }));
         if (result.IsError)
         {
             if (result.Message?.StartsWith(KycAuthorizationError.NotFound, StringComparison.Ordinal) == true)
                 return Ok(AZOAResult<KycStatusSummaryResponse>.Success(attestation is null
-                    ? new KycStatusSummaryResponse()
+                    ? new KycStatusSummaryResponse { AwaitingEmailProof = awaitingProof }
                     : AttestedSummary(attestation, null)));
             return BadRequest(AZOAResult<KycStatusSummaryResponse>.Failure(
                 result.Message ?? "KYC status could not be loaded."));
@@ -139,7 +143,7 @@ public sealed class KycController : ControllerBase
 
         var submission = result.Result!;
         if (attestation is not null)
-            return Ok(AZOAResult<KycStatusSummaryResponse>.Success(AttestedSummary(attestation, submission)));
+            return Ok(AZOAResult<KycStatusSummaryResponse>.Success(AttestedSummary(attestation, submission, awaitingProof)));
         return Ok(AZOAResult<KycStatusSummaryResponse>.Success(new KycStatusSummaryResponse
         {
             HasSubmission = true,
@@ -149,13 +153,14 @@ public sealed class KycController : ControllerBase
             UpdatedAt = submission.ModifiedDate ?? submission.SubmittedAt,
             ExpiresAt = submission.ExpiresAt,
             Source = vendorVerified ? VerificationSources.Vendor : null,
+            AwaitingEmailProof = awaitingProof,
         }));
     }
 
     /// <summary>Summary <c>source</c> for invite-granted verification.</summary>
     public const string InvitationSource = "invitation";
 
-    private static KycStatusSummaryResponse AttestedSummary(LiveOperatorAttestation attestation, KycSubmissionModel? vendorSubmission)
+    private static KycStatusSummaryResponse AttestedSummary(LiveOperatorAttestation attestation, KycSubmissionModel? vendorSubmission, bool awaitingProof = false)
         => new()
         {
             HasSubmission = vendorSubmission is not null,
@@ -166,6 +171,7 @@ public sealed class KycController : ControllerBase
             ExpiresAt = attestation.ExpiresAt.UtcDateTime,
             Source = attestation.Source,
             AttestedInTestPosture = true,
+            AwaitingEmailProof = awaitingProof,
         };
 
     [HttpGet("{id:guid}")]

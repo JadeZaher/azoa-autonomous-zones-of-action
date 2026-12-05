@@ -18,6 +18,8 @@ const STATUSES: InvitationStatus[] = ['pending', 'accepted', 'revoked', 'expired
 const KIND_LABEL: Record<InvitationKind, string> = { 'dapp-builder': 'Dapp builder', 'node-admin': 'Platform admin' }
 const SELECT_CLASS = 'min-h-11 w-full rounded-none border border-input bg-background px-3 text-sm'
 
+const NO_ACTIVATION = 'No admin can activate this yet: the node has no root key.'
+
 function statusTone(status: InvitationStatus) {
   return status === 'pending' ? 'ready' : status === 'accepted' ? 'neutral' : 'attention'
 }
@@ -74,6 +76,7 @@ export default function OperatorInvitationsPage() {
   }
 
   const items: OperatorInvitation[] = data?.items ?? []
+  const noActivation = data?.activationAvailable === false
 
   return (
     <div className="flex flex-col gap-8">
@@ -157,6 +160,7 @@ export default function OperatorInvitationsPage() {
                 <Label htmlFor="invite-note">Note (optional)</Label>
                 <Input id="invite-note" className="min-h-11 rounded-none" value={note} maxLength={500} onChange={event => setNote(event.target.value)} />
               </div>
+              {kind === 'node-admin' && noActivation && <p role="status" className="text-sm text-muted-foreground sm:col-span-2">{NO_ACTIVATION}</p>}
               {mutation.error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{mutation.error}</p>}
               <div className="flex gap-2 sm:col-span-2">
                 <Button type="submit" className="min-h-11 rounded-none" disabled={mutation.busy}>Create invite</Button>
@@ -182,7 +186,7 @@ export default function OperatorInvitationsPage() {
               {items.map(item => (
                 <tr key={item.id} className="border-b border-border last:border-0">
                   <td className="px-3 py-2">{item.email || item.displayName || 'Anyone with the link'}{item.email && item.displayName ? <span className="block text-xs text-muted-foreground">{item.displayName}</span> : null}</td>
-                  <td className="px-3 py-2">{KIND_LABEL[item.kind]}</td>
+                  <td className="px-3 py-2">{KIND_LABEL[item.kind]}{item.kind === 'node-admin' && item.status === 'pending' && noActivation ? <span className="block text-xs text-muted-foreground">{NO_ACTIVATION}</span> : null}</td>
                   <td className="px-3 py-2">{item.nodeAdminRole ?? '—'}</td>
                   <td className="px-3 py-2">{item.kind === 'dapp-builder' ? (item.verified ? 'Yes' : 'No') : '—'}</td>
                   <td className="px-3 py-2"><StatusPill tone={statusTone(item.status)}>{item.status}</StatusPill></td>

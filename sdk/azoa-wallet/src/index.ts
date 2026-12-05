@@ -116,6 +116,7 @@ export type {
   WalletAuthenticationProof,
   WalletAuthenticationToken,
   InvitationPreview,
+  RegistrationMode,
   PlatformInvitationKind,
   WalletOwnershipClaim,
   MemberHandoffRequest,
