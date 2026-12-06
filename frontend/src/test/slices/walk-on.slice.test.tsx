@@ -74,6 +74,8 @@ describe('network status marker', () => {
 
     const registration = registrationApi({ kind: 'created' })
     await openOnNode(<RegisterPage />, simulated, { signedIn: false, apis: [registration] })
+    // The page's provider discovery must be answered before the test ends, or it lands after handlers reset.
+    await waitFor(() => expect(currentNetwork().calls.map((call) => call.path)).toContain('/auth/oauth/providers'))
     expect(within(banner()!).getByText(TEST_BANNER)).toBeInTheDocument()
     expect(screen.getByText('Your account and anything in it may be reset.')).toBeInTheDocument()
   })
