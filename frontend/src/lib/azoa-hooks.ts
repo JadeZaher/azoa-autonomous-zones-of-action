@@ -1,9 +1,19 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { azoa, isOk, safeUnwrap } from './azoa'
 import type { BalanceInfo, HolonResult, PortfolioSummary, ChainBalance } from './azoa'
 import { useNetwork } from './network-context'
+
+// Request-token guard: a response applies only if it is the newest request and the hook is still mounted.
+function useLatestRequest() {
+  const latest = useRef(0)
+  const begin = () => ++latest.current
+  const isCurrent = (token: number) => token === latest.current
+  // Bumping the counter on unmount invalidates in-flight requests.
+  useEffect(() => () => { latest.current++ }, [])
+  return { begin, isCurrent }
+}
 
 // ─── useBalance ───
 
@@ -12,12 +22,15 @@ export function useBalance(chain: string, address: string | null, tokenId?: stri
   const [balance, setBalance] = useState<BalanceInfo | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   const refresh = useCallback(async () => {
     if (!address) return
+    const token = request.begin()
     setLoading(true)
     setError(null)
     const result = await azoa.wallet.getBalance(chain, address, tokenId)
+    if (!request.isCurrent(token)) return
     if (isOk(result)) {
       setBalance(result.value)
     } else {
@@ -40,12 +53,15 @@ export function usePortfolio(userId: string | null) {
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   const refresh = useCallback(async () => {
     if (!userId) return
+    const token = request.begin()
     setLoading(true)
     setError(null)
     const result = await azoa.portfolio.getAll(userId)
+    if (!request.isCurrent(token)) return
     if (isOk(result)) {
       setPortfolio(result.value)
     } else {
@@ -71,8 +87,10 @@ export function useHolons(filters?: {
   const [holons, setHolons] = useState<HolonResult[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   const refresh = useCallback(async () => {
+    const token = request.begin()
     setLoading(true)
     setError(null)
 
@@ -80,6 +98,8 @@ export function useHolons(filters?: {
     if (filters) builder.where(filters)
 
     const result = await builder.execute()
+    if (!request.isCurrent(token)) return
+    if (!request.isCurrent(token)) return
     if (isOk(result)) {
       setHolons(result.value)
     } else {
@@ -102,9 +122,11 @@ export function useChainInfo(chain: string) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    let cancelled = false
     const fetch = async () => {
       setLoading(true)
       const result = await azoa.wallet.getChainInfo(chain)
+      if (cancelled) return
       if (isOk(result)) {
         setInfo(result.value)
       } else {
@@ -113,6 +135,7 @@ export function useChainInfo(chain: string) {
       setLoading(false)
     }
     fetch()
+    return () => { cancelled = true }
   }, [chain, networkKey])
 
   return { info, loading, error }
@@ -124,12 +147,15 @@ export function useWallets(userId: string | null) {
   const [wallets, setWallets] = useState<Array<{ id: string; chainType: string; address: string; label?: string; isDefault: boolean }>>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   const refresh = useCallback(async () => {
     if (!userId) return
+    const token = request.begin()
     setLoading(true)
     setError(null)
     const result = await azoa.api.listWallets({ userId })
+    if (!request.isCurrent(token)) return
     if (isOk(result)) {
       setWallets(result.value)
     } else {

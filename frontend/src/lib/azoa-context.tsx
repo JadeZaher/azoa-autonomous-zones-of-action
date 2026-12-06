@@ -5,6 +5,7 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   useCallback,
   useMemo,
   ReactNode,
@@ -104,8 +105,16 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   const [walletsLoading, setWalletsLoading] = useState(false)
   const [walletsError, setWalletsError] = useState<string | null>(null)
 
+  // False once unmounted: late responses must not set state.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
   // Restore session on mount
   useEffect(() => {
+    let cancelled = false
     const restore = async () => {
       // A public page cannot reach the API; keep any stored session instead of failing the profile read and clearing it.
       if (!hasBrowserApiOrigin()) { setAuthLoading(false); return }
@@ -115,6 +124,7 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
         await azoa.session.restore()
         if (azoa.auth.isAuthenticated) {
           const profileResult = await azoa.auth.getProfile()
+          if (cancelled) return
           if (isOk(profileResult)) {
             setUser(profileResult.value)
           } else {
@@ -127,10 +137,11 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
       } catch {
         await azoa.auth.logout().catch(() => {})
       } finally {
-        setAuthLoading(false)
+        if (!cancelled) setAuthLoading(false)
       }
     }
     restore()
+    return () => { cancelled = true }
   }, [])
 
   const userId = azoa.auth.userId
@@ -158,6 +169,7 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
     if (!userId) { setWallets([]); return }
     setWalletsLoading(true); setWalletsError(null)
     const result = await azoa.api.request<WalletEntry[]>('GET', `/api/wallet?userId=${userId}`)
+    if (!mounted.current) return
     if (isOk(result)) setWallets(result.value.map(normalizeWalletEntry)); else setWalletsError(result.error.message)
     setWalletsLoading(false)
   }, [userId])
@@ -169,7 +181,7 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (!azoa.auth.isAuthenticated) return
     const r = await azoa.auth.getProfile()
-    if (isOk(r)) setUser(r.value)
+    if (mounted.current && isOk(r)) setUser(r.value)
   }, [])
 
   /**
