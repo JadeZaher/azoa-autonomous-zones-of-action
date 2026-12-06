@@ -68,8 +68,15 @@ public sealed class OidcDiscoveryController(IOidcSigningKeyService keys, IOption
     [HttpGet(".well-known/jwks.json")]
     public async Task<IActionResult> Jwks(CancellationToken ct)
     {
+        var jwks = await keys.GetJwksAsync(ct);
+        if (jwks.Keys.Count == 0)
+        {
+            // An empty set as 200 would make every relying party reject every token and cache that for minutes.
+            Response.Headers[HeaderNames.RetryAfter] = "5";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
         Response.Headers[HeaderNames.CacheControl] = "public, max-age=300";
-        return Ok(await keys.GetJwksAsync(ct));
+        return Ok(jwks);
     }
 }
 

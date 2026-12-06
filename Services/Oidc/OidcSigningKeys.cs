@@ -106,6 +106,8 @@ public sealed class OidcSigningKeyService(
     /// <inheritdoc/>
     public async Task<OidcJwks> GetJwksAsync(CancellationToken ct)
     {
+        // Never publish a set without an active key: the boot worker races the first request, so seed on demand (see Services/Oidc/AGENTS.md §jwks-never-empty).
+        await EnsureKeysAsync(ct);
         var jwks = new List<OidcJwk>();
         foreach (var purpose in Purposes)
             jwks.AddRange((await store.ListKeysAsync(purpose, ct))

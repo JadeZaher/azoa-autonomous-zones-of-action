@@ -6,7 +6,7 @@ Interleaving fixtures (helper) are documented in `Interleaving/AGENTS.md`.
 
 ## §model-valid-rows
 `ModelValidRow.Fill` builds a row every column attribute admits: `[Inside]` first member, `[References]` →
-`<target table>:<hex>`, the `[Assert]` regex families (hex64, digits, decimal, `[A-Z]{3}`, network), `[Required]` →
+`<target table>:<hex>`, the `[Assert]` regex families (hex64, digits, decimal, `[A-Z]{3}`, network) and single-literal equality (`$value = "USD"`), `[Required]` →
 non-empty, optional columns left NONE, JSON `{}`. Tests then overwrite only the fields their scenario is about, so a
 seed never drifts from the schema again (the round-4 seed failures were all missing ASSERT/link shapes).
 
@@ -59,3 +59,6 @@ hostile external correlation persists literally. `FiatPayoutLegacyFenceGuardTest
 a real legacy payout after the void preread, forwards the unchanged transaction, records
 its real THROW and verifies the void fence rolled back before the unchanged payout is
 revealed. Neither fixture fabricates a database response or suppresses validation.
+
+## §single-currency
+The commerce tables (`commerce_catalog_item`, `_order`, `_order_line`, `_payment`) assert `currency = "USD"` by design (marketplace-commerce spec: non-USD is out of scope; docs/FIAT-RAIL.md: `Fiat.USD` rail). Multi-currency needs a baseline + forward migration of those four asserts, never an in-place edit.
