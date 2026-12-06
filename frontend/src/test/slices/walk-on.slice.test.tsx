@@ -177,7 +177,7 @@ describe('navigation for a normal member', () => {
     await openOnNode(<DashboardLayout><p>wallets</p></DashboardLayout>, { blockchainMode: 'simulated', defaultNetwork: 'devnet' }, { signedIn: false })
 
     // A full navigation, so the sign-in page is served with its own runtime config; never a client-side hop that inherits this one's.
-    await waitFor(() => expect(fullNavigation).toHaveBeenCalledWith('/login?returnTo=%2Fwallets'))
+    await waitFor(() => expect(fullNavigation).toHaveBeenCalledWith(expect.stringMatching(/^\/login\?returnTo=%2Fwallets(%3F|$)/))) // browser mode serves the page with its own ?sessionId query, which returnTo rightly keeps
     expect(navigation.router.replace).not.toHaveBeenCalledWith(expect.stringContaining('/login'))
   })
 })
