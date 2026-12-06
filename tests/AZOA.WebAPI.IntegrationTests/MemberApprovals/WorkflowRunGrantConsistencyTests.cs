@@ -36,7 +36,7 @@ public sealed class WorkflowRunGrantConsistencyTests : IntegrationTestBase, IDis
     }
 
     /// <summary>A published, public, Open workflow owned by <paramref name="owner"/>, created through the HTTP API.</summary>
-    private async Task<(Guid Id, string Hash)> PublishedAsync(Guid owner)
+    private async Task<(Guid Id, string Hash)> PublishedAsync(Guid owner, Func<Guid, Task>? beforePublish = null)
     {
         using var created = await _host.Session(owner).PostAsJsonAsync("api/action", new
         {
@@ -46,6 +46,7 @@ public sealed class WorkflowRunGrantConsistencyTests : IntegrationTestBase, IDis
         });
         created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
+        if (beforePublish is not null) await beforePublish(id);
         using var published = await _host.Session(owner).PostAsync($"api/action/{id}/publish", null);
         published.IsSuccessStatusCode.Should().BeTrue(await published.Content.ReadAsStringAsync());
         return (id, (await published.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("publishedVersionHash").GetString()!);
@@ -83,8 +84,12 @@ public sealed class WorkflowRunGrantConsistencyTests : IntegrationTestBase, IDis
         var (invited, outsider) = (await MemberAsync(AzoaDappRoles.User), await MemberAsync(AzoaDappRoles.User));
         var (actionId, hash) = await PublishedAsync(owner);
         var everyone = new[] { invited, outsider };
+        Guid startedRun;
         using (var started = await PostWithRequestKeyAsync(_host.Session(outsider), $"api/action/{actionId}/start-workflow?ExpectedPublishedHash={hash}&acknowledgeEconomicEffects=true"))
+        {
             started.IsSuccessStatusCode.Should().BeTrue("public and Open: a real start");
+            startedRun = (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
+        }
         (await CanStartAsync(outsider, actionId, hash)).Should().BeTrue();
         await AssertConsistentAsync(actionId, hash, everyone);
 
@@ -114,9 +119,48 @@ public sealed class WorkflowRunGrantConsistencyTests : IntegrationTestBase, IDis
         (await CanStartAsync(outsider, actionId, hash)).Should().BeFalse();
         (await CanStartAsync(invited, actionId, hash)).Should().BeTrue();
 
-        // Unpublish refuses every non-owner start.
+        // Unpublish (needs no run in flight, AC-2d) refuses every non-owner start.
+        await SettleRunAsync(_host.Session(outsider), startedRun, _host.Services);
         (await _host.Session(owner).PostAsync($"api/action/{actionId}/unpublish", null)).EnsureSuccessStatusCode();
         (await CanStartAsync(invited, actionId, hash)).Should().BeFalse();
         await AssertConsistentAsync(actionId, hash, everyone);
+    }
+
+    /// <summary>
+    /// Invariant: an owner's explicit revocation of a member persists as a revoked "owner" row whatever the workflow's state, and
+    /// nothing (switching to InviteOnly with that member still listed, publishing a draft, re-running the migration) revives it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_owner_revocation_survives_any_later_run_access_change_and_the_migration(bool revokeWhileDraft)
+    {
+        var owner = await MemberAsync(AzoaDappRoles.Developer);
+        var member = await MemberAsync(AzoaDappRoles.User);
+        var subject = WorkflowAccessGrants.MemberSubject(member);
+        Task<HttpResponseMessage> Revoke(Guid id) => _host.Session(owner).PutAsJsonAsync($"api/approvals/workflows/{id}/run-grants", new { subject, live = false });
+
+        var (actionId, hash) = await PublishedAsync(owner, revokeWhileDraft ? async id => (await Revoke(id)).EnsureSuccessStatusCode() : null);
+        if (!revokeWhileDraft) (await Revoke(actionId)).EnsureSuccessStatusCode();
+
+        (await _host.Session(owner).PutAsJsonAsync($"api/action/{actionId}/run-access", new { runAccess = "InviteOnly", invitedUserIds = new[] { member } })).EnsureSuccessStatusCode();
+        (await CanStartAsync(member, actionId, hash)).Should().BeFalse("the owner revoked this member");
+        var listed = (await _host.Session(owner).GetFromJsonAsync<JsonElement>($"api/approvals/workflows/{actionId}/run-grants")).EnumerateArray()
+            .Single(row => row.GetProperty("subject").GetString() == subject);
+        listed.GetProperty("live").GetBoolean().Should().BeFalse();
+        listed.GetProperty("source").GetString().Should().Be("owner");
+
+        var migrations = Directory.CreateTempSubdirectory("azoa-grant-migration").FullName;
+        File.Copy(Path.Combine(RepoRoot(), "Persistence", "SurrealDb", "Migrations", "20261206_090000__grandfather_workflow_run_grants.surql"),
+            Path.Combine(migrations, "20261206_090000__grandfather_workflow_run_grants.surql"));
+        await new SchemaJob(SurrealTestDefaults.Endpoint, TestNamespace, "test").UpAsync(migrations);
+        (await CanStartAsync(member, actionId, hash)).Should().BeFalse("the migration never resurrects an owner revocation");
+    }
+
+    private static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AZOA.WebAPI.csproj"))) directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 }

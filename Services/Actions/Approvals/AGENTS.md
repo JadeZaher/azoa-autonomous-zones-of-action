@@ -111,6 +111,9 @@ and creation time, and they can only NARROW:
   published check runs first and `ListAsync` re-syncs.
 - The owner grants API (`PUT api/approvals/workflows/{id}/run-grants`) changes the FIELDS (any-member ⇔ Open/InviteOnly,
   member ⇔ invite list) and records `source = owner`; an explicit member revocation survives a later re-opening.
+- Invariant: an owner's explicit revocation of a member (grants API, live=false) always persists as a revoked row with source
+  `owner` (and removes them from the invite list), whatever the run access or publish state and whether a row existed; projection
+  never reopens or overwrites it and the start check refuses on it. Only an explicit owner re-grant or invite reopens it.
 - `WorkflowRunGrantConsistencyTests` drives every control through HTTP and asserts after each that a live row means "may start"
   and a start never exceeds the fields.
 

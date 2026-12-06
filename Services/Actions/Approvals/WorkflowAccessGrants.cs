@@ -93,7 +93,10 @@ public sealed class WorkflowAccessGrants(IMemberApprovalStore store, IActionStor
         }
         foreach (var row in rows.Values.Where(row => row.RevokedAt is null && !wanted.ContainsKey(row.Subject)))
             await store.UpsertGrantAsync(Row(action.Id, row.Subject, row.Subject == explicitSubject ? "owner" : row.Source, Guid.ParseExact(row.GrantedBy, "N"), row.GrantedAt, now, actorId), ct);
-        if (explicitSubject is not null && !explicitLive && !rows.ContainsKey(explicitSubject) && explicitSubject != AnyMember)
+        // Invariant: an owner's explicit revocation of a member ALWAYS persists as a revoked "owner" row, whatever the run access or
+        // publish state and whether a row existed; projection above never reopens such a row (only an explicit owner re-grant does).
+        if (explicitSubject is not null && !explicitLive && explicitSubject != AnyMember
+            && rows.GetValueOrDefault(explicitSubject) is not { RevokedAt: not null, Source: "owner" })
             await store.UpsertGrantAsync(Row(action.Id, explicitSubject, "owner", actorId, now, now, actorId), ct);
     }
 

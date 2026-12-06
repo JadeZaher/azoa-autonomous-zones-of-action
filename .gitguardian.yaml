@@ -1,5 +1,5 @@
 version: 2
 # Hashes only: the shipped-schema ledger records public SHA-256 checksums of schema files (same reasoning as .gitleaks.toml, PR #77).
 secret:
-  ignored-paths:
+  ignored_paths:
     - Persistence/SurrealDb/shipped-schema-ledger.json
