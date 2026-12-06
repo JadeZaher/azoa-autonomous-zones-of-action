@@ -1046,14 +1046,16 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // on an InviteOnly action who is no longer invited cannot fork. (An in-flight run
         // that has already started is unaffected — only NEW starts/forks are gated;
         // see Managers/AGENTS.md §action-invitations.)
-        if (parent.UserId != action.UserId
-            && action.RunAccess == ActionRunAccess.InviteOnly
-            && !action.InvitedUserIds.Contains(parent.UserId))
+        var forkRefusal = parent.UserId == action.UserId ? null
+            : _runGrants is not null && (await _actionStore.GetActionAsync(parent.ActionId)).Result is { } current
+                ? await _runGrants.RunRefusalAsync(current, parent.UserId)
+                : action.RunAccess == ActionRunAccess.InviteOnly && !action.InvitedUserIds.Contains(parent.UserId) ? "This action requires an invitation — request access." : null;
+        if (forkRefusal is not null)
         {
             return new AZOAResult<ActionRun>
             {
                 IsError = true,
-                Message = "This action requires an invitation — request access."
+                Message = forkRefusal
             };
         }
 
@@ -1077,6 +1079,12 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             InternalDependenciesJson = parent.InternalDependenciesJson,
             OccurrenceBoundariesJson = parent.OccurrenceBoundariesJson,
             InitialInputJson = parent.InitialInputJson,
+            // Gating is sticky: the child keeps the parent's starting credential (a connector run forked by a session stays gated)
+            // and its provenance. See Services/Actions/Approvals/AGENTS.md §credential-rule.
+            AuthenticationWitnessJson = parent.AuthenticationWitnessJson,
+            SourceActionId = parent.SourceActionId,
+            OriginUserId = parent.OriginUserId,
+            PublishedVersionHash = parent.PublishedVersionHash,
         };
         var createChild = await _runStore.CreateAsync(child);
         if (createChild.IsError || createChild.Result == null)

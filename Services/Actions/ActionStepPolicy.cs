@@ -14,6 +14,10 @@ public enum ActionStepClass
     Member,
 }
 
+/// <summary>Starting-credential kinds the step policy can gate.</summary>
+[Flags]
+public enum GatedCredentials { None = 0, ConnectorGrant = 1, ApiKey = 2, FirstPartySession = 4 }
+
 /// <summary>How the member proves an approval (owner decision D2).</summary>
 public enum MemberApprovalTier
 {
@@ -58,7 +62,7 @@ public static class ActionStepPolicy
         [ActionNodeType.WalletGetPortfolio] = ActionStepClass.Auto,
         [ActionNodeType.Search] = ActionStepClass.Auto,
         [ActionNodeType.UserNFTGetComposite] = ActionStepClass.Auto,
-        [ActionNodeType.BlockchainExecute] = ActionStepClass.Auto, // an owner-scoped read of the member's own operation
+        [ActionNodeType.BlockchainExecute] = ActionStepClass.Member, // classified Economic; fail safe until a renderer proves it is a read
         [ActionNodeType.LoanBalance] = ActionStepClass.Auto,
         [ActionNodeType.HolonCreate] = ActionStepClass.Auto, // ordinary records only (ReservedRecordRefusal)
 
@@ -106,36 +110,63 @@ public static class ActionStepPolicy
         ActionNodeType.CredentialRevoke,
     };
 
+    /// <summary>Kinds that create debt or deploy code: Device tier whatever their effect class says.</summary>
+    public static readonly IReadOnlySet<ActionNodeType> DebtAndDeployKinds = new HashSet<ActionNodeType>
+    {
+        ActionNodeType.LoanOpen, ActionNodeType.LoanRepaymentRecord, ActionNodeType.ActionGraphBundleDeploy,
+    };
+
+    /// <summary>Governance acts on membership decisions: always a live member decision, never a standing licence.</summary>
+    public static readonly IReadOnlySet<ActionNodeType> GovernanceKinds = new HashSet<ActionNodeType>
+    {
+        ActionNodeType.GovernanceProposalCreate, ActionNodeType.GovernanceVote, ActionNodeType.GovernanceTally,
+    };
+
+    /// <summary>True when the kind may need a signing scope for SOME config (the scope table answers non-empty or unknown).</summary>
+    public static bool MaySign(ActionNodeType kind)
+        => AZOA.WebAPI.Helpers.ActionSigningScopes.Required(kind, string.Empty) is not { Count: 0 };
+
     /// <summary>
-    /// Kinds an assistant may never be pre-authorised for (D3): custody/credential kinds plus every Economic kind (Phase 1 cap is
-    /// zero). Key export/rotation, membership/role/consent, device and workflow-access changes are not step kinds; a new kind in
-    /// those categories must be added here when it is created.
+    /// D2 from facts, not a hand list: Device for every kind that may sign, moves value (Economic), changes custody or
+    /// credentials, creates debt or deploys, or is unclassified; Session otherwise.
     /// </summary>
-    public static bool IsNeverPreAuthorisable(ActionNodeType kind)
-        => CustodyKinds.Contains(kind) || ActionNodeClassifications.For(kind).Kind == ActionNodeEffectKind.Economic
-           || !ActionNodeClassifications.IsClassified(kind);
+    public static MemberApprovalTier TierOf(ActionNodeType kind)
+        => CustodyKinds.Contains(kind) || DebtAndDeployKinds.Contains(kind) || MaySign(kind)
+            || ActionNodeClassifications.For(kind).Kind == ActionNodeEffectKind.Economic || !ActionNodeClassifications.IsClassified(kind)
+            ? MemberApprovalTier.Device : MemberApprovalTier.Session;
+
+    /// <summary>D3 never-list: every Device-tier kind and every governance kind.</summary>
+    public static bool IsNeverPreAuthorisable(ActionNodeType kind) => TierOf(kind) == MemberApprovalTier.Device || GovernanceKinds.Contains(kind);
 
     public static ActionStepClass Classify(ActionNodeType kind) => Classes.TryGetValue(kind, out var value) ? value : ActionStepClass.Member;
 
-    /// <summary>D2: Economic and custody kinds need the authenticator device; the rest a recent-login session.</summary>
-    public static MemberApprovalTier TierOf(ActionNodeType kind)
-        => CustodyKinds.Contains(kind) || ActionNodeClassifications.For(kind).Kind == ActionNodeEffectKind.Economic
-            || !ActionNodeClassifications.IsClassified(kind)
-            ? MemberApprovalTier.Device : MemberApprovalTier.Session;
-
-    /// <summary>True when a member may pre-authorise an assistant for this kind (a non-custody, non-Economic member step).</summary>
+    /// <summary>True when a member may pre-authorise an assistant for this kind.</summary>
     public static bool CanPreAuthorise(ActionNodeType kind) => Classify(kind) == ActionStepClass.Member && !IsNeverPreAuthorisable(kind);
 
-    /// <summary>
-    /// The credential rule: a run is subject to this policy when the credential that started it is delegated to an assistant
-    /// (an <c>mcp_access</c> connector grant). The member's own first-party session, API keys and DevKit keys are not
-    /// (Services/Actions/Approvals/AGENTS.md §credential-rule).
-    /// </summary>
-    public static string? DelegatedGrantOf(ActionRun run)
-        => run.AuthenticationWitnessJson is null ? null : JsonSerializer.Deserialize<SigningCredentialWitness>(run.AuthenticationWitnessJson)?.McpGrantId;
+    /// <summary>The connector grant a run was started under (witness <c>McpGrantId</c>), or null.</summary>
+    public static string? DelegatedGrantOf(ActionRun run) => WitnessOf(run)?.McpGrantId;
 
-    /// <summary>True when <paramref name="run"/> is subject to the step policy.</summary>
-    public static bool AppliesTo(ActionRun run) => DelegatedGrantOf(run) is not null;
+    /// <summary>
+    /// THE credential seam (Services/Actions/Approvals/AGENTS.md §credential-rule): which starting credentials the step policy gates.
+    /// Today only <see cref="GatedCredentials.ConnectorGrant"/>; adding API keys / DevKit keys is an owner decision and a one-line
+    /// change to <see cref="Gated"/>.
+    /// </summary>
+    public static bool AppliesTo(ActionRun run) => (Gated & CredentialOf(run)) != GatedCredentials.None;
+
+    /// <summary>The credential kinds gated today.</summary>
+    public static readonly GatedCredentials Gated = GatedCredentials.ConnectorGrant;
+
+    /// <summary>Which kind of credential started <paramref name="run"/>.</summary>
+    public static GatedCredentials CredentialOf(ActionRun run) => WitnessOf(run) switch
+    {
+        null => GatedCredentials.None,
+        { McpGrantId: not null } => GatedCredentials.ConnectorGrant,
+        { ApiKeyId: not null } => GatedCredentials.ApiKey,
+        _ => GatedCredentials.FirstPartySession,
+    };
+
+    private static SigningCredentialWitness? WitnessOf(ActionRun run)
+        => run.AuthenticationWitnessJson is null ? null : JsonSerializer.Deserialize<SigningCredentialWitness>(run.AuthenticationWitnessJson);
 
     /// <summary>
     /// Auto kinds that could forge what a Member kind owns: a delegated run may create only ordinary records. Any non-empty holon

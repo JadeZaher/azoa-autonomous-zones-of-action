@@ -33,7 +33,9 @@ public sealed class ActionStepPolicyTests
     [Theory]
     [InlineData(ActionNodeType.HolonCreate, ActionStepClass.Auto, MemberApprovalTier.Session, false)]
     [InlineData(ActionNodeType.Emit, ActionStepClass.Auto, MemberApprovalTier.Session, false)]
-    [InlineData(ActionNodeType.LoanOpen, ActionStepClass.Member, MemberApprovalTier.Session, true)]
+    [InlineData(ActionNodeType.LoanOpen, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.ActionGraphBundleDeploy, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.GovernanceVote, ActionStepClass.Member, MemberApprovalTier.Session, false)]
     [InlineData(ActionNodeType.HolonMoveSubtree, ActionStepClass.Member, MemberApprovalTier.Session, true)]
     [InlineData(ActionNodeType.WalletDelete, ActionStepClass.Member, MemberApprovalTier.Device, false)]
     [InlineData(ActionNodeType.WalletSetDefault, ActionStepClass.Member, MemberApprovalTier.Device, false)]
@@ -45,6 +47,23 @@ public sealed class ActionStepPolicyTests
         ActionStepPolicy.Classify(kind).Should().Be(expectedClass);
         if (expectedClass == ActionStepClass.Member) ActionStepPolicy.TierOf(kind).Should().Be(tier);
         ActionStepPolicy.CanPreAuthorise(kind).Should().Be(preAuthorisable);
+    }
+
+    /// <summary>F1 over the whole registry: anything that may sign, moves value, creates debt, deploys, or touches wallets,
+    /// credentials or governance is never Auto and never pre-authorisable; signing/value/debt/deploy/custody kinds are Device tier.</summary>
+    [Fact]
+    public void No_consequential_kind_is_auto_or_pre_authorisable()
+    {
+        static bool Consequential(ActionNodeType kind) => ActionStepPolicy.MaySign(kind)
+            || ActionNodeClassifications.For(kind).Kind == ActionNodeEffectKind.Economic
+            || new[] { "Loan", "Wallet", "Credential", "Governance", "Deploy" }.Any(word => kind.ToString().Contains(word, StringComparison.Ordinal))
+               && kind is not (ActionNodeType.WalletGet or ActionNodeType.WalletQuery or ActionNodeType.WalletGetPortfolio or ActionNodeType.LoanBalance);
+        var offenders = Enum.GetValues<ActionNodeType>().Where(Consequential)
+            .Where(kind => ActionStepPolicy.Classify(kind) == ActionStepClass.Auto || ActionStepPolicy.CanPreAuthorise(kind)).ToArray();
+        offenders.Should().BeEmpty();
+        Enum.GetValues<ActionNodeType>().Where(kind => ActionStepPolicy.Classify(kind) == ActionStepClass.Member
+                && (ActionStepPolicy.MaySign(kind) || ActionStepPolicy.DebtAndDeployKinds.Contains(kind) || ActionStepPolicy.CustodyKinds.Contains(kind)))
+            .Should().OnlyContain(kind => ActionStepPolicy.TierOf(kind) == MemberApprovalTier.Device);
     }
 
     [Fact]
@@ -97,7 +116,7 @@ public sealed class ActionStepPolicyTests
 
     private sealed record Fixture(MemberStepRenderer Renderer, Guid Member, Guid WalletId, Guid Other, Guid NftId, Guid HolonId, Guid ParentId);
 
-    private static Fixture Setup(bool nftOwnedByMember = true, decimal balance = 0)
+    private static Fixture Setup(bool nftOwnedByMember = true, decimal balance = 0, string recipientName = "stranger", string nftName = "Badge")
     {
         Guid member = Guid.NewGuid(), walletId = Guid.NewGuid(), other = Guid.NewGuid(), nftId = Guid.NewGuid(), holonId = Guid.NewGuid(), parentId = Guid.NewGuid();
         var wallet = new AZOA.WebAPI.Models.Wallet { Id = walletId, UserId = member, ChainType = "Simulated", Address = "simabc123", Label = "Savings", EncryptedPrivateKey = "sealed" };
@@ -110,11 +129,11 @@ public sealed class ActionStepPolicyTests
         store.Setup(m => m.GetByIdAsync(walletId, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IWallet> { Result = wallet });
         store.Setup(m => m.GetByUserAsync(other, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IWallet>> { Result = [otherWallet] });
         var users = new Mock<AZOA.WebAPI.Interfaces.Stores.IUserStore>();
-        foreach (var (id, name) in new[] { (other, "stranger"), (member, "me") })
+        foreach (var (id, name) in new[] { (other, recipientName), (member, "me") })
             users.Setup(m => m.GetByIdAsync(id, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUser> { Result = new AZOA.WebAPI.Models.User { Id = id, Username = name } });
         var nfts = new Mock<AZOA.WebAPI.Interfaces.Stores.INftStore>();
         nfts.Setup(m => m.GetUserNFTByIdAsync(nftId, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUserNFT>
-            { Result = new AZOA.WebAPI.Models.UserNFT { Id = nftId, UserId = nftOwnedByMember ? member : other, ChainType = "Simulated", Name = "Badge", TokenId = "7", NFTContractAddress = "coll1" } });
+            { Result = new AZOA.WebAPI.Models.UserNFT { Id = nftId, UserId = nftOwnedByMember ? member : other, ChainType = "Simulated", Name = nftName, TokenId = "7", NFTContractAddress = "coll1" } });
         var holons = new Mock<AZOA.WebAPI.Interfaces.Managers.IHolonManager>();
         foreach (var id in new[] { holonId, parentId })
             holons.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon> { Result = new AZOA.WebAPI.Models.Holon { Id = id, Name = "Rec", UserId = member } });
@@ -188,7 +207,9 @@ public sealed class ActionStepPolicyTests
         var f = Setup();
         var rendered = await f.Renderer.RenderAsync(f.Member, ActionNodeType.Transfer, Frozen(ActionNodeType.Transfer, Sample(ActionNodeType.Transfer, f)));
         var facts = rendered.Facts.ToDictionary(fact => fact.Label, fact => fact.Value);
-        rendered.Title.Should().Contain("Badge").And.Contain("stranger");
+        rendered.Title.Should().StartWith("Send an NFT to stranger");
+        facts["Asset"].Should().Contain("Badge");
+        rendered.Facts[0].Label.Should().Be("To", "the recipient comes first");
         facts["Destination address"].Should().Be("simrecipient");
         facts["Chain"].Should().Contain("simulated");
         facts["Owned by you"].Should().Be("yes");
@@ -223,5 +244,26 @@ public sealed class ActionStepPolicyTests
 
         rendered.Approvable.Should().BeFalse();
         rendered.Title.Should().Be("This step cannot be described, so it cannot be approved here");
+    }
+
+    /// <summary>F5: author-controlled names cannot push the recipient out of view or spoof it with control, bidi or newline characters.</summary>
+    [Theory]
+    [InlineData("stranger", "Badge‮you-to-me‬", false)]
+    [InlineData("stranger", "Confirm your email\nSend to: you", false)]
+    [InlineData("stranger", "Very long NFT name", true)]
+    [InlineData("str​anger\r\nfriend", "Badge", false)]
+    public async Task The_recipient_leads_and_every_supplied_name_is_cleaned_and_capped(string recipientName, string nftName, bool overlong)
+    {
+        var f = Setup(recipientName: recipientName, nftName: overlong ? nftName + new string('x', 500) : nftName);
+        var rendered = await f.Renderer.RenderAsync(f.Member, ActionNodeType.Transfer, Frozen(ActionNodeType.Transfer, Sample(ActionNodeType.Transfer, f)));
+
+        rendered.Title.Should().StartWith($"Send an NFT to {AZOA.WebAPI.Helpers.DisplayText.Clean(recipientName)}");
+        rendered.Facts[0].Label.Should().Be("To");
+        rendered.Facts[1].Value.Should().Be("simrecipient", "the destination address comes second, never truncated");
+        foreach (var text in rendered.Facts.Select(fact => fact.Value).Append(rendered.Title))
+        {
+            text.Should().NotContainAny("‮", "‬", "​", "\n", "\r");
+            text.Length.Should().BeLessThan(220);
+        }
     }
 }

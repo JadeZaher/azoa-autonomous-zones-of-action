@@ -95,7 +95,7 @@ public sealed class WorkflowStartConfirmations(IActionStore actions, IMcpGrantSt
 
     /// <summary>The connection a grant id names, as the member sees it.</summary>
     public async Task<AskedBy?> AskedByAsync(string? grantId, CancellationToken ct)
-        => grantId is not null && await grants.GetGrantAsync(grantId, ct) is { } grant ? new AskedBy(grant.ClientName, grant.ClientHost) : null;
+        => grantId is not null && await grants.GetGrantAsync(grantId, ct) is { } grant ? new AskedBy(McpClientRules.CleanName(grant.ClientName), grant.ClientHost) : null;
 }
 
 /// <summary>Node web paths of the member's "Action required" pages (old /runs/* links redirect here).</summary>

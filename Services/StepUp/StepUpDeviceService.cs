@@ -52,8 +52,18 @@ public sealed class StepUpDeviceService(
     ApprovalVerifier verifier,
     IUserStore users,
     IOptions<StepUpOptions> options,
-    TimeProvider clock) : IStepUpDeviceService
+    TimeProvider clock,
+    AZOA.WebAPI.Services.Auth.OutboundMailService? mail = null) : IStepUpDeviceService
 {
+    /// <summary>Tells the member, by email, that a device was added to or is being removed from their account (F6).</summary>
+    private async Task NotifyAsync(string userId, string kind, string subject, string text, CancellationToken ct)
+    {
+        if (mail is not { SendsMail: true } || !Guid.TryParseExact(userId, "N", out var id)
+            || (await users.GetByIdAsync(id, ct)).Result is not { Email: { Length: > 0 } email }) return;
+        var message = new AZOA.WebAPI.Services.Auth.OutboundEmail(Guid.NewGuid(), kind, email, subject, text, System.Net.WebUtility.HtmlEncode(text));
+        await mail.SendAsync(message, new AZOA.WebAPI.Models.MemberHandoffDelivery(email, subject, text), ct);
+    }
+
     /// <inheritdoc/>
     public async Task<AZOAResult<EnrolmentTokenResponse>> IssueEnrolmentTokenAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
@@ -143,6 +153,8 @@ public sealed class StepUpDeviceService(
             TokenDigest = OpaqueTokenDigest.Compute(deviceToken),
             EnrolledAt = now,
         }, ct);
+        await NotifyAsync(row.UserId, "device.enrolled", "A device was added to your AZOA account",
+            $"The device \"{AZOA.WebAPI.Helpers.DisplayText.Clean(request.Label)}\" was added to your AZOA account at {now:u}. If this was not you, sign in and remove it now.", ct);
         return AZOAResult<EnrolDeviceResponse>.Success(new EnrolDeviceResponse(deviceId, deviceToken));
     }
 
@@ -173,6 +185,8 @@ public sealed class StepUpDeviceService(
         var effective = clock.GetUtcNow() + options.Value.RemovalDelay;
         if (!await devices.TryChangeStateAsync(device, "removal_pending", effective, ct))
             return Fail<DeviceSummary>("The device changed. Refresh and retry.", AzoaErrorCodes.Conflict);
+        await NotifyAsync(device.UserId, "device.removal", "A device is being removed from your AZOA account",
+            $"Removal of the device \"{AZOA.WebAPI.Helpers.DisplayText.Clean(device.Label)}\" was requested and takes effect at {effective:u}. If this was not you, sign in and cancel it.", ct);
         return AZOAResult<DeviceSummary>.Success(Summarise((await devices.GetAsync(device.Id, ct))!));
     }
 

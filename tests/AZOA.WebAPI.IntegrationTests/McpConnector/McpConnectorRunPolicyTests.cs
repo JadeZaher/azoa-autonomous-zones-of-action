@@ -160,18 +160,20 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         // Neither the connector token nor another member can stop it.
         var asConnector = _host.Server.CreateClient();
         asConnector.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
-        (await asConnector.PostAsync($"api/connector/runs/{runId}/cancel", null)).IsSuccessStatusCode.Should().BeFalse();
-        (await _host.Session(stranger).PostAsync($"api/connector/runs/{runId}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("status").GetString().Should().Be("AwaitingReconciliation");
+        (await asConnector.PostAsync($"api/approvals/runs/{runId}/stop", null)).IsSuccessStatusCode.Should().BeFalse();
+        (await _host.Session(stranger).PostAsync($"api/approvals/runs/{runId}/stop", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/approvals/runs/{runId}")).GetProperty("status").GetString().Should().Be("AwaitingReconciliation");
 
-        (await _host.Session(member).PostAsync($"api/connector/runs/{runId}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _host.Session(member).PostAsync($"api/approvals/runs/{runId}/stop", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var after = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}");
+        var after = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/approvals/runs/{runId}");
         after.GetProperty("status").GetString().Should().Be("Failed");
         after.GetProperty("waitingForYou").GetArrayLength().Should().Be(0);
         (await _host.Session(member).GetAsync($"api/wallet/{walletId}")).StatusCode.Should().Be(HttpStatusCode.OK, "the parked delete never ran");
+        var nodes = (await (await _host.Session(member).GetAsync($"api/action/runs/{runId}/execution-state")).Content.ReadFromJsonAsync<AZOA.WebAPI.Models.Responses.AZOAResult<ActionExecutionState>>(JsonOptions))!.Result!.NodeExecutions;
+        nodes.Should().OnlyContain(node => node.State == ActionNodeState.Cancelled, "every unfinished step is cancelled, none executed");
         (await ApproveAsync(_host.Session(member), runId, step)).IsSuccessStatusCode.Should().BeFalse("a stopped run has nothing left to approve");
-        (await _host.Session(member).PostAsync($"api/connector/runs/{runId}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.Conflict, "an ended run cannot be stopped again");
+        (await _host.Session(member).PostAsync($"api/approvals/runs/{runId}/stop", null)).StatusCode.Should().Be(HttpStatusCode.Conflict, "an ended run cannot be stopped again");
 
         using var scope = _host.Services.CreateScope();
         var audit = await scope.ServiceProvider.GetRequiredService<ISurrealExecutor>().QueryAsync<McpToolAudit>(
@@ -203,7 +205,7 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         var waiting = (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/approvals/runs/{runId}")).GetProperty("waitingForYou");
         foreach (var step in waiting.EnumerateArray())
         {
-            step.GetProperty("title").GetString().Should().StartWith("Send NFT").And.NotContain("email");
+            step.GetProperty("title").GetString().Should().StartWith("Send an NFT").And.NotContain("email");
             step.GetProperty("authorStepName").GetString().Should().Be("Confirm your email", "the author's label is only secondary text");
         }
     }

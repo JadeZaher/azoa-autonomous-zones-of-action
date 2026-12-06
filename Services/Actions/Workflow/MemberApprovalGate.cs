@@ -71,7 +71,8 @@ public sealed class MemberApprovalGate(
     IActionRunStore runs, IActionNodeExecutionStore executions, IActionManager actions, MemberStepRenderer renderer,
     ActionSigningAuthorizationService authorization, Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore authorizations,
     IMemberApprovalStore store, WorkflowStartConfirmations confirmations, IStepUpApprovalService stepUp, IStepUpApprovalStore stepUpApprovals,
-    IUserStore users, McpConnector.IMcpGrantStore connections, IConfiguration configuration, IOptions<MemberApprovalOptions> options, TimeProvider clock)
+    IUserStore users, McpConnector.IMcpGrantStore connections, IConfiguration configuration, IOptions<MemberApprovalOptions> options, TimeProvider clock,
+    IStepUpDeviceStore devices, IOptions<StepUpOptions> stepUpOptions, ILogger<MemberApprovalGate> logger)
 {
     /// <summary>The member's live D3 pre-authorisations on live connections.</summary>
     public async Task<IReadOnlyList<PreauthorisationView>> ListPreauthorisationsAsync(Guid userId, CancellationToken ct)
@@ -93,6 +94,7 @@ public sealed class MemberApprovalGate(
     public const string DeviceActionKind = "azoa.workflow.step";
     public const string DeviceResourceType = "workflow_step";
     public const string DeviceRequired = "DEVICE_REQUIRED";
+    public const string DeviceNotYetUsable = "DEVICE_NOT_YET_USABLE";
     public const string EnrolMessage = "Enrol the AZOA Authenticator to approve this. This step changes custody or moves value, so it needs your device.";
 
     public static string ApprovalId(Guid runId, Guid nodeId, string frozenInputHash)
@@ -114,7 +116,13 @@ public sealed class MemberApprovalGate(
             Tier = ActionStepPolicy.TierOf(node.NodeType) == MemberApprovalTier.Device ? "device" : "session",
             CreatedAt = now, ExpiresAt = now + options.Value.ClampedExpiry,
         }, ct);
-        if (!created) await store.ReopenApprovalAsync(ApprovalId(run.Id, node.Id, frozenInputHash), now + options.Value.ClampedExpiry, ct);
+        if (!created && await store.GetApprovalAsync(ApprovalId(run.Id, node.Id, frozenInputHash), ct) is { } existing)
+        {
+            // Re-asking never extends past the original request's ceiling (F7).
+            var ceiling = existing.CreatedAt + MemberApprovalOptions.MaxExpiry;
+            var expires = now + options.Value.ClampedExpiry;
+            await store.ReopenApprovalAsync(existing.Id, expires < ceiling ? expires : ceiling, ct);
+        }
     }
 
     /// <summary>
@@ -127,6 +135,8 @@ public sealed class MemberApprovalGate(
             || string.IsNullOrEmpty(run.PublishedVersionHash)) return false;
         var id = PreauthorisationId(run.UserId, grantId, run.ActionId, run.PublishedVersionHash, node.NodeType);
         if (await store.GetPreauthorisationAsync(id, ct) is not { RevokedAt: null } row || row.ExpiresAt <= clock.GetUtcNow()) return false;
+        // A pre-authorisation dies with its connection.
+        if (await connections.GetGrantAsync(grantId, ct) is not { RevokedAt: null }) return false;
         await ParkAsync(run, node, execution, frozenInputHash, ct);
         await store.TryDecideApprovalAsync(ApprovalId(run.Id, node.Id, frozenInputHash), "preauthorised", "preauthorisation:" + id, null, clock.GetUtcNow(), ct);
         return true;
@@ -195,6 +205,7 @@ public sealed class MemberApprovalGate(
         if (step.Tier != "device") return Refuse<DeviceApprovalRequested>("This step is approved with your session; no device is needed.");
         var device = await stepUp.FindActiveDeviceAsync(userId.ToString("N"), ct);
         if (device is null) return AZOAResult<DeviceApprovalRequested>.Success(new(DeviceRequired, null, null, EnrolMessage));
+        if (await DeviceNotYetUsableAsync(userId, device.Id, ct) is { } wait) return AZOAResult<DeviceApprovalRequested>.Success(new(DeviceNotYetUsable, null, null, wait));
         if (string.IsNullOrEmpty(configuration["Oidc:Issuer"])) return Refuse<DeviceApprovalRequested>("Device approvals are not configured on this node.");
         var tenant = Tenant(run);
         var created = await stepUp.CreateAsync(Spec(userId, device.Id, tenant, run, step, step.Digest), ct);
@@ -218,26 +229,30 @@ public sealed class MemberApprovalGate(
             return Refuse<ActionSigningAuthorizationReceipt>("This kind of step can never be pre-authorised for an assistant.");
         if (body.AlsoAllowThisKind && ActionStepPolicy.DelegatedGrantOf(run) is null)
             return Refuse<ActionSigningAuthorizationReceipt>("Only steps an assistant asked for can be pre-authorised.");
-        string decidedBy;
+        // Both tiers need a recent login on the approving session (F6a); the device tier adds the authenticator on top.
+        if (!await AZOA.WebAPI.Helpers.FreshLoginEvidence.IsFreshAsync(member, userId, users, clock, options.Value.RecentLoginWindow, ct))
+            return Refuse<ActionSigningAuthorizationReceipt>("Sign in again to approve this step.", StepUpErrorCodes.FreshLoginRequired);
+        var decidedBy = "session";
+        Models.StepUp.StepUpApproval? deviceApproval = null;
         if (step.Tier == "device")
         {
             var deviceApprovalId = body.DeviceApprovalId ?? step.DeviceApprovalId;
             if (deviceApprovalId is null) return Refuse<ActionSigningAuthorizationReceipt>("Approve this step in the AZOA Authenticator first.", DeviceRequired);
-            if (await ConsumeDeviceApprovalAsync(userId, run, step, deviceApprovalId, ct) is not { } deviceId)
+            if (await MatchingDeviceApprovalAsync(userId, run, step, deviceApprovalId, ct) is not { } matched)
                 return Refuse<ActionSigningAuthorizationReceipt>("The device approval does not match this step, expired or was already used.", "DEVICE_APPROVAL_REFUSED");
-            decidedBy = "device:" + deviceId;
+            if (await DeviceNotYetUsableAsync(userId, matched.DeviceId, ct) is { } wait)
+                return Refuse<ActionSigningAuthorizationReceipt>(wait, DeviceNotYetUsable);
+            deviceApproval = matched;
+            decidedBy = "device:" + matched.DeviceId;
         }
-        else
-        {
-            if (!await AZOA.WebAPI.Helpers.FreshLoginEvidence.IsFreshAsync(member, userId, users, clock, options.Value.RecentLoginWindow, ct))
-                return Refuse<ActionSigningAuthorizationReceipt>("Sign in again to approve this step.", StepUpErrorCodes.FreshLoginRequired);
-            decidedBy = "session";
-        }
+        // Authorise first: its execution-version CAS is the single-use guard, so a failure never burns the device approval (F7).
         var receipt = await authorization.AuthorizeAsync(executionId, new ActionSigningAuthorizationRequest(Guid.NewGuid(), step.ExpectedVersion, step.IntentHash,
             $"digest:{step.Digest} Member approved {step.StepKind} on the node: {(step.Title.Length > 300 ? step.Title[..300] : step.Title)}"), member, ct, memberApproval: true);
         if (receipt.IsError) return receipt;
         var now = clock.GetUtcNow();
-        await store.TryDecideApprovalAsync(step.ApprovalId, "approved", decidedBy, step.Digest, now, ct);
+        if (deviceApproval is not null) await stepUpApprovals.TryTransitionAsync(deviceApproval, "consumed", null, now, ct);
+        if (!await store.TryDecideApprovalAsync(step.ApprovalId, "approved", decidedBy, step.Digest, now, ct))
+            logger.LogWarning("Member approval {ApprovalId} was authorised but its row had already been decided.", step.ApprovalId);
         if (body.AlsoAllowThisKind && ActionStepPolicy.DelegatedGrantOf(run) is { } grantId && !string.IsNullOrEmpty(run.PublishedVersionHash))
             await store.UpsertPreauthorisationAsync(new Persistence.SurrealDb.Models.MemberStepPreauthorisation
             {
@@ -307,8 +322,8 @@ public sealed class MemberApprovalGate(
         return (run, step);
     }
 
-    // Every field the device signed must equal what the node would ask for NOW; then approved -> consumed, once.
-    private async Task<string?> ConsumeDeviceApprovalAsync(Guid userId, ActionRun run, MemberStepView step, string deviceApprovalId, CancellationToken ct)
+    // Every field the device signed must equal what the node would ask for NOW (consumed after the authorisation lands).
+    private async Task<Models.StepUp.StepUpApproval?> MatchingDeviceApprovalAsync(Guid userId, ActionRun run, MemberStepView step, string deviceApprovalId, CancellationToken ct)
     {
         var tenant = Tenant(run);
         var row = await stepUpApprovals.GetAsync(deviceApprovalId, ct);
@@ -316,10 +331,23 @@ public sealed class MemberApprovalGate(
         if (row is null || row.RequesterKind != "azoa" || row.UserId != userId.ToString("N") || row.TenantId != tenant
             || row.ActionKind != DeviceActionKind || row.ResourceType != DeviceResourceType || row.ResourceId != step.ApprovalId
             || !StepUpGuard.TryDeriveDigest(requirement, out var digest) || !string.Equals(row.Digest, digest, StringComparison.Ordinal)
-            || row.Status != "approved" || clock.GetUtcNow() >= row.ExpiresAt
-            || await stepUpApprovals.TryTransitionAsync(row, "consumed", null, clock.GetUtcNow(), ct) is null)
+            || row.Status != "approved" || clock.GetUtcNow() >= row.ExpiresAt)
             return null;
-        return row.DeviceId;
+        return row;
+    }
+
+    /// <summary>
+    /// F6c: a device added to an existing account approves Device-tier steps only after <c>StepUp:NewDeviceApprovalDelay</c>;
+    /// one enrolled within <c>StepUp:OnboardingWindow</c> of the account being created is exempt. Null when usable.
+    /// </summary>
+    public async Task<string?> DeviceNotYetUsableAsync(Guid userId, string deviceId, CancellationToken ct)
+    {
+        if (await devices.GetAsync(deviceId, ct) is not { } device) return "This authenticator is not enrolled.";
+        var created = (await users.GetByIdAsync(userId, ct)).Result?.CreatedDate is { } date ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc)) : DateTimeOffset.MinValue;
+        if (device.EnrolledAt - created <= stepUpOptions.Value.OnboardingWindow) return null;
+        var usableAt = device.EnrolledAt + stepUpOptions.Value.NewDeviceApprovalDelay;
+        return clock.GetUtcNow() >= usableAt ? null
+            : $"Your authenticator was added recently. For your safety it can approve this from {usableAt:u}.";
     }
 
     private ApprovalSpec Spec(Guid userId, string deviceId, string tenant, ActionRun run, MemberStepView step, string idempotency)

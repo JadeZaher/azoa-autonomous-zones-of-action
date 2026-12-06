@@ -20,6 +20,8 @@ export default function MemberRunPage() {
   const [done, setDone] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [alsoAllow, setAlsoAllow] = useState(false)
+  // One decision per visit: once approved or stopped, neither button can be pressed again.
+  const decided = done !== null
 
   const load = useCallback(async () => {
     const result = await oidcApi.readMemberRun(runId)
@@ -46,6 +48,15 @@ export default function MemberRunPage() {
     await load()
   }
 
+  async function stop() {
+    setBusy(true); setError(null)
+    const result = await oidcApi.cancelMemberRun(runId)
+    setBusy(false)
+    if (result.ok) setDone(result.value?.stepsAlreadyRan ? result.value.message ?? 'Stopped, but a step had already run.' : 'Stopped. The waiting step was not run.')
+    else setError(result.message)
+    await load()
+  }
+
   async function askDevice() {
     if (!step) return
     setBusy(true); setError(null)
@@ -63,8 +74,8 @@ export default function MemberRunPage() {
       <h1 className="text-2xl font-bold tracking-tight">{!step ? 'Run' : step.approvable ? `Approve: ${step.title}` : "This step can't be approved here"}</h1>
       <ErrorNotice message={error} />
       {!run && !error && <p role="status">Loading…</p>}
-      {done && <p role="status">{done}</p>}
-      {run && !step && <p>Nothing is waiting for you. Status: {run.status}.</p>}
+      {done && <p role="status" className="font-semibold">{done}</p>}
+      {run && !step && !done && <p>Nothing is waiting for you. Status: {run.status}.</p>}
       {run && step && (
         <section aria-label="What you are approving" className="space-y-4">
           <dl className="space-y-2 border-y border-border py-3 text-sm">
@@ -82,10 +93,15 @@ export default function MemberRunPage() {
           <p className="text-xs text-muted-foreground">
             Named by the workflow&apos;s author: workflow “{run.authorWorkflowName}”, step “{step.authorStepName}”. These names are not checked by AZOA.
           </p>
-          {!step.approvable && <p role="alert">AZOA cannot describe exactly what this {step.stepKind} step would do, so it cannot be approved here. You can stop the run.</p>}
+          {!step.approvable && (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>{/[.!]$/.test(step.title) ? step.title : `${step.title}.`}</p>
+              <p>To complete it, run this workflow yourself from AZOA.</p>
+            </div>
+          )}
           {step.approvable && step.tier === 'device' && (
             <div className="space-y-2 text-sm">
-              <p>This step changes custody or moves value, so it needs your AZOA Authenticator.</p>
+              <p>This step changes who controls your funds or moves them, so it needs your AZOA Authenticator.</p>
               {notice && <p role="status">{notice}</p>}
               {waitingOnDevice && <p role="status">Waiting for your authenticator…</p>}
               {deviceApproved && <p role="status">Approved on your authenticator. Confirm below.</p>}
@@ -103,10 +119,9 @@ export default function MemberRunPage() {
             </div>
           )}
           <div className={step.approvable ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
-            {step.approvable && <Button className="h-11" disabled={busy || !canApprove}
+            {step.approvable && <Button className="h-11" disabled={busy || decided || !canApprove}
               onClick={() => void act(() => oidcApi.completeMemberStep(runId, step.executionId, step.digest, alsoAllow), 'Approved. The run continues.')}>Approve</Button>}
-            <Button variant="destructive" className="h-11" disabled={busy}
-              onClick={() => void act(() => oidcApi.cancelMemberRun(runId), 'The run was stopped.')}>Stop the run</Button>
+            <Button variant="destructive" className="h-11" disabled={busy || decided} onClick={() => void stop()}>Stop the run</Button>
           </div>
         </section>
       )}

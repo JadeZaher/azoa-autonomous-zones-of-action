@@ -11,25 +11,44 @@ The connector (`Services/McpConnector`) no longer owns any of this; it calls the
 ## §step-policy
 
 `ActionStepPolicy` (`Services/Actions/ActionStepPolicy.cs`) is the one table: every `ActionNodeType` is `Auto` or `Member`
-(unclassified = `Member`, and `ActionStepPolicyTests.Every_step_kind_is_classified_explicitly` fails). Emit is `Auto` (D4; the
-tenant `step.emit` switch is Phase 2, with the `step.*` permissions). `TierOf` (D2): `Device` for every Economic kind
-(`ActionNodeClassifications`), the custody kinds (`CustodyKinds`: wallet create/update/delete/set-default, credential revoke) and
-anything unclassified; `Session` otherwise. `CanPreAuthorise` (D3) = a `Member` kind that is not on the never-list
-(`IsNeverPreAuthorisable`: custody/credential kinds and every Economic kind — the Phase 1 Economic cap is zero because no generic
-amount extractor exists and the signing fence would refuse a connector credential's signing scope anyway). Key export/rotation,
-membership/role/consent, device and workflow-access changes are not step kinds today; a new kind in those categories goes into
-`CustodyKinds`.
+(unclassified = `Member`; `Every_step_kind_is_classified_explicitly` fails on a new kind). Tier and pre-authorisation are DERIVED
+from facts, not a hand list (security review F1):
+
+- `Device` tier when the kind may sign (`ActionSigningScopes.Required(kind, "")` is non-empty or unknown), moves value (Economic),
+  changes custody or credentials (`CustodyKinds`), creates debt or deploys (`DebtAndDeployKinds`: LoanOpen, LoanRepaymentRecord,
+  ActionGraphBundleDeploy), or is unclassified. `Session` otherwise.
+- Never pre-authorisable (D3): every Device-tier kind plus governance (`GovernanceKinds`: a standing licence to vote is a membership
+  decision). Pre-authorisable today: HolonUpdate/Delete/Interact/Propagate/Compose/Clone/MoveSubtree and ActionGraphBundleGenerate.
+- Emit is `Auto` (D4; the tenant `step.emit` switch is Phase 2). Key/membership/role/consent/device/grant changes are not step kinds;
+  a new kind in those categories goes into `CustodyKinds`.
 
 ## §credential-rule
 
-The policy applies to a run whose starting credential is delegated to an assistant: `ActionStepPolicy.AppliesTo(run)` is true when
-the run's credential witness carries an `McpGrantId` (an `mcp_access` connector token). Not subject:
+`ActionStepPolicy.AppliesTo(run)` is THE seam: it reads the run's starting credential (`CredentialOf`: ConnectorGrant, ApiKey,
+FirstPartySession) and gates the kinds in `ActionStepPolicy.Gated`. **Today `Gated = ConnectorGrant` only.**
 
-- the member's own first-party session (spec §E: owner-started first-party runs are unchanged);
-- API keys and DevKit keys: the spec calls them a credential *ceiling* on the member's own automation, not an assistant session,
-  and the plan's Must-NOT-change list keeps their runs as today. They still cannot complete a parked member step (the approval
-  routes are `FirstPartyLogin`, and `ActionSigningAuthorizationService` refuses `NeedsMemberAction` for anything but a login JWT
-  with no acting tenant). Moving them under the policy is one line in `AppliesTo` plus a migration note.
+Known gap, deliberately not closed in Phase 1 (owner decision pending): a run started by an API key, a DevKit key or a tenant child
+token executes Member-class kinds with no member gate: wallet create/update/delete/set-default, LoanOpen, LoanRepaymentRecord,
+governance, holon mutations and platform-runtime deploys (scope-less kinds pass `ActionNodeStepHandler` admission with no check;
+signing kinds still need the scope on the key). Tenant backends and the event driver run these with API keys today, so widening the
+gate would break them; the owner's decision becomes one line (`Gated |= GatedCredentials.ApiKey`) plus config.
+`MemberApprovalFlowTests.Pinned_today_an_api_key_run_executes_member_steps_ungated` pins today's behaviour so a change is deliberate.
+None of these credentials can complete a parked member step (FirstPartyLogin routes; `ActionSigningAuthorizationService`).
+
+Gating is sticky: a fork copies the parent's credential witness (`ActionManager.ForkAsync`), and resume/retry reuse the same run.
+
+## §hardening (security review of 07c4b25)
+
+- Both tiers need a recent login on the approving session (`FreshLoginEvidence`, 15 min). A device added to an existing account
+  cannot approve until `StepUp:NewDeviceApprovalDelay` (24 h) has passed, except one enrolled within `StepUp:OnboardingWindow`
+  (30 min) of account creation; device enrolment and removal email the member (`StepUpDeviceService.NotifyAsync`).
+- The authorisation runs FIRST and the device approval is consumed only after it lands; the decide CAS result is checked. A re-park
+  never extends expiry past the original request plus 7 days.
+- One stop path: `ActionManager.StopRunAsync`. A cancel that loses its CAS to an admitted step is reported
+  (`RUN_STOPPED_AFTER_STEPS_RAN`, 200 with the step ids) instead of "nothing changed"; approvals are marked rejected only after the
+  stop landed. Admission CASes on the run version, so a stopped run admits nothing.
+- All author/user text goes through `Helpers/DisplayText.Clean` (control/bidi/zero-width stripped, 64 chars + …); the recipient and
+  destination lead every transfer view.
 
 ## §gate
 

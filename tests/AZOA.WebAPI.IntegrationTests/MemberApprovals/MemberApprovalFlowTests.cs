@@ -35,10 +35,30 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
     }
 
     private readonly SteppedClock _clock = new();
+
+    /// <summary>The mail edge (the only third-party seam faked here): captures what a real provider would be handed.</summary>
+    internal sealed class CapturingMail(Microsoft.AspNetCore.DataProtection.IDataProtectionProvider provider) : AZOA.WebAPI.Services.Auth.IOutboundEmailSender
+    {
+        public static readonly System.Collections.Concurrent.ConcurrentQueue<AZOA.WebAPI.Services.Auth.OutboundEmail> Sent = new();
+        private readonly AZOA.WebAPI.Services.Auth.ProtectedStubEmailSender _inner = new(provider);
+        public string Prepare(AZOA.WebAPI.Models.MemberHandoffDelivery message) => _inner.Prepare(message);
+        public AZOA.WebAPI.Models.MemberHandoffDelivery Read(string protectedMessage) => _inner.Read(protectedMessage);
+        public bool SendsMail => true;
+        public string ProviderName => "capture";
+        public Task<AZOA.WebAPI.Services.Auth.EmailDispatchResult> SendAsync(AZOA.WebAPI.Services.Auth.OutboundEmail email, CancellationToken ct)
+        {
+            Sent.Enqueue(email);
+            return Task.FromResult(new AZOA.WebAPI.Services.Auth.EmailDispatchResult(AZOA.WebAPI.Services.Auth.EmailDispatchStatus.Sent, ProviderName, "m1"));
+        }
+    }
     private readonly McpConnectorHost _host;
 
     public MemberApprovalFlowTests(AZOATestWebApplicationFactory factory) : base(factory)
-        => _host = new McpConnectorHost(factory, services => services.AddSingleton<TimeProvider>(_clock), false, ("RateLimiting:Global:PermitLimit", "100000"), ("AZOA:DebugErrors", "true"));
+        => _host = new McpConnectorHost(factory, services =>
+        {
+            services.AddSingleton<TimeProvider>(_clock);
+            services.AddSingleton<AZOA.WebAPI.Services.Auth.IOutboundEmailSender, CapturingMail>();
+        }, false, ("RateLimiting:Global:PermitLimit", "100000"), ("AZOA:DebugErrors", "true"));
 
     public void Dispose() => _host.Dispose();
 
@@ -112,7 +132,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         var member = await MemberAsync();
         var (client, _) = await ConnectAsync(member);
         await using var _ = client;
-        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
+        var (actionId, hash) = await PublishAsync(client, Body("Archive", ("HolonMoveSubtree", await MoveConfigAsync(member)), ("HolonCreate", HolonConfig)));
         var runId = await RunToParkAsync(client, member, actionId, hash);
 
         var listed = (await _host.Session(member).GetFromJsonAsync<JsonElement>("api/approvals")).EnumerateArray().Single(item => item.GetProperty("runId").GetGuid() == runId);
@@ -134,7 +154,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         var member = await MemberAsync();
         var (client, _) = await ConnectAsync(member);
         await using var _ = client;
-        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig)));
+        var (actionId, hash) = await PublishAsync(client, Body("Archive", ("HolonMoveSubtree", await MoveConfigAsync(member))));
         var runId = await RunToParkAsync(client, member, actionId, hash);
         var step = (await WaitingAsync(member, runId))!.Value;
 
@@ -200,6 +220,63 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         (await RowStatusAsync(stepFirst.GetProperty("approvalId").GetString()!)).Should().Be("approved");
     }
 
+    /// <summary>F2 pinned: TODAY an API-key run is not gated; a member-class step executes without the member. Changing this is an owner decision.</summary>
+    [Fact]
+    public async Task Pinned_today_an_api_key_run_executes_member_steps_ungated()
+    {
+        var member = await MemberAsync();
+        var (client, _) = await ConnectAsync(member);
+        await using var _ = client;
+        var (actionId, _) = await PublishAsync(client, Body("Invoice", ("HolonCreate", HolonConfig), ("HolonCreate", HolonConfig)));
+        using var minted = await _host.Session(member).PostAsJsonAsync("api/apikey", new { name = "backend", scopes = "action:execute" });
+        var key = JsonDocument.Parse(await minted.Content.ReadAsStringAsync()).RootElement.GetProperty("result").GetProperty("key").GetString()!;
+        var withKey = _host.Server.CreateClient();
+        withKey.DefaultRequestHeaders.Add("X-Api-Key", key);
+        var holon = await HolonAsync(member, "Old notes");
+        var (deleteId, _) = await PublishAsync(client, Body("Tidy notes", ("HolonDelete", JsonSerializer.Serialize(new { id = holon }))));
+
+        using var started = await PostWithRequestKeyAsync(withKey, $"api/action/{deleteId}/start-workflow");
+        started.IsSuccessStatusCode.Should().BeTrue(await started.Content.ReadAsStringAsync());
+        var runId = (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
+
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded,
+            "ActionStepPolicy.Gated is ConnectorGrant only (Services/Actions/Approvals/AGENTS.md §credential-rule)");
+        (await WaitingAsync(member, runId)).Should().BeNull();
+    }
+
+    /// <summary>A pre-authorisation belongs to one connection: reconnecting (a new grant) asks again.</summary>
+    [Fact]
+    public async Task A_pre_authorisation_does_not_survive_its_connection()
+    {
+        var member = await MemberAsync();
+        var (client, _) = await ConnectAsync(member);
+        var holonA = await HolonAsync(member, "A");
+        var (actionId, hash) = await PublishAsync(client, Body("Tidy", ("HolonMoveSubtree", JsonSerializer.Serialize(new { holonId = holonA, newParentId = await HolonAsync(member, "Archive") }))));
+        var first = await RunToParkAsync(client, member, actionId, hash);
+        (await ApproveAsync(_host.Session(member), first, (await WaitingAsync(member, first))!.Value, alsoAllow: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var grantId = (await _host.Session(member).GetFromJsonAsync<JsonElement>("connect/account/connectors"))[0].GetProperty("grantId").GetString();
+        await client.DisposeAsync();
+        (await _host.Session(member).DeleteAsync($"connect/account/connectors/{grantId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await _host.Session(member).GetFromJsonAsync<JsonElement>("api/approvals/preauthorisations")).GetArrayLength().Should().Be(0);
+        var (again, _) = await ConnectAsync(member);
+        await using var __ = again;
+        await RunToParkAsync(again, member, actionId, hash);
+    }
+
+    /// <summary>A session-tier, describable, pre-authorisable member step: move a record under another.</summary>
+    private async Task<string> MoveConfigAsync(Guid member)
+        => JsonSerializer.Serialize(new { holonId = await HolonAsync(member, "Project"), newParentId = await HolonAsync(member, "Archive") });
+
+    private async Task<Guid> HolonAsync(Guid member, string name)
+    {
+        using var scope = _host.Services.CreateScope();
+        var created = await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Managers.IHolonManager>()
+            .CreateAsync(new AZOA.WebAPI.Models.HolonCreateModel { Name = name, Description = name, ProviderName = "AZOA" }, member);
+        created.IsError.Should().BeFalse(created.Message);
+        return created.Result!.Id;
+    }
+
     [Fact]
     public async Task Rejecting_on_the_authenticator_stops_the_run_and_is_recorded()
     {
@@ -248,7 +325,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         var member = await MemberAsync();
         var (client, _) = await ConnectAsync(member);
         await using var _ = client;
-        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig)));
+        var (actionId, hash) = await PublishAsync(client, Body("Archive", ("HolonMoveSubtree", await MoveConfigAsync(member))));
         var runId = await RunToParkAsync(client, member, actionId, hash);
         var step = (await WaitingAsync(member, runId))!.Value;
         DateTimeOffset.Parse(step.GetProperty("expiresAt").GetString()!).Should().BeCloseTo(_clock.GetUtcNow().AddDays(2), TimeSpan.FromMinutes(5));
@@ -268,7 +345,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         var other = await MemberAsync();
         var (client, access) = await ConnectAsync(member);
         await using var _ = client;
-        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig)));
+        var (actionId, hash) = await PublishAsync(client, Body("Archive", ("HolonMoveSubtree", await MoveConfigAsync(member))));
         var runId = await RunToParkAsync(client, member, actionId, hash);
         var step = (await WaitingAsync(member, runId))!.Value;
 
@@ -291,15 +368,15 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         var member = await MemberAsync();
         var (client, _) = await ConnectAsync(member);
         await using var _ = client;
-        var (actionId, hash) = await PublishAsync(client, Body("Invoice", ("LoanOpen", LoanConfig), ("HolonCreate", HolonConfig)));
+        var (actionId, hash) = await PublishAsync(client, Body("Archive", ("HolonMoveSubtree", await MoveConfigAsync(member)), ("HolonCreate", HolonConfig)));
         var firstRun = await RunToParkAsync(client, member, actionId, hash);
         (await ApproveAsync(_host.Session(member), firstRun, (await WaitingAsync(member, firstRun))!.Value, alsoAllow: true)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await SettleRunAsync(_host.Session(member), firstRun, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded);
 
         var secondRun = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
-        (await SettleRunAsync(_host.Session(member), secondRun, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded, "LoanOpen is pre-authorised for this version and connection");
+        (await SettleRunAsync(_host.Session(member), secondRun, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded, "HolonMoveSubtree is pre-authorised for this version and connection");
         var preauthorised = (await _host.Session(member).GetFromJsonAsync<JsonElement>("api/approvals/preauthorisations")).EnumerateArray().Single();
-        preauthorised.GetProperty("stepKind").GetString().Should().Be("LoanOpen");
+        preauthorised.GetProperty("stepKind").GetString().Should().Be("HolonMoveSubtree");
         preauthorised.GetProperty("versionHash").GetString().Should().Be(hash);
 
         (await _host.Session(member).DeleteAsync($"api/approvals/preauthorisations/{preauthorised.GetProperty("id").GetString()}")).StatusCode.Should().Be(HttpStatusCode.NoContent);

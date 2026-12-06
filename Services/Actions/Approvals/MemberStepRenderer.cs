@@ -70,6 +70,7 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         ActionNodeType.ActionGraphBundleGenerate, ActionNodeType.ActionGraphBundleDeploy, ActionNodeType.NftMint, ActionNodeType.NftBurn,
         ActionNodeType.Swap, ActionNodeType.Grant, ActionNodeType.FungibleTokenCreate, ActionNodeType.Bridge, ActionNodeType.Back,
         ActionNodeType.CredentialRevoke, ActionNodeType.Hold, ActionNodeType.Release, ActionNodeType.HoldRefund, ActionNodeType.ReleaseIntoHold,
+        ActionNodeType.BlockchainExecute,
     };
 
     public static IReadOnlyCollection<ActionNodeType> DescribableKinds => Renderers.Keys.ToList();
@@ -118,16 +119,16 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         if (recipient is null || destination is null) return RenderedStep.Undescribable;
         var toYou = request.TargetUserId == member;
         var simulated = AZOA.WebAPI.Core.SimulatedChainLabel.IsChain(nft.ChainType);
-        return new($"Send NFT \"{nft.Name ?? "unnamed"}\" to {(toYou ? "your own wallet" : recipient.Username)}",
+        return new($"Send an NFT to {(toYou ? "your own wallet" : T(recipient.Username))} at {Short(destination.Address)} ({nft.ChainType})",
         [
-            new("Asset", $"{nft.Name ?? "unnamed"} · token {nft.TokenId} · collection {nft.NFTContractAddress} · id {config.NftId}"),
+            new("To", toYou ? $"you (another of your wallets) · member {request.TargetUserId}" : $"{T(recipient.Username)} (another member) · member {request.TargetUserId}"),
+            new("Destination address", destination.Address),
+            new("Asset", $"{T(nft.Name ?? "unnamed")} · token {nft.TokenId} · collection {nft.NFTContractAddress} · id {config.NftId}"),
             new("Chain", simulated ? $"{nft.ChainType} (simulated, no real value)" : nft.ChainType),
             new("Owned by you", "yes"),
-            new("To", toYou ? $"you (another of your wallets) · member {request.TargetUserId}" : $"{recipient.Username} (another member) · member {request.TargetUserId}"),
-            new("Destination address", destination.Address),
-            new("From wallet", $"{from.Label ?? "unnamed"} · {from.Address} · id {request.WalletId}"),
+            new("From wallet", $"{T(from.Label ?? "unnamed")} · {from.Address} · id {request.WalletId}"),
             new("Fees paid by", "nobody: without a fee approval the transfer only goes ahead when the network charges no fee"),
-            new("Memo", request.Memo ?? "none"),
+            new("Memo", T(request.Memo ?? "none")),
         ], true);
     }
 
@@ -135,18 +136,18 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
     {
         if (string.IsNullOrWhiteSpace(c.Principal) || string.IsNullOrWhiteSpace(c.CurrencyCode)) return RenderedStep.Undescribable;
         async Task<string?> PartyAsync(Guid? id) => id is null ? "not set"
-            : (await users.GetByIdAsync(id.Value)).Result is { } user ? $"{user.Username} ({(id == member ? "you" : "not you")}) · member {id}" : null;
+            : (await users.GetByIdAsync(id.Value)).Result is { } user ? $"{T(user.Username)} ({(id == member ? "you" : "not you")}) · member {id}" : null;
         var borrower = await PartyAsync(c.BorrowerUserId);
         var lender = await PartyAsync(c.LenderUserId);
         string? parent = c.ParentHolonId is null ? "none"
-            : (await holons.GetAsync(c.ParentHolonId.Value, member)).Result is { } holon ? $"{c.ParentHolonId} ({holon.Name})" : null;
+            : (await holons.GetAsync(c.ParentHolonId.Value, member)).Result is { } holon ? $"{c.ParentHolonId} ({T(holon.Name)})" : null;
         if (borrower is null || lender is null || parent is null) return RenderedStep.Undescribable;
-        return new($"Open a ledger owing {c.Principal} base units of {c.CurrencyCode}",
+        return new($"Open a ledger owing {T(c.Principal)} base units of {T(c.CurrencyCode)}",
         [
-            new("Amount owed (base units)", c.Principal), new("Currency", c.CurrencyCode), new("Currency kind", c.CurrencyKind ?? "not set"),
+            new("Amount owed (base units)", c.Principal), new("Currency", T(c.CurrencyCode)), new("Currency kind", T(c.CurrencyKind ?? "not set")),
             new("Borrower", borrower), new("Lender", lender), new("Filed under record", parent),
-            new("Ledger name (as written in the workflow)", c.Name ?? "none"), new("Description (as written in the workflow)", c.Description ?? "none"),
-            new("Reference (as written in the workflow)", c.Reference ?? "none"),
+            new("Ledger name (as written in the workflow)", T(c.Name ?? "none")), new("Description (as written in the workflow)", T(c.Description ?? "none")),
+            new("Reference (as written in the workflow)", T(c.Reference ?? "none")),
         ], true);
     }
 
@@ -158,9 +159,9 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         var custodial = !string.IsNullOrEmpty(wallet.EncryptedPrivateKey);
         var holds = holdings.Balance > 0 || holdings.Nfts.Count > 0;
         var contents = $"{holdings.Balance} {holdings.Symbol} and {holdings.Nfts.Count} NFT(s)";
-        return new(holds ? $"This wallet still holds {contents}: delete {wallet.Label ?? "it"}?" : $"Delete empty wallet {wallet.Label ?? "unnamed"} ({Short(wallet.Address)})",
+        return new(holds ? $"This wallet still holds {contents}: delete {T(wallet.Label ?? "it")}?" : $"Delete empty wallet {T(wallet.Label ?? "unnamed")} ({Short(wallet.Address)})",
         [
-            new("Wallet", $"{wallet.Label ?? "unnamed"} · id {walletId}"), new("Chain", Chain(wallet)), new("Address", wallet.Address),
+            new("Wallet", $"{T(wallet.Label ?? "unnamed")} · id {walletId}"), new("Chain", Chain(wallet)), new("Address", wallet.Address),
             new("Holds (as AZOA knows it)", contents),
             new("Key", custodial
                 ? "AZOA holds this wallet's key; deleting the wallet deletes the key, so anything still in it can no longer be moved"
@@ -171,29 +172,29 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
     private async Task<RenderedStep> WalletAsync(string verb, Guid member, Guid walletId)
     {
         if (walletId == Guid.Empty || (await wallets.GetAsync(walletId, member)).Result is not { } wallet) return RenderedStep.Undescribable;
-        return new($"{verb} {wallet.Label ?? "unnamed"} ({wallet.ChainType} {Short(wallet.Address)})",
-            [new("Wallet", $"{wallet.Label ?? "unnamed"} · id {walletId}"), new("Chain", Chain(wallet)), new("Address", wallet.Address)], true);
+        return new($"{verb} {T(wallet.Label ?? "unnamed")} ({wallet.ChainType} {Short(wallet.Address)})",
+            [new("Wallet", $"{T(wallet.Label ?? "unnamed")} · id {walletId}"), new("Chain", Chain(wallet)), new("Address", wallet.Address)], true);
     }
 
     private async Task<RenderedStep> VoteAsync(Guid member, GovernanceVoteNodeConfig config)
     {
         if (string.IsNullOrWhiteSpace(config.Option) || (await holons.GetAsync(config.ProposalHolonId, member)).Result is not { } proposal)
             return RenderedStep.Undescribable;
-        return new($"Vote \"{config.Option}\" on proposal {Short(config.ProposalHolonId.ToString())}",
-            [new("Proposal", config.ProposalHolonId.ToString()), new("Proposal name (set by its author)", proposal.Name), new("Your vote", config.Option)], true);
+        return new($"Vote \"{T(config.Option)}\" on proposal {Short(config.ProposalHolonId.ToString())}",
+            [new("Proposal", config.ProposalHolonId.ToString()), new("Proposal name (set by its author)", T(proposal.Name)), new("Your vote", T(config.Option))], true);
     }
 
     private async Task<RenderedStep> HolonAsync(string verb, Guid member, Guid holonId, Guid? parent)
     {
         if (holonId == Guid.Empty || (await holons.GetAsync(holonId, member)).Result is not { } holon) return RenderedStep.Undescribable;
-        List<StepFact> facts = [new("Record", holonId.ToString()), new("Record name (set by its author)", holon.Name), new("Owner", holon.UserId == member ? "you" : "not you")];
+        List<StepFact> facts = [new("Record", holonId.ToString()), new("Record name (set by its author)", T(holon.Name)), new("Owner", holon.UserId == member ? "you" : "not you")];
         // Subtree operations act on everything under the record: the count is part of the digest, and execution re-renders it.
         if ((await holons.GetDescendantsAsync(holonId, member)).Result is not { } descendants) return RenderedStep.Undescribable;
         facts.Add(new("Records under it (also affected)", descendants.Count().ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (parent is { } p)
         {
             if (p == Guid.Empty || (await holons.GetAsync(p, member)).Result is not { } target) return RenderedStep.Undescribable;
-            facts.Add(new("New parent record", $"{p} ({target.Name})"));
+            facts.Add(new("New parent record", $"{p} ({T(target.Name)})"));
         }
         return new($"{verb} record {Short(holonId.ToString())}", facts, true);
     }
@@ -205,6 +206,8 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         "transfer:sign" => "send assets from your wallets",
         _ => scope,
     };
+
+    private static string T(string? value) => AZOA.WebAPI.Helpers.DisplayText.Clean(value);
 
     private static string Short(string? value) => value is null ? "?" : value.Length <= 12 ? value : $"{value[..6]}…{value[^4..]}";
 }
