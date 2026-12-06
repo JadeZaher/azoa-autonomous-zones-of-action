@@ -50,7 +50,7 @@ describe('an AI tool asking to connect over MCP', () => {
 
     expect(await screen.findByRole('heading', { name: 'Connect this tool to AZOA?' })).toBeInTheDocument()
     expect(screen.getByText('agent.example.test')).toBeInTheDocument()
-    expect(screen.getByText('Read your AZOA profile and workflows, and the runs it starts.')).toBeInTheDocument()
+    expect(await screen.findByText('Read your AZOA profile and workflows, and the runs it starts.')).toBeInTheDocument()
     expect(screen.getByText(/Not included: Create and publish workflows/)).toBeInTheDocument()
     const execute = screen.getByRole('checkbox', { name: /Run workflows for you/ })
     expect(execute).not.toBeChecked()
@@ -119,8 +119,8 @@ describe('a relying-party sign-in after the connect/* read fix', () => {
     const { user } = await renderSliceWithAuth(<OidcConsentPage />, { apis: [api] })
 
     expect(await screen.findByRole('heading', { name: 'Continue to this site?' })).toBeInTheDocument()
-    expect(screen.getByText('Example Shop')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText('Example Shop')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(completed).toEqual([{ consent: true, shareAzoaId: false, grantExecute: false }]))
   })
 })
