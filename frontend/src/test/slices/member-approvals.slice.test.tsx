@@ -77,6 +77,15 @@ describe('/approvals/runs/[runId]', () => {
     expect(api.posted[1].body).toEqual({ digest: 'd'.repeat(64), alsoAllowThisKind: false })
   })
 
+  it('titles an undescribable step honestly and offers only Stop', async () => {
+    const api = runApi(step({ approvable: false, title: 'This step cannot be described, so it cannot be approved here', facts: [] }))
+    await renderSliceWithAuth(<MemberRunPage />, { apis: [api] })
+
+    expect(await screen.findByRole('heading', { name: "This step can't be approved here" })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop the run' })).toBeEnabled()
+  })
+
   it('offers the pre-authorisation only for a kind that allows it and sends it with the approval', async () => {
     const api = runApi(step({ stepKind: 'LoanOpen', title: 'Open loan Invoice 7', tier: 'session', canPreAuthorise: true }))
     const { user } = await renderSliceWithAuth(<MemberRunPage />, { apis: [api] })

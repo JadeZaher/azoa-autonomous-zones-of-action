@@ -60,7 +60,7 @@ export default function MemberRunPage() {
 
   return (
     <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-8">
-      <h1 className="text-2xl font-bold tracking-tight">{step ? `Approve: ${step.title}` : 'Run'}</h1>
+      <h1 className="text-2xl font-bold tracking-tight">{!step ? 'Run' : step.approvable ? `Approve: ${step.title}` : "This step can't be approved here"}</h1>
       <ErrorNotice message={error} />
       {!run && !error && <p role="status">Loading…</p>}
       {done && <p role="status">{done}</p>}
@@ -82,7 +82,7 @@ export default function MemberRunPage() {
           <p className="text-xs text-muted-foreground">
             Named by the workflow&apos;s author: workflow “{run.authorWorkflowName}”, step “{step.authorStepName}”. These names are not checked by AZOA.
           </p>
-          {!step.approvable && <p role="alert">This step cannot be described, so it cannot be approved here.</p>}
+          {!step.approvable && <p role="alert">AZOA cannot describe exactly what this {step.stepKind} step would do, so it cannot be approved here. You can stop the run.</p>}
           {step.approvable && step.tier === 'device' && (
             <div className="space-y-2 text-sm">
               <p>This step changes custody or moves value, so it needs your AZOA Authenticator.</p>
@@ -102,9 +102,9 @@ export default function MemberRunPage() {
               </label>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-2">
-            <Button className="h-11" disabled={busy || !canApprove}
-              onClick={() => void act(() => oidcApi.completeMemberStep(runId, step.executionId, step.digest, alsoAllow), 'Approved. The run continues.')}>Approve</Button>
+          <div className={step.approvable ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
+            {step.approvable && <Button className="h-11" disabled={busy || !canApprove}
+              onClick={() => void act(() => oidcApi.completeMemberStep(runId, step.executionId, step.digest, alsoAllow), 'Approved. The run continues.')}>Approve</Button>}
             <Button variant="destructive" className="h-11" disabled={busy}
               onClick={() => void act(() => oidcApi.cancelMemberRun(runId), 'The run was stopped.')}>Stop the run</Button>
           </div>

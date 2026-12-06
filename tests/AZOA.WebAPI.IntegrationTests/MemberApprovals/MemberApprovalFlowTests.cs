@@ -38,7 +38,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
     private readonly McpConnectorHost _host;
 
     public MemberApprovalFlowTests(AZOATestWebApplicationFactory factory) : base(factory)
-        => _host = new McpConnectorHost(factory, services => services.AddSingleton<TimeProvider>(_clock), false, ("RateLimiting:Global:PermitLimit", "100000"));
+        => _host = new McpConnectorHost(factory, services => services.AddSingleton<TimeProvider>(_clock), false, ("RateLimiting:Global:PermitLimit", "100000"), ("AZOA:DebugErrors", "true"));
 
     public void Dispose() => _host.Dispose();
 
@@ -221,6 +221,27 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         (await _host.Session(member).GetAsync($"api/wallet/{wallet}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>The page's "Stop the run" (POST api/approvals/runs/{id}/stop) reaches the gate and the parked step never executes.</summary>
+    [Fact]
+    public async Task Stopping_from_the_approval_page_fails_the_run_and_the_parked_step_never_runs()
+    {
+        var member = await MemberAsync();
+        var (client, _) = await ConnectAsync(member);
+        await using var _ = client;
+        var wallet = await WalletAsync(member, "Keep");
+        var (actionId, hash) = await PublishAsync(client, Body("Tidy", ("WalletDelete", JsonSerializer.Serialize(new { id = wallet }))));
+        var runId = await RunToParkAsync(client, member, actionId, hash);
+        var step = (await WaitingAsync(member, runId))!.Value;
+
+        (await _host.Session(member).PostAsync($"api/approvals/runs/{runId}/stop", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await RowStatusAsync(step.GetProperty("approvalId").GetString()!)).Should().Be("rejected");
+        var state = await SettleRunAsync(_host.Session(member), runId, _host.Services);
+        state.Status.Should().Be(ActionRunStatus.Failed);
+        state.NodeExecutions.Should().NotContain(node => node.State == ActionNodeState.Succeeded);
+        (await _host.Session(member).GetAsync($"api/wallet/{wallet}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task An_unanswered_member_step_expires_after_two_days_and_fails_the_run()
     {
@@ -316,10 +337,10 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         grant.GetProperty("source").GetString().Should().Be("grandfathered");
         (await _host.Session(runner).GetAsync($"api/approvals/workflows/{actionId}/run-grants")).StatusCode.Should().Be(HttpStatusCode.NotFound, "only the owner manages grants");
 
-        (await _host.Session(owner).PutAsJsonAsync($"api/approvals/workflows/{actionId}/run-grants", new { subject = WorkflowAccessGrants.AnyMember, live = false }))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using (var revoked = await _host.Session(owner).PutAsJsonAsync($"api/approvals/workflows/{actionId}/run-grants", new { subject = WorkflowAccessGrants.AnyMember, live = false }))
+            revoked.StatusCode.Should().Be(HttpStatusCode.NoContent, await revoked.Content.ReadAsStringAsync());
         using (var after = await StartAsRunner())
-            (await after.Content.ReadAsStringAsync()).Should().Contain("Action not found.");
+            (await after.Content.ReadAsStringAsync()).Should().Contain("requires an invitation");
         (await SettleRunAsync(_host.Session(runner), inFlight, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded, "a run admitted before the revocation continues");
 
         (await _host.Session(owner).PutAsJsonAsync($"api/approvals/workflows/{actionId}/run-grants", new { subject = WorkflowAccessGrants.MemberSubject(runner), live = true }))
@@ -341,7 +362,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         await MakePublicAsync(open);
         await MakePublicAsync(invite, ActionRunAccess.InviteOnly, invited);
 
-        var migration = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "Persistence", "SurrealDb", "Migrations", "20261205_120000__grandfather_workflow_run_grants.surql"));
+        var migration = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "Persistence", "SurrealDb", "Migrations", "20261206_090000__grandfather_workflow_run_grants.surql"));
         await ExecuteSurrealSqlRawAsync(migration);
 
         using (var scope = _host.Services.CreateScope())

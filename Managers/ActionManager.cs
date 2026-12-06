@@ -434,7 +434,15 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // ActionRun.Status (see ADR §2.2). The field on ActionUpdateModel is
         // retained for API back-compat but has no effect on the definition.
 
-        return await _actionStore.UpsertActionAsync(action);
+        return await SaveRunAccessAsync(action, userId);
+    }
+
+    /// <summary>Saves a run-access change and re-projects the run grants (Services/Actions/Approvals/AGENTS.md §run-grants).</summary>
+    private async Task<AZOAResult<ActionDefinition>> SaveRunAccessAsync(ActionDefinition action, Guid actorId, string? subject = null, bool live = false)
+    {
+        var saved = await _actionStore.UpsertActionAsync(action);
+        if (!saved.IsError && _runGrants is not null) await _runGrants.SyncAsync(action, actorId, CancellationToken.None, subject, live);
+        return saved;
     }
 
     public async Task<AZOAResult<bool>> DeleteAsync(Guid id, Guid userId, AZOARequest? request = null)
@@ -579,7 +587,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // See Managers/AGENTS.md §published-version-hash.
         action.PublishedVersionHash = currentHash;
         await StampCommunityAttributionAsync(action);
-        var upsert = await _actionStore.UpsertActionAsync(action);
+        var upsert = await SaveRunAccessAsync(action, userId);
         if (upsert.IsError)
             return new AZOAResult<ActionDefinition> { IsError = true, Message = upsert.Message };
 
@@ -2316,7 +2324,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             // Seed replaces the invite set; owner is always implicitly invited so it is never listed.
             action.InvitedUserIds = invitedUserIds.Where(id => id != ownerUserId).Distinct().ToList();
 
-        return await _actionStore.UpsertActionAsync(action);
+        return await SaveRunAccessAsync(action, ownerUserId);
     }
 
     /// <summary>Owner directly adds an invite (idempotent add). Owner-only.</summary>
@@ -2333,7 +2341,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (!action.InvitedUserIds.Contains(targetUserId))
         {
             action.InvitedUserIds.Add(targetUserId);
-            return await _actionStore.UpsertActionAsync(action);
+            return await SaveRunAccessAsync(action, ownerUserId, Services.Actions.Approvals.WorkflowAccessGrants.MemberSubject(targetUserId), true);
         }
 
         // Idempotent: already invited — no write, return current state.
@@ -2349,7 +2357,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         if (action.InvitedUserIds.Remove(targetUserId))
-            return await _actionStore.UpsertActionAsync(action);
+            return await SaveRunAccessAsync(action, ownerUserId);
 
         // Idempotent no-op: not invited — nothing to remove.
         return actionResult;
@@ -2442,7 +2450,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             if (!action.InvitedUserIds.Contains(accessRequest.RequesterUserId))
             {
                 action.InvitedUserIds.Add(accessRequest.RequesterUserId);
-                var upsert = await _actionStore.UpsertActionAsync(action);
+                var upsert = await SaveRunAccessAsync(action, ownerUserId, Services.Actions.Approvals.WorkflowAccessGrants.MemberSubject(accessRequest.RequesterUserId), true);
                 if (upsert.IsError)
                     return new AZOAResult<ActionAccessRequest> { IsError = true, Message = $"Failed to persist invite: {upsert.Message}" };
             }

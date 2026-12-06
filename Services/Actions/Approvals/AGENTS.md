@@ -67,15 +67,26 @@ is deferred: it would need a migration for no behaviour change). Refusals carry 
 
 ## §run-grants
 
-`WorkflowAccessGrants` + `workflow_access_grant` (D1). A stored row decides for its subject (`any-member` or `member:<id>`);
-revoked = refused with "Action not found.". A subject with no row falls back to the legacy `run_access`/`invited_user_ids` fields,
-so every workflow that ran before still runs for the same people, and the existing invite/access-request flows are untouched.
-`Migrations/20261205_120000__grandfather_workflow_run_grants.surql` materialises the grandfathered `any-member` grant for every
-published Open workflow and a member grant per invite (`INSERT IGNORE`, ids equal `WorkflowAccessGrants.GrantId`, so re-applying
-never undoes a revocation). The owner lists and sets grants at `api/approvals/workflows/{id}/run-grants`. Revocation stops new starts
-and forks only; runs already admitted continue (Managers/AGENTS.md §action-invitations). New publishes still follow `run_access`
-(Open ⇒ any member, shown as an unstored grandfathered grant); "owner-only by default for new publishes" (spec §B) is deferred
-because it would change today's publish behaviour.
+`WorkflowAccessGrants` + `workflow_access_grant` (D1). **One authority**: the run-access fields (`run_access`, `invited_user_ids`,
+plus published = public + Active). Grant rows are their visible projection with provenance (`grandfathered`, `invite`, `owner`)
+and creation time, and they can only NARROW:
+
+- `RunRefusalAsync` refuses whenever the fields refuse, even if a live row claims otherwise (logged as an inconsistency, fail
+  closed), and additionally refuses a member whose row the owner explicitly revoked (`source = owner`).
+- Every write path re-projects the rows in the same call (`ActionManager.SaveRunAccessAsync` → `SyncAsync`): update (public
+  flag), publish, set run access, invite, remove invite, access-request approval, and the owner grants API. Rows the fields no
+  longer support are revoked; any-member is live only while public + Active + Open. Unpublish needs no row write: the
+  published check runs first and `ListAsync` re-syncs.
+- The owner grants API (`PUT api/approvals/workflows/{id}/run-grants`) changes the FIELDS (any-member ⇔ Open/InviteOnly,
+  member ⇔ invite list) and records `source = owner`; an explicit member revocation survives a later re-opening.
+- `WorkflowRunGrantConsistencyTests` drives every control through HTTP and asserts after each that a live row means "may start"
+  and a start never exceeds the fields.
+
+`Migrations/20261206_090000__grandfather_workflow_run_grants.surql`: any-member only for public + Active + Open workflows;
+member grants only for the invited users of InviteOnly workflows; nothing else (`INSERT IGNORE`, ids = `GrantId`). Revocation
+stops new starts and forks; admitted runs continue (Managers/AGENTS.md §action-invitations). Start confirmations and D3
+pre-authorisations are bound to the published hash, so a new version voids them, and a start is refused by the run-grant check
+before any confirmation is consulted. Deferred: "owner-only by default for new publishes" (spec §B) — a publish-behaviour change.
 
 ## §options
 

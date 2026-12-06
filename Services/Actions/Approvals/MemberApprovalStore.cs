@@ -81,8 +81,7 @@ public sealed class SurrealMemberApprovalStore(ISurrealExecutor executor) : IMem
             .Where(a => a.Status == "pending").Set(a => a.DeviceApprovalId, deviceApprovalId).Build(), ct);
 
     /// <inheritdoc/>
-    public async Task UpsertPreauthorisationAsync(MemberStepPreauthorisation row, CancellationToken ct)
-        => (await executor.ExecuteAsync(SurrealWriter.Upsert(row), ct)).EnsureAllOk();
+    public Task UpsertPreauthorisationAsync(MemberStepPreauthorisation row, CancellationToken ct) => ReplaceAsync(row, row.Id, SurrealWriter.DeleteOnly<MemberStepPreauthorisation>(row.Id).Where(p => p.UserId == row.UserId).Build(), ct);
 
     /// <inheritdoc/>
     public Task<MemberStepPreauthorisation?> GetPreauthorisationAsync(string id, CancellationToken ct)
@@ -102,8 +101,16 @@ public sealed class SurrealMemberApprovalStore(ISurrealExecutor executor) : IMem
         => await executor.QueryAsync<WorkflowAccessGrant>(SurrealQuery<WorkflowAccessGrant>.From().Where(g => g.ActionId == actionId), ct);
 
     /// <inheritdoc/>
-    public async Task UpsertGrantAsync(WorkflowAccessGrant row, CancellationToken ct)
-        => (await executor.ExecuteAsync(SurrealWriter.Upsert(row), ct)).EnsureAllOk();
+    public Task UpsertGrantAsync(WorkflowAccessGrant row, CancellationToken ct)
+        => ReplaceAsync(row, row.Id, SurrealWriter.DeleteOnly<WorkflowAccessGrant>(row.Id).Where(g => g.ActionId == row.ActionId).Build(), ct);
+
+    // Whole-row replace: an UPSERT never clears a field to NONE (e.g. revoked_at when a grant is re-opened), so delete then upsert (which omits NONE fields).
+    private async Task ReplaceAsync<T>(T row, string id, SurrealQuery delete, CancellationToken ct) where T : class, ISurrealRecord, new()
+    {
+        if (await executor.QuerySingleAsync<T>(SurrealQuery<T>.Key(id), ct) is not null)
+            (await executor.ExecuteAsync(delete, ct)).EnsureAllOk();
+        (await executor.ExecuteAsync(SurrealWriter.Upsert(row), ct)).EnsureAllOk();
+    }
 
     private async Task<bool> AffectedOneAsync<T>(SurrealQuery query, CancellationToken ct) where T : class, ISurrealRecord, new()
     {

@@ -106,7 +106,7 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
     }
 
     [SurrealTable("workflow_access_grant", Aggregate = "WorkflowAccessGrant (who may run a published workflow besides its owner)", Guardrail = "G6 SCHEMAFULL")]
-    [SurrealNote("Id = first 32 hex of SHA-256(action|subject). subject = any-member or member:<id>. A row overrides the legacy run_access/invited_user_ids fields for its subject; revoked_at ends it. Grandfathered rows come from Migrations/20261205_120000 (D1).")]
+    [SurrealNote("Id = first 32 hex of SHA-256(action|subject). subject = any-member or member:<id>. A row overrides the legacy run_access/invited_user_ids fields for its subject; revoked_at ends it. Grandfathered rows come from Migrations/20261206_090000 (D1).")]
     [Slice("action")]
     [Index("workflow_access_grant_action", Fields = new[] { "action_id" })]
     public partial class WorkflowAccessGrant : ISurrealRecord
