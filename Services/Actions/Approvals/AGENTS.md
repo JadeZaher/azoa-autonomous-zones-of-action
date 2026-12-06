@@ -17,8 +17,9 @@ from facts, not a hand list (security review F1):
 - `Device` tier when the kind may sign (`ActionSigningScopes.Required(kind, "")` is non-empty or unknown), moves value (Economic),
   changes custody or credentials (`CustodyKinds`), creates debt or deploys (`DebtAndDeployKinds`: LoanOpen, LoanRepaymentRecord,
   ActionGraphBundleDeploy), or is unclassified. `Session` otherwise.
-- Never pre-authorisable (D3): every Device-tier kind plus governance (`GovernanceKinds`: a standing licence to vote is a membership
-  decision). Pre-authorisable today: HolonUpdate/Delete/Interact/Propagate/Compose/Clone/MoveSubtree and ActionGraphBundleGenerate.
+- Pre-authorisable (D3) only through the explicit allow-list `PreAuthorisableKinds` (HolonUpdate/Delete/Interact/Propagate/Compose/
+  Clone/MoveSubtree, ActionGraphBundleGenerate) AND the derived rules (Member, Session tier, not governance). A new kind is not
+  pre-authorisable until added; an unlisted kind is Member + Device (`Only_allow_listed_kinds_are_pre_authorisable_and_unlisted_kinds_fail_safe`).
 - Emit is `Auto` (D4; the tenant `step.emit` switch is Phase 2). Key/membership/role/consent/device/grant changes are not step kinds;
   a new kind in those categories goes into `CustodyKinds`.
 
@@ -35,6 +36,9 @@ gate would break them; the owner's decision becomes one line (`Gated |= GatedCre
 `MemberApprovalFlowTests.Pinned_today_an_api_key_run_executes_member_steps_ungated` pins today's behaviour so a change is deliberate.
 None of these credentials can complete a parked member step (FirstPartyLogin routes; `ActionSigningAuthorizationService`).
 
+Owner note (accepted gap): an Auto read step feeding `Emit` hands member data to the tenant, which can then start an ungated
+API-key run. That is the API-key gap above, reached from a connector run.
+
 Gating is sticky: a fork copies the parent's credential witness (`ActionManager.ForkAsync`), and resume/retry reuse the same run.
 
 ## §hardening (security review of 07c4b25)
@@ -44,11 +48,20 @@ Gating is sticky: a fork copies the parent's credential witness (`ActionManager.
   (30 min) of account creation; device enrolment and removal email the member (`StepUpDeviceService.NotifyAsync`).
 - The authorisation runs FIRST and the device approval is consumed only after it lands; the decide CAS result is checked. A re-park
   never extends expiry past the original request plus 7 days.
-- One stop path: `ActionManager.StopRunAsync`. A cancel that loses its CAS to an admitted step is reported
-  (`RUN_STOPPED_AFTER_STEPS_RAN`, 200 with the step ids) instead of "nothing changed"; approvals are marked rejected only after the
-  stop landed. Admission CASes on the run version, so a stopped run admits nothing.
-- All author/user text goes through `Helpers/DisplayText.Clean` (control/bidi/zero-width stripped, 64 chars + …); the recipient and
+- One stop path: `ActionManager.StopRunAsync`, for every non-terminal state. It CASes the RUN to Failed first (admission requires
+  status Running at the scheduler version, so nothing new is admitted), then cancels only steps that never started, then re-reads
+  once: any step running, finished or admitted is reported by kind and name (`RUN_STOPPED_AFTER_STEPS_RAN`, 200). 204 means no step
+  ran. A finished run is `RUN_ALREADY_ENDED`; a run that kept changing is `RUN_CHANGED` (reload). Approvals are marked rejected only
+  after the stop landed.
+- `Helpers/DisplayText.Clean` strips control, format (bidi/zero-width), separators, private-use, unassigned and invisible fillers,
+  caps combining marks and truncates by rune. Page-level names (workflow, step, publisher, pre-authorisation) are cleaned where the
+  view models are built. The renderer FAILS CLOSED: if its title or any fact needs cleaning (a raw address, token id or symbol
+  with control/bidi/newline characters), the step is Undescribable, so nothing unclean is ever device-signed. The recipient and
   destination lead every transfer view.
+- New-device delay: `StepUp:NewDeviceApprovalDelay` ≥ 1 h and `StepUp:OnboardingWindow` ≤ 1 h are validated at start outside
+  Development/Test. The onboarding exemption applies only to a self-registered account: no `owner_tenant_id`, no
+  `external_user_id`, and no `member_handoff` targeting it. Every device add/remove writes `step_up_device_audit` with the
+  notification outcome (sent, failed, no_address, mail_disabled).
 
 ## §gate
 

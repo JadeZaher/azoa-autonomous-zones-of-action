@@ -51,6 +51,22 @@ public sealed class ActionStepPolicyTests
 
     /// <summary>F1 over the whole registry: anything that may sign, moves value, creates debt, deploys, or touches wallets,
     /// credentials or governance is never Auto and never pre-authorisable; signing/value/debt/deploy/custody kinds are Device tier.</summary>
+    /// <summary>R5, purely registry-driven: a kind is pre-authorisable only if allow-listed; an unlisted kind is Member + Device.</summary>
+    [Fact]
+    public void Only_allow_listed_kinds_are_pre_authorisable_and_unlisted_kinds_fail_safe()
+    {
+        foreach (var kind in Enum.GetValues<ActionNodeType>())
+        {
+            if (!ActionStepPolicy.PreAuthorisableKinds.Contains(kind)) ActionStepPolicy.CanPreAuthorise(kind).Should().BeFalse(kind.ToString());
+            if (ActionStepPolicy.Classes.ContainsKey(kind)) continue;
+            ActionStepPolicy.Classify(kind).Should().Be(ActionStepClass.Member, kind.ToString());
+            ActionStepPolicy.TierOf(kind).Should().Be(MemberApprovalTier.Device, kind.ToString());
+        }
+        ActionStepPolicy.Classify((ActionNodeType)9999).Should().Be(ActionStepClass.Member);
+        ActionStepPolicy.TierOf((ActionNodeType)9999).Should().Be(MemberApprovalTier.Device);
+        ActionStepPolicy.CanPreAuthorise((ActionNodeType)9999).Should().BeFalse();
+    }
+
     [Fact]
     public void No_consequential_kind_is_auto_or_pre_authorisable()
     {
@@ -116,27 +132,28 @@ public sealed class ActionStepPolicyTests
 
     private sealed record Fixture(MemberStepRenderer Renderer, Guid Member, Guid WalletId, Guid Other, Guid NftId, Guid HolonId, Guid ParentId);
 
-    private static Fixture Setup(bool nftOwnedByMember = true, decimal balance = 0, string recipientName = "stranger", string nftName = "Badge")
+    private static Fixture Setup(bool nftOwnedByMember = true, decimal balance = 0, string recipientName = "stranger", string nftName = "Badge", string? hostile = null)
     {
+        string H(string value) => hostile is null ? value : value + hostile;
         Guid member = Guid.NewGuid(), walletId = Guid.NewGuid(), other = Guid.NewGuid(), nftId = Guid.NewGuid(), holonId = Guid.NewGuid(), parentId = Guid.NewGuid();
-        var wallet = new AZOA.WebAPI.Models.Wallet { Id = walletId, UserId = member, ChainType = "Simulated", Address = "simabc123", Label = "Savings", EncryptedPrivateKey = "sealed" };
-        var otherWallet = new AZOA.WebAPI.Models.Wallet { Id = Guid.NewGuid(), UserId = other, ChainType = "Simulated", Address = "simrecipient" };
+        var wallet = new AZOA.WebAPI.Models.Wallet { Id = walletId, UserId = member, ChainType = "Simulated", Address = H("simabc123"), Label = H("Savings"), EncryptedPrivateKey = "sealed" };
+        var otherWallet = new AZOA.WebAPI.Models.Wallet { Id = Guid.NewGuid(), UserId = other, ChainType = "Simulated", Address = H("simrecipient") };
         var wallets = new Mock<AZOA.WebAPI.Interfaces.Managers.IWalletManager>();
         wallets.Setup(m => m.GetAsync(walletId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IWallet> { Result = wallet });
         wallets.Setup(m => m.GetPortfolioAsync(walletId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Models.Responses.PortfolioResult>
-            { Result = new() { WalletId = walletId, Balance = balance, Symbol = "SIM" } });
+            { Result = new() { WalletId = walletId, Balance = balance, Symbol = H("SIM") } });
         var store = new Mock<AZOA.WebAPI.Interfaces.Stores.IWalletStore>();
         store.Setup(m => m.GetByIdAsync(walletId, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IWallet> { Result = wallet });
         store.Setup(m => m.GetByUserAsync(other, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IWallet>> { Result = [otherWallet] });
         var users = new Mock<AZOA.WebAPI.Interfaces.Stores.IUserStore>();
-        foreach (var (id, name) in new[] { (other, recipientName), (member, "me") })
+        foreach (var (id, name) in new[] { (other, H(recipientName)), (member, H("me")) })
             users.Setup(m => m.GetByIdAsync(id, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUser> { Result = new AZOA.WebAPI.Models.User { Id = id, Username = name } });
         var nfts = new Mock<AZOA.WebAPI.Interfaces.Stores.INftStore>();
         nfts.Setup(m => m.GetUserNFTByIdAsync(nftId, default)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IUserNFT>
-            { Result = new AZOA.WebAPI.Models.UserNFT { Id = nftId, UserId = nftOwnedByMember ? member : other, ChainType = "Simulated", Name = nftName, TokenId = "7", NFTContractAddress = "coll1" } });
+            { Result = new AZOA.WebAPI.Models.UserNFT { Id = nftId, UserId = nftOwnedByMember ? member : other, ChainType = "Simulated", Name = H(nftName), TokenId = H("7"), NFTContractAddress = H("coll1") } });
         var holons = new Mock<AZOA.WebAPI.Interfaces.Managers.IHolonManager>();
         foreach (var id in new[] { holonId, parentId })
-            holons.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon> { Result = new AZOA.WebAPI.Models.Holon { Id = id, Name = "Rec", UserId = member } });
+            holons.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon> { Result = new AZOA.WebAPI.Models.Holon { Id = id, Name = H("Rec"), UserId = member } });
         holons.Setup(m => m.GetDescendantsAsync(holonId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>> { Result = [new AZOA.WebAPI.Models.Holon(), new AZOA.WebAPI.Models.Holon()] });
         return new(new MemberStepRenderer(wallets.Object, holons.Object, users.Object, nfts.Object, store.Object), member, walletId, other, nftId, holonId, parentId);
     }
@@ -266,4 +283,28 @@ public sealed class ActionStepPolicyTests
             text.Length.Should().BeLessThan(220);
         }
     }
+
+    /// <summary>R3: a hostile value in EVERY string the renderers read (names, addresses, token ids, symbols): each describable kind
+    /// is either Undescribable or renders only text that needs no cleaning, and the title never exceeds a sane length.</summary>
+    [Theory]
+    [InlineData("‮evil")]
+    [InlineData("\nTo: attacker")]
+    [InlineData("ㅤ⠀")]
+    [InlineData("á́́́")]
+    public async Task Every_renderer_input_string_is_cleaned_or_the_step_is_not_approvable(string hostile)
+    {
+        var f = Setup(hostile: hostile);
+        foreach (var kind in MemberStepRenderer.DescribableKinds)
+        {
+            var rendered = await f.Renderer.RenderAsync(f.Member, kind, Frozen(kind, Sample(kind, f)));
+            if (!rendered.Approvable) continue;
+            rendered.Facts.Select(fact => fact.Value).Append(rendered.Title)
+                .Should().OnlyContain(text => AZOA.WebAPI.Helpers.DisplayText.IsClean(text), kind.ToString());
+        }
+    }
+
+    [Fact]
+    public void Truncation_never_splits_a_surrogate_pair()
+        => AZOA.WebAPI.Helpers.DisplayText.Clean(string.Concat(Enumerable.Repeat("\U0001F600", 100)), 10)
+            .Should().Be(string.Concat(Enumerable.Repeat("\U0001F600", 9)) + "…");
 }

@@ -35,8 +35,32 @@ public sealed class NewDeviceDelayTests : IntegrationTestBase, IDisposable
 
     [Fact]
     public async Task A_device_added_to_an_existing_account_cannot_approve_custody_steps_yet_and_the_member_is_emailed()
+        => await AssertDelayAppliesAsync(_host, null);
+
+    /// <summary>R4c: an account that was handed off to the member (someone else held its first session) gets no onboarding
+    /// exemption, even with the default 30-minute window and a device enrolled seconds after the account was created.</summary>
+    [Fact]
+    public async Task A_handed_off_account_gets_no_onboarding_exemption()
     {
+        using var defaults = new McpConnectorHost(Factory, null, false, ("RateLimiting:Global:PermitLimit", "100000"));
+        await AssertDelayAppliesAsync(defaults, async (services, member) =>
+        {
+            using var scope = services.CreateScope();
+            (await scope.ServiceProvider.GetRequiredService<SurrealForge.Client.Query.ISurrealExecutor>().ExecuteAsync(SurrealForge.Client.Query.SurrealWriter.Create(
+                new AZOA.WebAPI.Persistence.SurrealDb.Models.MemberHandoff
+                {
+                    Id = Guid.NewGuid().ToString("N"), TenantId = "user:" + Guid.NewGuid().ToString("N"), TargetUserId = "user:" + member.ToString("N"),
+                    ExternalSubject = "ext-1", Descriptor = "d", DeliveryEmailDigest = "x", ProtectedDelivery = "x", Status = "accepted",
+                    ExpiresAt = DateTimeOffset.UtcNow.AddDays(1), UpdatedAt = DateTimeOffset.UtcNow,
+                }), CancellationToken.None)).EnsureAllOk();
+        });
+    }
+
+    private async Task AssertDelayAppliesAsync(McpConnectorHost host, Func<IServiceProvider, Guid, Task>? arrange)
+    {
+        var _host = host;
         var member = await OidcFlow.SeedUserAsync(_host.Services);
+        if (arrange is not null) await arrange(_host.Services, member);
         using (var scope = _host.Services.CreateScope())
             (await scope.ServiceProvider.GetRequiredService<IUserStore>().TryAssignDappRoleAsync(member, AzoaDappRoles.User, AzoaDappRoles.Developer)).IsError.Should().BeFalse();
         var access = (await _host.ConnectAsync(member, "mcp:read dapp:develop action:execute", grantExecute: true)).GetProperty("access_token").GetString()!;
@@ -63,7 +87,7 @@ public sealed class NewDeviceDelayTests : IntegrationTestBase, IDisposable
         string email;
         using (var scope = _host.Services.CreateScope())
             email = (await scope.ServiceProvider.GetRequiredService<IUserStore>().GetByIdAsync(member, CancellationToken.None)).Result!.Email;
-        MemberApprovalFlowTests.CapturingMail.Sent.Should().Contain(mail => mail.Kind == "device.enrolled" && mail.To == email && mail.Text.Contains("phone"));
+        if (arrange is null) MemberApprovalFlowTests.CapturingMail.Sent.Should().Contain(mail => mail.Kind == "device.enrolled" && mail.To == email && mail.Text.Contains("phone"));
         using var asked = await _host.Session(member).PostAsJsonAsync($"api/approvals/runs/{runId}/steps/{step.GetProperty("executionId").GetGuid()}/device-request",
             new { digest = step.GetProperty("digest").GetString() });
         var answer = await asked.Content.ReadFromJsonAsync<JsonElement>();

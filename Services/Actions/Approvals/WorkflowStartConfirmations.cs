@@ -78,10 +78,10 @@ public sealed class WorkflowStartConfirmations(IActionStore actions, IMcpGrantSt
         var action = (await actions.GetActionAsync(Guid.ParseExact(row.ActionId, "N"))).Result;
         var current = action is { Status: ActionStatus.Active } && action.PublishedVersionHash == row.PublishedVersionHash;
         var kinds = current ? action!.Nodes.Select(node => node.NodeType).Distinct().ToList() : [];
-        var publisher = (await users.GetByIdAsync(Guid.ParseExact(row.PublisherId, "N"), ct)).Result?.Username ?? "an unknown member";
+        var publisher = (await users.GetByIdAsync(Guid.ParseExact(row.PublisherId, "N"), ct)).Result?.Username is { } name ? AZOA.WebAPI.Helpers.DisplayText.Clean(name) : "an unknown member";
         return new RunConfirmationView(row.Id, row.Status, row.Kind, row.ExpiresAt, current, publisher, row.PublishedVersionHash,
             await AskedByAsync(row.GrantId, ct), kinds.Select(kind => kind.ToString()).ToList(),
-            kinds.Where(kind => ActionStepPolicy.Classify(kind) == ActionStepClass.Member).Select(kind => kind.ToString()).ToList(), row.ActionName);
+            kinds.Where(kind => ActionStepPolicy.Classify(kind) == ActionStepClass.Member).Select(kind => kind.ToString()).ToList(), AZOA.WebAPI.Helpers.DisplayText.Clean(row.ActionName));
     }
 
     /// <summary>Confirm (this run only, or always for this version and this connection) or decline. Only while the version is still published.</summary>

@@ -137,4 +137,31 @@ namespace AZOA.WebAPI.Persistence.SurrealDb.Models
         public DateTimeOffset? RevokedAt { get; set; }
         public string? RevokedBy { get; set; }
     }
+
+    [SurrealTable("step_up_device_audit", Aggregate = "StepUpDeviceAudit (append-only record of device enrolment and removal and whether the member was told)", Guardrail = "G6 SCHEMAFULL; create-only")]
+    [SurrealNote("One row per device enrolment or removal request, with the outcome of the member notification (sent, failed, no_address, mail_disabled), because mail delivery is best-effort. Security review R4b.")]
+    [Slice("identity")]
+    [Index("step_up_device_audit_user", Fields = new[] { "user_id", "occurred_at" })]
+    public partial class StepUpDeviceAudit : ISurrealRecord
+    {
+        public const string SchemaNameConst = "step_up_device_audit";
+        public string SchemaName => SchemaNameConst;
+
+        [Id, Required(NotEmpty = true)]
+        public string Id { get; set; } = string.Empty;
+
+        [Required(NotEmpty = true)]
+        public string UserId { get; set; } = string.Empty;
+
+        [Required(NotEmpty = true)]
+        public string DeviceId { get; set; } = string.Empty;
+
+        [Inside("enrolled", "removal_requested")]
+        public string Event { get; set; } = "enrolled";
+
+        [Inside("sent", "failed", "no_address", "mail_disabled")]
+        public string Notification { get; set; } = "sent";
+
+        public DateTimeOffset OccurredAt { get; set; }
+    }
 }

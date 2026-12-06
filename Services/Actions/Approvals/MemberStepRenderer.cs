@@ -86,8 +86,13 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         var scopes = AZOA.WebAPI.Helpers.ActionSigningScopes.Required(kind, configJson);
         if (scopes is null) return RenderedStep.Undescribable;
         var rendered = await render(this, member, configJson);
-        return !rendered.Approvable || scopes.Count == 0 ? rendered
-            : rendered with { Facts = [.. rendered.Facts, new StepFact("Signs with your authority", string.Join(", ", scopes.Select(ScopeInWords)))] };
+        if (scopes.Count > 0 && rendered.Approvable)
+            rendered = rendered with { Facts = [.. rendered.Facts, new StepFact("Signs with your authority", string.Join(", ", scopes.Select(ScopeInWords)))] };
+        // Fail closed: what the member approves (and the device signs) must need no cleaning at all. A raw address, token id or
+        // symbol carrying control, bidi or newline characters could forge a line, so such a step is not approvable here.
+        return rendered.Approvable && !(AZOA.WebAPI.Helpers.DisplayText.IsClean(rendered.Title)
+                && rendered.Facts.All(fact => AZOA.WebAPI.Helpers.DisplayText.IsClean(fact.Label) && AZOA.WebAPI.Helpers.DisplayText.IsClean(fact.Value)))
+            ? RenderedStep.Undescribable : rendered;
     }
 
     public static string Digest(Guid runId, Guid nodeId, ActionNodeType kind, string frozenInputHash, RenderedStep rendered)

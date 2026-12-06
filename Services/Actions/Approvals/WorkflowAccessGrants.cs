@@ -81,7 +81,9 @@ public sealed class WorkflowAccessGrants(IMemberApprovalStore store, IActionStor
         var rows = (await store.ListGrantsAsync(action.Id.ToString("N"), ct)).ToDictionary(row => row.Subject);
         var wanted = new Dictionary<string, string>();
         if (action.IsPublic && action.Status == ActionStatus.Active && action.RunAccess == ActionRunAccess.Open) wanted[AnyMember] = "grandfathered";
-        foreach (var invited in action.InvitedUserIds.Where(id => id != action.UserId)) wanted[MemberSubject(invited)] = "invite";
+        // Member rows only while published: an unpublished workflow is refused before the invite check, so a live row must not exist.
+        if (action.IsPublic && action.Status == ActionStatus.Active && action.RunAccess == ActionRunAccess.InviteOnly)
+            foreach (var invited in action.InvitedUserIds.Where(id => id != action.UserId)) wanted[MemberSubject(invited)] = "invite";
         foreach (var (subject, source) in wanted)
         {
             var existing = rows.GetValueOrDefault(subject);

@@ -30,6 +30,12 @@ public static class ActionRunCodes
 
     /// <summary>A stop landed, but some steps had already been admitted or finished (the result message names them).</summary>
     public const string StoppedAfterStepsRan = "RUN_STOPPED_AFTER_STEPS_RAN";
+
+    /// <summary>A stop found the run already finished.</summary>
+    public const string RunAlreadyEnded = "RUN_ALREADY_ENDED";
+
+    /// <summary>The run kept changing while a stop tried to land; reload and retry.</summary>
+    public const string RunChanged = "RUN_CHANGED";
 }
 
 /// <summary>Counter kinds in <c>member_authoring_counter</c>.</summary>

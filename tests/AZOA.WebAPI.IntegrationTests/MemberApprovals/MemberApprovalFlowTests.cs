@@ -244,6 +244,63 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         (await WaitingAsync(member, runId)).Should().BeNull();
     }
 
+    /// <summary>R1: a stop after an earlier step already ran says which step ran (never "no step ran"); the parked step does not run.</summary>
+    [Fact]
+    public async Task Stopping_after_a_step_already_ran_names_that_step()
+    {
+        var member = await MemberAsync();
+        var (client, _) = await ConnectAsync(member);
+        await using var _ = client;
+        var wallet = await WalletAsync(member, "Keep");
+        var (actionId, hash) = await PublishAsync(client, Body("Receipt then tidy", ("HolonCreate", HolonConfig), ("WalletDelete", JsonSerializer.Serialize(new { id = wallet }))));
+        var runId = await RunToParkAsync(client, member, actionId, hash);
+
+        using var stopped = await _host.Session(member).PostAsync($"api/approvals/runs/{runId}/stop", null);
+
+        stopped.StatusCode.Should().Be(HttpStatusCode.OK, "a step had already run, so this is not a clean 204");
+        var body = await stopped.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("stepsAlreadyRan").GetBoolean().Should().BeTrue();
+        body.GetProperty("message").GetString().Should().Contain("HolonCreate \"Step_0\"").And.NotContain("WalletDelete");
+        (await _host.Session(member).GetAsync($"api/wallet/{wallet}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _host.Session(member).PostAsync($"api/approvals/runs/{runId}/stop", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    /// <summary>A new published version voids both the step pre-authorisation and a standing start confirmation for the old hash.</summary>
+    [Fact]
+    public async Task Republishing_voids_pre_authorisations_and_start_confirmations_for_the_old_hash()
+    {
+        var owner = await MemberAsync();
+        var (client, _) = await ConnectAsync(owner);
+        await using var _ = client;
+        var (actionId, hash) = await PublishAsync(client, Body("Archive", ("HolonMoveSubtree", await MoveConfigAsync(owner))));
+        var first = await RunToParkAsync(client, owner, actionId, hash);
+        (await ApproveAsync(_host.Session(owner), first, (await WaitingAsync(owner, first))!.Value, alsoAllow: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await SettleRunAsync(_host.Session(owner), first, _host.Services);
+
+        // Another member always-allows the old version for their connection.
+        await MakePublicAsync(actionId);
+        var runner = await MemberAsync(AzoaDappRoles.User);
+        var runnerAccess = (await _host.ConnectAsync(runner, "mcp:read action:execute", grantExecute: true)).GetProperty("access_token").GetString()!;
+        await using var runnerClient = await _host.McpClientAsync(runnerAccess);
+        var asked = await RunAsync(runnerClient, actionId, hash);
+        var confirmation = asked.GetProperty("completeAt").GetString()!.Split('/')[^1];
+        (await _host.Session(runner).PostAsJsonAsync($"api/approvals/start/{confirmation}/confirm", new { always = true })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // The owner publishes a new version (new published hash).
+        string newHash;
+        using (var scope = _host.Services.CreateScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IActionStore>();
+            var action = (await store.GetActionAsync(actionId)).Result!;
+            action.PublishedVersionHash = new string('e', 64);
+            (await store.UpsertActionAsync(action)).IsError.Should().BeFalse();
+            newHash = action.PublishedVersionHash;
+        }
+
+        await RunToParkAsync(client, owner, actionId, newHash);
+        (await RunAsync(runnerClient, actionId, newHash)).GetProperty("status").GetString().Should().Be("MEMBER_CONFIRMATION_REQUIRED");
+    }
+
     /// <summary>A pre-authorisation belongs to one connection: reconnecting (a new grant) asks again.</summary>
     [Fact]
     public async Task A_pre_authorisation_does_not_survive_its_connection()
@@ -439,8 +496,21 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         await MakePublicAsync(open);
         await MakePublicAsync(invite, ActionRunAccess.InviteOnly, invited);
 
-        var migration = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "Persistence", "SurrealDb", "Migrations", "20261206_090000__grandfather_workflow_run_grants.surql"));
-        await ExecuteSurrealSqlRawAsync(migration);
+        // Through the deploy path's own migration engine (surrealforge's MigrationRunner), never the app's lenient raw helper.
+        var schemas = Path.Combine(RepoRoot(), "Persistence", "SurrealDb", "Generated", "Schemas");
+        var migrations = Directory.CreateTempSubdirectory("azoa-grant-migration").FullName;
+        File.Copy(Path.Combine(RepoRoot(), "Persistence", "SurrealDb", "Migrations", "20261206_090000__grandfather_workflow_run_grants.surql"),
+            Path.Combine(migrations, "20261206_090000__grandfather_workflow_run_grants.surql"));
+
+        // A fresh database with an empty action table (the CI schema job's case) applies cleanly and re-runs as a no-op.
+        var empty = new SchemaJob(SurrealTestDefaults.Endpoint, TestNamespace, "empty_" + Guid.NewGuid().ToString("N")[..8]);
+        foreach (var table in new[] { "action.surql", "workflow_access_grant.surql" })
+            (await empty.ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(schemas, table)), CancellationToken.None)).IsOk.Should().BeTrue();
+        (await empty.UpAsync(migrations)).Should().Be(1);
+        (await empty.UpAsync(migrations)).Should().Be(0);
+
+        var job = new SchemaJob(SurrealTestDefaults.Endpoint, TestNamespace, "test");
+        (await job.UpAsync(migrations)).Should().Be(1);
 
         using (var scope = _host.Services.CreateScope())
         {
@@ -459,7 +529,7 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
 
         // Re-applying never undoes an owner's revocation.
         (await _host.Session(owner).PutAsJsonAsync($"api/approvals/workflows/{open}/run-grants", new { subject = WorkflowAccessGrants.AnyMember, live = false })).EnsureSuccessStatusCode();
-        await ExecuteSurrealSqlRawAsync(migration);
+        (await job.UpAsync(migrations)).Should().Be(0, "the ledger makes a re-run a no-op");
         (await PostWithRequestKeyAsync(_host.Session(stranger), $"api/action/{open}/start-workflow?ExpectedPublishedHash={openHash}&acknowledgeEconomicEffects=true")).IsSuccessStatusCode.Should().BeFalse();
     }
 

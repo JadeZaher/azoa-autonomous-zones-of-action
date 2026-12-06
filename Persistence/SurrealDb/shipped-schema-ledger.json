@@ -169,6 +169,7 @@
     "project_treasury_ledger.surql": "e6eb6e41439a29648996548db9591ef60a4e491d5db47a7246349b6e622103bf",
     "saga_steps.surql": "c2b7b2f81f0d3dd1b2b8c35c1660daca788e84653d175a3a5b5d366df375e661",
     "step_up_approval.surql": "968fec85ae779eeb030ddeed5a1a82176a0bc2363c29b88915fe0bd48ebda553",
+    "step_up_device_audit.surql": "3a765068d738f3138dc503e81913eedf95b5fcad0218645fbc1e3da6b4a6e808",
     "step_up_device.surql": "ed546b294a221e2a42d5efd290be249002edabfed6c545abfef6dd830a5324a1",
     "step_up_enrolment_token.surql": "19c1c592f3a3d24c5b9a4e642d7d85111d50e12c3c1ab528265347243d406e93",
     "step_up_webhook_delivery.surql": "588779017d1fa6368decb4b86acfc805a92a71a6c64b4afa40dee8cf7380bcd8",
@@ -228,6 +229,6 @@
     "20261018_120000__add_operator_actor_to_domain_audits.surql": "6671f37feb0362392bbe78777fd847fd3f0e0beb9918a1b8f3204ccb26ad61e4",
     "20261127_120000__add_didit_provider_and_aml_screening_source.surql": "777f1c46e2643b2a2ce302079326ee8001b2972a5386088dafff3e1da1c32600",
     "20261205_230000__add_mcp_connector_oidc_fields.surql": "0ecd0d6d8a2ebadb3fade1dd63722d028c013d1ff07e5d25c70566fb2c05b24f",
-    "20261206_090000__grandfather_workflow_run_grants.surql": "93904f8935858c7d77fdc967c64c4cf1207b9ae5a65f92b56e67ab1874bb8c0c"
+    "20261206_090000__grandfather_workflow_run_grants.surql": "efb9021dbaefed76966384ac4ffb071968ca678209fda0933f428a63b86941da"
   }
 }

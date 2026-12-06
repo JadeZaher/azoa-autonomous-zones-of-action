@@ -15,7 +15,13 @@ public static class StepUpRegistration
     /// </summary>
     public static IServiceCollection AddStepUpApprovals(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<StepUpOptions>().Bind(configuration.GetSection(StepUpOptions.SectionName));
+        // Security review R4a: the new-device delay and the onboarding exemption cannot be silently disabled outside dev/test.
+        services.AddOptions<StepUpOptions>().Bind(configuration.GetSection(StepUpOptions.SectionName))
+            .Validate<IHostEnvironment>((options, environment) => environment.IsDevelopment() || environment.IsEnvironment("Test")
+                    || environment.IsEnvironment("IntegrationTest")
+                    || (options.NewDeviceApprovalDelay >= TimeSpan.FromHours(1) && options.OnboardingWindow <= TimeSpan.FromHours(1)),
+                "StepUp:NewDeviceApprovalDelay must be at least 1 hour and StepUp:OnboardingWindow at most 1 hour.")
+            .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStepUpSignatureSuite, Es256Suite>());

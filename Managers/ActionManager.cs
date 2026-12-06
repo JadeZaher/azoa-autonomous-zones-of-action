@@ -1178,54 +1178,54 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             return new AZOAResult<ActionRun> { IsError = true, Message = runResult.Message };
 
         var run = runResult.Result;
-        if (run.Status is not (ActionRunStatus.Pending or ActionRunStatus.Running or ActionRunStatus.AwaitingReconciliation))
-            return new AZOAResult<ActionRun> { IsError = true, Message = $"Cannot stop run {runId}: status is {run.Status}." };
+        if (run.Status.IsTerminal())
+            return AZOAResult<ActionRun>.FailureWithCode("This run has already finished.", ActionRunCodes.RunAlreadyEnded);
 
         return await EndRunAsync(run, reason);
     }
 
+    /// <summary>
+    /// Ends a run truthfully (Managers/AGENTS.md §stop-run): (1) CAS the RUN to Failed first, so the scheduler admits nothing new
+    /// (admission requires status Running at the scheduler's version); (2) cancel only steps that never started; (3) re-read once and
+    /// report every step that had started or finished, by name, with <see cref="ActionRunCodes.StoppedAfterStepsRan"/>.
+    /// </summary>
     private async Task<AZOAResult<ActionRun>> EndRunAsync(ActionRun run, string reason)
     {
-        // Cancel any in-flight node executions (same shape as fork).
-        // HIGH#7 — same state-machine guard as ForkAsync (line ~509).
-        var execs = (await _executionStore.GetByRunIdAsync(run.Id)).Result
-            ?? Enumerable.Empty<ActionNodeExecution>();
-        var alreadyRan = new List<Guid>();
-        foreach (var exec in execs)
-        {
-            if (exec.State != ActionNodeState.Pending && exec.State != ActionNodeState.Running) continue;
-            var observedState = exec.State;
-            exec.State = ActionNodeState.Cancelled;
-            exec.EndedAt = DateTime.UtcNow;
-            // A lost CAS means the step moved on (admitted, ran or finished) while the stop was landing: report it, never hide it.
-            var cancelled = await _executionStore.UpdateAsync(exec, expectedState: observedState);
-            if (!cancelled.IsError) continue;
-            var now = (await _executionStore.GetByIdAsync(exec.Id)).Result;
-            if (now is { State: ActionNodeState.Pending } stillPending && stillPending.RecoveryState != "Admitted")
-            {
-                stillPending.State = ActionNodeState.Cancelled;
-                stillPending.EndedAt = DateTime.UtcNow;
-                if (!(await _executionStore.UpdateAsync(stillPending, expectedState: ActionNodeState.Pending)).IsError) continue;
-            }
-            if (now?.State != ActionNodeState.Cancelled) alreadyRan.Add(exec.NodeId);
-        }
-
-        // The run row's version moves under background projection: reload and retry rather than report a stop that never landed.
-        for (var attempt = 0; attempt < 3; attempt++)
+        AZOAResult<ActionRun>? landed = null;
+        for (var attempt = 0; attempt < 3 && landed is null; attempt++)
         {
             run.Status = ActionRunStatus.Failed;
             run.FailReason = reason;
             run.EndedAt = DateTime.UtcNow;
             var updated = await _runStore.UpdateAsync(run);
-            if (!updated.IsError) return alreadyRan.Count == 0
-                ? new AZOAResult<ActionRun> { Result = updated.Result, Message = $"Run marked failed: {reason}" }
-                : new AZOAResult<ActionRun> { Result = updated.Result, Code = ActionRunCodes.StoppedAfterStepsRan,
-                    Message = $"Run stopped, but {alreadyRan.Count} step(s) had already started or finished: {string.Join(", ", alreadyRan.Select(id => id.ToString("N")))}." };
+            if (!updated.IsError) { landed = updated; break; }
             var latest = await _runStore.GetByIdAsync(run.Id);
-            if (latest.IsError || latest.Result is null || latest.Result.Status.IsTerminal()) break;
+            if (latest.IsError || latest.Result is null) break;
+            if (latest.Result.Status.IsTerminal())
+                return AZOAResult<ActionRun>.FailureWithCode("This run has already finished.", ActionRunCodes.RunAlreadyEnded);
             run = latest.Result;
         }
-        return new AZOAResult<ActionRun> { IsError = true, Message = "The run changed while it was being stopped. Try again." };
+        if (landed is null)
+            return AZOAResult<ActionRun>.FailureWithCode("The run changed while you were looking. Reload and try again.", ActionRunCodes.RunChanged);
+
+        var ran = new HashSet<Guid>();
+        foreach (var exec in (await _executionStore.GetByRunIdAsync(run.Id)).Result ?? [])
+        {
+            if (exec.State is ActionNodeState.Cancelled or ActionNodeState.Skipped) continue;
+            if (exec.State != ActionNodeState.Pending || exec.RecoveryState == "Admitted") { ran.Add(exec.NodeId); continue; }
+            exec.State = ActionNodeState.Cancelled;
+            exec.EndedAt = DateTime.UtcNow;
+            if ((await _executionStore.UpdateAsync(exec, expectedState: ActionNodeState.Pending)).IsError) ran.Add(exec.NodeId);
+        }
+        foreach (var exec in (await _executionStore.GetByRunIdAsync(run.Id)).Result ?? [])
+            if (exec.State is not (ActionNodeState.Cancelled or ActionNodeState.Skipped or ActionNodeState.Pending)) ran.Add(exec.NodeId);
+
+        if (ran.Count == 0) return new AZOAResult<ActionRun> { Result = landed.Result, Message = $"Run marked failed: {reason}" };
+        var nodes = run.DefinitionSnapshotJson is null ? [] : ActionRunSnapshot.Read(run).Nodes;
+        var names = ran.Select(id => nodes.FirstOrDefault(node => node.Id == id) is { } node
+            ? $"{node.NodeType} \"{Helpers.DisplayText.Clean(node.Name)}\"" : id.ToString("N"));
+        return new AZOAResult<ActionRun> { Result = landed.Result, Code = ActionRunCodes.StoppedAfterStepsRan,
+            Message = $"Stopped, but these steps had already started or finished: {string.Join(", ", names)}." };
     }
 
     // ═══════════════════════════════════════════════════════════════════

@@ -105,6 +105,8 @@ describe('/account connected AI tools pre-authorisations', () => {
       http.get(apiUrl('/connect/account/connectors'), () => HttpResponse.json([{ grantId: 'g1', clientName: 'Claude', clientHost: 'claude.ai',
         scopes: ['mcp:read'], connectedAt: '2026-12-01T00:00:00Z', lastUsedAt: null, expiresAt: '2026-12-31T00:00:00Z' }])),
       http.get(apiUrl('/api/approvals/preauthorisations'), () => HttpResponse.json(standing)),
+      // A run page from the previous test may still be re-reading when this one starts.
+      http.get(apiUrl('/api/approvals/runs/r1'), () => new HttpResponse(null, { status: 404 })),
       http.delete(apiUrl('/api/approvals/preauthorisations/p1'), () => { standing = []; return new HttpResponse(null, { status: 204 }) }),
     ] }
     const { user } = await renderSliceWithAuth(<AccountPage />, { apis: [api] })

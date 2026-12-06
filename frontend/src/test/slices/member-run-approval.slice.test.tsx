@@ -118,7 +118,7 @@ describe('deciding on a parked step', () => {
     await user.click(await screen.findByRole('button', { name: 'Stop the run' }))
 
     expect(await screen.findByText('Run stopped, but 1 step(s) had already started or finished: e1.')).toBeInTheDocument()
-    expect(screen.queryByText(/waiting step was not run/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/No step ran/)).not.toBeInTheDocument()
   })
 
   it('Stop the run stops it, says so, and leaves no button to press again', async () => {
@@ -127,7 +127,7 @@ describe('deciding on a parked step', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Stop the run' }))
 
-    expect(await screen.findByText('Stopped. The waiting step was not run.')).toBeInTheDocument()
+    expect(await screen.findByText('Stopped. No step ran.')).toBeInTheDocument()
     expect(api.calls).toEqual(['cancel'])
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
   })

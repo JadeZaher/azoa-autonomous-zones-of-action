@@ -140,8 +140,19 @@ public static class ActionStepPolicy
 
     public static ActionStepClass Classify(ActionNodeType kind) => Classes.TryGetValue(kind, out var value) ? value : ActionStepClass.Member;
 
-    /// <summary>True when a member may pre-authorise an assistant for this kind.</summary>
-    public static bool CanPreAuthorise(ActionNodeType kind) => Classify(kind) == ActionStepClass.Member && !IsNeverPreAuthorisable(kind);
+    /// <summary>
+    /// D3 allow-list (security review R5): the ONLY kinds a member may pre-authorise for an assistant. A new kind is not
+    /// pre-authorisable until it is added here, and the derived rules below still have to agree.
+    /// </summary>
+    public static readonly IReadOnlySet<ActionNodeType> PreAuthorisableKinds = new HashSet<ActionNodeType>
+    {
+        ActionNodeType.HolonUpdate, ActionNodeType.HolonDelete, ActionNodeType.HolonInteract, ActionNodeType.HolonPropagate,
+        ActionNodeType.HolonCompose, ActionNodeType.HolonClone, ActionNodeType.HolonMoveSubtree, ActionNodeType.ActionGraphBundleGenerate,
+    };
+
+    /// <summary>True when a member may pre-authorise an assistant for this kind: allow-listed AND a session-tier member kind.</summary>
+    public static bool CanPreAuthorise(ActionNodeType kind)
+        => PreAuthorisableKinds.Contains(kind) && Classify(kind) == ActionStepClass.Member && !IsNeverPreAuthorisable(kind);
 
     /// <summary>The connector grant a run was started under (witness <c>McpGrantId</c>), or null.</summary>
     public static string? DelegatedGrantOf(ActionRun run) => WitnessOf(run)?.McpGrantId;

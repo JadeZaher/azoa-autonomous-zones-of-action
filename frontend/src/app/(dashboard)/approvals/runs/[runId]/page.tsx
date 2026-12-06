@@ -52,7 +52,7 @@ export default function MemberRunPage() {
     setBusy(true); setError(null)
     const result = await oidcApi.cancelMemberRun(runId)
     setBusy(false)
-    if (result.ok) setDone(result.value?.stepsAlreadyRan ? result.value.message ?? 'Stopped, but a step had already run.' : 'Stopped. The waiting step was not run.')
+    if (result.ok) setDone(result.value?.stepsAlreadyRan ? result.value.message ?? 'Stopped, but a step had already run.' : 'Stopped. No step ran.')
     else setError(result.message)
     await load()
   }
