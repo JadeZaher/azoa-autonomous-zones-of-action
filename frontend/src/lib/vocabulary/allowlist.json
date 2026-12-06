@@ -28,6 +28,16 @@
     },
     {
       "word": "node",
+      "file": "src/app/(auth)/invite/page.tsx",
+      "reason": "'node' names this Azoa deployment instance (federation terminology), not a blockchain node: an invalid invite link is answered by the operator of this deployment."
+    },
+    {
+      "word": "node",
+      "file": "src/app/(auth)/register/page.tsx",
+      "reason": "'node' names this Azoa deployment instance (federation terminology), not a blockchain node: the closed and invitation-only registration notices speak for this deployment and its operator."
+    },
+    {
+      "word": "node",
       "file": "src/app/(auth)/login/page.tsx",
       "reason": "'node' names this Azoa deployment instance (federation terminology), not a blockchain node -- see the 'Running this node?' link to /operator/login."
     },

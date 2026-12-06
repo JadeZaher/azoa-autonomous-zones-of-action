@@ -14,6 +14,8 @@ export function loginApi(credentials: { email: string; password: string; token: 
       }),
       // `OAuthController` provider discovery: a node with no provider credentials answers an empty list.
       http.get(apiUrl('/auth/oauth/providers'), () => HttpResponse.json(azoaOk([]))),
+      // The sign-in page reads the node's registration mode to decide whether to offer "Create account"; bare (non-envelope) body.
+      http.get(apiUrl('/api/registration/policy'), () => HttpResponse.json({ mode: 'Open' })),
     ],
   }
 }

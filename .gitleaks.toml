@@ -61,8 +61,19 @@ regexes = [
   '''^Reservation/idempotency$''',
   '''^G2_exactly_once$''',
   '''^your-jwt-token$''',
+  # Reviewed 2026-12-05 (CI run 47571260423): every value below is an obvious fixture, a public id or key, or prose.
+  '''^hunter2-SECRET$''',                                                                 # azoa-sim-driver hardening test: malformed key-file JSON that must never be echoed
+  '''^azk_live_ONCHAINKEY9876543210zyxwvutsrqponm$''',                                    # azoa-sim-driver fakeNode fixture key (self-describing, never issued)
+  '''^d53a2bd9-0d05-4167-aab6-01eb595b7576$''',                                          # azoa-sim-driver .env.example: API key ID (a UUID logged in place of key material), not the key
+  '''^rk_test_(broker|partner|revoked|busy|narrow)_SENTINEL_000[0-9]$''',                # Commerce credential-seam test sentinels (CredentialSeamHarness, resolver flow tests)
+  '''^sk_test_SECRETKEY123["\s]?$''',                                                    # StripeBrandAndAccountShapeTests: redaction canary asserted ABSENT from logs
+  '''^Aq0gEdvjm7MkxSf32TegjyjzvzB-ciEUZRN5XEBqmwmu$''',                                  # ES256 PUBLIC key in the step-up approval test vectors
+  '''^custody/wallets$''',                                                               # route path in operator-routes.test.ts matched by generic-api-key
 ]
 paths = [
+  # Shipped-schema ledger: by construction only file names and sha256 digests of the .surql files
+  # (scripts/check-schema-ledger.mjs enforces the shape); generic-api-key matches every digest.
+  '''Persistence/SurrealDb/shipped-schema-ledger\.json$''',
   # Deleted in 0726c0f9; history only. 50 JWTs from a 2026-06 local live-test run, issuer
   # "OASIS.WebAPI" (retired), dev signing key, all expired 2026-06-09.
   '''^tests/live-test-results\.md$''',
