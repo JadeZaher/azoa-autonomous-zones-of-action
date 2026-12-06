@@ -22,21 +22,21 @@ vi.mock('./azoa', () => ({
 import { useBalance, useChainInfo, useHolons, usePortfolio, useWallets } from './azoa-hooks'
 
 // Each case renders one hook with `first` props, then `second` props, and reads the value it exposes.
-type HookCase = { hook: (props: { id: string }) => unknown; read: (result: any) => unknown; first: string; second: string }
+type HookCase = { useHook: (props: { id: string }) => unknown; read: (result: any) => unknown; first: string; second: string }
 const cases: Array<HookCase & { name: string }> = [
-  { name: 'useBalance', hook: (p: { id: string }) => useBalance('algorand', p.id), read: (r: any) => r.balance, first: 'old', second: 'new' },
-  { name: 'usePortfolio', hook: (p: { id: string }) => usePortfolio(p.id), read: (r: any) => r.portfolio, first: 'old', second: 'new' },
-  { name: 'useWallets', hook: (p: { id: string }) => useWallets(p.id), read: (r: any) => r.wallets, first: 'old', second: 'new' },
-  { name: 'useHolons', hook: (p: { id: string }) => useHolons({ userId: p.id }), read: (r: any) => r.holons, first: 'old', second: 'new' },
-  { name: 'useChainInfo', hook: (p: { id: string }) => useChainInfo(p.id), read: (r: any) => r.info, first: 'old', second: 'new' },
+  { name: 'useBalance', useHook: (p: { id: string }) => useBalance('algorand', p.id), read: (r: any) => r.balance, first: 'old', second: 'new' },
+  { name: 'usePortfolio', useHook: (p: { id: string }) => usePortfolio(p.id), read: (r: any) => r.portfolio, first: 'old', second: 'new' },
+  { name: 'useWallets', useHook: (p: { id: string }) => useWallets(p.id), read: (r: any) => r.wallets, first: 'old', second: 'new' },
+  { name: 'useHolons', useHook: (p: { id: string }) => useHolons({ userId: p.id }), read: (r: any) => r.holons, first: 'old', second: 'new' },
+  { name: 'useChainInfo', useHook: (p: { id: string }) => useChainInfo(p.id), read: (r: any) => r.info, first: 'old', second: 'new' },
 ]
 
-describe.each(cases)('$name ignores late responses', ({ hook, read, first, second }) => {
+describe.each(cases)('$name ignores late responses', ({ useHook, read, first, second }) => {
   beforeEach(() => { pending.length = 0 })
 
   it('a response that lands after unmount sets no state and raises no error', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { unmount } = renderHook(hook, { initialProps: { id: first } })
+    const { unmount } = renderHook(useHook, { initialProps: { id: first } })
     await waitFor(() => expect(pending).toHaveLength(1))
     unmount()
     await answer(0, ['late'])
@@ -44,7 +44,7 @@ describe.each(cases)('$name ignores late responses', ({ hook, read, first, secon
   })
 
   it('when its input changes mid-flight, the old input response does not overwrite the new one', async () => {
-    const { result, rerender } = renderHook(hook, { initialProps: { id: first } })
+    const { result, rerender } = renderHook(useHook, { initialProps: { id: first } })
     await waitFor(() => expect(pending).toHaveLength(1))
     rerender({ id: second })
     await waitFor(() => expect(pending).toHaveLength(2))
