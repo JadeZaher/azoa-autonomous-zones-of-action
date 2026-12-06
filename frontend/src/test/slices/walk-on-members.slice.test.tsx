@@ -76,6 +76,8 @@ describe('what each kind of member is offered', () => {
       { apis: [kycApi(), networkApi({ blockchainMode: 'simulated', defaultNetwork: 'devnet' }), chainInfo] },
     )
     expect(await screen.findByRole('link', { name: /Verify identity/ })).toHaveAttribute('href', '/verify-identity')
+    // Both chain-status cards have finished loading, so no request outlives the test.
+    await waitFor(() => expect(screen.getAllByRole('region', { name: /network status/ })).toHaveLength(2), { timeout: 10_000 })
     expect(screen.queryByRole('link', { name: /Business verification/ })).not.toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Identomat|first-mile|ride-along/i)
   })
