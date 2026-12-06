@@ -99,7 +99,7 @@ describe('/approvals/runs/[runId]', () => {
 
 describe('/account connected AI tools pre-authorisations', () => {
   it('lists a step pre-authorisation under its connection and withdraws it', async () => {
-    let standing = [{ id: 'p1', grantId: 'g1', clientHost: 'claude.ai', workflowName: 'Invoice', versionHash: 'abcdef123456', stepKind: 'LoanOpen', expiresAt: '2027-01-04T00:00:00Z' }]
+    let standing = [{ id: 'p1', grantId: 'g1', clientHost: 'claude.ai', workflowName: 'Invoice', versionHash: 'abcdef123456', stepKind: 'LoanOpen', title: 'Open a ledger owing 12000 base units of USD', expiresAt: '2027-01-04T00:00:00Z' }]
     const api = { handlers: [
       http.get(apiUrl('/connect/account/memberships'), () => HttpResponse.json([])),
       http.get(apiUrl('/connect/account/connectors'), () => HttpResponse.json([{ grantId: 'g1', clientName: 'Claude', clientHost: 'claude.ai',
@@ -111,8 +111,8 @@ describe('/account connected AI tools pre-authorisations', () => {
     ] }
     const { user } = await renderSliceWithAuth(<AccountPage />, { apis: [api] })
 
-    await user.click(await screen.findByRole('button', { name: 'Withdraw LoanOpen for Invoice' }))
+    await user.click(await screen.findByRole('button', { name: 'Withdraw Open a ledger owing 12000 base units of USD for Invoice' }))
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Withdraw LoanOpen for Invoice' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Withdraw Open a ledger owing 12000 base units of USD for Invoice' })).not.toBeInTheDocument())
   })
 })

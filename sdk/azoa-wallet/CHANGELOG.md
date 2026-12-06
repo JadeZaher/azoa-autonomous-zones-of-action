@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- `SdkError.retryAfterSeconds`: the response's `Retry-After` header in seconds on an API error (rate limits), so a polling client can wait as long as the server asks.
+
 - Platform invitations: `register` and wallet-authentication proofs accept an optional `inviteToken`; `previewInvitation(token)` reads what a token grants (`InvitationPreview`). Additive.
 
 - Debug request logging also redacts `code`, `verifier`, `codeVerifier` and `userCode` body fields (DevKit pairing material).

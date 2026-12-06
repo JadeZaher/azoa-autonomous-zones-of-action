@@ -17,6 +17,9 @@ from facts, not a hand list (security review F1):
 - `Device` tier when the kind may sign (`ActionSigningScopes.Required(kind, "")` is non-empty or unknown), moves value (Economic),
   changes custody or credentials (`CustodyKinds`), creates debt or deploys (`DebtAndDeployKinds`: LoanOpen, LoanRepaymentRecord,
   ActionGraphBundleDeploy), or is unclassified. `Session` otherwise.
+- GovernanceProposalCreate and GovernanceTally are Device tier (`ElectionPublicationKinds`): they publish to an electorate of up to 100,000
+  (`ConsumerGovernanceService.cs:51-80`) and a recorded tally is final (`Finalization.cs:21,33`). GovernanceVote stays Session: a vote can be
+  changed while voting is open, because `SurrealGovernanceStore.Voting.cs` upserts the same person claim and only refuses a different voter or proposal.
 - Pre-authorisable (D3) only through the explicit allow-list `PreAuthorisableKinds` (HolonUpdate/Delete/Interact/Propagate/Compose/
   Clone/MoveSubtree, ActionGraphBundleGenerate) AND the derived rules (Member, Session tier, not governance). A new kind is not
   pre-authorisable until added; an unlisted kind is Member + Device (`Only_allow_listed_kinds_are_pre_authorisable_and_unlisted_kinds_fail_safe`).
@@ -85,9 +88,76 @@ Deferred: a sweeper so an unread run fails exactly at expiry rather than at the 
 
 ## §renderer
 
-`MemberStepRenderer` (moved from the connector): typed config through the handler's own parser, duplicate-key guard, every
-reference resolved, `Coverage` per config type; `NotApprovableHere` for member kinds without a renderer ("undescribable ⇒ not
-approvable"). Tests: `tests/AZOA.WebAPI.Tests/Actions/ActionStepPolicyTests.cs`.
+`MemberStepRenderer` (moved from the connector; partial files `.Records.cs`, `.Assets.cs`): typed config through the handler's own parser,
+duplicate-key guard, every reference resolved, `Coverage` per config type. The frozen (binding-resolved) config is what is parsed, never the
+template, so an upstream-fed value is the value the approval is bound to. Rules every renderer follows:
+
+- Lookups are scoped to the member: a record, wallet, NFT or loan that is not theirs is Undescribable. Update-type steps (HolonUpdate,
+  HolonInteract, WalletUpdate) state field, old value, new value for every field they change; more than 12 changed items, or none, is
+  Undescribable (a change set that cannot be enumerated cannot be approved).
+- A value the step WRITES is shown exactly when short and clean, summarised by size ("5000 characters") when over 64 characters, and
+  refuses the step when short but unclean (`Written`); identifiers used verbatim (metadata keys, a propagate property) go through `Exact`.
+  Stored values are cleaned for display only (`Stored`). The exit check in `RenderAsync` still refuses any title or fact that needs cleaning.
+- A carried fee approval (`FeeAuthorization`, `ProtocolCostAuthorization`) is Undescribable; without one, only a zero-fee quote proceeds
+  (`NftNativeFeePolicy.IsAuthorized`), which is what "Fees paid by" says. Titles carry counts, ids and fixed words, not author text.
+- `ConfigTypeOf(kind)` is the type each renderer parses; a registry entry that exists must equal it (HolonCompose and NftMint are
+  config-free in the registry but parse `IdConfig` / `NftMintRequest` in their handlers).
+
+`MemberStepExplanations` is the honest page for member kinds with no renderer: what the step does, why it cannot be approved here, and a
+first-party link where one exists (`link` on the step view). Every Member kind is rendered or listed there
+(`Every_member_step_kind_is_rendered_or_explicitly_not_approvable_here`), and `canPreAuthorise` is `CanPreAuthorise(kind) && approvable`.
+Each entry is a kind where a faithful description needs data the step does not carry: WalletCreate (an author-supplied address nothing
+proves is the member's; `WalletManager.CreateAsync` only records an External row), Swap/Bridge/Back/Refund/CredentialRevoke (outcome fixed at
+run time), Hold/Release/HoldRefund/ReleaseIntoHold (only run against a custody mandate), BlockchainExecute (free-form config),
+ActionGraphBundleGenerate/Deploy and FungibleTokenCreate (no node-side read model of the request yet). A "member does it, the run resumes"
+path would need engine work (a Member step that completes from a first-party action and re-admits the run); it is not built.
+Flow coverage limits, so nobody re-derives them: GovernanceProposalCreate/Tally have renderers (unit-tested) but the connector refuses to publish them ("awaits its required authority and durable recovery review"), Grant fails admission on a simulated-only node (its rail defaults to Algorand), and NFT mint/transfer/burn are a durable multi-stage lifecycle that waits for the participant's own controls, so their flow assertion stops at "the approved step reached the lifecycle".
+Tests: `tests/AZOA.WebAPI.Tests/Actions/ActionStepPolicyTests.cs`, `tests/AZOA.WebAPI.IntegrationTests/MemberApprovals/MemberStepRendererFlowTests.cs`.
+
+## §preauthorisation
+
+A standing "don't ask again" is bound to (member, connection, workflow, published version hash, NODE id, the values the member saw): id =
+`H("node-v2"|member|grant|workflow|version|kind|node|scope)` with `scope = H(resolved config) | affected-records fingerprint` (`MemberApprovalGate.ScopeOf`;
+the run id and upstream timestamps inside the frozen input are not part of it). At admission `IsPreauthorisedAsync` re-renders the step and matches only if it is
+still approvable AND the key equals a live row; a different target, different values, another node of the same kind or a new version parks normally.
+Rows written under the Phase 1 kind-wide key match nothing and are not listed (new rows keep `StepKind = Kind|NodeId|Title`; legacy rows have no `|`). No schema change.
+System records: for connector-started runs the engine refuses HolonUpdate/Interact/Propagate/Clone/Delete/MoveSubtree on any record (or owned descendant)
+with a non-empty asset type, and refuses giving a record one (`ReservedTargetRefusalAsync`, called from `ActionNodeStepHandler`); the renderer is Undescribable for them too.
+
+## §claims
+
+Every sentence a renderer states, and the code that proves it (kept short on purpose; remove a line before adding an unproven one):
+
+| Said on the page | Proven by |
+|---|---|
+| Update/Interact write only the listed fields | `HolonManager.UpdateAsync` (non-null fields, metadata merged per key), `InteractAsync` |
+| Propagate changes the owned records only, others left alone | `HolonManager.PropagateAsync` (`IsOwnedBy` filter) |
+| Compose receives names, counts, depth, types, chain ids, metadata key names, dates | `HolonManager.ComposeAsync` (`HolonComposition`) |
+| Clone creates a copy you own, original untouched | `HolonManager.CloneAsync` (`UserId = userId`, only the clone is upserted) |
+| Previous default wallet stops being default | `WalletManager.UpdateAsync` (`UnsetPreviousDefaultAsync`) |
+| Loan line adds a ledger row, no money moves, tracker status mirrored | `LoanRepaymentRecordNodeHandler` (`CreateAsync`, `MirrorStatusAsync`) |
+| Proposal public, electorate = tenant members fixed at creation | `ConsumerGovernanceService.cs:51,60,80` |
+| Tally records the result; running again returns it | `Finalization.cs:21,33` |
+| Platform fee none without a fee approval | `NftNativeFeePolicy.IsAuthorized` (zero quote only); network fees are not covered by it, so live chains say they may apply |
+
+Value classes: short written values (names, provider, chain, token id, metadata values) are shown in full or the step is Undescribable; links are
+http(s) only with the host called out; long free text (descriptions, memos) is shown whole in a scrollable block, the device-signed line carries a
+prefix plus the exact character count, and `MemberStepRenderer.Digest` covers the full text (it hashes every fact's label and value).
+A subtree step walks at most 500 records, otherwise `RenderedStep.TooLarge`; a render is reused for 5 s per (member, kind, frozen hash).
+
+## §page-support
+
+- Rate limits: `MemberApprovalsController` reads (GET) use the ordinary per-identity limit; every write keeps `financial` (10/min/user).
+  The approval page polls while the authenticator decides (`useBackoffPolling`: 3 s growing to 10 s, paused while the tab is hidden, waits at
+  least `Retry-After`, and a 429 is never shown as an error). `ApprovalReadLimitTests` pins both halves.
+- Stop: `POST runs/{id}/stop` answers 204 (nothing ran), or 200 `{ code: RUN_STOPPED_AFTER_STEPS_RAN, message, stepsAlreadyRan, steps:
+  [{ nodeId, kind, name }] }` (names cleaned) computed by the gate with the same test `ActionManager.EndRunAsync` reports by. No MCP tool
+  relays a stop (the connector has no stop tool), so there is nothing to update there.
+- Device activity: `GET api/stepup/devices/events` (first-party session only) lists the member's own `step_up_device_audit` rows as `added` /
+  `removal_requested` plus a derived `removed` (the device's removal time has passed), each with `sent | failed | skipped` (no_address and
+  mail_disabled are `skipped`). The audit table only records `enrolled` and `removal_requested` (schema asserts), so `removed` is derived, not
+  stored. `GET api/stepup/devices` adds `canApproveFrom` from `DeviceApprovalDelay`, the one place the new-device delay and onboarding
+  exemption are computed (the gate refuses with the same rule).
 
 ## §start-confirmation
 

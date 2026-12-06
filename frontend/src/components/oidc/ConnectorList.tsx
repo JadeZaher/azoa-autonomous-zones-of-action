@@ -76,9 +76,9 @@ export function ConnectorList() {
                 ))}
                 {preauthorised.filter(item => item.grantId === connector.grantId).map(item => (
                   <p key={item.id} className="flex items-center gap-2 text-sm">
-                    <span>Runs {item.stepKind} steps of “{item.workflowName}” ({item.versionHash.slice(0, 8)}) without asking until {new Date(item.expiresAt).toLocaleDateString()}</span>
+                    <span>Without asking: “{item.title}” in “{item.workflowName}” ({item.versionHash.slice(0, 8)}), exactly as you approved it, until {new Date(item.expiresAt).toLocaleDateString()}</span>
                     <Button variant="link" className="h-auto p-0" disabled={busy === item.id}
-                      aria-label={`Withdraw ${item.stepKind} for ${item.workflowName}`} onClick={() => void withdrawStep(item.id)}>Withdraw</Button>
+                      aria-label={`Withdraw ${item.title} for ${item.workflowName}`} onClick={() => void withdrawStep(item.id)}>Withdraw</Button>
                   </p>
                 ))}
               </div>

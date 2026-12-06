@@ -34,6 +34,7 @@ public static class StepUpRegistration
         services.AddScoped<IStepUpWebhookStore, SurrealStepUpWebhookStore>();
         services.AddScoped<IStepUpOidcDirectory, StepUpOidcDirectory>();
 
+        services.AddScoped<DeviceApprovalDelay>();
         services.AddScoped<IStepUpApprovalService, StepUpApprovalService>();
         services.AddScoped<IStepUpDeviceService, StepUpDeviceService>();
         services.AddScoped<IStepUpGuard, StepUpGuard>();

@@ -43,6 +43,8 @@ export interface SdkErrorOptions {
   serverMessage?: string;
   /** The envelope's own `result` payload, when a final answer carries one (e.g. a same-key 409's intent projection). Unnarrowed; callers must run it through the relevant `to*View`. */
   serverResult?: unknown;
+  /** The response's `Retry-After` header in seconds (rate limits), when it carried one. */
+  retryAfterSeconds?: number;
 }
 
 export class SdkError extends Error {
@@ -56,6 +58,7 @@ export class SdkError extends Error {
   readonly serverCode?: string;
   readonly serverMessage?: string;
   readonly serverResult?: unknown;
+  readonly retryAfterSeconds?: number;
 
   constructor(
     code: SdkErrorCode,
@@ -74,6 +77,7 @@ export class SdkError extends Error {
     this.serverCode = options?.serverCode;
     this.serverMessage = options?.serverMessage;
     this.serverResult = options?.serverResult;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
   }
 
   /**

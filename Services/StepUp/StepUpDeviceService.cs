@@ -54,7 +54,8 @@ public sealed class StepUpDeviceService(
     IOptions<StepUpOptions> options,
     TimeProvider clock,
     AZOA.WebAPI.Services.Auth.OutboundMailService? mail = null,
-    SurrealForge.Client.Query.ISurrealExecutor? auditLog = null) : IStepUpDeviceService
+    SurrealForge.Client.Query.ISurrealExecutor? auditLog = null,
+    DeviceApprovalDelay? approvalDelay = null) : IStepUpDeviceService
 {
     /// <summary>
     /// Tells the member, by email, that a device was added to or is being removed from their account, and records the event and
@@ -178,12 +179,36 @@ public sealed class StepUpDeviceService(
         if (!AzoaClaims.TryGetSubjectId(principal, out var subject))
             return Fail<IReadOnlyList<DeviceSummary>>("Sign in to list devices.", StepUpErrorCodes.Unauthorized);
         var now = clock.GetUtcNow();
-        IReadOnlyList<DeviceSummary> list = (await devices.ListForUserAsync(subject.ToString("N"), ct))
-            .Where(device => StepUpDeviceRules.IsUsable(device, now))
-            .Select(Summarise)
-            .ToList();
+        var list = new List<DeviceSummary>();
+        foreach (var device in (await devices.ListForUserAsync(subject.ToString("N"), ct)).Where(device => StepUpDeviceRules.IsUsable(device, now)))
+            list.Add(Summarise(device) with { CanApproveFrom = approvalDelay is null ? null : await approvalDelay.NotUsableUntilAsync(subject, device, ct) });
         return AZOAResult<IReadOnlyList<DeviceSummary>>.Success(list);
     }
+
+    private const int MaxDeviceEvents = 100;
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<IReadOnlyList<DeviceEventView>>> ListEventsAsync(ClaimsPrincipal principal, CancellationToken ct)
+    {
+        if (!AzoaClaims.TryGetSubjectId(principal, out var subject))
+            return Fail<IReadOnlyList<DeviceEventView>>("Sign in to see device activity.", StepUpErrorCodes.Unauthorized);
+        var userId = subject.ToString("N");
+        var owned = (await devices.ListForUserAsync(userId, ct)).ToDictionary(device => device.Id);
+        var events = new List<DeviceEventView>();
+        if (auditLog is not null)
+            foreach (var row in await auditLog.QueryAsync<Persistence.SurrealDb.Models.StepUpDeviceAudit>(
+                         SurrealForge.Client.Query.SurrealQuery<Persistence.SurrealDb.Models.StepUpDeviceAudit>.From().Where(audit => audit.UserId == userId)
+                             .OrderByDescending(audit => audit.OccurredAt).Limit(MaxDeviceEvents), ct))
+                events.Add(new(row.DeviceId, LabelOf(owned, row.DeviceId), row.Event == "enrolled" ? "added" : row.Event,
+                    row.Notification is "sent" or "failed" ? row.Notification : "skipped", row.OccurredAt));
+        var now = clock.GetUtcNow();
+        foreach (var device in owned.Values.Where(device => device.State == "removal_pending" && device.RemovalEffectiveAt is { } effective && effective <= now))
+            events.Add(new(device.Id, LabelOf(owned, device.Id), "removed", null, device.RemovalEffectiveAt!.Value));
+        return AZOAResult<IReadOnlyList<DeviceEventView>>.Success(events.OrderByDescending(entry => entry.OccurredAt).Take(MaxDeviceEvents).ToList());
+    }
+
+    private static string LabelOf(Dictionary<string, StepUpDevice> owned, string deviceId)
+        => AZOA.WebAPI.Helpers.DisplayText.Clean(owned.TryGetValue(deviceId, out var device) ? device.Label : "removed device");
 
     /// <inheritdoc/>
     public async Task<AZOAResult<DeviceSummary>> RequestRemovalAsync(ClaimsPrincipal principal, string deviceId, CancellationToken ct)

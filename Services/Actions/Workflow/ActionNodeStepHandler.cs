@@ -202,6 +202,9 @@ public sealed class ActionNodeStepHandler : IStepHandler<ActionStepPayload>, IVa
         if (refusal is null && ConnectorGrantId(run) is not null
             && ActionStepPolicy.ReservedRecordRefusal(node.NodeType, binding.ResolvedJson) is { } reserved)
             refusal = ActionNodeHandlerResult.Invalid(reserved);
+        if (refusal is null && ConnectorGrantId(run) is not null && _memberGate is not null
+            && await _memberGate.ReservedTargetRefusalAsync(run.UserId, node.NodeType, binding.ResolvedJson, ct) is { } reservedTarget)
+            refusal = ActionNodeHandlerResult.Invalid(reservedTarget);
         var handlerRequiresChain = handler?.RequiresChainCapability == true;
         node.Config = binding.Ok ? binding.ResolvedJson! : originalConfig;
         ActionNodeExecution execution;

@@ -22,19 +22,9 @@ namespace AZOA.WebAPI.IntegrationTests.MemberApprovals;
 /// steps, and the member answers on the node (session or a real enrolled authenticator). Only the clock is stepped.
 /// See Services/Actions/Approvals/AGENTS.md.
 /// </summary>
-public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
+public sealed class MemberApprovalFlowTests : MemberApprovalFlowBase
 {
-    private const string HolonConfig = """{"name":"Receipt","description":"Receipt","providerName":"AZOA"}""";
     private const string LoanConfig = """{"principal":"12000","currencyCode":"USD","currencyKind":"FiatCurrency","name":"Invoice 7"}""";
-
-    private sealed class SteppedClock : TimeProvider
-    {
-        private TimeSpan _offset;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + _offset;
-        public void Advance(TimeSpan by) => _offset += by;
-    }
-
-    private readonly SteppedClock _clock = new();
 
     /// <summary>The mail edge (the only third-party seam faked here): captures what a real provider would be handed.</summary>
     internal sealed class CapturingMail(Microsoft.AspNetCore.DataProtection.IDataProtectionProvider provider) : AZOA.WebAPI.Services.Auth.IOutboundEmailSender
@@ -51,80 +41,8 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
             return Task.FromResult(new AZOA.WebAPI.Services.Auth.EmailDispatchResult(AZOA.WebAPI.Services.Auth.EmailDispatchStatus.Sent, ProviderName, "m1"));
         }
     }
-    private readonly McpConnectorHost _host;
-
-    public MemberApprovalFlowTests(AZOATestWebApplicationFactory factory) : base(factory)
-        => _host = new McpConnectorHost(factory, services =>
-        {
-            services.AddSingleton<TimeProvider>(_clock);
-            services.AddSingleton<AZOA.WebAPI.Services.Auth.IOutboundEmailSender, CapturingMail>();
-        }, false, ("RateLimiting:Global:PermitLimit", "100000"), ("AZOA:DebugErrors", "true"));
-
-    public void Dispose() => _host.Dispose();
-
-    private async Task<Guid> MemberAsync(string role = AzoaDappRoles.Developer)
-    {
-        var id = await OidcFlow.SeedUserAsync(_host.Services);
-        using var scope = _host.Services.CreateScope();
-        (await scope.ServiceProvider.GetRequiredService<IUserStore>().TryAssignDappRoleAsync(id, AzoaDappRoles.User, role)).IsError.Should().BeFalse();
-        return id;
-    }
-
-    private static object Body(string name, params (string Kind, string Config)[] steps) => new
-    {
-        name,
-        nodes = steps.Select((step, index) => new { name = $"Step_{index}", nodeType = step.Kind, config = step.Config, isEntry = index == 0, isTerminal = index == steps.Length - 1 }),
-        edges = steps.Skip(1).Select((_, index) => new { sourceNodeId = index, targetNodeId = index + 1 }),
-    };
-
-    private static JsonElement Json(CallToolResult result)
-        => JsonDocument.Parse(string.Join("", result.Content.OfType<TextContentBlock>().Select(block => block.Text))).RootElement.Clone();
-
-    private async Task<(McpClient Client, string Access)> ConnectAsync(Guid member)
-    {
-        var access = (await _host.ConnectAsync(member, "mcp:read dapp:develop action:execute", grantExecute: true)).GetProperty("access_token").GetString()!;
-        return (await _host.McpClientAsync(access), access);
-    }
-
-    private static async Task<(Guid ActionId, string Hash)> PublishAsync(McpClient client, object body)
-    {
-        var published = Json(await client.CallToolAsync("publish_workflow", new Dictionary<string, object?> { ["body"] = JsonSerializer.SerializeToElement(body), ["agreed"] = true }));
-        published.GetProperty("published").GetBoolean().Should().BeTrue(published.ToString());
-        return (published.GetProperty("actionId").GetGuid(), published.GetProperty("publishedVersionHash").GetString()!);
-    }
-
-    private static async Task<JsonElement> RunAsync(McpClient client, Guid actionId, string hash)
-        => Json(await client.CallToolAsync("run_workflow", new Dictionary<string, object?> { ["actionId"] = actionId, ["previewHash"] = hash, ["agreed"] = true }));
-
-    private async Task<Guid> RunToParkAsync(McpClient client, Guid member, Guid actionId, string hash)
-    {
-        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
-        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.AwaitingReconciliation);
-        return runId;
-    }
-
-    private async Task<JsonElement?> WaitingAsync(Guid member, Guid runId)
-    {
-        var waiting = (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/approvals/runs/{runId}")).GetProperty("waitingForYou");
-        return waiting.GetArrayLength() == 0 ? null : waiting[0].Clone();
-    }
-
-    private Task<HttpResponseMessage> ApproveAsync(HttpClient client, Guid runId, JsonElement step, string? deviceApprovalId = null, bool alsoAllow = false)
-        => client.PostAsJsonAsync($"api/approvals/runs/{runId}/steps/{step.GetProperty("executionId").GetGuid()}/approve",
-            new { digest = step.GetProperty("digest").GetString(), deviceApprovalId, alsoAllowThisKind = alsoAllow });
-
-    private async Task<Guid> WalletAsync(Guid member, string label)
-    {
-        using var created = await _host.Session(member).PostAsJsonAsync("api/wallet", new { chainType = "Simulated", address = $"sim{Guid.NewGuid():N}", label });
-        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
-        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("id").GetGuid();
-    }
-
-    private async Task<string> RowStatusAsync(string approvalId)
-    {
-        using var scope = _host.Services.CreateScope();
-        return (await scope.ServiceProvider.GetRequiredService<IMemberApprovalStore>().GetApprovalAsync(approvalId, CancellationToken.None))!.Status;
-    }
+    public MemberApprovalFlowTests(AZOATestWebApplicationFactory factory)
+        : base(factory, services => services.AddSingleton<AZOA.WebAPI.Services.Auth.IOutboundEmailSender, CapturingMail>(), ("RateLimiting:Global:PermitLimit", "100000"), ("AZOA:DebugErrors", "true")) { }
 
     [Fact]
     public async Task A_session_tier_step_is_listed_as_action_required_and_a_recent_login_bound_to_the_digest_completes_it()
@@ -261,6 +179,11 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
         var body = await stopped.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("stepsAlreadyRan").GetBoolean().Should().BeTrue();
         body.GetProperty("message").GetString().Should().Contain("HolonCreate \"Step_0\"").And.NotContain("WalletDelete");
+        body.GetProperty("code").GetString().Should().Be("RUN_STOPPED_AFTER_STEPS_RAN", "the page branches on the code, not on the message text");
+        var ran = body.GetProperty("steps").EnumerateArray().Single();
+        ran.GetProperty("kind").GetString().Should().Be("HolonCreate");
+        ran.GetProperty("name").GetString().Should().Be("Step_0");
+        ran.GetProperty("nodeId").GetGuid().Should().NotBeEmpty();
         (await _host.Session(member).GetAsync($"api/wallet/{wallet}")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await _host.Session(member).PostAsync($"api/approvals/runs/{runId}/stop", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
@@ -324,15 +247,6 @@ public sealed class MemberApprovalFlowTests : IntegrationTestBase, IDisposable
     /// <summary>A session-tier, describable, pre-authorisable member step: move a record under another.</summary>
     private async Task<string> MoveConfigAsync(Guid member)
         => JsonSerializer.Serialize(new { holonId = await HolonAsync(member, "Project"), newParentId = await HolonAsync(member, "Archive") });
-
-    private async Task<Guid> HolonAsync(Guid member, string name)
-    {
-        using var scope = _host.Services.CreateScope();
-        var created = await scope.ServiceProvider.GetRequiredService<AZOA.WebAPI.Interfaces.Managers.IHolonManager>()
-            .CreateAsync(new AZOA.WebAPI.Models.HolonCreateModel { Name = name, Description = name, ProviderName = "AZOA" }, member);
-        created.IsError.Should().BeFalse(created.Message);
-        return created.Result!.Id;
-    }
 
     [Fact]
     public async Task Rejecting_on_the_authenticator_stops_the_run_and_is_recorded()

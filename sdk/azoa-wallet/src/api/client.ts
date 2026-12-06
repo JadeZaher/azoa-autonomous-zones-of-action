@@ -4685,7 +4685,9 @@ export class AzoaApiClient {
    */
   private async parseErrorBody(
     resp: Response
-  ): Promise<{ message?: string; detail?: SdkErrorDetail; code?: string; result?: unknown }> {
+  ): Promise<{ message?: string; detail?: SdkErrorDetail; code?: string; result?: unknown; retryAfterSeconds?: number }> {
+    const retryAfter = Number(resp.headers?.get?.("Retry-After"));
+    const retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : undefined;
     try {
       const body = (await resp.json()) as {
         message?: string;
@@ -4704,9 +4706,10 @@ export class AzoaApiClient {
         // A final same-key 409 (INTENT_FINISHED / INTENT_EXPIRED / INTENT_NEEDS_REVIEW) carries the
         // intent's own projection here; most error bodies leave `result` null, which stays unset.
         result: typeof body.result === "object" && body.result !== null ? body.result : undefined,
+        retryAfterSeconds,
       };
     } catch {
-      return {}; // non-JSON / empty body (e.g. a bare 500 with no body)
+      return { retryAfterSeconds }; // non-JSON / empty body (e.g. a bare 429 or 500 with no body)
     }
   }
 
@@ -4714,7 +4717,7 @@ export class AzoaApiClient {
     method: string,
     path: string,
     status: number,
-    parsed: { message?: string; detail?: SdkErrorDetail; code?: string; result?: unknown }
+    parsed: { message?: string; detail?: SdkErrorDetail; code?: string; result?: unknown; retryAfterSeconds?: number }
   ): SdkError {
     const message = parsed.message
       ? `${method} ${path}: ${parsed.message}`
@@ -4727,6 +4730,7 @@ export class AzoaApiClient {
       serverCode: parsed.code,
       serverMessage: parsed.message,
       serverResult: parsed.result,
+      retryAfterSeconds: parsed.retryAfterSeconds,
     });
   }
 

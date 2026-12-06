@@ -10,6 +10,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Models.Signing;
 using AZOA.WebAPI.Services.Actions.Approvals;
 using AZOA.WebAPI.Services.StepUp;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Row = AZOA.WebAPI.Persistence.SurrealDb.Models.MemberApproval;
 
@@ -38,7 +39,13 @@ public sealed class MemberApprovalOptions
 /// <summary>A step waiting for the member: node-authored title and facts first; the author's label is secondary.</summary>
 public sealed record MemberStepView(Guid ExecutionId, Guid NodeId, string StepKind, string Title, IReadOnlyList<StepFact> Facts,
     bool Approvable, string Digest, string AuthorStepName, long ExpectedVersion, string IntentHash,
-    string ApprovalId, string Tier, DateTimeOffset ExpiresAt, string? DeviceApprovalId, string? DeviceApprovalStatus, bool CanPreAuthorise);
+    string ApprovalId, string Tier, DateTimeOffset ExpiresAt, string? DeviceApprovalId, string? DeviceApprovalStatus, bool CanPreAuthorise,
+    string? Link = null)
+{
+    /// <summary>What a standing yes is bound to (config values and affected set); never sent to the page.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string PreauthScope { get; init; } = string.Empty;
+}
 
 /// <summary>The member's page for one run.</summary>
 public sealed record MemberRunView(Guid RunId, string Status, DateTime StartedAt, AskedBy? StartedBy, string AuthorWorkflowName,
@@ -54,11 +61,15 @@ public sealed record MemberApprovalBody(string? Digest, string? DeviceApprovalId
 /// <summary>What stopping a run came to.</summary>
 public enum MemberStopOutcome { NotFound, Stopped, NotStoppable }
 
-/// <summary>Stop result shown to the member; <c>StepsAlreadyRan</c> means the page must not say nothing changed.</summary>
-public sealed record MemberStopResult(MemberStopOutcome Outcome, string Message, bool StepsAlreadyRan);
+/// <summary>A step that had already started or finished when the run was stopped; <c>Name</c> is cleaned.</summary>
+public sealed record StoppedStep(Guid NodeId, string Kind, string Name);
+
+/// <summary>Stop result shown to the member; <c>StepsAlreadyRan</c> means the page must not say nothing changed, and <c>Steps</c> names them.</summary>
+public sealed record MemberStopResult(MemberStopOutcome Outcome, string Message, bool StepsAlreadyRan, IReadOnlyList<StoppedStep>? Steps = null);
 
 /// <summary>A D3 standing yes: this step kind of this workflow version, for this connection.</summary>
-public sealed record PreauthorisationView(string Id, string GrantId, string ClientHost, string WorkflowName, string VersionHash, string StepKind, DateTimeOffset ExpiresAt);
+public sealed record PreauthorisationView(string Id, string GrantId, string ClientHost, string WorkflowName, string VersionHash, string StepKind, DateTimeOffset ExpiresAt,
+    string Title);
 
 /// <summary>Result of asking for a device approval; <see cref="State"/> is <c>requested</c> or <c>device_required</c>.</summary>
 public sealed record DeviceApprovalRequested(string State, string? DeviceApprovalId, DateTimeOffset? ExpiresAt, string Message);
@@ -72,9 +83,26 @@ public sealed class MemberApprovalGate(
     ActionSigningAuthorizationService authorization, Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore authorizations,
     IMemberApprovalStore store, WorkflowStartConfirmations confirmations, IStepUpApprovalService stepUp, IStepUpApprovalStore stepUpApprovals,
     IUserStore users, McpConnector.IMcpGrantStore connections, IConfiguration configuration, IOptions<MemberApprovalOptions> options, TimeProvider clock,
-    IStepUpDeviceStore devices, IOptions<StepUpOptions> stepUpOptions, ILogger<MemberApprovalGate> logger,
-    SurrealForge.Client.Query.ISurrealExecutor executor)
+    IStepUpDeviceStore devices, ILogger<MemberApprovalGate> logger,
+    DeviceApprovalDelay approvalDelay, Microsoft.Extensions.Caching.Memory.IMemoryCache cache)
 {
+    private static readonly TimeSpan RenderCacheLife = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The page polls and every read renders (a subtree walk costs a store query per record), so a render is reused for a few seconds per
+    /// (member, kind, frozen input hash). A changed step has a new frozen hash; admission (<c>StillHoldsAsync</c>) always renders fresh.
+    /// </summary>
+    private async Task<RenderedStep> RenderCachedAsync(Guid userId, ActionNodeType kind, string frozenInput, string frozenHash)
+        => await cache.GetOrCreateAsync($"member-render:{userId:N}:{kind}:{frozenHash}", async entry =>
+        {
+            entry.SetSize(1).SetAbsoluteExpiration(RenderCacheLife);
+            return await renderer.RenderAsync(userId, kind, frozenInput);
+        }) ?? RenderedStep.Undescribable;
+
+    /// <summary>Engine admission: why a connector-started run may not change this record at all (system records), or null.</summary>
+    public Task<string?> ReservedTargetRefusalAsync(Guid userId, ActionNodeType kind, string? resolvedConfig, CancellationToken ct)
+        => renderer.ReservedTargetRefusalAsync(userId, kind, resolvedConfig);
+
     /// <summary>The member's live D3 pre-authorisations on live connections.</summary>
     public async Task<IReadOnlyList<PreauthorisationView>> ListPreauthorisationsAsync(Guid userId, CancellationToken ct)
     {
@@ -82,8 +110,10 @@ public sealed class MemberApprovalGate(
         var list = new List<PreauthorisationView>();
         foreach (var grant in await connections.ListLiveGrantsAsync(userId.ToString("N"), now, ct))
             list.AddRange((await store.ListPreauthorisationsAsync(grant.Id, ct))
-                .Where(row => row.UserId == userId.ToString("N") && row.RevokedAt is null && row.ExpiresAt > now)
-                .Select(row => new PreauthorisationView(row.Id, grant.Id, grant.ClientHost, AZOA.WebAPI.Helpers.DisplayText.Clean(row.ActionName), row.PublishedVersionHash, row.StepKind, row.ExpiresAt)));
+                .Where(row => row.UserId == userId.ToString("N") && row.RevokedAt is null && row.ExpiresAt > now && row.StepKind.Contains('|'))
+                .Select(row => (Row: row, Parts: row.StepKind.Split('|', 3)))
+                .Select(entry => new PreauthorisationView(entry.Row.Id, grant.Id, grant.ClientHost, AZOA.WebAPI.Helpers.DisplayText.Clean(entry.Row.ActionName),
+                    entry.Row.PublishedVersionHash, entry.Parts[0], entry.Row.ExpiresAt, AZOA.WebAPI.Helpers.DisplayText.Clean(entry.Parts.Length > 2 ? entry.Parts[2] : entry.Parts[0], 200))));
         return list;
     }
 
@@ -101,8 +131,20 @@ public sealed class MemberApprovalGate(
     public static string ApprovalId(Guid runId, Guid nodeId, string frozenInputHash)
         => Hex32(runId.ToString("N") + "|" + nodeId.ToString("N") + "|" + frozenInputHash);
 
-    public static string PreauthorisationId(Guid userId, string grantId, Guid actionId, string versionHash, ActionNodeType kind)
-        => Hex32(string.Join('|', userId.ToString("N"), grantId, actionId.ToString("N"), versionHash, kind.ToString()));
+    /// <summary>
+    /// A standing yes is bound to the member, connection, workflow, published version, this NODE and the values that were shown
+    /// (<paramref name="scope"/>, from <see cref="ScopeOf"/>). The kind-wide key older rows were written under no longer matches anything.
+    /// </summary>
+    public static string PreauthorisationId(Guid userId, string grantId, Guid actionId, string versionHash, ActionNodeType kind, Guid nodeId, string scope)
+        => Hex32(string.Join('|', "node-v2", userId.ToString("N"), grantId, actionId.ToString("N"), versionHash, kind.ToString(), nodeId.ToString("N"), scope));
+
+    /// <summary>The values a pre-authorisation covers: the resolved config the page describes plus the affected-record fingerprint, so a run id or upstream timestamp does not matter but a different target does.</summary>
+    public static string ScopeOf(string frozenInput, RenderedStep rendered)
+    {
+        var config = JsonSerializer.Deserialize<ActionFrozenNodeInput>(frozenInput)!.Config;
+        return CanonicalJson.HashCanonical(config.ValueKind == JsonValueKind.String ? config.GetString()! : config.GetRawText())
+            + "|" + (rendered.Facts.FirstOrDefault(fact => fact.Label == "Affected records (fingerprint)")?.Value ?? string.Empty);
+    }
 
     /// <summary>Writes the request row when a member step parks (idempotent per frozen input).</summary>
     public async Task ParkAsync(ActionRun run, ActionNode node, ActionNodeExecution execution, string frozenInputHash, CancellationToken ct)
@@ -134,7 +176,11 @@ public sealed class MemberApprovalGate(
     {
         if (!ActionStepPolicy.CanPreAuthorise(node.NodeType) || ActionStepPolicy.DelegatedGrantOf(run) is not { } grantId
             || string.IsNullOrEmpty(run.PublishedVersionHash)) return false;
-        var id = PreauthorisationId(run.UserId, grantId, run.ActionId, run.PublishedVersionHash, node.NodeType);
+        // Re-render now: the exact step must still be describable and approvable, then the key (node + values shown) must match a live row.
+        if (execution.FrozenInput is null) return false;
+        var rendered = await RenderCachedAsync(run.UserId, node.NodeType, execution.FrozenInput, frozenInputHash);
+        if (!rendered.Approvable) return false;
+        var id = PreauthorisationId(run.UserId, grantId, run.ActionId, run.PublishedVersionHash, node.NodeType, node.Id, ScopeOf(execution.FrozenInput, rendered));
         if (await store.GetPreauthorisationAsync(id, ct) is not { RevokedAt: null } row || row.ExpiresAt <= clock.GetUtcNow()) return false;
         // A pre-authorisation dies with its connection.
         if (await connections.GetGrantAsync(grantId, ct) is not { RevokedAt: null }) return false;
@@ -177,11 +223,13 @@ public sealed class MemberApprovalGate(
                 row = await store.GetApprovalAsync(approvalId, ct);
             }
             if (row is null || await SettleAsync(run, row, ct) is not "pending") continue;
-            var rendered = await renderer.RenderAsync(userId, node.NodeType, step.FrozenInput!);
+            var rendered = await RenderCachedAsync(userId, node.NodeType, step.FrozenInput!, intentHash);
             var device = row.DeviceApprovalId is { } deviceId ? await stepUpApprovals.GetAsync(deviceId, ct) : null;
             waiting.Add(new MemberStepView(step.Id, step.NodeId, node.NodeType.ToString(), rendered.Title, rendered.Facts, rendered.Approvable,
                 MemberStepRenderer.Digest(run.Id, step.NodeId, node.NodeType, intentHash, rendered), AZOA.WebAPI.Helpers.DisplayText.Clean(node.Name), step.Version, intentHash,
-                row.Id, row.Tier, row.ExpiresAt, row.DeviceApprovalId, device?.Status, ActionStepPolicy.CanPreAuthorise(node.NodeType)));
+                row.Id, row.Tier, row.ExpiresAt, row.DeviceApprovalId, device?.Status,
+                ActionStepPolicy.CanPreAuthorise(node.NodeType) && rendered.Approvable, rendered.Link)
+            { PreauthScope = rendered.Approvable ? ScopeOf(step.FrozenInput!, rendered) : string.Empty });
         }
         return new MemberRunView(run.Id, run.Status.ToString(), run.StartedAt, await confirmations.AskedByAsync(ActionStepPolicy.DelegatedGrantOf(run), ct),
             AZOA.WebAPI.Helpers.DisplayText.Clean(action?.Name), waiting);
@@ -258,10 +306,10 @@ public sealed class MemberApprovalGate(
         if (body.AlsoAllowThisKind && ActionStepPolicy.DelegatedGrantOf(run) is { } grantId && !string.IsNullOrEmpty(run.PublishedVersionHash))
             await store.UpsertPreauthorisationAsync(new Persistence.SurrealDb.Models.MemberStepPreauthorisation
             {
-                Id = PreauthorisationId(userId, grantId, run.ActionId, run.PublishedVersionHash, kind),
+                Id = PreauthorisationId(userId, grantId, run.ActionId, run.PublishedVersionHash, kind, step.NodeId, step.PreauthScope),
                 UserId = userId.ToString("N"), GrantId = grantId, ActionId = run.ActionId.ToString("N"),
                 ActionName = (await actions.GetRunAsync(runId, userId)).Result is { DefinitionSnapshotJson: not null } snapshot ? AZOA.WebAPI.Helpers.DisplayText.Clean(ActionRunSnapshot.Read(snapshot).Name) : "workflow",
-                PublishedVersionHash = run.PublishedVersionHash, StepKind = kind.ToString(), CreatedAt = now, ExpiresAt = now + options.Value.PreauthorisationLifetime,
+                PublishedVersionHash = run.PublishedVersionHash, StepKind = $"{kind}|{step.NodeId:N}|{step.Title}", CreatedAt = now, ExpiresAt = now + options.Value.PreauthorisationLifetime,
             }, ct);
         return receipt;
     }
@@ -288,7 +336,19 @@ public sealed class MemberApprovalGate(
                 Tool = "member_stop_run", Target = runId.ToString("N"), Outcome = "ok", ConfirmedBy = "member",
             }, ct);
         var ran = stopped.Code == Models.Actions.ActionRunCodes.StoppedAfterStepsRan;
-        return new(MemberStopOutcome.Stopped, ran ? stopped.Message ?? "Stopped, but some steps had already run." : "Stopped. No step ran.", ran);
+        return new(MemberStopOutcome.Stopped, ran ? stopped.Message ?? "Stopped, but some steps had already run." : "Stopped. No step ran.", ran,
+            ran ? await StepsThatRanAsync(run, ct) : null);
+    }
+
+    /// <summary>The steps that started or finished before the stop landed (the same test ActionManager.EndRunAsync reports by), names cleaned.</summary>
+    private async Task<IReadOnlyList<StoppedStep>> StepsThatRanAsync(ActionRun run, CancellationToken ct)
+    {
+        var nodes = run.DefinitionSnapshotJson is null ? [] : ActionRunSnapshot.Read(run).Nodes;
+        return [.. ((await executions.GetByRunIdAsync(run.Id, ct)).Result ?? [])
+            .Where(exec => exec.State is not (ActionNodeState.Cancelled or ActionNodeState.Skipped) && (exec.State != ActionNodeState.Pending || exec.RecoveryState == "Admitted"))
+            .Select(exec => nodes.FirstOrDefault(node => node.Id == exec.NodeId) is { } node
+                ? new StoppedStep(node.Id, node.NodeType.ToString(), AZOA.WebAPI.Helpers.DisplayText.Clean(node.Name))
+                : new StoppedStep(exec.NodeId, "Unknown", exec.NodeId.ToString("N")))];
     }
 
     // Lazily applies expiry and a device rejection; returns the row's resulting status.
@@ -338,31 +398,12 @@ public sealed class MemberApprovalGate(
         return row;
     }
 
-    /// <summary>
-    /// F6c: a device added to an existing account approves Device-tier steps only after <c>StepUp:NewDeviceApprovalDelay</c>;
-    /// one enrolled within <c>StepUp:OnboardingWindow</c> of the account being created is exempt. Null when usable.
-    /// </summary>
+    /// <summary>F6c via <see cref="DeviceApprovalDelay"/>: null when the device may approve now, else the message naming the time it can.</summary>
     public async Task<string?> DeviceNotYetUsableAsync(Guid userId, string deviceId, CancellationToken ct)
     {
         if (await devices.GetAsync(deviceId, ct) is not { } device) return "This authenticator is not enrolled.";
-        if (await SelfRegisteredAtAsync(userId, ct) is { } created && device.EnrolledAt - created <= stepUpOptions.Value.OnboardingWindow) return null;
-        var usableAt = device.EnrolledAt + stepUpOptions.Value.NewDeviceApprovalDelay;
-        return clock.GetUtcNow() >= usableAt ? null
-            : $"Your authenticator was added recently. For your safety it can approve this from {usableAt:u}.";
-    }
-
-    /// <summary>
-    /// When the member created this account themselves (first-party sign-up or invite acceptance), else null. An account created
-    /// on someone's behalf (tenant-owned, a tenant's external subject, or the target of a member handoff) gets no onboarding
-    /// exemption: its creator may have held the first session (security review R4c).
-    /// </summary>
-    private async Task<DateTimeOffset?> SelfRegisteredAtAsync(Guid userId, CancellationToken ct)
-    {
-        if ((await users.GetByIdAsync(userId, ct)).Result is not { OwnerTenantId: null, ExternalUserId: null } user) return null;
-        string link = "user:" + userId.ToString("N"), bare = userId.ToString("N");
-        var handedOff = await executor.QueryAsync<Persistence.SurrealDb.Models.MemberHandoff>(
-            SurrealForge.Client.Query.SurrealQuery<Persistence.SurrealDb.Models.MemberHandoff>.From().Where(h => h.TargetUserId == link || h.TargetUserId == bare).Limit(1), ct);
-        return handedOff.Count > 0 ? null : new DateTimeOffset(DateTime.SpecifyKind(user.CreatedDate, DateTimeKind.Utc));
+        return await approvalDelay.NotUsableUntilAsync(userId, device, ct) is { } usableAt
+            ? $"Your authenticator was added recently. For your safety it can approve this from {usableAt:u}." : null;
     }
 
     private ApprovalSpec Spec(Guid userId, string deviceId, string tenant, ActionRun run, MemberStepView step, string idempotency)
@@ -382,7 +423,8 @@ public sealed class MemberApprovalGate(
         ["publishedVersionHash"] = run.PublishedVersionHash ?? string.Empty,
         ["frozenInputHash"] = step.IntentHash,
         ["viewDigest"] = step.Digest,
-        ["lines"] = new JsonArray([.. new[] { step.Title }.Concat(step.Facts.Select(fact => $"{fact.Label}: {fact.Value}")).Take(50).Select(line => (JsonNode)JsonValue.Create(line)!)]),
+        ["lines"] = new JsonArray([.. new[] { step.Title }.Concat(step.Facts.Select(fact => fact.FreeText && fact.Value.Length > 80
+            ? $"{fact.Label}: {AZOA.WebAPI.Helpers.DisplayText.Clean(fact.Value, 64)} ({fact.Value.Length} characters in total; the approval covers all of it)" : $"{fact.Label}: {fact.Value}")).Take(50).Select(line => (JsonNode)JsonValue.Create(line)!)]),
     };
 
     private static string Summary(MemberStepView step) => AZOA.WebAPI.Helpers.DisplayText.Clean(step.Title, 200);

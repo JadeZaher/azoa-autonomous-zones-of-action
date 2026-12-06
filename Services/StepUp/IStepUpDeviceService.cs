@@ -25,6 +25,9 @@ public interface IStepUpDeviceService
     Task<AZOAResult<IReadOnlyList<DeviceSummary>>> ListAsync(ClaimsPrincipal principal, CancellationToken ct);
 
     /// <summary>Starts the delayed removal of an owned device (idempotent).</summary>
+    /// <summary>The signed-in person's own device activity, newest first: added, removal requested, removed, each with the notification outcome.</summary>
+    Task<AZOAResult<IReadOnlyList<DeviceEventView>>> ListEventsAsync(ClaimsPrincipal principal, CancellationToken ct);
+
     Task<AZOAResult<DeviceSummary>> RequestRemovalAsync(ClaimsPrincipal principal, string deviceId, CancellationToken ct);
 
     /// <summary>Cancels a pending removal.</summary>

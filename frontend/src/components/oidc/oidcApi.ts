@@ -62,6 +62,17 @@ export interface DeviceView {
   state: 'active' | 'removal_pending' | 'removed'
   enrolledAt: string
   removalEffectiveAt?: string
+  /** Set while a newly added device is still inside the new-device delay: when it can first approve. */
+  canApproveFrom?: string | null
+}
+
+/** One entry of `GET /api/stepup/devices/events`; `notification` is the outcome of the email the member was sent, when one was attempted. */
+export interface DeviceEventView {
+  deviceId: string
+  deviceLabel: string
+  event: 'added' | 'removal_requested' | 'removed'
+  notification?: 'sent' | 'failed' | 'skipped' | null
+  occurredAt: string
 }
 
 export interface EnrolmentTokenView {
@@ -76,7 +87,7 @@ export interface EnrolmentStatusView {
   token?: string
 }
 
-export type ApiOutcome<T> = { ok: true; value: T } | { ok: false; message: string; status?: number; code?: string }
+export type ApiOutcome<T> = { ok: true; value: T } | { ok: false; message: string; status?: number; code?: string; retryAfterSeconds?: number }
 
 /** The connect/* routes answer bare JSON (or 204), never an `AZOAResult`, so they are read with `requestBare`. */
 async function call<T>(method: string, path: string, body?: unknown): Promise<ApiOutcome<T>> {
@@ -84,7 +95,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Ap
     const result = await azoa.api.requestBare<T>(method, path, body)
     if (isOk(result)) return { ok: true, value: result.value }
     const error: SdkError = result.error
-    return { ok: false, message: userFacingMessage(error), status: error.status, code: error.serverCode }
+    return { ok: false, message: userFacingMessage(error), status: error.status, code: error.serverCode, retryAfterSeconds: error.retryAfterSeconds }
   } catch {
     return { ok: false, message: 'The answer did not arrive. Try again.' }
   }
@@ -149,7 +160,7 @@ export const oidcApi = {
   requestDeviceApproval: (runId: string, executionId: string, digest: string) =>
     call<DeviceApprovalRequestView>('POST', `/api/approvals/runs/${id(runId)}/steps/${id(executionId)}/device-request`, { digest }),
   /** 204 = stopped and the waiting step never ran; 200 carries a message when a step had already run; 409 already ended. */
-  cancelMemberRun: (runId: string) => call<{ message?: string; stepsAlreadyRan?: boolean } | undefined>('POST', `/api/approvals/runs/${id(runId)}/stop`, {}),
+  cancelMemberRun: (runId: string) => call<MemberStopView | undefined>('POST', `/api/approvals/runs/${id(runId)}/stop`, {}),
   readRunConfirmation: (confirmationId: string) => call<RunConfirmationView>('GET', `/api/approvals/start/${id(confirmationId)}`),
   decideRunConfirmation: (confirmationId: string, confirm: boolean, always = false) =>
     call<unknown>('POST', `/api/approvals/start/${id(confirmationId)}/${confirm ? 'confirm' : 'decline'}`, { always }),
@@ -159,6 +170,7 @@ export const oidcApi = {
     call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}/always-allowed/${id(confirmationId)}`),
 
   listDevices: () => listBare<DeviceView>('/api/stepup/devices'),
+  listDeviceEvents: () => listBare<DeviceEventView>('/api/stepup/devices/events'),
   createEnrolmentToken: () => callEnvelope<EnrolmentTokenView>('POST', '/api/stepup/enrolment-tokens', {}),
   readEnrolment: (approvalId: string) => callEnvelope<EnrolmentStatusView>('GET', `/api/stepup/enrolment-tokens/${id(approvalId)}`),
   requestDeviceRemoval: (deviceId: string) => callEnvelope<unknown>('POST', `/api/stepup/devices/${id(deviceId)}/removal`),
@@ -204,7 +216,17 @@ export interface PreauthorisationView {
   workflowName: string
   versionHash: string
   stepKind: string
+  /** The step as the member approved it (its title), so the standing yes is for that step, not the kind. */
+  title: string
   expiresAt: string
+}
+
+/** `POST …/stop` answers 200 with this body when steps had already run (`code` is `RUN_STOPPED_AFTER_STEPS_RAN`); 204 means none did. */
+export interface MemberStopView {
+  code?: string
+  message?: string
+  stepsAlreadyRan?: boolean
+  steps?: { nodeId: string; kind: string; name: string }[]
 }
 
 /** `GET /api/approvals/runs/{id}`: node-authored title and facts first; the author's names are secondary. */
@@ -218,7 +240,7 @@ export interface MemberRunView {
     executionId: string
     stepKind: string
     title: string
-    facts: { label: string; value: string }[]
+    facts: { label: string; value: string; freeText?: boolean }[]
     approvable: boolean
     digest: string
     authorStepName: string
@@ -227,6 +249,8 @@ export interface MemberRunView {
     deviceApprovalId?: string | null
     deviceApprovalStatus?: string | null
     canPreAuthorise: boolean
+    /** A first-party page where the member can do a step this page cannot approve (path inside the app). */
+    link?: string | null
   }[]
 }
 
