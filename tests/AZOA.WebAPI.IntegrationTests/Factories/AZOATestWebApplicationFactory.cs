@@ -59,6 +59,9 @@ public class AZOATestWebApplicationFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("IntegrationTest");
         builder.UseSetting("OpenTelemetry:ExportEnabled", "false");
+        // Anonymous seeding (api/user/register) spends one address's "financial" bucket, 10 per 60 s by default; keep the limiter
+        // in the pipeline but give a class's setup more permits than its pace can spend, like the other derived hosts here.
+        builder.UseSetting("RateLimiting:Financial:PermitLimit", "500");
 
         // ── Surreal connection settings must land in HOST configuration ──────
         // SurrealForge 1.0.0's AddSurrealForgeSdk takes a concrete options
