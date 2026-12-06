@@ -54,7 +54,12 @@ public class BridgeRedeemRecoveryTests
 
         var bridgeId = h.SeedVaaReady(ValidVaa, 1, "emitter-concurrent", 1);
 
+        // The mint owner parks INSIDE the mint until every other caller has been refused, so all
+        // (concurrency - 1) losers deterministically race the in-flight claim instead of arriving
+        // after completion (where they legitimately get an idempotent replay).
         int redeemCalls = 0;
+        var mintEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseMint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.WormholeMock
             .Setup(w => w.RedeemTransferAsync(
                 It.IsAny<string>(), It.IsAny<WormholeVAA>(),
@@ -62,7 +67,8 @@ public class BridgeRedeemRecoveryTests
             .Returns(async (string _, WormholeVAA __, string ___, CancellationToken ____) =>
             {
                 Interlocked.Increment(ref redeemCalls);
-                await Task.Yield();
+                mintEntered.TrySetResult();
+                await releaseMint.Task;
                 return new AZOAResult<WormholeRedemptionResult>
                 {
                     IsError = false,
@@ -78,9 +84,22 @@ public class BridgeRedeemRecoveryTests
         })).ToList();
 
         gate.SetResult();
-        var results = await Task.WhenAll(tasks);
+
+        var timeout = TimeSpan.FromSeconds(30);
+        await mintEntered.Task.WaitAsync(timeout);
+        var pending = tasks.ToList();
+        while (pending.Count > 1) // everyone except the mint owner
+        {
+            var finished = await Task.WhenAny(pending).WaitAsync(timeout);
+            pending.Remove(finished);
+        }
+        redeemCalls.Should().Be(1, "only the mint owner may have reached the chain while the mint is in flight");
+        releaseMint.SetResult();
+        var results = await Task.WhenAll(tasks).WaitAsync(timeout);
 
         redeemCalls.Should().Be(1, "exactly one caller must win the VAAReady→Redeeming gate");
+        results.Count(r => !r.IsError).Should().Be(1, "exactly the mint owner succeeds");
+        results.Count(r => r.IsError).Should().Be(concurrency - 1, "every other caller is refused while the mint is in flight");
 
         var bridge = h.GetBridge(bridgeId);
         bridge.Status.Should().Be(BridgeStatus.Completed);

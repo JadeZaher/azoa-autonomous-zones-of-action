@@ -517,7 +517,11 @@ public class CrossChainBridgeServiceTests
 
         // Thread-safe count of actual on-chain redeem invocations — the
         // observable that proves "exactly one mint".
+        // The redeem owner parks INSIDE the mint until every other caller has been refused, so the
+        // losers deterministically race the in-flight claim (not an after-completion replay).
         int redeemInvocations = 0;
+        var mintEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseMint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.WormholeMock
             .Setup(w => w.RedeemTransferAsync(
                 It.IsAny<string>(), It.IsAny<WormholeVAA>(),
@@ -525,7 +529,8 @@ public class CrossChainBridgeServiceTests
             .Returns(async (string _, WormholeVAA __, string ___, CancellationToken ____) =>
             {
                 Interlocked.Increment(ref redeemInvocations);
-                await Task.Yield();
+                mintEntered.TrySetResult();
+                await releaseMint.Task;
                 return new AZOAResult<WormholeRedemptionResult>
                 {
                     IsError = false,
@@ -547,7 +552,20 @@ public class CrossChainBridgeServiceTests
         }
 
         gate.SetResult();
-        var results = await Task.WhenAll(tasks);
+
+        var timeout = TimeSpan.FromSeconds(30);
+        await mintEntered.Task.WaitAsync(timeout);
+        var pending = tasks.ToList();
+        while (pending.Count > 1) // everyone except the redeem owner
+        {
+            var finished = await Task.WhenAny(pending).WaitAsync(timeout);
+            pending.Remove(finished);
+        }
+        releaseMint.SetResult();
+        var results = await Task.WhenAll(tasks).WaitAsync(timeout);
+
+        results.Count(r => !r.IsError).Should().Be(1, "exactly the redeem owner succeeds");
+        results.Count(r => r.IsError).Should().Be(concurrency - 1, "every other caller is refused while the mint is in flight");
 
         redeemInvocations.Should().Be(1,
             "the atomic VAAReady→Redeeming transition + idempotency claim must "

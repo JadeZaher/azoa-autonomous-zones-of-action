@@ -190,14 +190,20 @@ public class BridgeReverseRecoveryTests
             CompletedAt = DateTime.UtcNow.AddMinutes(-25),
         });
 
+        // The burn owner parks INSIDE the burn until every other caller has been refused, so
+        // all (concurrency - 1) losers deterministically race the in-flight claim rather than
+        // arriving after completion (where they would legitimately get an idempotent replay).
         int burnCalls = 0;
+        var burnEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBurn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Legs.Target
             .Setup(leg => leg.BurnWrappedAsync(
                 It.IsAny<BridgeBurnRequest>(), It.IsAny<CancellationToken>()))
             .Returns(async (BridgeBurnRequest _, CancellationToken __) =>
             {
                 Interlocked.Increment(ref burnCalls);
-                await Task.Yield();
+                burnEntered.TrySetResult();
+                await releaseBurn.Task;
                 return new AZOAResult<string> { IsError = false, Result = "burn-once-tx" };
             });
 
@@ -209,15 +215,25 @@ public class BridgeReverseRecoveryTests
         })).ToList();
 
         gate.SetResult();
-        var results = await Task.WhenAll(tasks);
+
+        var timeout = TimeSpan.FromSeconds(30);
+        await burnEntered.Task.WaitAsync(timeout);
+        var pending = tasks.ToList();
+        while (pending.Count > 1) // everyone except the burn owner
+        {
+            var finished = await Task.WhenAny(pending).WaitAsync(timeout);
+            pending.Remove(finished);
+        }
+        burnCalls.Should().Be(1, "only the burn owner may have reached the chain while the burn is in flight");
+        releaseBurn.SetResult();
+        var results = await Task.WhenAll(tasks).WaitAsync(timeout);
 
         burnCalls.Should().Be(1, "the Completed→Reversing atomic gate must elect a single burn owner");
+        results.Count(r => !r.IsError).Should().Be(1, "exactly the burn owner succeeds");
+        results.Count(r => r.IsError).Should().Be(concurrency - 1, "every other caller is refused while the burn is in flight");
 
         h.GetBridge(bridgeId).Status.Should().Be(BridgeStatus.Refunded);
 
-        // Every non-error success must reference the single burn.
-        results.Where(r => !r.IsError)
-               .Should().NotBeEmpty("the burn owner must succeed");
         results.Where(r => !r.IsError)
                .Select(r => r.Result!.Status)
                .Should().OnlyContain(s => s == BridgeStatus.Refunded);
@@ -231,6 +247,43 @@ public class BridgeReverseRecoveryTests
                    || r.Message.Contains("reversible", StringComparison.OrdinalIgnoreCase)
                    || r.Message.Contains("Reversing", StringComparison.OrdinalIgnoreCase)
                    || r.Message.Contains("Refunded", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ReverseBridge_RepeatAfterCompletion_ReplaysSuccess_NoSecondBurn()
+    {
+        using var h = new ReverseHarness(staleSeconds: 300);
+        var bridgeId = h.SeedBridge(new BridgeTransactionResult
+        {
+            Id = $"bridge_{Guid.NewGuid():N}",
+            UserId = Guid.NewGuid(),
+            SourceChain = "Solana", TargetChain = "Algorand",
+            SourceTokenId = "token1", TargetTokenId = "wrapped-replay",
+            SourceAddress = "src", TargetAddress = "tgt",
+            Amount = 1, Mode = BridgeMode.Trusted,
+            Status = BridgeStatus.Completed,
+            MintTxHash = "prior-mint",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-30),
+            CompletedAt = DateTime.UtcNow.AddMinutes(-25),
+        });
+
+        int burnCalls = 0;
+        h.Legs.Target
+            .Setup(leg => leg.BurnWrappedAsync(
+                It.IsAny<BridgeBurnRequest>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                Interlocked.Increment(ref burnCalls);
+                return Task.FromResult(new AZOAResult<string> { IsError = false, Result = "burn-once-tx" });
+            });
+
+        var first = await h.CreateService().ReverseBridgeAsync(bridgeId, SourceRecipient);
+        var second = await h.CreateService().ReverseBridgeAsync(bridgeId, SourceRecipient);
+
+        first.IsError.Should().BeFalse();
+        second.IsError.Should().BeFalse("a repeat after completion is an idempotent replay");
+        second.Result!.Status.Should().Be(BridgeStatus.Refunded);
+        burnCalls.Should().Be(1);
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
