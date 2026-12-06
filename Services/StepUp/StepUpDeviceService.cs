@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -53,8 +52,32 @@ public sealed class StepUpDeviceService(
     ApprovalVerifier verifier,
     IUserStore users,
     IOptions<StepUpOptions> options,
-    TimeProvider clock) : IStepUpDeviceService
+    TimeProvider clock,
+    AZOA.WebAPI.Services.Auth.OutboundMailService? mail = null,
+    SurrealForge.Client.Query.ISurrealExecutor? auditLog = null) : IStepUpDeviceService
 {
+    /// <summary>
+    /// Tells the member, by email, that a device was added to or is being removed from their account, and records the event and
+    /// whether the notification went out (mail is best-effort; the audit row is not). Security review F6/R4b.
+    /// </summary>
+    private async Task NotifyAsync(string userId, string deviceId, string auditEvent, string kind, string subject, string text, CancellationToken ct)
+    {
+        string outcome;
+        if (mail is not { SendsMail: true }) outcome = "mail_disabled";
+        else if (!Guid.TryParseExact(userId, "N", out var id) || (await users.GetByIdAsync(id, ct)).Result is not { Email: { Length: > 0 } email }) outcome = "no_address";
+        else
+        {
+            var message = new AZOA.WebAPI.Services.Auth.OutboundEmail(Guid.NewGuid(), kind, email, subject, text, System.Net.WebUtility.HtmlEncode(text));
+            var sent = await mail.SendAsync(message, new AZOA.WebAPI.Models.MemberHandoffDelivery(email, subject, text), ct);
+            outcome = sent.Status == AZOA.WebAPI.Services.Auth.EmailDispatchStatus.Sent ? "sent" : "failed";
+        }
+        if (auditLog is not null)
+            (await auditLog.ExecuteAsync(SurrealForge.Client.Query.SurrealWriter.Create(new AZOA.WebAPI.Persistence.SurrealDb.Models.StepUpDeviceAudit
+            {
+                Id = Guid.NewGuid().ToString("N"), UserId = userId, DeviceId = deviceId, Event = auditEvent, Notification = outcome, OccurredAt = clock.GetUtcNow(),
+            }), ct)).EnsureAllOk();
+    }
+
     /// <inheritdoc/>
     public async Task<AZOAResult<EnrolmentTokenResponse>> IssueEnrolmentTokenAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
@@ -144,6 +167,8 @@ public sealed class StepUpDeviceService(
             TokenDigest = OpaqueTokenDigest.Compute(deviceToken),
             EnrolledAt = now,
         }, ct);
+        await NotifyAsync(row.UserId, deviceId, "enrolled", "device.enrolled", "A device was added to your AZOA account",
+            $"The device \"{AZOA.WebAPI.Helpers.DisplayText.Clean(request.Label)}\" was added to your AZOA account at {now:u}. If this was not you, sign in and remove it now.", ct);
         return AZOAResult<EnrolDeviceResponse>.Success(new EnrolDeviceResponse(deviceId, deviceToken));
     }
 
@@ -174,6 +199,8 @@ public sealed class StepUpDeviceService(
         var effective = clock.GetUtcNow() + options.Value.RemovalDelay;
         if (!await devices.TryChangeStateAsync(device, "removal_pending", effective, ct))
             return Fail<DeviceSummary>("The device changed. Refresh and retry.", AzoaErrorCodes.Conflict);
+        await NotifyAsync(device.UserId, device.Id, "removal_requested", "device.removal", "A device is being removed from your AZOA account",
+            $"Removal of the device \"{AZOA.WebAPI.Helpers.DisplayText.Clean(device.Label)}\" was requested and takes effect at {effective:u}. If this was not you, sign in and cancel it.", ct);
         return AZOAResult<DeviceSummary>.Success(Summarise((await devices.GetAsync(device.Id, ct))!));
     }
 
@@ -219,18 +246,9 @@ public sealed class StepUpDeviceService(
         return required.All(seen.Contains) ? null : "POLICY_UNMET";
     }
 
-    // Fresh login: auth_time inside the window, and the signed auth_cut equals the user's current watermark (MemberHandoff pattern).
-    private async Task<bool> HasFreshLoginAsync(ClaimsPrincipal principal, Guid subject, CancellationToken ct)
-    {
-        if (!long.TryParse(principal.FindFirst(AzoaClaims.AuthTime)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var authTime)
-            || clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(authTime) > options.Value.FreshLoginWindow)
-            return false;
-        var loaded = await users.GetByIdAsync(subject, ct);
-        if (loaded.IsError || loaded.Result is not { } user || !user.IsActive) return false;
-        return user.AuthNotBefore is not { } cut
-            || (principal.FindAll(AzoaClaims.AuthCut).Count() == 1
-                && string.Equals(principal.FindFirst(AzoaClaims.AuthCut)?.Value, AuthWatermark.FormatCut(cut), StringComparison.Ordinal));
-    }
+    // Fresh login (MemberHandoff pattern), shared with the member approval gate.
+    private Task<bool> HasFreshLoginAsync(ClaimsPrincipal principal, Guid subject, CancellationToken ct)
+        => AZOA.WebAPI.Helpers.FreshLoginEvidence.IsFreshAsync(principal, subject, users, clock, options.Value.FreshLoginWindow, ct);
 
     private async Task<StepUpDevice?> OwnedAsync(ClaimsPrincipal principal, string deviceId, CancellationToken ct)
     {

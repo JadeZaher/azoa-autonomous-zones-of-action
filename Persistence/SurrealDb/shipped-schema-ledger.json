@@ -113,8 +113,10 @@
     "mcp_refresh_token.surql": "8001fd206e1f152806ca67f4d1c84666fc742dabdaac2441090d5276dc4c2748",
     "mcp_run_confirmation.surql": "86871d6b13f6a0db692d6c9ad433acb544dd9895af8a53bd215ae6b30bfcf070",
     "mcp_tool_audit.surql": "b070b637b3c82a1f15ced0bcd1b78238270dd2679e51747d5cad226778d56730",
+    "member_approval.surql": "145e53303bfe259658e6bf5ee6b272143266c576217e664d8da0a0ac35ae8cdf",
     "member_authoring_counter.surql": "5d2f701d557b7e1dda2806485c7a4175d7945126ff3154c73ba01753cb9bc682",
     "member_handoff.surql": "f80aa2aee39761eea1bf11e5cd687c52c7fc33589fb1aabac174c27665de6304",
+    "member_step_preauthorisation.surql": "ee6c8afee3e061b145260d0f791d38a1c24fc7587a91077476c70fd86bc3257d",
     "native_preparation.surql": "24ee6a8a0506f8bcf9e36640fa2aad111d330604b0e9f5be59031d9b815409fa",
     "native_quote.surql": "ff5de57d3bcb0bf66e335cd6572acf14576d8f6a23cb7137d4764d94b5f01f14",
     "nft_asset_authority.surql": "bfcd4415d811bec901f5f4a5d9385ee2f18d184fd541dc2e2858ac6eaa7612e5",
@@ -167,6 +169,7 @@
     "project_treasury_ledger.surql": "e6eb6e41439a29648996548db9591ef60a4e491d5db47a7246349b6e622103bf",
     "saga_steps.surql": "c2b7b2f81f0d3dd1b2b8c35c1660daca788e84653d175a3a5b5d366df375e661",
     "step_up_approval.surql": "968fec85ae779eeb030ddeed5a1a82176a0bc2363c29b88915fe0bd48ebda553",
+    "step_up_device_audit.surql": "3a765068d738f3138dc503e81913eedf95b5fcad0218645fbc1e3da6b4a6e808",
     "step_up_device.surql": "ed546b294a221e2a42d5efd290be249002edabfed6c545abfef6dd830a5324a1",
     "step_up_enrolment_token.surql": "19c1c592f3a3d24c5b9a4e642d7d85111d50e12c3c1ab528265347243d406e93",
     "step_up_webhook_delivery.surql": "588779017d1fa6368decb4b86acfc805a92a71a6c64b4afa40dee8cf7380bcd8",
@@ -198,6 +201,7 @@
     "webhook_event_retry_audit.surql": "50280678fa0d89dd10c3db040b85a9da1591fd1e1bb3fc1452a67ca3777ec609",
     "webhook_registration_audit.surql": "c20987ea5d83fd51dc66582e5e1bd5c86d82874c542f161c6d3812e4c783c550",
     "webhook_registration.surql": "01d52545a9935bd03b1fdfa214985f873c7d7a6e1956db3f376e61aa1f4667ef",
+    "workflow_access_grant.surql": "2db72b8a51187a8b4cfc877732289f860b99cd2818f64746711754542eb6072f",
     "wtt_body_claim.surql": "2ea72233189f26e33401f9fb33519f1cb227085be04a54a98fbee557e948af60",
     "wtt_evidence_progress.surql": "629c2972df8e39c50c9d339e885f4768b43e4729d876aef93038a3922e1325e6",
     "wtt_offer.surql": "1438dc62ee0df1cedd01ecd7ecee5049b1b6b1fb67c60b2713ef15066b288484",
@@ -224,6 +228,7 @@
     "20261018_090000__add_user_discoverable.surql": "f12f54dce561bda94cf244a613f6c612f8c3c91ee9616a1bef41493d4aca15a0",
     "20261018_120000__add_operator_actor_to_domain_audits.surql": "6671f37feb0362392bbe78777fd847fd3f0e0beb9918a1b8f3204ccb26ad61e4",
     "20261127_120000__add_didit_provider_and_aml_screening_source.surql": "777f1c46e2643b2a2ce302079326ee8001b2972a5386088dafff3e1da1c32600",
-    "20261205_230000__add_mcp_connector_oidc_fields.surql": "0ecd0d6d8a2ebadb3fade1dd63722d028c013d1ff07e5d25c70566fb2c05b24f"
+    "20261205_230000__add_mcp_connector_oidc_fields.surql": "0ecd0d6d8a2ebadb3fade1dd63722d028c013d1ff07e5d25c70566fb2c05b24f",
+    "20261206_090000__grandfather_workflow_run_grants.surql": "efb9021dbaefed76966384ac4ffb071968ca678209fda0933f428a63b86941da"
   }
 }

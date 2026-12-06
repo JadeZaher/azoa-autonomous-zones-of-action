@@ -2,17 +2,25 @@
   "track_id": "member-rbac-approval-workflows_20261205",
   "title": "Member RBAC and approval-gated workflows",
   "type": "feature",
-  "status": "pending",
+  "status": "in-progress",
   "created_at": "2026-12-05",
-  "updated_at": "2026-12-05",
-  "branch": "docs/rbac-approval-workflows",
+  "updated_at": "2026-12-06",
+  "branch": "feat/rbac-phase1",
   "base_commit": "0dda66ce",
   "decisions": [
     "D1-D6 accepted by owner 2026-12-05 (all recommended defaults); see plan.md Decisions",
     "Owner requirement 2026-12-05: AI may drive workflows end to end; profile-modifying steps prompt the member on the node; connector interim auto/member model is the single-approver case of ApprovalGate",
     "Owner requirement 2026-12-05: NFT-driven role grants; D6 soulbound-only for approval roles moves soulbound bindings to Phase 2",
-    "Sequencing: Phase 1 starts after PR #70 (public MCP connector) merges"
+    "Sequencing: Phase 1 starts after PR #70 (public MCP connector) merges",
+    "Phase 1 credential rule: ActionStepPolicy applies to runs started by an mcp_access connector grant only; first-party sessions, API keys and DevKit keys are not subject (see Services/Actions/Approvals/AGENTS.md §credential-rule)",
+    "Phase 1: D3 Economic cap fixed at zero (every Economic kind never pre-authorisable); new publishes keep run_access semantics (owner-only default deferred)"
   ],
-  "phases": { "P1": "pending (blocked on PR #70)", "P2": "pending", "P3": "pending" },
-  "partitions": { "confidence": "none" }
+  "phases": {
+    "P1": "implemented on feat/rbac-phase1 (PR open; security review pending); owner run-grant UI cut",
+    "P2": "pending",
+    "P3": "pending"
+  },
+  "partitions": {
+    "confidence": "none"
+  }
 }

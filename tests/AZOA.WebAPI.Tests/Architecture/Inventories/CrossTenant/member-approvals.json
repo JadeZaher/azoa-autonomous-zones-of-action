@@ -1,0 +1,32 @@
+[
+  {
+    "store": "IMemberApprovalStore",
+    "method": "GetApprovalAsync",
+    "tenantCheck": "Member approval rows are created by the engine from the run row (run.user_id) and read only through MemberApprovalGate, which first loads the run with the caller id from the first-party session (LoadOwnedRunAsync privacy) and compares run.UserId; lists filter user_id to that caller; pre-authorisations are read by a deterministic id over (member, grant, workflow, hash, kind) and listed only for the caller own live grants; revocation re-checks user_id. No caller-supplied user or tenant id selects another member rows."
+  },
+  {
+    "store": "IMemberApprovalStore",
+    "method": "GetPreauthorisationAsync",
+    "tenantCheck": "Member approval rows are created by the engine from the run row (run.user_id) and read only through MemberApprovalGate, which first loads the run with the caller id from the first-party session (LoadOwnedRunAsync privacy) and compares run.UserId; lists filter user_id to that caller; pre-authorisations are read by a deterministic id over (member, grant, workflow, hash, kind) and listed only for the caller own live grants; revocation re-checks user_id. No caller-supplied user or tenant id selects another member rows."
+  },
+  {
+    "store": "IMemberApprovalStore",
+    "method": "ListPendingApprovalsAsync",
+    "tenantCheck": "Member approval rows are created by the engine from the run row (run.user_id) and read only through MemberApprovalGate, which first loads the run with the caller id from the first-party session (LoadOwnedRunAsync privacy) and compares run.UserId; lists filter user_id to that caller; pre-authorisations are read by a deterministic id over (member, grant, workflow, hash, kind) and listed only for the caller own live grants; revocation re-checks user_id. No caller-supplied user or tenant id selects another member rows."
+  },
+  {
+    "store": "IMemberApprovalStore",
+    "method": "ListPreauthorisationsAsync",
+    "tenantCheck": "Member approval rows are created by the engine from the run row (run.user_id) and read only through MemberApprovalGate, which first loads the run with the caller id from the first-party session (LoadOwnedRunAsync privacy) and compares run.UserId; lists filter user_id to that caller; pre-authorisations are read by a deterministic id over (member, grant, workflow, hash, kind) and listed only for the caller own live grants; revocation re-checks user_id. No caller-supplied user or tenant id selects another member rows."
+  },
+  {
+    "store": "IMemberApprovalStore",
+    "method": "TryCreateApprovalAsync",
+    "tenantCheck": "Member approval rows are created by the engine from the run row (run.user_id) and read only through MemberApprovalGate, which first loads the run with the caller id from the first-party session (LoadOwnedRunAsync privacy) and compares run.UserId; lists filter user_id to that caller; pre-authorisations are read by a deterministic id over (member, grant, workflow, hash, kind) and listed only for the caller own live grants; revocation re-checks user_id. No caller-supplied user or tenant id selects another member rows."
+  },
+  {
+    "store": "IMemberApprovalStore",
+    "method": "UpsertPreauthorisationAsync",
+    "tenantCheck": "Member approval rows are created by the engine from the run row (run.user_id) and read only through MemberApprovalGate, which first loads the run with the caller id from the first-party session (LoadOwnedRunAsync privacy) and compares run.UserId; lists filter user_id to that caller; pre-authorisations are read by a deterministic id over (member, grant, workflow, hash, kind) and listed only for the caller own live grants; revocation re-checks user_id. No caller-supplied user or tenant id selects another member rows."
+  }
+]

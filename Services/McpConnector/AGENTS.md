@@ -71,33 +71,20 @@ minute. The consent page leads with the host (`IdnHost`, so punycode is visible)
 ## §run-policy
 
 Owner guardrail model: an assistant may drive a workflow end to end, but anything that changes the member's profile, keys,
-custody, credentials, memberships, consents, funds or data waits for the member on the node.
+custody, credentials, memberships, consents, funds or data waits for the member on the node. Since RBAC Phase 1 the ENGINE owns
+this (Services/Actions/Approvals/AGENTS.md): `ActionStepPolicy` classifies every step kind, `MemberApprovalGate` parks member steps
+of a connector-started run and completes them on the member's `/approvals/runs/<runId>` page (session for ordinary member steps,
+the AZOA Authenticator for custody and value-moving steps), and `ActionManager.StartWorkflowRunAsync` requires the member's start
+confirmation for another member's workflow (`/approvals/start/<id>`). `McpRunPolicy` is the connector's read-only view of
+`ActionStepPolicy`. Connector-visible behaviour is unchanged: `read_run`, `run_workflow` and `send_signal` return
+`waitingForMember` (step, kind, `MEMBER_ACTION_REQUIRED`, completion URL, a node-authored sentence) and `run_workflow` answers
+`MEMBER_CONFIRMATION_REQUIRED` with the confirmation URL; no connector tool approves anything.
 
-- **One classification** (`McpRunPolicy.Classes`): every `ActionNodeType` is `Auto` or `Member`; an unclassified kind is `Member`
-  and fails `McpRunPolicyTests.Every_step_kind_is_classified_explicitly`. Auto: control flow (Condition, GateCheck, ComposeOutputs),
-  Emit, reads (Holon/Nft/Wallet get/query, Search, UserNFTGetComposite, BlockchainExecute — an owner-scoped read of an operation),
-  LoanBalance and HolonCreate (a new record in the member's own account). Member: every signing step, Wallet create/update/delete/
-  set-default, LoanOpen and LoanRepaymentRecord (LoanOpen creates a LoanTracker holon plus a disbursement ledger entry in the
-  member's account; it moves no value but is the member's financial record), governance proposal/vote/tally (`GovernanceVote` casts
-  a vote as the member through `ConsumerGovernanceService.VoteAsync`), holon update/delete/move/clone/compose/propagate/interact and
-  bundle generate/deploy.
-- **Parking**: `ActionNodeStepHandler` parks a `Member` step of a run whose credential is `mcp_access` exactly like a missing signing
-  authorization (`RecoveryState=NeedsMemberAction`, error `MEMBER_ACTION_REQUIRED: …`, run `AwaitingReconciliation`). The member
-  completes it on `/runs/<runId>` (`McpMemberRunsController`, FirstPartyLogin only), which goes through
-  `ActionSigningAuthorizationService` with the member's own first-party credential, the exact execution version and frozen-intent
-  hash (a scope-less member step records `action:execute` as the member's consent). `ActionSigningAuthorizationService` refuses an
-  `mcp_access` credential outright; no connector tool completes a step. `read_run`, `run_workflow` and `send_signal` return
-  `waitingForMember` (step, kind, reason, completion URL, a driver-authored sentence).
-- **Another member's workflow**: `run_workflow` on a workflow the caller does not own creates a pending `mcp_run_confirmation` whose
-  id is SHA-256(member|workflow|published version hash) and returns `MEMBER_CONFIRMATION_REQUIRED` with `/runs/confirm/<id>`;
-  nothing starts. After the member confirms on the node, `run_workflow` starts it; a different published version has a different
-  id and asks again. Owned workflows start immediately.
-- **`send_signal` and `read_run`** act only on runs the member started (`run.UserId == caller`).
-- **Revocation**: the connector credential carries `McpGrantId`; `ActionNodeStepHandler` refuses every further step of a run whose
-  grant is revoked (disconnect, refresh reuse, code replay, sign-out-everywhere), and `SigningAuthorityFence.Credential` locks the
-  `mcp_grant` row inside every signing admission.
-- **Publishing** stays allowed on any posture (`mcp_tool_audit.detail` records `posture=test|real-value`): a connector run of a
-  published workflow cannot complete a consequential step without the member.
+- **`send_signal` and `read_run`** act only on runs this connection started (`ActionStepPolicy.DelegatedGrantOf(run) == caller grant`).
+- **Revocation**: `ActionNodeStepHandler` refuses every further step of a run whose grant is revoked (disconnect, refresh reuse, code
+  replay, sign-out-everywhere), and `SigningAuthorityFence.Credential` locks the `mcp_grant` row inside every signing admission.
+- **Reserved records**: a connector run may create only ordinary records (`ActionStepPolicy.ReservedRecordRefusal`).
+- **Publishing** stays allowed on any posture (`mcp_tool_audit.detail` records `posture=test|real-value`).
 
 ## §whoami
 
@@ -121,33 +108,6 @@ No email, internal id, KYC state or wallet address; adding any needs its own sco
 
 ## §approval (re-review fixes)
 
-- **What the member approves is written by the node, from what the handler executes.** `McpStepRenderer.Typed<T>` runs a
-  duplicate-key guard (`ActionNodeConfigRegistry.HasDuplicateKeys`, case-insensitive, any depth — also refused at publish time in
-  `ActionNodeConfigRegistry.Validate`), then the handler's own `ActionNodeConfig.TryDeserialize<T>` (strict options, unknown members
-  refused) into the kind's registered config type. Rendered kinds: WalletDelete/HolonDelete (`IdConfig`), WalletSetDefault,
-  WalletCreate, HolonMoveSubtree, LoanOpen, GovernanceVote (currently blocked by `NotEnabledActionNodeTypes` anyway) and Transfer (NFT;
-  a present FeeAuthorization makes it not approvable). `Coverage` lists, per config type, every property rendered or declared not to
-  affect the action; `Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant` fails on a new field. Every
-  reference (wallet, record, recipient, proposal, new parent) must resolve or the step is not approvable; no blanket "moves money"
-  statements. All other member kinds are in `NotApprovableHere` (Refund among them: it acts on the source transfer resolved from
-  earlier executions, so it may not reuse the transfer renderer); `Every_member_step_kind_is_rendered_or_explicitly_not_approvable_here`
-  keeps the two lists complete. Shared renderers: WalletDelete and HolonDelete share `IdConfig` parsing (their handlers both take
-  `IdConfig.Id`) but have separate renderers (wallet vs record resolution). No kind resolves a value at execution time that the
-  renderer does not (no default-wallet or balance lookups among rendered kinds), so the digest over the rendered facts covers
-  everything the handler acts on.
-- **Bound to what was shown.** The view returns `Digest = H(run, step, kind, frozen-input hash, title, facts)`; approving must send it;
-  `CompleteStepAsync` re-renders and refuses on mismatch. Single use: the authorization store's CAS needs `signing_authority_json = NONE`.
-- **One completion path.** `ActionSigningAuthorizationService` refuses `NeedsMemberAction` unless called with `memberApproval` (only
-  `McpMemberRunService`) by a `Jwt`/`login` credential with no acting tenant: API and DevKit keys, OIDC and connector tokens are refused,
-  including on `POST api/action/executions/{id}/signing-authorization`.
-- **Registering that service (it was never registered, so its route 500ed)** now lets the run's own actor authorize a node parked
-  `NeedsParticipantAuthorization`/`NeedsOperator` that has a non-empty signing-scope contract, with fresh credential evidence and the
-  fences — the documented intent of the participant flow, nothing broader.
-- **Assistant visibility.** `read_run` and `send_signal` act only on runs whose witness carries the caller's own grant id
-  (`OnThisConnection`): a run started with a normal session never parks, so the assistant may not feed it. Signal payloads are only a
-  "delivered" marker (`ActionStepPayload.SignalPayload`); no input binding reads them. Tool results project runs to id, workflow id,
-  status and times; no member id, tenant, origin or snapshot.
-- **Another member's workflow.** Default confirmation = this run only: random id bound to member, workflow, version hash and the asking
-  grant, 15 minutes, spent by the run it allowed. "Always allow this version for this app" = standing for 30 days for that grant, listed
-  under Connected AI tools, withdrawable, voided when the connection is revoked. At most 5 pending requests per grant and 10 new ones per
-  hour. The view describes the confirmed version (the published definition whose hash matches; otherwise "no longer published").
+Moved to Services/Actions/Approvals/AGENTS.md (§gate, §renderer, §start-confirmation): node-authored view from the handler's own
+typed config, digest binding, single use, one completion path (`MemberApprovalGate`; `ActionSigningAuthorizationService` refuses
+`NeedsMemberAction` for API/DevKit keys, OIDC and connector tokens), standing start confirmations listed under Connected AI tools.

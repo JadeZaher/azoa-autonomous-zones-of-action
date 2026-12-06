@@ -2,8 +2,8 @@
 type: track-plan
 track: member-rbac-approval-workflows_20261205
 created: 2026-12-05
-updated: 2026-12-05
-status: pending
+updated: 2026-12-06
+status: in-progress
 ---
 
 # Plan — member RBAC and approval-gated workflows
@@ -25,20 +25,22 @@ PR diff); re-verify on main when it merges:
 
 ## Phase 1 — engine-owned member gate; drop the connector stopgap (M, ~1.5-2 weeks)
 
+Status 2026-12-06: implemented on `feat/rbac-phase1` (PR open, awaiting independent security review). Per-task status below; design notes in `Services/Actions/Approvals/AGENTS.md`; app contract in [authenticator-approval-contract.md](authenticator-approval-contract.md).
+
 Tasks
-1. `Services/Actions/ActionStepPolicy.cs` (new): `auto`/`member` per `ActionNodeType` from `ActionNodeClassification` + explicit
+1. [x] `Services/Actions/ActionStepPolicy.cs` (new): `auto`/`member` per `ActionNodeType` from `ActionNodeClassification` + explicit
    table; unclassified = `member`; Emit = `auto` (D4); never-pre-authorisable list. Architecture test: every enum value classified.
-2. `Models/Actions/WorkflowAccessGrant.cs` + Surreal model/migration; `ActionManager.LoadStartableActionAsync`
+2. [x] `Persistence/SurrealDb/Models/MemberApprovals.cs` (was `Models/Actions/WorkflowAccessGrant.cs`) + Surreal model/migration; `ActionManager.LoadStartableActionAsync`
    (`Managers/ActionManager.cs:166`) reads grants; migration writes a visible, revocable `any-member` run grant for every existing
    `Open` published workflow (D1) and member grants for `InviteOnly` lists.
-3. Member approval gate (single approver = runner): `Services/Actions/Workflow/MemberApprovalGate.cs`; step handler
+3. [x] Member approval gate (single approver = runner): `Services/Actions/Workflow/MemberApprovalGate.cs`; step handler
    (`ActionNodeStepHandler.cs:193-207`) parks `member` steps of delegated-session runs with `MEMBER_ACTION_REQUIRED` + completion
    URL, binding the frozen input hash. Tier (D2): authenticator device (`ApprovalEnvelope`) for Economic and custody kinds,
    recent-login session for the rest; internal un-park.
-4. Start confirmation for non-owned workflows from delegated sessions, binding `{workflowId, publishedVersionHash}`; per-hash
+4. [x] Start confirmation for non-owned workflows from delegated sessions, binding `{workflowId, publishedVersionHash}`; per-hash
    pre-authorisation of non-custody `member` steps for an assistant, never-list excluded (D3).
-5. Frontend "Action required" page; authenticator `features/approvals` renders the node-generated summary.
-6. Connector: remove the interim checks listed under Sequencing (same observable behaviour).
+5. [~] Frontend "Action required" page (done: list, run detail with device flow, redirects from `/runs/*`, pre-authorisations under Connected AI tools); owner run-grant UI CUT (API only: `api/approvals/workflows/{id}/run-grants`); authenticator app side is a separate lane (contract written).
+6. [x] Connector: remove the interim checks listed under Sequencing (same observable behaviour).
 
 Security properties to prove (flows)
 - Assistant starts an owned workflow with only `auto` steps (incl. Emit) → completes, no prompt.

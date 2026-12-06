@@ -137,6 +137,7 @@ describe('/account', () => {
     const memberships = { handlers: [
       http.get(apiUrl('/connect/account/memberships'), () => HttpResponse.json([])),
       http.get(apiUrl('/connect/account/connectors'), () => HttpResponse.json([])),
+      http.get(apiUrl('/api/approvals/preauthorisations'), () => HttpResponse.json([])),
     ] }
     await renderSliceWithAuth(<AccountPage />, { apis: [memberships] })
     expect(await screen.findByText('You have not signed in to any site with AZOA yet.')).toBeInTheDocument()

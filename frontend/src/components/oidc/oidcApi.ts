@@ -142,13 +142,19 @@ export const oidcApi = {
   listConnectors: () => listBare<ConnectorView>('/connect/account/connectors'),
   disconnect: (grantId: string) => call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}`),
 
-  readMemberRun: (runId: string) => call<MemberRunView>('GET', `/api/connector/runs/${id(runId)}`),
-  completeMemberStep: (runId: string, executionId: string, digest: string) =>
-    call<unknown>('POST', `/api/connector/runs/${id(runId)}/steps/${id(executionId)}/complete`, { digest }),
-  cancelMemberRun: (runId: string) => call<unknown>('POST', `/api/connector/runs/${id(runId)}/cancel`, {}),
-  readRunConfirmation: (confirmationId: string) => call<RunConfirmationView>('GET', `/api/connector/confirmations/${id(confirmationId)}`),
+  listPendingApprovals: () => listBare<PendingApprovalView>('/api/approvals'),
+  readMemberRun: (runId: string) => call<MemberRunView>('GET', `/api/approvals/runs/${id(runId)}`),
+  completeMemberStep: (runId: string, executionId: string, digest: string, alsoAllowThisKind = false) =>
+    call<unknown>('POST', `/api/approvals/runs/${id(runId)}/steps/${id(executionId)}/approve`, { digest, alsoAllowThisKind }),
+  requestDeviceApproval: (runId: string, executionId: string, digest: string) =>
+    call<DeviceApprovalRequestView>('POST', `/api/approvals/runs/${id(runId)}/steps/${id(executionId)}/device-request`, { digest }),
+  /** 204 = stopped and the waiting step never ran; 200 carries a message when a step had already run; 409 already ended. */
+  cancelMemberRun: (runId: string) => call<{ message?: string; stepsAlreadyRan?: boolean } | undefined>('POST', `/api/approvals/runs/${id(runId)}/stop`, {}),
+  readRunConfirmation: (confirmationId: string) => call<RunConfirmationView>('GET', `/api/approvals/start/${id(confirmationId)}`),
   decideRunConfirmation: (confirmationId: string, confirm: boolean, always = false) =>
-    call<unknown>('POST', `/api/connector/confirmations/${id(confirmationId)}/${confirm ? 'confirm' : 'decline'}`, { always }),
+    call<unknown>('POST', `/api/approvals/start/${id(confirmationId)}/${confirm ? 'confirm' : 'decline'}`, { always }),
+  listPreauthorisations: () => listBare<PreauthorisationView>('/api/approvals/preauthorisations'),
+  revokePreauthorisation: (preauthorisationId: string) => call<unknown>('DELETE', `/api/approvals/preauthorisations/${id(preauthorisationId)}`),
   revokeAlwaysAllowed: (grantId: string, confirmationId: string) =>
     call<unknown>('DELETE', `/connect/account/connectors/${id(grantId)}/always-allowed/${id(confirmationId)}`),
 
@@ -169,7 +175,39 @@ export function navigateToClient(redirectUri: string): boolean {
   } catch { return false }
 }
 
-/** `GET /api/connector/runs/{id}`: node-authored title and facts first; the author's names are secondary. */
+/** `GET /api/approvals`: every step waiting for the member, across runs. */
+export interface PendingApprovalView {
+  approvalId: string
+  runId: string
+  executionId: string
+  workflowName: string
+  stepKind: string
+  title: string
+  tier: 'session' | 'device'
+  expiresAt: string
+  askedBy?: { clientName: string; clientHost: string } | null
+}
+
+/** `POST …/device-request`: `DEVICE_REQUIRED` when no authenticator is enrolled. */
+export interface DeviceApprovalRequestView {
+  state: 'requested' | 'DEVICE_REQUIRED'
+  deviceApprovalId: string | null
+  expiresAt: string | null
+  message: string
+}
+
+/** `GET /api/approvals/preauthorisations`: a standing yes for one step kind of one workflow version on one connection. */
+export interface PreauthorisationView {
+  id: string
+  grantId: string
+  clientHost: string
+  workflowName: string
+  versionHash: string
+  stepKind: string
+  expiresAt: string
+}
+
+/** `GET /api/approvals/runs/{id}`: node-authored title and facts first; the author's names are secondary. */
 export interface MemberRunView {
   runId: string
   status: string
@@ -184,10 +222,15 @@ export interface MemberRunView {
     approvable: boolean
     digest: string
     authorStepName: string
+    tier: 'session' | 'device'
+    expiresAt: string
+    deviceApprovalId?: string | null
+    deviceApprovalStatus?: string | null
+    canPreAuthorise: boolean
   }[]
 }
 
-/** `GET /api/connector/confirmations/{id}`: describes the confirmed version. */
+/** `GET /api/approvals/start/{id}`: describes the confirmed version. */
 export interface RunConfirmationView {
   confirmationId: string
   status: 'pending' | 'confirmed' | 'declined' | 'used' | 'revoked'

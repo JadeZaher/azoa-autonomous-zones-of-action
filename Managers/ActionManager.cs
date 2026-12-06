@@ -57,6 +57,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
     private readonly ActionPublishApprovalPolicy? _publishApprovalPolicy;
     private readonly IUserStore? _userStore;
     private readonly IMemberAuthoringCounterStore? _counters;
+    private readonly AZOA.WebAPI.Services.Actions.Approvals.WorkflowAccessGrants? _runGrants;
+    private readonly AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations? _startConfirmations;
 
     // Semantic transition-legality layer (smart-gates-holon-state §8.2), invoked
     // ALONGSIDE the structural Kahn validator — never replacing it. Stateless with
@@ -105,10 +107,15 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // Optional like the others: names the author on a published workflow. See Managers/AGENTS.md §member-authoring.
         IUserStore? userStore = null,
         // Optional like the others: atomic per-member caps that survive deletes. Null (unit fixtures) means uncapped.
-        IMemberAuthoringCounterStore? counters = null)
+        IMemberAuthoringCounterStore? counters = null,
+        // Optional like the others: run grants (D1) and delegated start confirmation; null keeps the legacy fields only. See Services/Actions/Approvals/AGENTS.md.
+        AZOA.WebAPI.Services.Actions.Approvals.WorkflowAccessGrants? runGrants = null,
+        AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations? startConfirmations = null)
     {
         _userStore = userStore;
         _counters = counters;
+        _runGrants = runGrants;
+        _startConfirmations = startConfirmations;
         _actionStore = actionStore;
         _runStore = runStore;
         _executionStore = executionStore;
@@ -179,11 +186,12 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (action.Status != ActionStatus.Active)
             return (new AZOAResult<ActionDefinition> { IsError = true, Message = "Action is not published for execution." }, false);
 
-        // Run-authorization gate (action-invitations-approval): an InviteOnly action is
-        // viewable by any non-owner (GetAsync unchanged) but startable/forkable only by
-        // the owner + InvitedUserIds. See Managers/AGENTS.md §action-invitations.
-        if (action.RunAccess == ActionRunAccess.InviteOnly && !action.InvitedUserIds.Contains(userId))
-            return (new AZOAResult<ActionDefinition> { IsError = true, Message = "This action requires an invitation — request access." }, false);
+        // Run grants (D1): a stored workflow_access_grant decides for its subject; with none, the legacy InviteOnly +
+        // InvitedUserIds rule. See Services/Actions/Approvals/AGENTS.md §run-grants and Managers/AGENTS.md §action-invitations.
+        var refusal = _runGrants is not null ? await _runGrants.RunRefusalAsync(action, userId)
+            : action.RunAccess == ActionRunAccess.InviteOnly && !action.InvitedUserIds.Contains(userId) ? "This action requires an invitation — request access." : null;
+        if (refusal is not null)
+            return (new AZOAResult<ActionDefinition> { IsError = true, Message = refusal }, false);
 
         return (actionResult, false);
     }
@@ -426,7 +434,15 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // ActionRun.Status (see ADR §2.2). The field on ActionUpdateModel is
         // retained for API back-compat but has no effect on the definition.
 
-        return await _actionStore.UpsertActionAsync(action);
+        return await SaveRunAccessAsync(action, userId);
+    }
+
+    /// <summary>Saves a run-access change and re-projects the run grants (Services/Actions/Approvals/AGENTS.md §run-grants).</summary>
+    private async Task<AZOAResult<ActionDefinition>> SaveRunAccessAsync(ActionDefinition action, Guid actorId, string? subject = null, bool live = false)
+    {
+        var saved = await _actionStore.UpsertActionAsync(action);
+        if (!saved.IsError && _runGrants is not null) await _runGrants.SyncAsync(action, actorId, CancellationToken.None, subject, live);
+        return saved;
     }
 
     public async Task<AZOAResult<bool>> DeleteAsync(Guid id, Guid userId, AZOARequest? request = null)
@@ -571,7 +587,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // See Managers/AGENTS.md §published-version-hash.
         action.PublishedVersionHash = currentHash;
         await StampCommunityAttributionAsync(action);
-        var upsert = await _actionStore.UpsertActionAsync(action);
+        var upsert = await SaveRunAccessAsync(action, userId);
         if (upsert.IsError)
             return new AZOAResult<ActionDefinition> { IsError = true, Message = upsert.Message };
 
@@ -640,8 +656,10 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             var upsert = await _actionStore.UpsertActionAsync(action);
             if (upsert.IsError)
                 return new AZOAResult<ActionDefinition> { IsError = true, Message = upsert.Message };
+            if (_runGrants is not null) await _runGrants.SyncAsync(action, userId);
             return new AZOAResult<ActionDefinition> { Result = upsert.Result, Message = "Action unpublished." };
         }
+        if (_runGrants is not null) await _runGrants.SyncAsync(action, userId);
         return new AZOAResult<ActionDefinition> { Result = action, Message = "Action unpublished." };
     }
 
@@ -1028,14 +1046,16 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // on an InviteOnly action who is no longer invited cannot fork. (An in-flight run
         // that has already started is unaffected — only NEW starts/forks are gated;
         // see Managers/AGENTS.md §action-invitations.)
-        if (parent.UserId != action.UserId
-            && action.RunAccess == ActionRunAccess.InviteOnly
-            && !action.InvitedUserIds.Contains(parent.UserId))
+        var forkRefusal = parent.UserId == action.UserId ? null
+            : _runGrants is not null && (await _actionStore.GetActionAsync(parent.ActionId)).Result is { } current
+                ? await _runGrants.RunRefusalAsync(current, parent.UserId)
+                : action.RunAccess == ActionRunAccess.InviteOnly && !action.InvitedUserIds.Contains(parent.UserId) ? "This action requires an invitation — request access." : null;
+        if (forkRefusal is not null)
         {
             return new AZOAResult<ActionRun>
             {
                 IsError = true,
-                Message = "This action requires an invitation — request access."
+                Message = forkRefusal
             };
         }
 
@@ -1059,6 +1079,12 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             InternalDependenciesJson = parent.InternalDependenciesJson,
             OccurrenceBoundariesJson = parent.OccurrenceBoundariesJson,
             InitialInputJson = parent.InitialInputJson,
+            // Gating is sticky: the child keeps the parent's starting credential (a connector run forked by a session stays gated)
+            // and its provenance. See Services/Actions/Approvals/AGENTS.md §credential-rule.
+            AuthenticationWitnessJson = parent.AuthenticationWitnessJson,
+            SourceActionId = parent.SourceActionId,
+            OriginUserId = parent.OriginUserId,
+            PublishedVersionHash = parent.PublishedVersionHash,
         };
         var createChild = await _runStore.CreateAsync(child);
         if (createChild.IsError || createChild.Result == null)
@@ -1152,40 +1178,54 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             return new AZOAResult<ActionRun> { IsError = true, Message = runResult.Message };
 
         var run = runResult.Result;
-        if (run.Status is not (ActionRunStatus.Pending or ActionRunStatus.Running or ActionRunStatus.AwaitingReconciliation))
-            return new AZOAResult<ActionRun> { IsError = true, Message = $"Cannot stop run {runId}: status is {run.Status}." };
+        if (run.Status.IsTerminal())
+            return AZOAResult<ActionRun>.FailureWithCode("This run has already finished.", ActionRunCodes.RunAlreadyEnded);
 
         return await EndRunAsync(run, reason);
     }
 
+    /// <summary>
+    /// Ends a run truthfully (Managers/AGENTS.md §stop-run): (1) CAS the RUN to Failed first, so the scheduler admits nothing new
+    /// (admission requires status Running at the scheduler's version); (2) cancel only steps that never started; (3) re-read once and
+    /// report every step that had started or finished, by name, with <see cref="ActionRunCodes.StoppedAfterStepsRan"/>.
+    /// </summary>
     private async Task<AZOAResult<ActionRun>> EndRunAsync(ActionRun run, string reason)
     {
-        // Cancel any in-flight node executions (same shape as fork).
-        // HIGH#7 — same state-machine guard as ForkAsync (line ~509).
-        var execs = (await _executionStore.GetByRunIdAsync(run.Id)).Result
-            ?? Enumerable.Empty<ActionNodeExecution>();
-        foreach (var exec in execs)
-        {
-            if (exec.State != ActionNodeState.Pending && exec.State != ActionNodeState.Running) continue;
-            var observedState = exec.State;
-            exec.State = ActionNodeState.Cancelled;
-            exec.EndedAt = DateTime.UtcNow;
-            await _executionStore.UpdateAsync(exec, expectedState: observedState);
-        }
-
-        // The run row's version moves under background projection: reload and retry rather than report a stop that never landed.
-        for (var attempt = 0; attempt < 3; attempt++)
+        AZOAResult<ActionRun>? landed = null;
+        for (var attempt = 0; attempt < 3 && landed is null; attempt++)
         {
             run.Status = ActionRunStatus.Failed;
             run.FailReason = reason;
             run.EndedAt = DateTime.UtcNow;
             var updated = await _runStore.UpdateAsync(run);
-            if (!updated.IsError) return new AZOAResult<ActionRun> { Result = updated.Result, Message = $"Run marked failed: {reason}" };
+            if (!updated.IsError) { landed = updated; break; }
             var latest = await _runStore.GetByIdAsync(run.Id);
-            if (latest.IsError || latest.Result is null || latest.Result.Status.IsTerminal()) break;
+            if (latest.IsError || latest.Result is null) break;
+            if (latest.Result.Status.IsTerminal())
+                return AZOAResult<ActionRun>.FailureWithCode("This run has already finished.", ActionRunCodes.RunAlreadyEnded);
             run = latest.Result;
         }
-        return new AZOAResult<ActionRun> { IsError = true, Message = "The run changed while it was being stopped. Try again." };
+        if (landed is null)
+            return AZOAResult<ActionRun>.FailureWithCode("The run changed while you were looking. Reload and try again.", ActionRunCodes.RunChanged);
+
+        var ran = new HashSet<Guid>();
+        foreach (var exec in (await _executionStore.GetByRunIdAsync(run.Id)).Result ?? [])
+        {
+            if (exec.State is ActionNodeState.Cancelled or ActionNodeState.Skipped) continue;
+            if (exec.State != ActionNodeState.Pending || exec.RecoveryState == "Admitted") { ran.Add(exec.NodeId); continue; }
+            exec.State = ActionNodeState.Cancelled;
+            exec.EndedAt = DateTime.UtcNow;
+            if ((await _executionStore.UpdateAsync(exec, expectedState: ActionNodeState.Pending)).IsError) ran.Add(exec.NodeId);
+        }
+        foreach (var exec in (await _executionStore.GetByRunIdAsync(run.Id)).Result ?? [])
+            if (exec.State is not (ActionNodeState.Cancelled or ActionNodeState.Skipped or ActionNodeState.Pending)) ran.Add(exec.NodeId);
+
+        if (ran.Count == 0) return new AZOAResult<ActionRun> { Result = landed.Result, Message = $"Run marked failed: {reason}" };
+        var nodes = run.DefinitionSnapshotJson is null ? [] : ActionRunSnapshot.Read(run).Nodes;
+        var names = ran.Select(id => nodes.FirstOrDefault(node => node.Id == id) is { } node
+            ? $"{node.NodeType} \"{Helpers.DisplayText.Clean(node.Name)}\"" : id.ToString("N"));
+        return new AZOAResult<ActionRun> { Result = landed.Result, Code = ActionRunCodes.StoppedAfterStepsRan,
+            Message = $"Stopped, but these steps had already started or finished: {string.Join(", ", names)}." };
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -1979,6 +2019,19 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (entry is null)
             return new AZOAResult<ActionRun> { IsError = true, Message = "Action has no entry node to start the workflow run." };
 
+        // A delegated credential starting another member's workflow needs the member's start confirmation for this exact published
+        // hash (spec §E rule 3); a one-run confirmation is spent here. See Services/Actions/Approvals/AGENTS.md §start-confirmation.
+        if (!isOwner && request.AuthenticationWitness?.McpGrantId is { } delegatedGrant)
+        {
+            if (_startConfirmations is null || action.PublishedVersionHash is not { } versionHash)
+                return AZOAResult<ActionRun>.FailureWithCode("Not started: the member must confirm this run on the node.", Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationRequired);
+            var decision = await _startConfirmations.RequestAsync(userId, action, versionHash, delegatedGrant, CancellationToken.None);
+            if (decision.Refusal is { } tooMany)
+                return AZOAResult<ActionRun>.FailureWithCode(tooMany, Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationLimit);
+            if (!decision.Allowed)
+                return AZOAResult<ActionRun>.FailureWithCode("Not started: the member must confirm this run on the node.", Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationRequired);
+        }
+
         var confirmed = await _actionStore.TryConfirmActionStateAsync(
             action.Id, ActionStatus.Active, action.Version);
         if (confirmed == 0)
@@ -2279,7 +2332,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             // Seed replaces the invite set; owner is always implicitly invited so it is never listed.
             action.InvitedUserIds = invitedUserIds.Where(id => id != ownerUserId).Distinct().ToList();
 
-        return await _actionStore.UpsertActionAsync(action);
+        return await SaveRunAccessAsync(action, ownerUserId);
     }
 
     /// <summary>Owner directly adds an invite (idempotent add). Owner-only.</summary>
@@ -2296,7 +2349,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (!action.InvitedUserIds.Contains(targetUserId))
         {
             action.InvitedUserIds.Add(targetUserId);
-            return await _actionStore.UpsertActionAsync(action);
+            return await SaveRunAccessAsync(action, ownerUserId, Services.Actions.Approvals.WorkflowAccessGrants.MemberSubject(targetUserId), true);
         }
 
         // Idempotent: already invited — no write, return current state.
@@ -2312,7 +2365,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
 
         var action = actionResult.Result;
         if (action.InvitedUserIds.Remove(targetUserId))
-            return await _actionStore.UpsertActionAsync(action);
+            return await SaveRunAccessAsync(action, ownerUserId);
 
         // Idempotent no-op: not invited — nothing to remove.
         return actionResult;
@@ -2405,7 +2458,7 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             if (!action.InvitedUserIds.Contains(accessRequest.RequesterUserId))
             {
                 action.InvitedUserIds.Add(accessRequest.RequesterUserId);
-                var upsert = await _actionStore.UpsertActionAsync(action);
+                var upsert = await SaveRunAccessAsync(action, ownerUserId, Services.Actions.Approvals.WorkflowAccessGrants.MemberSubject(accessRequest.RequesterUserId), true);
                 if (upsert.IsError)
                     return new AZOAResult<ActionAccessRequest> { IsError = true, Message = $"Failed to persist invite: {upsert.Message}" };
             }

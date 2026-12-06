@@ -34,15 +34,15 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
         var loaded = await executions.GetByIdAsync(executionId, ct);
         if (loaded.IsError || loaded.Result is not { } execution || execution.Version != request.ExpectedVersion
             || execution.State is not (ActionNodeState.Pending or ActionNodeState.Running)
-            || execution.RecoveryState is not ("NeedsParticipantAuthorization" or "NeedsOperator" or AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction)
+            || execution.RecoveryState is not ("NeedsParticipantAuthorization" or "NeedsOperator" or ActionStepPolicy.NeedsMemberAction)
             || execution.SigningAuthorityJson is not null || execution.AdmissionRejection is not null || execution.FrozenInput is null)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("The unchanged node is not awaiting participant signing authorization.");
-        // A connector member step (Services/McpConnector/AGENTS.md §approval) has exactly one completion path: the member's digest-bound
+        // A member step (Services/Actions/Approvals/AGENTS.md §gate) has exactly one completion path: MemberApprovalGate, the member's digest-bound
         // approval page, with their own first-party login (no API or DevKit key, no OIDC or connector token, no acting tenant).
-        if (execution.RecoveryState == AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction
+        if (execution.RecoveryState == ActionStepPolicy.NeedsMemberAction
             && (!memberApproval || credential is not { Kind: "Jwt", TokenUse: AZOA.WebAPI.Core.AzoaClaims.TokenUseLogin, TenantId: null }))
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("This step can only be approved by the member on the node's approval page.");
-        if (memberApproval && execution.RecoveryState != AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction)
+        if (memberApproval && execution.RecoveryState != ActionStepPolicy.NeedsMemberAction)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("Only connector member steps are approved on the approval page.");
         var runResult = await runs.GetByIdAsync(execution.RunId, ct);
         if (runResult.IsError || runResult.Result is not { } run || run.UserId != credential.ActorUserId || run.ActingTenantId != credential.TenantId
@@ -58,7 +58,7 @@ public sealed class ActionSigningAuthorizationService(SigningAdmissionAuthorityF
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("Frozen operation and original workflow authority differ.");
         var scopes = ActionSigningScopes.Required(input.NodeType, input.Config.GetRawText());
         // A member step of a connector-started run carries no signing scope; the member's own first-party consent is recorded as action:execute.
-        if (execution.RecoveryState == AZOA.WebAPI.Services.McpConnector.McpRunPolicy.NeedsMemberAction && scopes is { Count: 0 }) scopes = [AZOA.WebAPI.Core.AzoaScopes.ActionExecute];
+        if (execution.RecoveryState == ActionStepPolicy.NeedsMemberAction && scopes is { Count: 0 }) scopes = [AZOA.WebAPI.Core.AzoaScopes.ActionExecute];
         if (scopes is null || scopes.Count == 0)
             return AZOAResult<ActionSigningAuthorizationReceipt>.Failure("This node has no supported signing authorization contract.");
         var selected = await authority.SelectWorkflowAsync(credential, new(run.Id, execution.NodeId, run.UserId, run.ActingTenantId, request.IntentHash), scopes, ct);

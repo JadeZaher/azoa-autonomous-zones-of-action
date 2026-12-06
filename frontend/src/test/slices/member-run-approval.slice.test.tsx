@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginPage from '@/app/(auth)/login/page'
 import DashboardLayout from '@/app/(dashboard)/layout'
-import MemberRunPage from '@/app/(dashboard)/runs/[runId]/page'
+import MemberRunPage from '@/app/(dashboard)/approvals/runs/[runId]/page'
 import { NodePostureProvider } from '@/components/shared/node-posture'
 import { DebugProvider } from '@/lib/debug-context'
 import { NetworkProvider } from '@/lib/network-context'
@@ -16,7 +16,7 @@ import { renderSliceWithAuth, SLICE_TENANT_ID } from './render-slice'
 
 const navigation = vi.hoisted(() => ({
   router: { replace: vi.fn(), push: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() },
-  pathname: '/runs/r1',
+  pathname: '/approvals/runs/r1',
 }))
 vi.mock('next/navigation', () => ({
   useRouter: () => navigation.router,
@@ -27,20 +27,21 @@ vi.mock('next/navigation', () => ({
 
 const waitingStep = (overrides: object = {}) => ({
   executionId: 'e1', stepKind: 'WalletDelete', title: 'Delete empty wallet Savings', facts: [{ label: 'Wallet', value: 'sim123' }],
-  approvable: true, digest: 'd'.repeat(64), authorStepName: 'Tidy up', ...overrides,
+  approvable: true, digest: 'd'.repeat(64), authorStepName: 'Tidy up', tier: 'session', expiresAt: '2026-12-07T00:00:00Z',
+  deviceApprovalId: null, deviceApprovalStatus: null, canPreAuthorise: false, ...overrides,
 })
 
-/** `GET/POST /api/connector/runs/...` as McpMemberRunsController answers; the page's calls are recorded. */
+/** `GET/POST /api/approvals/runs/...` as MemberApprovalsController answers; the page's calls are recorded. */
 function memberRunApi(step: object | null) {
   const calls: string[] = []
   let status = 'AwaitingReconciliation'
   const handlers = [
-    http.get(apiUrl('/api/connector/runs/r1'), () => HttpResponse.json({
+    http.get(apiUrl('/api/approvals/runs/r1'), () => HttpResponse.json({
       runId: 'r1', status, startedAt: '2026-12-05T10:00:00Z', startedBy: { clientName: 'zz-validation MCP client', clientHost: 'agent.example.test' },
       authorWorkflowName: 'Tidy up', waitingForYou: status === 'Failed' || !step ? [] : [step],
     })),
-    http.post(apiUrl('/api/connector/runs/r1/cancel'), () => { calls.push('cancel'); status = 'Failed'; return new HttpResponse(null, { status: 204 }) }),
-    http.post(apiUrl('/api/connector/runs/r1/steps/e1/complete'), () => { calls.push('approve'); return HttpResponse.json({ isError: false }) }),
+    http.post(apiUrl('/api/approvals/runs/r1/stop'), () => { calls.push('cancel'); status = 'Failed'; return new HttpResponse(null, { status: 204 }) }),
+    http.post(apiUrl('/api/approvals/runs/r1/steps/e1/approve'), () => { calls.push('approve'); return HttpResponse.json({ isError: false }) }),
   ]
   return { handlers, calls }
 }
@@ -54,8 +55,8 @@ const openRun = (api: ReturnType<typeof memberRunApi>, signedIn = true) =>
 let fullNavigation: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   navigation.router.replace.mockClear()
-  navigation.pathname = '/runs/r1'
-  window.history.replaceState({}, '', '/runs/r1')
+  navigation.pathname = '/approvals/runs/r1'
+  window.history.replaceState({}, '', '/approvals/runs/r1')
   fullNavigation = vi.spyOn(pageNavigation, 'replace').mockImplementation(() => {})
 })
 afterEach(() => window.history.replaceState({}, '', '/'))
@@ -64,7 +65,7 @@ describe('the approval link the assistant gives a member', () => {
   it('sends a signed-out member to sign in by a full navigation, carrying the page they asked for', async () => {
     await openRun(memberRunApi(waitingStep()), false)
 
-    await waitFor(() => expect(fullNavigation).toHaveBeenCalledWith('/login?returnTo=%2Fruns%2Fr1'))
+    await waitFor(() => expect(fullNavigation).toHaveBeenCalledWith('/login?returnTo=%2Fapprovals%2Fruns%2Fr1'))
     expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
@@ -76,6 +77,7 @@ describe('the approval link the assistant gives a member', () => {
   })
 
   it.each([
+    ['/approvals/runs/r1', '/approvals/runs/r1'],
     ['/runs/r1', '/runs/r1'],
     ['/runs/confirm/c9', '/runs/confirm/c9'],
     ['//evil.example.test/runs/r1', '/overview'],
@@ -100,15 +102,34 @@ describe('the approval link the assistant gives a member', () => {
 })
 
 describe('deciding on a parked step', () => {
+  it('an unknown run says so and offers no buttons', async () => {
+    const api = { calls: [] as string[], handlers: [http.get(apiUrl('/api/approvals/runs/r1'), () => new HttpResponse(null, { status: 404 }))] }
+    await openRun(api)
+
+    expect(await screen.findByText('This run was not found.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Approve|Stop the run/ })).not.toBeInTheDocument()
+  })
+
+  it('a stop that lost the race to a running step says what ran instead of claiming nothing changed', async () => {
+    const api = memberRunApi(waitingStep())
+    api.handlers.unshift(http.post(apiUrl('/api/approvals/runs/r1/stop'), () => HttpResponse.json({ message: 'Run stopped, but 1 step(s) had already started or finished: e1.', stepsAlreadyRan: true })))
+    const { user } = await openRun(api)
+
+    await user.click(await screen.findByRole('button', { name: 'Stop the run' }))
+
+    expect(await screen.findByText('Run stopped, but 1 step(s) had already started or finished: e1.')).toBeInTheDocument()
+    expect(screen.queryByText(/No step ran/)).not.toBeInTheDocument()
+  })
+
   it('Stop the run stops it, says so, and leaves no button to press again', async () => {
     const api = memberRunApi(waitingStep())
     const { user } = await openRun(api)
 
     await user.click(await screen.findByRole('button', { name: 'Stop the run' }))
 
-    expect(await screen.findByText('Stopped. Nothing was changed.')).toBeInTheDocument()
+    expect(await screen.findByText('Stopped. No step ran.')).toBeInTheDocument()
     expect(api.calls).toEqual(['cancel'])
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
   })
 
   it('Approve sends the digest the page showed, then disables both buttons', async () => {
