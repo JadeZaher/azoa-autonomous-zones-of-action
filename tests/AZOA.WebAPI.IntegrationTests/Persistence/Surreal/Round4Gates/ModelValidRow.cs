@@ -8,6 +8,9 @@ namespace AZOA.WebAPI.IntegrationTests.Persistence.Surreal.Round4Gates;
 /// <summary>Builds a row every column attribute admits ([Inside], [References], [Assert] regex families, [Required]); see Round4Gates/AGENTS.md §model-valid-rows.</summary>
 internal static class ModelValidRow
 {
+    /// <summary>An ASSERT that admits exactly one literal (<c>$value = "USD"</c>, the single-currency commerce columns).</summary>
+    private static readonly System.Text.RegularExpressions.Regex LiteralEquality = new(@"^\$value\s*=\s*""([^""]*)""$");
+
     public static T Fill<T>(T row) where T : class
     {
         foreach (var property in row.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(property => property.CanWrite && property.GetIndexParameters().Length == 0))
@@ -38,6 +41,7 @@ internal static class ModelValidRow
             if (property.GetCustomAttribute<ReferencesAttribute>() is { } reference)
                 return $"{TableName(reference.Target)}:{Guid.NewGuid():N}";
             if (inside is { Values.Length: > 0 }) return inside.Values[0];
+            if (LiteralEquality.Match(assert) is { Success: true } literal) return literal.Groups[1].Value;
             if (assert.Contains("{64}", StringComparison.Ordinal)) return new string('a', 64);
             if (assert.Contains("[A-Z]{3}", StringComparison.Ordinal)) return "USD";
             if (assert.Contains("Devnet", StringComparison.Ordinal)) return "Devnet";

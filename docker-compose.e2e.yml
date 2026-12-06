@@ -112,6 +112,8 @@ services:
       Kyb__ReturnUrl: "https://app.e2e.azoa.test/business-verification"
 
       Fiat__Environment: "test"
+      # Production stamps every Stripe create with eb_brand (Providers/Fiat/AGENTS.md section brand-stamp); the fake Stripe refuses an unstamped create.
+      Fiat__BrandStampingStartedAt: "2020-01-01T00:00:00Z"
       Fiat__ApiBaseUrl: "https://${AZOA_E2E_VENDOR_HOST:-host.docker.internal}:${AZOA_E2E_STRIPE_UPSTREAM_PORT:-9444}"
       Fiat__Test__SecretKey: "${AZOA_E2E_STRIPE_SECRET_KEY:?run frontend/e2e/scripts/e2e-stack.mjs prepare}"
       Fiat__Test__WebhookSecret: "${AZOA_E2E_STRIPE_WEBHOOK_SECRET:?run frontend/e2e/scripts/e2e-stack.mjs prepare}"

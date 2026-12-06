@@ -17,6 +17,9 @@ A third token kind, `mcp_access`, is issued from these endpoints for the public 
 ## §signing-keys
 P-256 keys, PKCS#8 stored as DataProtection ciphertext (`azoa.oidc.signing-key.v1`), `kid` = RFC 7638 thumbprint. Rotate: new key active, old key `retiring` until `access lifetime + KeyOverlap`, then `retired` (`OidcKeyRotationWorker`, every 5 min tick, rotates after `KeyRotationInterval`, and purges expired `oidc_pending_request` rows via `SweepExpiredPendingAsync`). Purposes `oidc` and `webhook` (consumed by the step-up lane).
 
+## §jwks-never-empty
+`GetJwksAsync` calls `EnsureKeysAsync` first (the boot `OidcKeyRotationWorker` runs concurrently with the first request, and a failed first tick waits 5 min), and the JWKS endpoint answers 503 + `Retry-After` rather than a cacheable empty 200. A key-store read failure throws (500), never an empty set. Concurrent first-use seeding can mint two active keys; both are published, so verification still works.
+
 ## §cors
 Active-client origins are cached 60 s in `IMemoryCache` (`OidcCorsPolicyProvider.OriginsCacheKey`), evicted by `SurrealOidcStore` on client create/retire. `OidcCorsPolicyProvider` wraps `DynamicCorsPolicyProvider` (registered in place in `Program.cs`): `OidcClients` admits only origins of active clients' redirect URIs; `OidcPublic` is open GET for discovery/JWKS.
 
