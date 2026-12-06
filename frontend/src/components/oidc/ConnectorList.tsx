@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from './AuthShell'
-import { oidcApi, type ConnectorView } from './oidcApi'
+import { oidcApi, type ConnectorView, type PreauthorisationView } from './oidcApi'
 
 const SCOPE_LABEL: Record<string, string> = {
   'mcp:read': 'Read',
@@ -15,15 +15,24 @@ const SCOPE_LABEL: Record<string, string> = {
 /** AI tools connected over MCP; Disconnect ends their access at once. */
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<ConnectorView[] | null>(null)
+  const [preauthorised, setPreauthorised] = useState<PreauthorisationView[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [unavailable, setUnavailable] = useState(false)
 
   // A failed list is a backend outage, not the member's doing: show a neutral state, never the raw error.
   const refresh = useCallback(async () => {
-    const result = await oidcApi.listConnectors()
+    const [result, standing] = await Promise.all([oidcApi.listConnectors(), oidcApi.listPreauthorisations()])
+    if (standing.ok) setPreauthorised(standing.value)
     if (result.ok) { setConnectors(result.value); setUnavailable(false) } else setUnavailable(true)
   }, [])
+
+  async function withdrawStep(preauthorisationId: string) {
+    setBusy(preauthorisationId); setError(null)
+    const result = await oidcApi.revokePreauthorisation(preauthorisationId)
+    setBusy(null)
+    if (result.ok) await refresh(); else setError(result.message)
+  }
 
   useEffect(() => { void refresh() }, [refresh])
 
@@ -63,6 +72,13 @@ export function ConnectorList() {
                     <span>Always allowed: “{allowed.workflowName}” ({allowed.versionHash.slice(0, 8)}) until {new Date(allowed.expiresAt).toLocaleDateString()}</span>
                     <Button variant="link" className="h-auto p-0" disabled={busy === allowed.confirmationId}
                       onClick={() => void withdraw(connector.grantId, allowed.confirmationId)}>Withdraw</Button>
+                  </p>
+                ))}
+                {preauthorised.filter(item => item.grantId === connector.grantId).map(item => (
+                  <p key={item.id} className="flex items-center gap-2 text-sm">
+                    <span>Runs {item.stepKind} steps of “{item.workflowName}” ({item.versionHash.slice(0, 8)}) without asking until {new Date(item.expiresAt).toLocaleDateString()}</span>
+                    <Button variant="link" className="h-auto p-0" disabled={busy === item.id}
+                      aria-label={`Withdraw ${item.stepKind} for ${item.workflowName}`} onClick={() => void withdrawStep(item.id)}>Withdraw</Button>
                   </p>
                 ))}
               </div>

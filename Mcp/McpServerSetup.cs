@@ -29,8 +29,6 @@ public static class McpServerSetup
         services.AddScoped<IMcpAuthorizeService, McpAuthorizeService>();
         services.AddScoped<McpConnectionService>();
         services.AddSingleton<McpBudget>();
-        services.AddScoped<McpMemberRunService>();
-        services.AddScoped<McpStepRenderer>();
         // Guarded connect (public addresses only, checked on the connected socket), no redirects, no proxy.
         services.AddHttpClient(McpClientMetadataFetcher.HttpClientName).ConfigurePrimaryHttpMessageHandler(McpOutboundAddressGuard.CreateHandler);
 

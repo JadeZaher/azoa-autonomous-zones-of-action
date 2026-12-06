@@ -1,20 +1,20 @@
 using Moq;
-using AZOA.WebAPI.Mcp;
 using AZOA.WebAPI.Models.Actions;
-using AZOA.WebAPI.Services.McpConnector;
+using AZOA.WebAPI.Services.Actions;
+using AZOA.WebAPI.Services.Actions.Approvals;
 using FluentAssertions;
 
-namespace AZOA.WebAPI.Tests.McpConnector;
+namespace AZOA.WebAPI.Tests.Actions;
 
-/// <summary>The connector's step classification and what it serves; see Services/McpConnector/AGENTS.md §run-policy.</summary>
-public sealed class McpRunPolicyTests
+/// <summary>The engine step policy (auto/member, tiers, never-list) and the node-authored renderer; see Services/Actions/Approvals/AGENTS.md.</summary>
+public sealed class ActionStepPolicyTests
 {
     [Fact]
     public void Every_step_kind_is_classified_explicitly()
     {
-        var unclassified = Enum.GetValues<ActionNodeType>().Where(kind => !McpRunPolicy.Classes.ContainsKey(kind)).ToArray();
+        var unclassified = Enum.GetValues<ActionNodeType>().Where(kind => !ActionStepPolicy.Classes.ContainsKey(kind)).ToArray();
 
-        unclassified.Should().BeEmpty("a new step kind must be classified auto or member in McpRunPolicy.Classes (an unclassified kind parks as member)");
+        unclassified.Should().BeEmpty("a new step kind must be classified auto or member in ActionStepPolicy.Classes (an unclassified kind parks as member)");
     }
 
     [Theory]
@@ -27,16 +27,42 @@ public sealed class McpRunPolicyTests
     [InlineData(ActionNodeType.HolonMoveSubtree)]
     [InlineData(ActionNodeType.Transfer)]
     public void Profile_changing_and_signing_steps_wait_for_the_member(ActionNodeType kind)
-        => McpRunPolicy.Classify(kind).Should().Be(McpStepClass.Member);
+        => ActionStepPolicy.Classify(kind).Should().Be(ActionStepClass.Member);
+
+    /// <summary>D2/D3 per kind: (kind, class, tier, pre-authorisable). Economic and custody kinds need the device and are never pre-authorised.</summary>
+    [Theory]
+    [InlineData(ActionNodeType.HolonCreate, ActionStepClass.Auto, MemberApprovalTier.Session, false)]
+    [InlineData(ActionNodeType.Emit, ActionStepClass.Auto, MemberApprovalTier.Session, false)]
+    [InlineData(ActionNodeType.LoanOpen, ActionStepClass.Member, MemberApprovalTier.Session, true)]
+    [InlineData(ActionNodeType.HolonMoveSubtree, ActionStepClass.Member, MemberApprovalTier.Session, true)]
+    [InlineData(ActionNodeType.WalletDelete, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.WalletSetDefault, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.CredentialRevoke, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.Transfer, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.Hold, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    public void Each_kind_has_its_class_tier_and_pre_authorisation_rule(ActionNodeType kind, ActionStepClass expectedClass, MemberApprovalTier tier, bool preAuthorisable)
+    {
+        ActionStepPolicy.Classify(kind).Should().Be(expectedClass);
+        if (expectedClass == ActionStepClass.Member) ActionStepPolicy.TierOf(kind).Should().Be(tier);
+        ActionStepPolicy.CanPreAuthorise(kind).Should().Be(preAuthorisable);
+    }
+
+    [Fact]
+    public void No_economic_or_custody_kind_is_pre_authorisable_or_session_tier()
+    {
+        var consequential = Enum.GetValues<ActionNodeType>().Where(kind => ActionStepPolicy.CustodyKinds.Contains(kind)
+            || ActionNodeClassifications.For(kind).Kind == ActionNodeEffectKind.Economic);
+        consequential.Should().OnlyContain(kind => !ActionStepPolicy.CanPreAuthorise(kind) && ActionStepPolicy.TierOf(kind) == MemberApprovalTier.Device);
+    }
 
     [Fact]
     public void Every_member_step_kind_is_rendered_or_explicitly_not_approvable_here()
     {
-        var unaccounted = McpRunPolicy.Classes.Where(pair => pair.Value == McpStepClass.Member).Select(pair => pair.Key)
-            .Except(McpStepRenderer.DescribableKinds).Except(McpStepRenderer.NotApprovableHere).ToArray();
+        var unaccounted = ActionStepPolicy.Classes.Where(pair => pair.Value == ActionStepClass.Member).Select(pair => pair.Key)
+            .Except(MemberStepRenderer.DescribableKinds).Except(MemberStepRenderer.NotApprovableHere).ToArray();
 
         unaccounted.Should().BeEmpty("a member step kind needs a renderer built from its own handler inputs, or must be declared not approvable here");
-        McpStepRenderer.DescribableKinds.Intersect(McpStepRenderer.NotApprovableHere).Should().BeEmpty();
+        MemberStepRenderer.DescribableKinds.Intersect(MemberStepRenderer.NotApprovableHere).Should().BeEmpty();
     }
 
     /// <summary>Every property path of a config type: nested objects and collection elements recursed, whatever their namespace.</summary>
@@ -57,19 +83,19 @@ public sealed class McpRunPolicyTests
     [Fact]
     public void Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant()
     {
-        foreach (var kind in McpStepRenderer.DescribableKinds)
+        foreach (var kind in MemberStepRenderer.DescribableKinds)
         {
             var type = AZOA.WebAPI.Services.Actions.ActionNodeConfigRegistry.GetConfigType(kind);
             type.Should().NotBeNull($"{kind} is approvable, so its config type must be registered");
-            McpStepRenderer.Coverage.Should().ContainKey(type!, $"{kind} is approvable, so its config type needs a coverage entry");
+            MemberStepRenderer.Coverage.Should().ContainKey(type!, $"{kind} is approvable, so its config type needs a coverage entry");
         }
-        foreach (var (type, (rendered, irrelevant)) in McpStepRenderer.Coverage)
+        foreach (var (type, (rendered, irrelevant)) in MemberStepRenderer.Coverage)
             Paths(type).Should().BeEquivalentTo(rendered.Concat(irrelevant).Distinct().Where(path => !path.EndsWith(".FeeAuthorization", StringComparison.Ordinal))
                 .Concat(Paths(type).Where(path => path.StartsWith("Request.FeeAuthorization.", StringComparison.Ordinal))),
                 $"every property of {type.Name} must be rendered or declared not to affect the action");
     }
 
-    private sealed record Fixture(McpStepRenderer Renderer, Guid Member, Guid WalletId, Guid Other, Guid NftId, Guid HolonId, Guid ParentId);
+    private sealed record Fixture(MemberStepRenderer Renderer, Guid Member, Guid WalletId, Guid Other, Guid NftId, Guid HolonId, Guid ParentId);
 
     private static Fixture Setup(bool nftOwnedByMember = true, decimal balance = 0)
     {
@@ -93,7 +119,7 @@ public sealed class McpRunPolicyTests
         foreach (var id in new[] { holonId, parentId })
             holons.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon> { Result = new AZOA.WebAPI.Models.Holon { Id = id, Name = "Rec", UserId = member } });
         holons.Setup(m => m.GetDescendantsAsync(holonId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>> { Result = [new AZOA.WebAPI.Models.Holon(), new AZOA.WebAPI.Models.Holon()] });
-        return new(new McpStepRenderer(wallets.Object, holons.Object, users.Object, nfts.Object, store.Object), member, walletId, other, nftId, holonId, parentId);
+        return new(new MemberStepRenderer(wallets.Object, holons.Object, users.Object, nfts.Object, store.Object), member, walletId, other, nftId, holonId, parentId);
     }
 
     private static string Frozen(ActionNodeType kind, string config)
@@ -118,7 +144,7 @@ public sealed class McpRunPolicyTests
     public async Task Every_rendered_property_appears_as_a_fact_with_the_value_the_handler_parses()
     {
         var f = Setup();
-        foreach (var kind in McpStepRenderer.DescribableKinds)
+        foreach (var kind in MemberStepRenderer.DescribableKinds)
         {
             var json = Sample(kind, f);
             var type = AZOA.WebAPI.Services.Actions.ActionNodeConfigRegistry.GetConfigType(kind)!;
@@ -126,7 +152,7 @@ public sealed class McpRunPolicyTests
             var rendered = await f.Renderer.RenderAsync(f.Member, kind, Frozen(kind, json));
             rendered.Approvable.Should().BeTrue(kind.ToString());
             var text = string.Join(" | ", rendered.Facts.Select(fact => fact.Value)) + rendered.Title;
-            foreach (var path in McpStepRenderer.Coverage[type].Rendered)
+            foreach (var path in MemberStepRenderer.Coverage[type].Rendered)
             {
                 object? value = parsed;
                 foreach (var part in path.Split('.')) value = value?.GetType().GetProperty(part)!.GetValue(value);
@@ -181,9 +207,9 @@ public sealed class McpRunPolicyTests
     [Fact]
     public void A_connector_run_may_create_only_ordinary_records()
     {
-        McpRunPolicy.ConnectorStepRefusal(ActionNodeType.HolonCreate, """{"name":"x","assetType":"LoanLedgerEntry"}""").Should().NotBeNull();
-        McpRunPolicy.ConnectorStepRefusal(ActionNodeType.HolonCreate, """{"name":"x","assetType":"SomethingNew"}""").Should().NotBeNull();
-        McpRunPolicy.ConnectorStepRefusal(ActionNodeType.HolonCreate, """{"name":"Receipt","description":"d","providerName":"AZOA"}""").Should().BeNull();
+        ActionStepPolicy.ReservedRecordRefusal(ActionNodeType.HolonCreate, """{"name":"x","assetType":"LoanLedgerEntry"}""").Should().NotBeNull();
+        ActionStepPolicy.ReservedRecordRefusal(ActionNodeType.HolonCreate, """{"name":"x","assetType":"SomethingNew"}""").Should().NotBeNull();
+        ActionStepPolicy.ReservedRecordRefusal(ActionNodeType.HolonCreate, """{"name":"Receipt","description":"d","providerName":"AZOA"}""").Should().BeNull();
     }
 
     [Fact]
@@ -197,24 +223,5 @@ public sealed class McpRunPolicyTests
 
         rendered.Approvable.Should().BeFalse();
         rendered.Title.Should().Be("This step cannot be described, so it cannot be approved here");
-    }
-
-    [Fact]
-    public void Client_names_lose_bidi_and_zero_width_characters_and_are_capped()
-        => McpClientRules.CleanName("Cla‮ude​" + new string('x', 100)).Should().NotContain("‮").And.NotContain("​").And.HaveLength(60);
-
-    [Fact]
-    public void Client_names_keep_their_hyphens_and_words_so_every_screen_shows_the_same_name()
-        => McpClientRules.CleanName("zz-validation MCP client").Should().Be("zz-validation MCP client");
-
-    [Fact]
-    public void The_connector_serves_no_operator_material()
-    {
-        var library = new McpSkillLibrary();
-        var served = library.Skills.Select(skill => skill.Uri + skill.Text).Concat(library.Prompts.Select(prompt => prompt.Text)).Append(library.Instructions);
-        var resources = typeof(McpSkillLibrary).Assembly.GetManifestResourceNames();
-
-        resources.Should().NotContain(name => name.Contains("node-operations") || name.Contains("azoa-node-operator"));
-        served.Should().NotContain(text => text.Contains("azoa-node-operator") || text.Contains("node-operations"));
     }
 }

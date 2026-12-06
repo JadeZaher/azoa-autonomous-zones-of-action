@@ -1,0 +1,115 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { useParams } from 'next/navigation'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { ErrorNotice } from '@/components/oidc/AuthShell'
+import { oidcApi, type MemberRunView } from '@/components/oidc/oidcApi'
+
+/**
+ * A step an AI assistant cannot do. Everything shown first is written by AZOA from the step's frozen input; names chosen by
+ * the workflow's author are shown second and labelled. Approving sends the digest of exactly what this page showed; custody and
+ * value-moving steps also need the AZOA Authenticator.
+ */
+export default function MemberRunPage() {
+  const { runId } = useParams<{ runId: string }>()
+  const [run, setRun] = useState<MemberRunView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [alsoAllow, setAlsoAllow] = useState(false)
+
+  const load = useCallback(async () => {
+    const result = await oidcApi.readMemberRun(runId)
+    if (result.ok) { setRun(result.value); setError(null) } else setError(result.status === 404 ? 'This run was not found.' : result.message)
+  }, [runId])
+
+  useEffect(() => { void load() }, [load])
+
+  const step = run?.waitingForYou[0]
+  const waitingOnDevice = step?.tier === 'device' && step.deviceApprovalStatus === 'pending'
+
+  // While the authenticator is deciding, re-read so the page notices the approval (or rejection).
+  useEffect(() => {
+    if (!waitingOnDevice) return
+    const timer = setInterval(() => { void load() }, 3000)
+    return () => clearInterval(timer)
+  }, [waitingOnDevice, load])
+
+  async function act(action: () => Promise<{ ok: boolean; message?: string }>, message: string) {
+    setBusy(true); setError(null)
+    const result = await action()
+    setBusy(false)
+    if (result.ok) setDone(message); else setError(result.message ?? 'That did not work. Try again.')
+    await load()
+  }
+
+  async function askDevice() {
+    if (!step) return
+    setBusy(true); setError(null)
+    const result = await oidcApi.requestDeviceApproval(runId, step.executionId, step.digest)
+    setBusy(false)
+    if (!result.ok) setError(result.message); else setNotice(result.value.message)
+    await load()
+  }
+
+  const deviceApproved = step?.tier === 'device' && step.deviceApprovalStatus === 'approved'
+  const canApprove = !!step && step.approvable && (step.tier === 'session' || deviceApproved)
+
+  return (
+    <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-8">
+      <h1 className="text-2xl font-bold tracking-tight">{step ? `Approve: ${step.title}` : 'Run'}</h1>
+      <ErrorNotice message={error} />
+      {!run && !error && <p role="status">Loading…</p>}
+      {done && <p role="status">{done}</p>}
+      {run && !step && <p>Nothing is waiting for you. Status: {run.status}.</p>}
+      {run && step && (
+        <section aria-label="What you are approving" className="space-y-4">
+          <dl className="space-y-2 border-y border-border py-3 text-sm">
+            {step.facts.map(fact => (
+              <div key={fact.label} className="grid grid-cols-[10rem_1fr] gap-2">
+                <dt className="font-semibold">{fact.label}</dt>
+                <dd className="break-all font-mono">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-sm">
+            Asked by {run.startedBy ? <span className="font-mono font-semibold">{run.startedBy.clientHost}</span> : 'an unknown app'}
+            {' '}on {new Date(run.startedAt).toLocaleString()}. Waits until {new Date(step.expiresAt).toLocaleString()}.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Named by the workflow&apos;s author: workflow “{run.authorWorkflowName}”, step “{step.authorStepName}”. These names are not checked by AZOA.
+          </p>
+          {!step.approvable && <p role="alert">This step cannot be described, so it cannot be approved here.</p>}
+          {step.approvable && step.tier === 'device' && (
+            <div className="space-y-2 text-sm">
+              <p>This step changes custody or moves value, so it needs your AZOA Authenticator.</p>
+              {notice && <p role="status">{notice}</p>}
+              {waitingOnDevice && <p role="status">Waiting for your authenticator…</p>}
+              {deviceApproved && <p role="status">Approved on your authenticator. Confirm below.</p>}
+              {!waitingOnDevice && !deviceApproved && (
+                <Button variant="outline" className="h-11 w-full" disabled={busy} onClick={() => void askDevice()}>Send to my authenticator</Button>
+              )}
+            </div>
+          )}
+          {step.approvable && step.canPreAuthorise && run.startedBy && (
+            <div className="flex items-start gap-3 text-sm">
+              <Checkbox id="also-allow" checked={alsoAllow} disabled={busy} onCheckedChange={value => setAlsoAllow(value === true)} />
+              <label htmlFor="also-allow" className="leading-5">
+                Also let {run.startedBy.clientHost} run {step.stepKind} steps of this workflow version without asking (30 days; withdraw under Connected AI tools)
+              </label>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button className="h-11" disabled={busy || !canApprove}
+              onClick={() => void act(() => oidcApi.completeMemberStep(runId, step.executionId, step.digest, alsoAllow), 'Approved. The run continues.')}>Approve</Button>
+            <Button variant="destructive" className="h-11" disabled={busy}
+              onClick={() => void act(() => oidcApi.cancelMemberRun(runId), 'The run was stopped.')}>Stop the run</Button>
+          </div>
+        </section>
+      )}
+    </main>
+  )
+}

@@ -1208,6 +1208,14 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.Signing.SigningAdmissionAuthorit
 // Participant (and connector member-step) completion of a parked node; the controller existed without its registration.
 builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.ActionSigningAuthorizationService>();
+// Member approval gate, run grants and delegated start confirmation (engine-owned); see Services/Actions/Approvals/AGENTS.md.
+builder.Services.AddOptions<AZOA.WebAPI.Services.Actions.Workflow.MemberApprovalOptions>()
+    .Bind(builder.Configuration.GetSection(AZOA.WebAPI.Services.Actions.Workflow.MemberApprovalOptions.SectionName));
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.IMemberApprovalStore, AZOA.WebAPI.Services.Actions.Approvals.SurrealMemberApprovalStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.MemberStepRenderer>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.WorkflowAccessGrants>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Workflow.MemberApprovalGate>();
 builder.Services.AddSingleton<AZOA.WebAPI.Services.Webhooks.WebhookSecretProtector>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Webhooks.WebhookRegistrationManagement>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Webhooks.WebhookEventManagement>();

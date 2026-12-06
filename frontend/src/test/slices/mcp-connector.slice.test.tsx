@@ -84,6 +84,7 @@ describe('/account connected AI tools', () => {
       handlers: [
         http.get(apiUrl('/connect/account/memberships'), () => HttpResponse.json([])),
         http.get(apiUrl('/connect/account/connectors'), () => HttpResponse.json(connectors)),
+        http.get(apiUrl('/api/approvals/preauthorisations'), () => HttpResponse.json([])),
         http.delete(apiUrl('/connect/account/connectors/:grantId'), ({ params }) => {
           deleted.push(String(params.grantId))
           connectors = []

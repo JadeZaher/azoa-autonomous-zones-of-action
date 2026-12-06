@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -219,18 +218,9 @@ public sealed class StepUpDeviceService(
         return required.All(seen.Contains) ? null : "POLICY_UNMET";
     }
 
-    // Fresh login: auth_time inside the window, and the signed auth_cut equals the user's current watermark (MemberHandoff pattern).
-    private async Task<bool> HasFreshLoginAsync(ClaimsPrincipal principal, Guid subject, CancellationToken ct)
-    {
-        if (!long.TryParse(principal.FindFirst(AzoaClaims.AuthTime)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var authTime)
-            || clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(authTime) > options.Value.FreshLoginWindow)
-            return false;
-        var loaded = await users.GetByIdAsync(subject, ct);
-        if (loaded.IsError || loaded.Result is not { } user || !user.IsActive) return false;
-        return user.AuthNotBefore is not { } cut
-            || (principal.FindAll(AzoaClaims.AuthCut).Count() == 1
-                && string.Equals(principal.FindFirst(AzoaClaims.AuthCut)?.Value, AuthWatermark.FormatCut(cut), StringComparison.Ordinal));
-    }
+    // Fresh login (MemberHandoff pattern), shared with the member approval gate.
+    private Task<bool> HasFreshLoginAsync(ClaimsPrincipal principal, Guid subject, CancellationToken ct)
+        => AZOA.WebAPI.Helpers.FreshLoginEvidence.IsFreshAsync(principal, subject, users, clock, options.Value.FreshLoginWindow, ct);
 
     private async Task<StepUpDevice?> OwnedAsync(ClaimsPrincipal principal, string deviceId, CancellationToken ct)
     {

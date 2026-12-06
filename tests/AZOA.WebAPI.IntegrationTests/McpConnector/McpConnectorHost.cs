@@ -36,6 +36,11 @@ public sealed class McpConnectorHost : IDisposable
     private readonly bool _realBearer;
 
     public McpConnectorHost(AZOATestWebApplicationFactory factory, bool realBearer = false, params (string Key, string Value)[] settings)
+        : this(factory, null, realBearer, settings) { }
+
+    /// <summary>As above, plus test service overrides (e.g. a stepped <see cref="TimeProvider"/>).</summary>
+    public McpConnectorHost(AZOATestWebApplicationFactory factory, Action<IServiceCollection>? configureServices, bool realBearer = false,
+        params (string Key, string Value)[] settings)
     {
         _realBearer = realBearer;
         Server = factory.WithWebHostBuilder(host =>
@@ -52,6 +57,7 @@ public sealed class McpConnectorHost : IDisposable
             host.ConfigureTestServices(services =>
             {
                 services.AddHttpClient(McpClientMetadataFetcher.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Documents);
+                configureServices?.Invoke(services);
                 if (!realBearer) return;
                 // The production JWT bearer pipeline (OnTokenValidated included) instead of the synthetic test principal.
                 services.AddAuthentication(o =>

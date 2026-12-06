@@ -1,0 +1,83 @@
+---
+type: doc
+scope: Services/Actions/Approvals
+---
+
+# Services/Actions/Approvals — engine step policy, member approval gate, run grants
+
+Track: `conductor/tracks/member-rbac-approval-workflows_20261205` (Phase 1). Owner decisions D1–D4 are in its `plan.md`.
+The connector (`Services/McpConnector`) no longer owns any of this; it calls these primitives and keeps its tool results.
+
+## §step-policy
+
+`ActionStepPolicy` (`Services/Actions/ActionStepPolicy.cs`) is the one table: every `ActionNodeType` is `Auto` or `Member`
+(unclassified = `Member`, and `ActionStepPolicyTests.Every_step_kind_is_classified_explicitly` fails). Emit is `Auto` (D4; the
+tenant `step.emit` switch is Phase 2, with the `step.*` permissions). `TierOf` (D2): `Device` for every Economic kind
+(`ActionNodeClassifications`), the custody kinds (`CustodyKinds`: wallet create/update/delete/set-default, credential revoke) and
+anything unclassified; `Session` otherwise. `CanPreAuthorise` (D3) = a `Member` kind that is not on the never-list
+(`IsNeverPreAuthorisable`: custody/credential kinds and every Economic kind — the Phase 1 Economic cap is zero because no generic
+amount extractor exists and the signing fence would refuse a connector credential's signing scope anyway). Key export/rotation,
+membership/role/consent, device and workflow-access changes are not step kinds today; a new kind in those categories goes into
+`CustodyKinds`.
+
+## §credential-rule
+
+The policy applies to a run whose starting credential is delegated to an assistant: `ActionStepPolicy.AppliesTo(run)` is true when
+the run's credential witness carries an `McpGrantId` (an `mcp_access` connector token). Not subject:
+
+- the member's own first-party session (spec §E: owner-started first-party runs are unchanged);
+- API keys and DevKit keys: the spec calls them a credential *ceiling* on the member's own automation, not an assistant session,
+  and the plan's Must-NOT-change list keeps their runs as today. They still cannot complete a parked member step (the approval
+  routes are `FirstPartyLogin`, and `ActionSigningAuthorizationService` refuses `NeedsMemberAction` for anything but a login JWT
+  with no acting tenant). Moving them under the policy is one line in `AppliesTo` plus a migration note.
+
+## §gate
+
+`Services/Actions/Workflow/MemberApprovalGate.cs`. `ActionNodeStepHandler` parks a `Member` step of a policy run
+(`RecoveryState=NeedsMemberAction`, `MEMBER_ACTION_REQUIRED`, run `AwaitingReconciliation`) and the gate writes a `member_approval`
+row whose id is `H(run|node|frozen input hash)` — the binding. The member's page (`GET api/approvals/runs/{id}`) is node-authored
+by `MemberStepRenderer` from the handler's own typed config (§renderer); `Digest = H(run, step, kind, frozen hash, title, facts)`.
+`ApproveAsync` re-renders, requires the same digest and an approvable step, then the tier's proof:
+
+- `session`: `FreshLoginEvidence` — `auth_time` within `MemberApproval:RecentLoginWindow` (15 min) and the `auth_cut` watermark.
+- `device`: a step-up approval (`azoa.workflow.step`, resource `workflow_step/<approval id>`) whose user, tenant, kind, resource and
+  SHA3 digest re-derived from the CURRENT view (`StepUpGuard.TryDeriveDigest`) all match, `approved` and unexpired, then
+  `approved -> consumed` by CAS. No device enrolled ⇒ `DEVICE_REQUIRED` with the enrol message; there is no weaker fallback.
+
+Then `ActionSigningAuthorizationService.AuthorizeAsync(memberApproval: true)` records the consent and CASes the execution
+(`signing_authority_json = NONE`): single use. At admission `StillHoldsAsync` re-renders; a changed view re-parks and
+`ReopenApprovalAsync` puts the row back to pending. Expiry (`MemberApproval:Expiry`, default 2 d, clamped to 7 d) and an
+authenticator rejection are applied lazily when the member's page or list is read: the row becomes `expired`/`rejected` and the run
+fails. Every decision (`approved`, `rejected`, `expired`, `preauthorised`) is the row's single CAS transition with `decided_by`.
+Deferred: a sweeper so an unread run fails exactly at expiry rather than at the next read.
+
+## §renderer
+
+`MemberStepRenderer` (moved from the connector): typed config through the handler's own parser, duplicate-key guard, every
+reference resolved, `Coverage` per config type; `NotApprovableHere` for member kinds without a renderer ("undescribable ⇒ not
+approvable"). Tests: `tests/AZOA.WebAPI.Tests/Actions/ActionStepPolicyTests.cs`.
+
+## §start-confirmation
+
+`WorkflowStartConfirmations`, called by `ActionManager.StartWorkflowRunAsync` for a non-owner start whose witness has an
+`McpGrantId`: once (15 min, spent by the run) or standing (30 days, per member + workflow + published hash + grant, listed under
+Connected AI tools, revocable). A republish changes the hash and asks again. Rows stay in `mcp_run_confirmation` (renaming the table
+is deferred: it would need a migration for no behaviour change). Refusals carry `MEMBER_CONFIRMATION_REQUIRED` /
+`MEMBER_CONFIRMATION_LIMIT`; the connector maps them to its unchanged tool result.
+
+## §run-grants
+
+`WorkflowAccessGrants` + `workflow_access_grant` (D1). A stored row decides for its subject (`any-member` or `member:<id>`);
+revoked = refused with "Action not found.". A subject with no row falls back to the legacy `run_access`/`invited_user_ids` fields,
+so every workflow that ran before still runs for the same people, and the existing invite/access-request flows are untouched.
+`Migrations/20261205_120000__grandfather_workflow_run_grants.surql` materialises the grandfathered `any-member` grant for every
+published Open workflow and a member grant per invite (`INSERT IGNORE`, ids equal `WorkflowAccessGrants.GrantId`, so re-applying
+never undoes a revocation). The owner lists and sets grants at `api/approvals/workflows/{id}/run-grants`. Revocation stops new starts
+and forks only; runs already admitted continue (Managers/AGENTS.md §action-invitations). New publishes still follow `run_access`
+(Open ⇒ any member, shown as an unstored grandfathered grant); "owner-only by default for new publishes" (spec §B) is deferred
+because it would change today's publish behaviour.
+
+## §options
+
+`MemberApproval:Expiry` (2.00:00:00, max 7 d), `MemberApproval:RecentLoginWindow` (00:15:00),
+`MemberApproval:PreauthorisationLifetime` (30.00:00:00).

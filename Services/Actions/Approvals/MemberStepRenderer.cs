@@ -2,11 +2,10 @@ using System.Text.Json;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Actions;
-using AZOA.WebAPI.Services.Actions;
 using AZOA.WebAPI.Services.Actions.Handlers;
 using AZOA.WebAPI.Services.Oidc;
 
-namespace AZOA.WebAPI.Services.McpConnector;
+namespace AZOA.WebAPI.Services.Actions.Approvals;
 
 /// <summary>One fact the node states about a step, generated from its typed, frozen config.</summary>
 public sealed record StepFact(string Label, string Value);
@@ -22,13 +21,13 @@ public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, b
 /// Describes a parked member step from the SAME typed config its handler executes: the frozen (binding-resolved) config passes a
 /// duplicate-key guard and is deserialised into the kind's config type with the handler's own <see cref="ActionNodeConfig.TryDeserialize{T}"/>
 /// (<see cref="ActionNodeConfig.StrictOptions"/>). Facts cover every config property (<see cref="Coverage"/>) and every reference
-/// must resolve, or the step is not approvable. See Services/McpConnector/AGENTS.md §approval.
+/// must resolve, or the step is not approvable. See Services/Actions/Approvals/AGENTS.md §renderer.
 /// </summary>
-public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users, INftStore nfts, IWalletStore walletStore)
+public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users, INftStore nfts, IWalletStore walletStore)
 {
     /// <summary>
     /// For each config type a renderer reads: the property paths it renders, and those declared not to affect the action.
-    /// <c>McpRunPolicyTests.Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant</c> enumerates each type's
+    /// <c>ActionStepPolicyTests.Every_config_property_of_a_rendered_kind_is_rendered_or_declared_irrelevant</c> enumerates each type's
     /// properties against this table, so a new config field breaks the test until someone decides.
     /// </summary>
     public static readonly IReadOnlyDictionary<Type, (string[] Rendered, string[] DoesNotAffectTheAction)> Coverage =
@@ -43,7 +42,7 @@ public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons
             [typeof(TransferNodeConfig)] = (["NftId", "Request.TargetUserId", "Request.WalletId", "Request.Memo", "Request.FeeAuthorization"], []),
         };
 
-    private delegate Task<RenderedStep> Renderer(McpStepRenderer self, Guid member, string configJson);
+    private delegate Task<RenderedStep> Renderer(MemberStepRenderer self, Guid member, string configJson);
 
     private static readonly IReadOnlyDictionary<ActionNodeType, Renderer> Renderers = new Dictionary<ActionNodeType, Renderer>
     {
@@ -57,14 +56,14 @@ public sealed class McpStepRenderer(IWalletManager wallets, IHolonManager holons
     };
 
     /// <summary>
-    /// Member kinds with no renderer yet: NOT approvable on the connector page (the member can stop the run). A renderer built from
+    /// Member kinds with no renderer yet: NOT approvable on the approval page (the member can stop the run). A renderer built from
     /// that kind's own handler inputs must be added first. Refund, for example, acts on the source transfer resolved from earlier
     /// executions, not on its request fields, so it must not reuse the transfer renderer.
     /// </summary>
     public static readonly IReadOnlySet<ActionNodeType> NotApprovableHere = new HashSet<ActionNodeType>
     {
         ActionNodeType.Refund, ActionNodeType.NftTransfer, ActionNodeType.WalletUpdate,
-        // WalletCreate takes an author-supplied address the node cannot prove a key for; never approvable through the connector.
+        // WalletCreate takes an author-supplied address the node cannot prove a key for; never approvable on the approval page.
         ActionNodeType.WalletCreate, ActionNodeType.LoanRepaymentRecord,
         ActionNodeType.HolonUpdate, ActionNodeType.HolonInteract, ActionNodeType.HolonPropagate, ActionNodeType.HolonCompose,
         ActionNodeType.HolonClone, ActionNodeType.GovernanceProposalCreate, ActionNodeType.GovernanceTally,

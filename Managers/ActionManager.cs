@@ -57,6 +57,8 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
     private readonly ActionPublishApprovalPolicy? _publishApprovalPolicy;
     private readonly IUserStore? _userStore;
     private readonly IMemberAuthoringCounterStore? _counters;
+    private readonly AZOA.WebAPI.Services.Actions.Approvals.WorkflowAccessGrants? _runGrants;
+    private readonly AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations? _startConfirmations;
 
     // Semantic transition-legality layer (smart-gates-holon-state §8.2), invoked
     // ALONGSIDE the structural Kahn validator — never replacing it. Stateless with
@@ -105,10 +107,15 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // Optional like the others: names the author on a published workflow. See Managers/AGENTS.md §member-authoring.
         IUserStore? userStore = null,
         // Optional like the others: atomic per-member caps that survive deletes. Null (unit fixtures) means uncapped.
-        IMemberAuthoringCounterStore? counters = null)
+        IMemberAuthoringCounterStore? counters = null,
+        // Optional like the others: run grants (D1) and delegated start confirmation; null keeps the legacy fields only. See Services/Actions/Approvals/AGENTS.md.
+        AZOA.WebAPI.Services.Actions.Approvals.WorkflowAccessGrants? runGrants = null,
+        AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations? startConfirmations = null)
     {
         _userStore = userStore;
         _counters = counters;
+        _runGrants = runGrants;
+        _startConfirmations = startConfirmations;
         _actionStore = actionStore;
         _runStore = runStore;
         _executionStore = executionStore;
@@ -179,11 +186,12 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         if (action.Status != ActionStatus.Active)
             return (new AZOAResult<ActionDefinition> { IsError = true, Message = "Action is not published for execution." }, false);
 
-        // Run-authorization gate (action-invitations-approval): an InviteOnly action is
-        // viewable by any non-owner (GetAsync unchanged) but startable/forkable only by
-        // the owner + InvitedUserIds. See Managers/AGENTS.md §action-invitations.
-        if (action.RunAccess == ActionRunAccess.InviteOnly && !action.InvitedUserIds.Contains(userId))
-            return (new AZOAResult<ActionDefinition> { IsError = true, Message = "This action requires an invitation — request access." }, false);
+        // Run grants (D1): a stored workflow_access_grant decides for its subject; with none, the legacy InviteOnly +
+        // InvitedUserIds rule. See Services/Actions/Approvals/AGENTS.md §run-grants and Managers/AGENTS.md §action-invitations.
+        var refusal = _runGrants is not null ? await _runGrants.RunRefusalAsync(action, userId)
+            : action.RunAccess == ActionRunAccess.InviteOnly && !action.InvitedUserIds.Contains(userId) ? "This action requires an invitation — request access." : null;
+        if (refusal is not null)
+            return (new AZOAResult<ActionDefinition> { IsError = true, Message = refusal }, false);
 
         return (actionResult, false);
     }
@@ -640,8 +648,10 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             var upsert = await _actionStore.UpsertActionAsync(action);
             if (upsert.IsError)
                 return new AZOAResult<ActionDefinition> { IsError = true, Message = upsert.Message };
+            if (_runGrants is not null) await _runGrants.SyncAsync(action, userId);
             return new AZOAResult<ActionDefinition> { Result = upsert.Result, Message = "Action unpublished." };
         }
+        if (_runGrants is not null) await _runGrants.SyncAsync(action, userId);
         return new AZOAResult<ActionDefinition> { Result = action, Message = "Action unpublished." };
     }
 
@@ -1164,13 +1174,24 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         // HIGH#7 — same state-machine guard as ForkAsync (line ~509).
         var execs = (await _executionStore.GetByRunIdAsync(run.Id)).Result
             ?? Enumerable.Empty<ActionNodeExecution>();
+        var alreadyRan = new List<Guid>();
         foreach (var exec in execs)
         {
             if (exec.State != ActionNodeState.Pending && exec.State != ActionNodeState.Running) continue;
             var observedState = exec.State;
             exec.State = ActionNodeState.Cancelled;
             exec.EndedAt = DateTime.UtcNow;
-            await _executionStore.UpdateAsync(exec, expectedState: observedState);
+            // A lost CAS means the step moved on (admitted, ran or finished) while the stop was landing: report it, never hide it.
+            var cancelled = await _executionStore.UpdateAsync(exec, expectedState: observedState);
+            if (!cancelled.IsError) continue;
+            var now = (await _executionStore.GetByIdAsync(exec.Id)).Result;
+            if (now is { State: ActionNodeState.Pending } stillPending && stillPending.RecoveryState != "Admitted")
+            {
+                stillPending.State = ActionNodeState.Cancelled;
+                stillPending.EndedAt = DateTime.UtcNow;
+                if (!(await _executionStore.UpdateAsync(stillPending, expectedState: ActionNodeState.Pending)).IsError) continue;
+            }
+            if (now?.State != ActionNodeState.Cancelled) alreadyRan.Add(exec.NodeId);
         }
 
         // The run row's version moves under background projection: reload and retry rather than report a stop that never landed.
@@ -1180,7 +1201,10 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             run.FailReason = reason;
             run.EndedAt = DateTime.UtcNow;
             var updated = await _runStore.UpdateAsync(run);
-            if (!updated.IsError) return new AZOAResult<ActionRun> { Result = updated.Result, Message = $"Run marked failed: {reason}" };
+            if (!updated.IsError) return alreadyRan.Count == 0
+                ? new AZOAResult<ActionRun> { Result = updated.Result, Message = $"Run marked failed: {reason}" }
+                : new AZOAResult<ActionRun> { Result = updated.Result, Code = ActionRunCodes.StoppedAfterStepsRan,
+                    Message = $"Run stopped, but {alreadyRan.Count} step(s) had already started or finished: {string.Join(", ", alreadyRan.Select(id => id.ToString("N")))}." };
             var latest = await _runStore.GetByIdAsync(run.Id);
             if (latest.IsError || latest.Result is null || latest.Result.Status.IsTerminal()) break;
             run = latest.Result;
@@ -1978,6 +2002,19 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
         var entry = ResolveEntryNode(action);
         if (entry is null)
             return new AZOAResult<ActionRun> { IsError = true, Message = "Action has no entry node to start the workflow run." };
+
+        // A delegated credential starting another member's workflow needs the member's start confirmation for this exact published
+        // hash (spec §E rule 3); a one-run confirmation is spent here. See Services/Actions/Approvals/AGENTS.md §start-confirmation.
+        if (!isOwner && request.AuthenticationWitness?.McpGrantId is { } delegatedGrant)
+        {
+            if (_startConfirmations is null || action.PublishedVersionHash is not { } versionHash)
+                return AZOAResult<ActionRun>.FailureWithCode("Not started: the member must confirm this run on the node.", Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationRequired);
+            var decision = await _startConfirmations.RequestAsync(userId, action, versionHash, delegatedGrant, CancellationToken.None);
+            if (decision.Refusal is { } tooMany)
+                return AZOAResult<ActionRun>.FailureWithCode(tooMany, Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationLimit);
+            if (!decision.Allowed)
+                return AZOAResult<ActionRun>.FailureWithCode("Not started: the member must confirm this run on the node.", Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationRequired);
+        }
 
         var confirmed = await _actionStore.TryConfirmActionStateAsync(
             action.Id, ActionStatus.Active, action.Version);

@@ -138,7 +138,7 @@ public sealed class AzoaConnectorTools
 
     /// <summary>A run started under this caller's member and grant; anything else is invisible to the connector.</summary>
     private static bool OnThisConnection(ActionRun run, McpCaller caller)
-        => run.UserId == caller.UserId && McpMemberRunService.GrantOf(run) == caller.GrantId;
+        => run.UserId == caller.UserId && ActionStepPolicy.DelegatedGrantOf(run) == caller.GrantId;
 
     /// <summary>What an assistant may see of a run: no internal ids, tenant, origin or definition snapshot.</summary>
     private static object Project(ActionRun run) => new { runId = run.Id, workflowId = run.ActionId, status = run.Status.ToString(), startedAt = run.StartedAt, endedAt = run.EndedAt };
@@ -237,30 +237,27 @@ public sealed class AzoaConnectorTools
         var question = $"Start a test run of \"{Clip(name, 80)}\"? {manifest.Entries.Count} step(s) are listed in the preview as moving value. {Clip(manifest.AccountEffectsSummary, 200)} Version {hash[..Math.Min(12, hash.Length)]}.";
         var confirmation = await ConfirmAsync(context, agreed, question, ct);
         if (confirmation.Refusal is { } declined) return await audit.RefusedAsync(declined, "not_confirmed", ct);
-        if (workflow.UserId != caller.UserId)
-        {
-            // A one-run confirmation is spent here, so it is checked last (after the assistant-side confirmation).
-            var decision = await services.GetRequiredService<McpMemberRunService>().RequestConfirmationAsync(caller.UserId, workflow, hash, caller.GrantId, ct);
-            if (decision.Refusal is { } tooMany) return await audit.RefusedAsync(Refuse(tooMany), "confirmation_limit", ct);
-            if (!decision.Allowed)
-            {
-                var url = WebUrl(services, McpMemberRunService.ConfirmationPath(decision.Pending!.Id));
-                return await audit.RefusedAsync(Ok(new
-                {
-                    started = false,
-                    status = "MEMBER_CONFIRMATION_REQUIRED",
-                    completeAt = url,
-                    message = $"Not started. This workflow was published by another member, so the member must allow this run in AZOA at {url}. The assistant cannot allow it. After the member allows it, call run_workflow again.",
-                }), "member_confirmation_required", ct);
-            }
-        }
-
         var witness = await services.GetRequiredService<SigningAdmissionAuthorityFactory>().CaptureCredentialAsync(caller.Principal, ct);
         if (witness.IsError || witness.Result is null) return await audit.FailedAsync(Refuse("Not started.", witness.Message), confirmation.By, ct);
         var key = idempotencyKey ?? $"azoa-mcp-{Guid.NewGuid():N}";
+        // Another member's workflow: the engine requires the member's start confirmation for this hash (Services/Actions/Approvals/AGENTS.md §start-confirmation).
         var run = await manager.StartWorkflowRunAsync(actionId, caller.UserId,
             new AZOARequest { IdempotencyKey = key, ExpectedPublishedHash = hash, AuthenticationWitness = witness.Result },
             actingTenantId: null, acknowledgeEconomicEffects: true);
+        if (run.Code == AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationLimit)
+            return await audit.RefusedAsync(Refuse(run.Message), "confirmation_limit", ct);
+        if (run.Code == AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations.ConfirmationRequired
+            && await services.GetRequiredService<AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations>().PendingAsync(caller.UserId, actionId, hash, caller.GrantId, ct) is { } pending)
+        {
+            var url = WebUrl(services, AZOA.WebAPI.Services.Actions.Approvals.MemberApprovalLinks.ConfirmationPath(pending.Id));
+            return await audit.RefusedAsync(Ok(new
+            {
+                started = false,
+                status = "MEMBER_CONFIRMATION_REQUIRED",
+                completeAt = url,
+                message = $"Not started. This workflow was published by another member, so the member must allow this run in AZOA at {url}. The assistant cannot allow it. After the member allows it, call run_workflow again.",
+            }), "member_confirmation_required", ct);
+        }
         if (run.IsError || run.Result is null) return await audit.FailedAsync(Refuse("Not started.", run.Message), confirmation.By, ct);
         audit.Detail = $"run {run.Result.Id}";
         var waiting = await WaitingForMemberAsync(context, run.Result.Id, ct);
@@ -311,14 +308,14 @@ public sealed class AzoaConnectorTools
     private static async Task<object[]> WaitingForMemberAsync(RequestContext<CallToolRequestParams> context, Guid runId, CancellationToken ct)
     {
         var services = Services(context);
-        var view = await services.GetRequiredService<McpMemberRunService>().GetRunAsync(Caller(context).UserId, runId, ct);
+        var view = await services.GetRequiredService<AZOA.WebAPI.Services.Actions.Workflow.MemberApprovalGate>().GetRunAsync(Caller(context).UserId, runId, ct);
         if (view is null || view.WaitingForYou.Count == 0) return [];
-        var url = WebUrl(services, McpMemberRunService.RunPath(runId));
+        var url = WebUrl(services, AZOA.WebAPI.Services.Actions.Approvals.MemberApprovalLinks.RunPath(runId));
         return view.WaitingForYou.Select(step => (object)new
         {
             stepId = step.NodeId,
             kind = step.StepKind,
-            reason = McpRunPolicy.MemberActionRequired,
+            reason = ActionStepPolicy.MemberActionRequired,
             completeAt = url,
             message = $"The member must approve this {step.StepKind} step in AZOA at {url} ({step.Title}). The assistant cannot do this step.",
         }).ToArray();

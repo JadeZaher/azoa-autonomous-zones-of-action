@@ -5,7 +5,7 @@ graph LR
     %% 
     %% Slices in this diagram:
     %%   _unassigned: action_run_source, consent_lifecycle_command, consent_lifecycle_transition, consent_participation_approval, consent_participation_boundary
-    %%   action: action, action_access_request, action_dependency, action_edge, action_emit_receipt, action_local_receipt, action_node, action_node_execution, action_recovery_audit, action_run, action_signing_authorization, executes, forked_from, local_entity_mutation_lock
+    %%   action: action, action_access_request, action_dependency, action_edge, action_emit_receipt, action_local_receipt, action_node, action_node_execution, action_recovery_audit, action_run, action_signing_authorization, executes, forked_from, local_entity_mutation_lock, member_approval, member_step_preauthorisation, workflow_access_grant
     %%   action_templates: action_node_template, action_template
     %%   bridge: action_webhook_event, bridge_tx, consent_webhook_event, consumed_vaa_ledger, idempotency_key_store, node_fee_atomic_group, node_fee_settlement, operation_log, saga_steps, webhook_event_retry_audit, webhook_registration, webhook_registration_audit
     %%   commerce: account_send_slot, commerce_allocation, commerce_catalog_item, commerce_connected_account, commerce_credential_binding, commerce_earning, commerce_ledger_event, commerce_order, commerce_order_line, commerce_payee, commerce_payment, commerce_payment_claim, commerce_policy, commerce_refund, commerce_webhook_event, payout_batch, payout_batch_part, payout_instruction, stripe_foreign_object, sub_product_state, tenant_funds, tenant_funds_event
@@ -97,6 +97,8 @@ graph LR
     %%   mcp_run_confirmation.kind: once, standing
     %%   mcp_run_confirmation.status: pending, confirmed, declined, used, revoked
     %%   mcp_tool_audit.outcome: ok, refused, failed
+    %%   member_approval.status: pending, approved, rejected, expired, preauthorised
+    %%   member_approval.tier: session, device
     %%   member_authoring_counter.kind: workflow, publish, blueprint, preset
     %%   node_admin.status: PendingEnrollment, PendingActivation, Active, Suspended, Revoked
     %%   node_admin_audit.outcome: intent, ok, denied, failed, read
@@ -161,6 +163,8 @@ graph LR
     %%   tenant_price_schedule.status: Active, Retired
     %%   user_external_login.provider: GOOGLE, GITHUB  (UserExternalLogin.ExternalAuthProvider)
     %%   wallet.wallet_type: External, Platform  (Wallet.WalletTypeKind)
+    %%   workflow_access_grant.permission: workflow.run
+    %%   workflow_access_grant.source: grandfathered, invite, owner
     %%   wtt_operation.phase: Source, Target, NativeOutput, Complete
     %%   wtt_operation.state: Admitted, Active, Ready, AwaitingProof, Settled, Cancelled, NeedsOperator
     %%   wtt_operation_stage.phase: Source, Target, Participant, NativeOutput, Cleanup
@@ -189,6 +193,9 @@ graph LR
         executes["executes: Node"]:::nodeClass
         forked_from["forked_from: Node"]:::nodeClass
         local_entity_mutation_lock["local_entity_mutation_lock: Node"]:::nodeClass
+        member_approval["member_approval: Node"]:::nodeClass
+        member_step_preauthorisation["member_step_preauthorisation: Node"]:::nodeClass
+        workflow_access_grant["workflow_access_grant: Node"]:::nodeClass
     end
 
     subgraph slice_action_templates ["action_templates"]

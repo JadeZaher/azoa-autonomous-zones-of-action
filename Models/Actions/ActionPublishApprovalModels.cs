@@ -27,6 +27,9 @@ public static class ActionRunCodes
 
     /// <summary>A member (non-developer) asked for a public blueprint or step preset.</summary>
     public const string TemplatePublicNeedsDeveloper = "TEMPLATE_PUBLIC_REQUIRES_DEVELOPER";
+
+    /// <summary>A stop landed, but some steps had already been admitted or finished (the result message names them).</summary>
+    public const string StoppedAfterStepsRan = "RUN_STOPPED_AFTER_STEPS_RAN";
 }
 
 /// <summary>Counter kinds in <c>member_authoring_counter</c>.</summary>
