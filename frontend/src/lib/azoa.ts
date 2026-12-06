@@ -19,7 +19,7 @@ import {
 } from 'azoa-sdk'
 import { buildChainRegistrations, readInitialNetwork } from './networks'
 import { readInitialDebug } from './debug'
-import { readInitialApiUrl } from './runtime-config'
+import { originToRefuse, readInitialApiUrl, reloadForRuntimeConfig } from './runtime-config'
 import type {
   SessionState,
   HolonResult,
@@ -76,6 +76,9 @@ const DEBUG = readInitialDebug()
 
 export const azoa = new AzoaClient({
   apiUrl: API_BASE_URL,
+  // A document without runtime config would call its own origin (a 404 that reads as "signed out"): refuse, then reload once.
+  refuseOrigin: originToRefuse(),
+  onConfigurationMissing: reloadForRuntimeConfig,
   sessionStorage: localStorageAdapter,
   network: initialNetwork,
   chains: buildChainRegistrations(initialNetwork),

@@ -66,7 +66,7 @@ describe('an AI tool asking to connect over MCP', () => {
     const { user } = await renderSliceWithAuth(<OidcConsentPage />, { apis: [api] })
 
     const execute = await screen.findByRole('checkbox', { name: /Run workflows for you/ })
-    expect(execute).toHaveAttribute('aria-disabled', 'true')
+    expect(execute).toBeDisabled()
     expect(screen.getByText('This node is not a test network.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Connect' }))
     await waitFor(() => expect(api.completed).toEqual([{ consent: true, shareAzoaId: null, grantExecute: false }]))
@@ -94,7 +94,7 @@ describe('/account connected AI tools', () => {
     const { user } = await renderSliceWithAuth(<AccountPage />, { apis: [api] })
 
     expect(await screen.findByText('claude.ai')).toBeInTheDocument()
-    expect(screen.getByText('Claude · Read, Stays connected')).toBeInTheDocument()
+    expect(screen.getByText('Calls itself “Claude” · Read, Stays connected')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Disconnect claude.ai' }))
 
     expect(await screen.findByText('No AI tool is connected.')).toBeInTheDocument()

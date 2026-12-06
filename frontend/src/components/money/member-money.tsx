@@ -10,7 +10,7 @@ import { useAzoaAuth } from '@/lib/azoa-auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { migrateLegacyMoneyKeys } from '@/lib/migrate-money-keys'
-import { readInitialApiUrl } from '@/lib/runtime-config'
+import { originToRefuse, readInitialApiUrl } from '@/lib/runtime-config'
 
 const slots: MoneySlots = {
   Button: ({ variant, ...props }) => <Button {...props} variant={variant === 'secondary' ? 'outline' : 'default'} />,
@@ -37,7 +37,7 @@ export function MemberMoneySurface({ kind, onRedirect }: { kind: 'funds' | 'cash
       migrateLegacyMoneyKeys(localStorage, keyStore, userId, MONEY_SCOPES.checkout, MONEY_SCOPES.cashOut)
       const token = azoa.session.token
       if (!token || azoa.session.userId !== userId) throw new Error('Account session changed.')
-      const client = new AzoaApiClient({ baseUrl: readInitialApiUrl(), token })
+      const client = new AzoaApiClient({ baseUrl: readInitialApiUrl(), token, refuseOrigin: originToRefuse() })
       const transport = createDirectMoneyTransport(client, userId, { checkoutReturnUrl: origin + '/funds', checkoutPurpose: 'funds-top-up' })
       const beginKyc = transport.account.beginKyc
       transport.account.beginKyc = (...args) => azoa.session.userId === userId && azoa.session.token === token

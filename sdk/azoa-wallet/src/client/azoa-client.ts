@@ -21,6 +21,10 @@ export interface AzoaClientConfig {
   apiKey?: string;
   /** Passed through to `AzoaApiConfig.dangerouslyAllowApiKeyInBrowser`. */
   dangerouslyAllowApiKeyInBrowser?: boolean;
+  /** Passed through to `AzoaApiConfig.refuseOrigin`. */
+  refuseOrigin?: string;
+  /** Passed through to `AzoaApiConfig.onConfigurationMissing`. */
+  onConfigurationMissing?: () => void;
   /** API request timeout in ms */
   timeoutMs?: number;
   /**
@@ -141,6 +145,8 @@ export class AzoaClient {
       apiKey: config.apiKey,
       dangerouslyAllowApiKeyInBrowser: config.dangerouslyAllowApiKeyInBrowser,
       timeoutMs: config.timeoutMs,
+      refuseOrigin: config.refuseOrigin,
+      onConfigurationMissing: config.onConfigurationMissing,
       debug: config.debug,
       debugLogger: config.debugLogger,
       onTokenRefresh: this.session.createRefreshCallback(),

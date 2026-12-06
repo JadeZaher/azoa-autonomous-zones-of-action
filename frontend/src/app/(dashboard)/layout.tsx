@@ -1,10 +1,12 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { azoa, isOk } from '@/lib/azoa'
 import { emailProofDeferred } from '@/lib/email-proof-gate'
+import { pageNavigation } from '@/lib/page-navigation'
+import { hasBrowserApiOrigin, reloadForRuntimeConfig } from '@/lib/runtime-config'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
 
@@ -17,11 +19,18 @@ export default function DashboardLayout({
   const router = useRouter()
   const pathname = usePathname()
 
+  const [unreachable, setUnreachable] = useState(false)
+
+  // A FULL navigation, so the sign-in page is served with its own runtime config instead of inheriting this document's.
   useEffect(() => {
-    if (!loading && !isAuthenticated) {
-      router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`)
+    if (loading || isAuthenticated) return
+    if (!hasBrowserApiOrigin()) {
+      // No API origin, so "signed out" is unproven: reload this URL once for the config, else say AZOA is unreachable.
+      if (!reloadForRuntimeConfig()) setUnreachable(true)
+      return
     }
-  }, [loading, isAuthenticated, router, pathname])
+    pageNavigation.replace(`/login?returnTo=${encodeURIComponent(`${pathname}${window.location.search}`)}`)
+  }, [loading, isAuthenticated, pathname])
 
   // Account state, not the page they came from, decides: an email-bound invitee lands on /overview from register, OAuth or sign-in alike.
   useEffect(() => {
@@ -41,7 +50,7 @@ export default function DashboardLayout({
     )
   }
 
-  if (!isAuthenticated) return null
+  if (!isAuthenticated) return unreachable ? <p role="alert" className="p-6">Can&apos;t reach AZOA right now</p> : null
 
   return (
     <div className="flex h-[calc(100dvh-var(--node-banner-height,0px))] overflow-hidden bg-background">

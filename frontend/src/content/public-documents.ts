@@ -37,6 +37,7 @@ export const PRIVATE_PREFIXES = [
   '/oidc',
   '/account',
   '/documents',
+  '/runs',
   '/linked-accounts',
   '/operator',
   '/api',
@@ -94,11 +95,13 @@ export function isPublicDocument(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
 
-/** The browser API origin is omitted from public HTML so a Railway host cannot leak there. */
+/**
+ * Whether a document carries `window.__RUNTIME_CONFIG__`. Default is yes, for every route including ones added later: the
+ * only exception is a public document (an explicit deny list that makes no API call, so no API origin is published there).
+ * See frontend/src/app/AGENTS.md §runtime-config.
+ */
 export function injectsRuntimeApi(pathname: string | null): boolean {
-  if (pathname === null) return true
-  if (isPublicDocument(pathname)) return false
-  return PRIVATE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  return pathname === null || !isPublicDocument(pathname)
 }
 
 export function absoluteUrl(path: string): string {

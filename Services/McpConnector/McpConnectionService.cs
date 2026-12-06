@@ -16,7 +16,7 @@ public sealed class McpConnectionService(IMcpGrantStore grants, AZOA.WebAPI.Inte
             var standing = (await grants.ListConfirmationsByGrantAsync(grant.Id, ct))
                 .Where(row => row is { Status: "confirmed", Kind: "standing" } && row.ExpiresAt > now && row.UserId == grant.UserId)
                 .Select(row => new StandingRunView(row.Id, row.ActionName, row.PublishedVersionHash, row.ExpiresAt)).ToList();
-            views.Add(new ConnectorGrantView(grant.Id, grant.ClientName, grant.ClientHost, grant.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            views.Add(new ConnectorGrantView(grant.Id, McpClientRules.CleanName(grant.ClientName), grant.ClientHost, grant.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries),
                 grant.CreatedAt, grant.LastUsedAt, grant.ExpiresAt, standing,
                 mine.Where(action => action.Metadata.TryGetValue(McpProvenance.GrantKey, out var via) && via == grant.Id)
                     .Select(action => new PublishedWorkflowView(action.Id, action.Name, action.Status.ToString(), action.Metadata.GetValueOrDefault(McpProvenance.AtKey))).ToList()));

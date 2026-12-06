@@ -70,6 +70,9 @@ public interface IActionManager
     // onto the failed ActionNodeExecution instead.
     Task<AZOAResult<ActionRun>> MarkRunFailedAsync(Guid runId, string reason, Guid userId, AZOARequest? request = null);
 
+    /// <summary>The owner stops an unfinished run, including one parked for a member; unfinished steps are cancelled, never executed.</summary>
+    Task<AZOAResult<ActionRun>> StopRunAsync(Guid runId, string reason, Guid userId);
+
     // Templates
     Task<AZOAResult<ActionTemplate>> CreateTemplateAsync(ActionTemplateCreateModel model, Guid userId, AZOARequest? request = null);
     /// <summary>Owner-or-public read of an action template; an unreadable one answers "not found".</summary>

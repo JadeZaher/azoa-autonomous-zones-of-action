@@ -27,6 +27,9 @@ public sealed record RunConfirmationView(string ConfirmationId, string Status, s
     string PublisherName, string VersionHash, AskedBy? AskedBy, IReadOnlyList<string> StepKinds, IReadOnlyList<string> PausesForYou,
     string AuthorWorkflowName);
 
+/// <summary>What stopping a run came to.</summary>
+public enum StopOutcome { NotFound, Stopped, NotStoppable }
+
 /// <summary>Outcome of asking whether another member's workflow may start for this connection.</summary>
 public sealed record ConfirmationDecision(bool Allowed, McpRunConfirmation? Pending, string? Refusal);
 
@@ -88,9 +91,23 @@ public sealed class McpMemberRunService(
             $"digest:{step.Digest} Member approved {step.StepKind} on the node: {(step.Title.Length > 300 ? step.Title[..300] : step.Title)}"), member, ct, memberApproval: true);
     }
 
-    public async Task<bool> CancelRunAsync(Guid userId, Guid runId, CancellationToken ct)
-        => await GetRunAsync(userId, runId, ct) is not null
-           && !(await actions.MarkRunFailedAsync(runId, "Cancelled by the member instead of approving a step the assistant could not do.", userId)).IsError;
+    /// <summary>
+    /// The member stops their run from the approval page: unfinished steps (a parked one included) are cancelled and never executed.
+    /// First-party session only (the controller policy); another member's run is "not found". Writes one audit row for a connector run.
+    /// </summary>
+    public async Task<StopOutcome> CancelRunAsync(Guid userId, Guid runId, CancellationToken ct)
+    {
+        if (await actions.GetRunAsync(runId, userId) is not { IsError: false, Result: { } run } || run.UserId != userId) return StopOutcome.NotFound;
+        var stopped = await actions.StopRunAsync(runId, "Stopped by the member from the approval page.", userId);
+        if (stopped.IsError) return StopOutcome.NotStoppable;
+        if (GrantOf(run) is { } grantId && await grants.GetGrantAsync(grantId, ct) is { } grant)
+            await grants.AppendAuditAsync(new McpToolAudit
+            {
+                Id = Guid.NewGuid().ToString("N"), UserId = userId.ToString("N"), ClientId = grant.ClientId, GrantId = grantId,
+                Tool = "member_stop_run", Target = runId.ToString("N"), Outcome = "ok", ConfirmedBy = "member",
+            }, ct);
+        return StopOutcome.Stopped;
+    }
 
     /// <summary>
     /// Whether another member's workflow version may start for this grant now: a standing pre-authorisation, or a confirmed one-run
@@ -147,5 +164,5 @@ public sealed class McpMemberRunService(
     }
 
     private async Task<AskedBy?> AskedByAsync(string? grantId, CancellationToken ct)
-        => grantId is not null && await grants.GetGrantAsync(grantId, ct) is { } grant ? new AskedBy(grant.ClientName, grant.ClientHost) : null;
+        => grantId is not null && await grants.GetGrantAsync(grantId, ct) is { } grant ? new AskedBy(McpClientRules.CleanName(grant.ClientName), grant.ClientHost) : null;
 }

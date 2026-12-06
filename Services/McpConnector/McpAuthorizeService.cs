@@ -35,7 +35,7 @@ public sealed class McpClientDirectory(IOidcStore store, IMcpClientMetadataFetch
     public async Task<(string Name, string Host)> DescribeAsync(string clientId, CancellationToken ct)
     {
         var resolved = await ResolveAsync(clientId, ct);
-        if (resolved is not null) return (resolved.ClientName, resolved.Host);
+        if (resolved is not null) return (McpClientRules.CleanName(resolved.ClientName), resolved.Host);
         var host = McpClientRules.IsMetadataDocumentUrl(clientId, out var uri) ? uri.IdnHost : clientId;
         return (host, host);
     }
@@ -126,13 +126,13 @@ public sealed class McpAuthorizeService(
 
     /// <inheritdoc/>
     public PublicAuthorizeRequest Describe(OidcPendingRequest pending)
-        => new(pending.ClientName ?? pending.ClientHost ?? "Unknown client", pending.ClientHost ?? string.Empty, FirstParty: false,
+        => new(McpClientRules.CleanName(pending.ClientName) is { Length: > 0 } name ? name : pending.ClientHost ?? "Unknown client", pending.ClientHost ?? string.Empty, FirstParty: false,
             Prompt(pending), CanCreateAccount: false, Connector: new ConnectorRequestView(pending.Resource!, ResourceName));
 
     /// <inheritdoc/>
     public async Task<AuthorizeContextResponse> GetContextAsync(OidcPendingRequest pending, Guid userId, CancellationToken ct)
         => new(MembershipExists: true, ConsentRequired: true, AzoaScopeOffered: false, EmailOffered: false, EmailProven: false,
-            TenantName: pending.ClientName ?? pending.ClientHost ?? string.Empty, ConnectorScopes: await OffersAsync(pending, userId, ct));
+            TenantName: McpClientRules.CleanName(pending.ClientName) is { Length: > 0 } name ? name : pending.ClientHost ?? string.Empty, ConnectorScopes: await OffersAsync(pending, userId, ct));
 
     /// <inheritdoc/>
     public async Task<OidcCompleteOutcome> CompleteAsync(OidcPendingRequest pending, OidcSessionCaller caller, CompleteAuthorizeRequest body, CancellationToken ct)

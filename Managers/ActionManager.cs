@@ -1138,6 +1138,28 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             };
         }
 
+        return await EndRunAsync(run, reason);
+    }
+
+    /// <summary>
+    /// The owner stops a run that has not finished: running, or parked awaiting a member/reconciliation. Every unfinished step is
+    /// cancelled (a parked step is never executed) and the run ends Failed with the reason. See Managers/AGENTS.md §stop-run.
+    /// </summary>
+    public async Task<AZOAResult<ActionRun>> StopRunAsync(Guid runId, string reason, Guid userId)
+    {
+        var runResult = await LoadOwnedRunAsync(runId, userId);
+        if (runResult.IsError || runResult.Result == null)
+            return new AZOAResult<ActionRun> { IsError = true, Message = runResult.Message };
+
+        var run = runResult.Result;
+        if (run.Status is not (ActionRunStatus.Pending or ActionRunStatus.Running or ActionRunStatus.AwaitingReconciliation))
+            return new AZOAResult<ActionRun> { IsError = true, Message = $"Cannot stop run {runId}: status is {run.Status}." };
+
+        return await EndRunAsync(run, reason);
+    }
+
+    private async Task<AZOAResult<ActionRun>> EndRunAsync(ActionRun run, string reason)
+    {
         // Cancel any in-flight node executions (same shape as fork).
         // HIGH#7 — same state-machine guard as ForkAsync (line ~509).
         var execs = (await _executionStore.GetByRunIdAsync(run.Id)).Result
@@ -1151,12 +1173,19 @@ public partial class ActionManager : IActionManager, IParkedRunReconciler, IValu
             await _executionStore.UpdateAsync(exec, expectedState: observedState);
         }
 
-        run.Status = ActionRunStatus.Failed;
-        run.FailReason = reason;
-        run.EndedAt = DateTime.UtcNow;
-        var updated = await _runStore.UpdateAsync(run);
-
-        return new AZOAResult<ActionRun> { Result = updated.Result, Message = $"Run marked failed: {reason}" };
+        // The run row's version moves under background projection: reload and retry rather than report a stop that never landed.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            run.Status = ActionRunStatus.Failed;
+            run.FailReason = reason;
+            run.EndedAt = DateTime.UtcNow;
+            var updated = await _runStore.UpdateAsync(run);
+            if (!updated.IsError) return new AZOAResult<ActionRun> { Result = updated.Result, Message = $"Run marked failed: {reason}" };
+            var latest = await _runStore.GetByIdAsync(run.Id);
+            if (latest.IsError || latest.Result is null || latest.Result.Status.IsTerminal()) break;
+            run = latest.Result;
+        }
+        return new AZOAResult<ActionRun> { IsError = true, Message = "The run changed while it was being stopped. Try again." };
     }
 
     // ═══════════════════════════════════════════════════════════════════

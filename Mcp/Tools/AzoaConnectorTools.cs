@@ -52,7 +52,7 @@ public sealed class AzoaConnectorTools
             dappRole = user?.DappRole,
             untrusted_server_text = new { displayName = user?.Username },
             scopes = caller.Scopes.Order(StringComparer.Ordinal),
-            client = grant is null ? null : new { name = grant.ClientName, host = grant.ClientHost },
+            client = grant is null ? null : new { name = McpClientRules.CleanName(grant.ClientName), host = grant.ClientHost },
             connectionExpiresAt = grant?.ExpiresAt,
             accessTokenExpiresAt = caller.ExpiresAt,
             testNetwork = posture.Allowed,
@@ -263,10 +263,12 @@ public sealed class AzoaConnectorTools
             actingTenantId: null, acknowledgeEconomicEffects: true);
         if (run.IsError || run.Result is null) return await audit.FailedAsync(Refuse("Not started.", run.Message), confirmation.By, ct);
         audit.Detail = $"run {run.Result.Id}";
+        var waiting = await WaitingForMemberAsync(context, run.Result.Id, ct);
         return await audit.OkAsync(Ok(new
         {
             run = Project(run.Result), idempotencyKey = key, confirmedBy = confirmation.By, confirmationNote = confirmation.Note,
-            waitingForMember = await WaitingForMemberAsync(context, run.Result.Id, ct),
+            waitingForMember = waiting,
+            waitingNote = WaitingNote(run.Result.Status, waiting),
             note = "Recorded on the test network. This is a run identity, not proof the steps finished: read_run shows progress. "
                 + "Steps that change the member's wallets, votes, loans or data, or sign a payment, wait for the member to complete them in AZOA; the assistant cannot do them.",
         }), confirmation.By, ct);
@@ -297,10 +299,11 @@ public sealed class AzoaConnectorTools
 
         var signalled = await manager.SignalAsync(runId, gateId, payload, caller.UserId);
         if (signalled.IsError || signalled.Result is null) return await audit.FailedAsync(Refuse("Signal not delivered.", signalled.Message), confirmation.By, ct);
+        var waiting = await WaitingForMemberAsync(context, runId, ct);
         return await audit.OkAsync(Ok(new
         {
             delivered = true, confirmedBy = confirmation.By, confirmationNote = confirmation.Note,
-            run = Project(signalled.Result), waitingForMember = await WaitingForMemberAsync(context, runId, ct),
+            run = Project(signalled.Result), waitingForMember = waiting, waitingNote = WaitingNote(signalled.Result.Status, waiting),
         }), confirmation.By, ct);
     }
 
@@ -320,6 +323,12 @@ public sealed class AzoaConnectorTools
             message = $"The member must approve this {step.StepKind} step in AZOA at {url} ({step.Title}). The assistant cannot do this step.",
         }).ToArray();
     }
+
+    /// <summary>Whether an empty waiting list is final: a run that is still going may park a step a moment later, so say to check read_run.</summary>
+    private static string? WaitingNote(ActionRunStatus status, object[] waiting)
+        => waiting.Length > 0 || status is ActionRunStatus.Succeeded or ActionRunStatus.Failed or ActionRunStatus.Forked
+            ? null
+            : "No step is waiting for the member yet, but the run is still going and a step may pause for the member shortly. Check read_run.";
 
     private static string WebUrl(IServiceProvider services, string path)
         => services.GetRequiredService<IOptions<AZOA.WebAPI.Services.Oidc.OidcOptions>>().Value.FrontendBaseUrl.TrimEnd('/') + path;

@@ -1,6 +1,5 @@
 'use client'
 
-import { Checkbox } from '@/components/ui/checkbox'
 import type { AuthorizeContext, AuthorizeRequestPublic } from './oidcApi'
 
 /** Who is asking: the host the tool's metadata came from leads; the name is the tool's own claim. */
@@ -34,8 +33,9 @@ export function ConnectorScopes({ request, context, grantExecute, onExecuteChang
       </ul>
       {optional.map(offer => (
         <div key={offer.scope} className="flex items-start gap-3">
-          <Checkbox id={`scope-${offer.scope}`} checked={grantExecute && offer.available} disabled={disabled || !offer.available}
-            onCheckedChange={value => onExecuteChange(value === true)} />
+          {/* A native input: the design-system checkbox adds a second, aria-hidden input beside the accessible one. */}
+          <input type="checkbox" id={`scope-${offer.scope}`} className="mt-0.5 size-4 shrink-0 accent-primary" checked={grantExecute && offer.available}
+            disabled={disabled || !offer.available} onChange={event => onExecuteChange(event.target.checked)} />
           <label htmlFor={`scope-${offer.scope}`} className="leading-5">
             {offer.description}
             {!offer.available && offer.unavailableReason && <span className="block text-muted-foreground">{offer.unavailableReason}</span>}
