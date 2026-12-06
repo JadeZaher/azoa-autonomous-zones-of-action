@@ -72,7 +72,13 @@ public sealed record EnrolmentStatusResponse(string Status);
 
 /// <summary>The person's own device list row; no key material beyond the algorithm names.</summary>
 public sealed record DeviceSummary(string DeviceId, string Label, string State, DateTimeOffset? RemovalEffectiveAt,
-    DateTimeOffset EnrolledAt, IReadOnlyList<string> Algorithms);
+    DateTimeOffset EnrolledAt, IReadOnlyList<string> Algorithms, DateTimeOffset? CanApproveFrom = null);
+
+/// <summary>
+/// One entry of the member's own device activity: <c>added</c>, <c>removal_requested</c> or <c>removed</c> (derived from the device's
+/// removal time), with the outcome of the notification mail (<c>sent</c>, <c>failed</c>, <c>skipped</c>) where one was attempted.
+/// </summary>
+public sealed record DeviceEventView(string DeviceId, string DeviceLabel, string Event, string? Notification, DateTimeOffset OccurredAt);
 
 /// <summary>A pending approval as the device renders and signs it: the parsed canonical request.</summary>
 public sealed record DevicePendingApproval(string RequestId, JsonElement Request);

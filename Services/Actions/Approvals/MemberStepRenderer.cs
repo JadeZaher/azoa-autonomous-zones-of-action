@@ -2,6 +2,7 @@ using System.Text.Json;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Actions;
+using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Services.Actions.Handlers;
 using AZOA.WebAPI.Services.Oidc;
 
@@ -11,7 +12,7 @@ namespace AZOA.WebAPI.Services.Actions.Approvals;
 public sealed record StepFact(string Label, string Value);
 
 /// <summary>What the member approves: a node-authored title and facts, and whether it can be approved here at all.</summary>
-public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, bool Approvable)
+public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, bool Approvable, string? Link = null)
 {
     public static readonly RenderedStep Undescribable =
         new("This step cannot be described, so it cannot be approved here", [], false);
@@ -23,7 +24,7 @@ public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, b
 /// (<see cref="ActionNodeConfig.StrictOptions"/>). Facts cover every config property (<see cref="Coverage"/>) and every reference
 /// must resolve, or the step is not approvable. See Services/Actions/Approvals/AGENTS.md §renderer.
 /// </summary>
-public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users, INftStore nfts, IWalletStore walletStore)
+public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users, INftStore nfts, IWalletStore walletStore)
 {
     /// <summary>
     /// For each config type a renderer reads: the property paths it renders, and those declared not to affect the action.
@@ -40,44 +41,68 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
             [typeof(GovernanceVoteNodeConfig)] = (["ProposalHolonId", "Option"], []),
             // A present FeeAuthorization makes the step not approvable here (see NftTransferAsync), so it is covered.
             [typeof(TransferNodeConfig)] = (["NftId", "Request.TargetUserId", "Request.WalletId", "Request.Memo", "Request.FeeAuthorization"], []),
+            [typeof(NftTransferNodeConfig)] = (["NftId", "Request.TargetUserId", "Request.WalletId", "Request.Memo", "Request.FeeAuthorization"], []),
+            [typeof(NftBurnNodeConfig)] = (["NftId", "WalletId", "FeeAuthorization"], []),
+            [typeof(NftMintRequest)] = (["WalletId", "Name", "Description", "ChainId", "MetadataUri", "FeeAuthorization", "ProtocolCostAuthorization", "TokenId", "ImageUri", "ExternalUri", "Metadata"], []),
+            [typeof(GrantNodeConfig)] = (["Request", "HolonId"], []),
+            [typeof(WalletUpdateNodeConfig)] = (["WalletId", "Model.Label", "Model.IsDefault"], []),
+            [typeof(HolonUpdateNodeConfig)] = (["HolonId", "Model.Name", "Model.Description", "Model.ParentHolonId", "Model.ProviderName", "Model.ChainId", "Model.AssetType",
+                "Model.TokenId", "Model.Metadata", "Model.PeerHolonIds", "Model.IsActive", "Model.IsPublic"], []),
+            [typeof(HolonInteractNodeConfig)] = (["HolonId", "Request.AddPeerHolonIds", "Request.RemovePeerHolonIds", "Request.NewParentHolonId", "Request.SetMetadata", "Request.RemoveMetadataKeys"], []),
+            [typeof(HolonPropagateNodeConfig)] = (["HolonId", "Request.Property", "Request.Value", "Request.IncludeSelf"], []),
+            [typeof(HolonCloneNodeConfig)] = (["HolonId", "Request.Name", "Request.IncludeSubtree", "Request.NewParentId"], []),
+            [typeof(GovernanceProposalCreateNodeConfig)] = (["Name", "Description", "ParentHolonId", "Options", "MinimumVotes", "OpensAt", "ClosesAt", "UniquenessScope"], []),
+            [typeof(GovernanceTallyNodeConfig)] = (["ProposalHolonId"], []),
+            [typeof(LoanRepaymentRecordNodeConfig)] = (["LoanHolonId", "Amount", "EntryKind", "Reference"], []),
         };
 
     private delegate Task<RenderedStep> Renderer(MemberStepRenderer self, Guid member, string configJson);
 
-    private static readonly IReadOnlyDictionary<ActionNodeType, Renderer> Renderers = new Dictionary<ActionNodeType, Renderer>
-    {
-        [ActionNodeType.WalletDelete] = (self, member, json) => Typed<IdConfig>(ActionNodeType.WalletDelete, json, c => self.DeleteWalletAsync(member, c.Id)),
-        [ActionNodeType.WalletSetDefault] = (self, member, json) => Typed<WalletSetDefaultNodeConfig>(ActionNodeType.WalletSetDefault, json, c => self.WalletAsync("Make default wallet", member, c.WalletId)),
-        [ActionNodeType.HolonDelete] = (self, member, json) => Typed<IdConfig>(ActionNodeType.HolonDelete, json, c => self.HolonAsync("Delete", member, c.Id, null)),
-        [ActionNodeType.HolonMoveSubtree] = (self, member, json) => Typed<HolonMoveNodeConfig>(ActionNodeType.HolonMoveSubtree, json, c => self.HolonAsync("Move", member, c.HolonId, c.NewParentId)),
-        [ActionNodeType.LoanOpen] = (self, member, json) => Typed<LoanOpenNodeConfig>(ActionNodeType.LoanOpen, json, c => self.LoanOpenAsync(member, c)),
-        [ActionNodeType.GovernanceVote] = (self, member, json) => Typed<GovernanceVoteNodeConfig>(ActionNodeType.GovernanceVote, json, c => self.VoteAsync(member, c)),
-        [ActionNodeType.Transfer] = (self, member, json) => Typed<TransferNodeConfig>(ActionNodeType.Transfer, json, c => self.NftTransferAsync(member, c)),
-    };
+    /// <summary>Kind -> the config type its renderer parses (the handler's own type) and the renderer.</summary>
+    private static readonly IReadOnlyDictionary<ActionNodeType, (Type ConfigType, Renderer Render)> Renderers = BuildRenderers();
 
-    /// <summary>
-    /// Member kinds with no renderer yet: NOT approvable on the approval page (the member can stop the run). A renderer built from
-    /// that kind's own handler inputs must be added first. Refund, for example, acts on the source transfer resolved from earlier
-    /// executions, not on its request fields, so it must not reuse the transfer renderer.
-    /// </summary>
-    public static readonly IReadOnlySet<ActionNodeType> NotApprovableHere = new HashSet<ActionNodeType>
+    private static Dictionary<ActionNodeType, (Type, Renderer)> BuildRenderers()
     {
-        ActionNodeType.Refund, ActionNodeType.NftTransfer, ActionNodeType.WalletUpdate,
-        // WalletCreate takes an author-supplied address the node cannot prove a key for; never approvable on the approval page.
-        ActionNodeType.WalletCreate, ActionNodeType.LoanRepaymentRecord,
-        ActionNodeType.HolonUpdate, ActionNodeType.HolonInteract, ActionNodeType.HolonPropagate, ActionNodeType.HolonCompose,
-        ActionNodeType.HolonClone, ActionNodeType.GovernanceProposalCreate, ActionNodeType.GovernanceTally,
-        ActionNodeType.ActionGraphBundleGenerate, ActionNodeType.ActionGraphBundleDeploy, ActionNodeType.NftMint, ActionNodeType.NftBurn,
-        ActionNodeType.Swap, ActionNodeType.Grant, ActionNodeType.FungibleTokenCreate, ActionNodeType.Bridge, ActionNodeType.Back,
-        ActionNodeType.CredentialRevoke, ActionNodeType.Hold, ActionNodeType.Release, ActionNodeType.HoldRefund, ActionNodeType.ReleaseIntoHold,
-        ActionNodeType.BlockchainExecute,
-    };
+        var table = new Dictionary<ActionNodeType, (Type, Renderer)>();
+        void Add<T>(ActionNodeType kind, Func<MemberStepRenderer, Guid, T, Task<RenderedStep>> render) where T : new()
+            => table[kind] = (typeof(T), (self, member, json) => Typed<T>(kind, json, config => render(self, member, config)));
+
+        Add<IdConfig>(ActionNodeType.WalletDelete, (self, member, c) => self.DeleteWalletAsync(member, c.Id));
+        Add<WalletSetDefaultNodeConfig>(ActionNodeType.WalletSetDefault, (self, member, c) => self.WalletAsync("Make default wallet", member, c.WalletId));
+        Add<WalletUpdateNodeConfig>(ActionNodeType.WalletUpdate, (self, member, c) => self.WalletUpdateAsync(member, c));
+        Add<IdConfig>(ActionNodeType.HolonDelete, (self, member, c) => self.HolonAsync("Delete", member, c.Id, null));
+        Add<HolonMoveNodeConfig>(ActionNodeType.HolonMoveSubtree, (self, member, c) => self.HolonAsync("Move", member, c.HolonId, c.NewParentId));
+        Add<HolonUpdateNodeConfig>(ActionNodeType.HolonUpdate, (self, member, c) => self.HolonUpdateAsync(member, c));
+        Add<HolonInteractNodeConfig>(ActionNodeType.HolonInteract, (self, member, c) => self.HolonInteractAsync(member, c));
+        Add<HolonPropagateNodeConfig>(ActionNodeType.HolonPropagate, (self, member, c) => self.HolonPropagateAsync(member, c));
+        Add<IdConfig>(ActionNodeType.HolonCompose, (self, member, c) => self.HolonComposeAsync(member, c.Id));
+        Add<HolonCloneNodeConfig>(ActionNodeType.HolonClone, (self, member, c) => self.HolonCloneAsync(member, c));
+        Add<LoanOpenNodeConfig>(ActionNodeType.LoanOpen, (self, member, c) => self.LoanOpenAsync(member, c));
+        Add<LoanRepaymentRecordNodeConfig>(ActionNodeType.LoanRepaymentRecord, (self, member, c) => self.LoanRepaymentAsync(member, c));
+        Add<GovernanceVoteNodeConfig>(ActionNodeType.GovernanceVote, (self, member, c) => self.VoteAsync(member, c));
+        Add<GovernanceProposalCreateNodeConfig>(ActionNodeType.GovernanceProposalCreate, (self, member, c) => self.ProposalCreateAsync(member, c));
+        Add<GovernanceTallyNodeConfig>(ActionNodeType.GovernanceTally, (self, member, c) => self.TallyAsync(member, c));
+        Add<TransferNodeConfig>(ActionNodeType.Transfer, (self, member, c) => self.NftTransferAsync(member, c.NftId, c.Request));
+        Add<NftTransferNodeConfig>(ActionNodeType.NftTransfer, (self, member, c) => self.NftTransferAsync(member, c.NftId, c.Request));
+        Add<NftBurnNodeConfig>(ActionNodeType.NftBurn, (self, member, c) => self.NftBurnAsync(member, c));
+        Add<NftMintRequest>(ActionNodeType.NftMint, (self, member, c) => self.MintAsync(member, c, null));
+        Add<GrantNodeConfig>(ActionNodeType.Grant, (self, member, c) => self.MintAsync(member, c.Request, c.HolonId, grant: true));
+        return table;
+    }
+
+    /// <summary>The config type a kind's renderer parses (null when the kind has no renderer).</summary>
+    public static Type? ConfigTypeOf(ActionNodeType kind) => Renderers.TryGetValue(kind, out var entry) ? entry.ConfigType : null;
 
     public static IReadOnlyCollection<ActionNodeType> DescribableKinds => Renderers.Keys.ToList();
 
+    /// <summary>Member kinds that are deliberately not approvable here, each with its reason (<see cref="MemberStepExplanations"/>).</summary>
+    public static IReadOnlySet<ActionNodeType> NotApprovableHere => MemberStepExplanations.Kinds;
+
     public async Task<RenderedStep> RenderAsync(Guid member, ActionNodeType kind, string frozenInput)
     {
-        if (!Renderers.TryGetValue(kind, out var render)) return RenderedStep.Undescribable;
+        if (MemberStepExplanations.For(kind) is { } cannot) return cannot;
+        if (!Renderers.TryGetValue(kind, out var entry)) return RenderedStep.Undescribable;
+        var render = entry.Render;
         ActionFrozenNodeInput? input;
         try { input = JsonSerializer.Deserialize<ActionFrozenNodeInput>(frozenInput); }
         catch (JsonException) { return RenderedStep.Undescribable; }
@@ -85,7 +110,9 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         var configJson = input.Config.ValueKind == JsonValueKind.String ? input.Config.GetString()! : input.Config.GetRawText();
         var scopes = AZOA.WebAPI.Helpers.ActionSigningScopes.Required(kind, configJson);
         if (scopes is null) return RenderedStep.Undescribable;
-        var rendered = await render(this, member, configJson);
+        RenderedStep rendered;
+        try { rendered = await render(this, member, configJson); }
+        catch (NotDescribable) { return RenderedStep.Undescribable; }
         if (scopes.Count > 0 && rendered.Approvable)
             rendered = rendered with { Facts = [.. rendered.Facts, new StepFact("Signs with your authority", string.Join(", ", scopes.Select(ScopeInWords)))] };
         // Fail closed: what the member approves (and the device signs) must need no cleaning at all. A raw address, token id or
@@ -111,11 +138,10 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
 
     /// <summary>Mirrors <c>NftManager.TransferAsync</c>: same NFT row, same source-wallet check, same destination pick (the recipient's
     /// first wallet on the NFT's chain), and the fee rule for a missing authorization (only a zero-fee quote proceeds).</summary>
-    private async Task<RenderedStep> NftTransferAsync(Guid member, TransferNodeConfig config)
+    private async Task<RenderedStep> NftTransferAsync(Guid member, Guid nftId, NftTransferRequest request)
     {
-        var request = config.Request;
-        if (request.FeeAuthorization is not null || config.NftId == Guid.Empty) return RenderedStep.Undescribable;
-        if ((await nfts.GetUserNFTByIdAsync(config.NftId)).Result is not { } nft || nft.UserId != member) return RenderedStep.Undescribable;
+        if (request.FeeAuthorization is not null || nftId == Guid.Empty) return RenderedStep.Undescribable;
+        if ((await nfts.GetUserNFTByIdAsync(nftId)).Result is not { } nft || nft.UserId != member) return RenderedStep.Undescribable;
         var from = (await walletStore.GetByIdAsync(request.WalletId)).Result;
         if (from is null || from.UserId != member || !from.ChainType.Equals(nft.ChainType, StringComparison.OrdinalIgnoreCase)) return RenderedStep.Undescribable;
         var recipient = (await users.GetByIdAsync(request.TargetUserId)).Result;
@@ -128,11 +154,11 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
         [
             new("To", toYou ? $"you (another of your wallets) · member {request.TargetUserId}" : $"{T(recipient.Username)} (another member) · member {request.TargetUserId}"),
             new("Destination address", destination.Address),
-            new("Asset", $"{T(nft.Name ?? "unnamed")} · token {nft.TokenId} · collection {nft.NFTContractAddress} · id {config.NftId}"),
+            new("Asset", $"{T(nft.Name ?? "unnamed")} · token {nft.TokenId} · collection {nft.NFTContractAddress} · id {nftId}"),
             new("Chain", simulated ? $"{nft.ChainType} (simulated, no real value)" : nft.ChainType),
             new("Owned by you", "yes"),
             new("From wallet", $"{T(from.Label ?? "unnamed")} · {from.Address} · id {request.WalletId}"),
-            new("Fees paid by", "nobody: without a fee approval the transfer only goes ahead when the network charges no fee"),
+            new("Fees paid by", NoFeeApproval("the transfer")),
             new("Memo", T(request.Memo ?? "none")),
         ], true);
     }
@@ -209,10 +235,18 @@ public sealed class MemberStepRenderer(IWalletManager wallets, IHolonManager hol
     private static string ScopeInWords(string scope) => scope switch
     {
         "transfer:sign" => "send assets from your wallets",
+        "nft:mint" => "create NFTs in your wallets",
+        "nft:burn" => "burn NFTs from your wallets",
         _ => scope,
     };
 
     private static string T(string? value) => AZOA.WebAPI.Helpers.DisplayText.Clean(value);
+
+    /// <summary>Thrown by a renderer when a value cannot be shown exactly: the step becomes <see cref="RenderedStep.Undescribable"/>.</summary>
+    private sealed class NotDescribable : Exception;
+
+    /// <summary>The fee line when no fee approval is carried: only a zero-fee quote proceeds (NftNativeFeePolicy.IsAuthorized).</summary>
+    private static string NoFeeApproval(string what) => $"nobody: without a fee approval {what} only goes ahead when the network charges no fee";
 
     private static string Short(string? value) => value is null ? "?" : value.Length <= 12 ? value : $"{value[..6]}…{value[^4..]}";
 }

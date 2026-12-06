@@ -85,9 +85,45 @@ Deferred: a sweeper so an unread run fails exactly at expiry rather than at the 
 
 ## §renderer
 
-`MemberStepRenderer` (moved from the connector): typed config through the handler's own parser, duplicate-key guard, every
-reference resolved, `Coverage` per config type; `NotApprovableHere` for member kinds without a renderer ("undescribable ⇒ not
-approvable"). Tests: `tests/AZOA.WebAPI.Tests/Actions/ActionStepPolicyTests.cs`.
+`MemberStepRenderer` (moved from the connector; partial files `.Records.cs`, `.Assets.cs`): typed config through the handler's own parser,
+duplicate-key guard, every reference resolved, `Coverage` per config type. The frozen (binding-resolved) config is what is parsed, never the
+template, so an upstream-fed value is the value the approval is bound to. Rules every renderer follows:
+
+- Lookups are scoped to the member: a record, wallet, NFT or loan that is not theirs is Undescribable. Update-type steps (HolonUpdate,
+  HolonInteract, WalletUpdate) state field, old value, new value for every field they change; more than 12 changed items, or none, is
+  Undescribable (a change set that cannot be enumerated cannot be approved).
+- A value the step WRITES is shown exactly when short and clean, summarised by size ("5000 characters") when over 64 characters, and
+  refuses the step when short but unclean (`Written`); identifiers used verbatim (metadata keys, a propagate property) go through `Exact`.
+  Stored values are cleaned for display only (`Stored`). The exit check in `RenderAsync` still refuses any title or fact that needs cleaning.
+- A carried fee approval (`FeeAuthorization`, `ProtocolCostAuthorization`) is Undescribable; without one, only a zero-fee quote proceeds
+  (`NftNativeFeePolicy.IsAuthorized`), which is what "Fees paid by" says. Titles carry counts, ids and fixed words, not author text.
+- `ConfigTypeOf(kind)` is the type each renderer parses; a registry entry that exists must equal it (HolonCompose and NftMint are
+  config-free in the registry but parse `IdConfig` / `NftMintRequest` in their handlers).
+
+`MemberStepExplanations` is the honest page for member kinds with no renderer: what the step does, why it cannot be approved here, and a
+first-party link where one exists (`link` on the step view). Every Member kind is rendered or listed there
+(`Every_member_step_kind_is_rendered_or_explicitly_not_approvable_here`), and `canPreAuthorise` is `CanPreAuthorise(kind) && approvable`.
+Each entry is a kind where a faithful description needs data the step does not carry: WalletCreate (an author-supplied address nothing
+proves is the member's; `WalletManager.CreateAsync` only records an External row), Swap/Bridge/Back/Refund/CredentialRevoke (outcome fixed at
+run time), Hold/Release/HoldRefund/ReleaseIntoHold (only run against a custody mandate), BlockchainExecute (free-form config),
+ActionGraphBundleGenerate/Deploy and FungibleTokenCreate (no node-side read model of the request yet). A "member does it, the run resumes"
+path would need engine work (a Member step that completes from a first-party action and re-admits the run); it is not built.
+Flow coverage limits, so nobody re-derives them: GovernanceProposalCreate/Tally have renderers (unit-tested) but the connector refuses to publish them ("awaits its required authority and durable recovery review"), Grant fails admission on a simulated-only node (its rail defaults to Algorand), and NFT mint/transfer/burn are a durable multi-stage lifecycle that waits for the participant's own controls, so their flow assertion stops at "the approved step reached the lifecycle".
+Tests: `tests/AZOA.WebAPI.Tests/Actions/ActionStepPolicyTests.cs`, `tests/AZOA.WebAPI.IntegrationTests/MemberApprovals/MemberStepRendererFlowTests.cs`.
+
+## §page-support
+
+- Rate limits: `MemberApprovalsController` reads (GET) use the ordinary per-identity limit; every write keeps `financial` (10/min/user).
+  The approval page polls while the authenticator decides (`useBackoffPolling`: 3 s growing to 10 s, paused while the tab is hidden, waits at
+  least `Retry-After`, and a 429 is never shown as an error). `ApprovalReadLimitTests` pins both halves.
+- Stop: `POST runs/{id}/stop` answers 204 (nothing ran), or 200 `{ code: RUN_STOPPED_AFTER_STEPS_RAN, message, stepsAlreadyRan, steps:
+  [{ nodeId, kind, name }] }` (names cleaned) computed by the gate with the same test `ActionManager.EndRunAsync` reports by. No MCP tool
+  relays a stop (the connector has no stop tool), so there is nothing to update there.
+- Device activity: `GET api/stepup/devices/events` (first-party session only) lists the member's own `step_up_device_audit` rows as `added` /
+  `removal_requested` plus a derived `removed` (the device's removal time has passed), each with `sent | failed | skipped` (no_address and
+  mail_disabled are `skipped`). The audit table only records `enrolled` and `removal_requested` (schema asserts), so `removed` is derived, not
+  stored. `GET api/stepup/devices` adds `canApproveFrom` from `DeviceApprovalDelay`, the one place the new-device delay and onboarding
+  exemption are computed (the gate refuses with the same rule).
 
 ## §start-confirmation
 

@@ -38,7 +38,8 @@ public sealed class MemberApprovalOptions
 /// <summary>A step waiting for the member: node-authored title and facts first; the author's label is secondary.</summary>
 public sealed record MemberStepView(Guid ExecutionId, Guid NodeId, string StepKind, string Title, IReadOnlyList<StepFact> Facts,
     bool Approvable, string Digest, string AuthorStepName, long ExpectedVersion, string IntentHash,
-    string ApprovalId, string Tier, DateTimeOffset ExpiresAt, string? DeviceApprovalId, string? DeviceApprovalStatus, bool CanPreAuthorise);
+    string ApprovalId, string Tier, DateTimeOffset ExpiresAt, string? DeviceApprovalId, string? DeviceApprovalStatus, bool CanPreAuthorise,
+    string? Link = null);
 
 /// <summary>The member's page for one run.</summary>
 public sealed record MemberRunView(Guid RunId, string Status, DateTime StartedAt, AskedBy? StartedBy, string AuthorWorkflowName,
@@ -54,8 +55,11 @@ public sealed record MemberApprovalBody(string? Digest, string? DeviceApprovalId
 /// <summary>What stopping a run came to.</summary>
 public enum MemberStopOutcome { NotFound, Stopped, NotStoppable }
 
-/// <summary>Stop result shown to the member; <c>StepsAlreadyRan</c> means the page must not say nothing changed.</summary>
-public sealed record MemberStopResult(MemberStopOutcome Outcome, string Message, bool StepsAlreadyRan);
+/// <summary>A step that had already started or finished when the run was stopped; <c>Name</c> is cleaned.</summary>
+public sealed record StoppedStep(Guid NodeId, string Kind, string Name);
+
+/// <summary>Stop result shown to the member; <c>StepsAlreadyRan</c> means the page must not say nothing changed, and <c>Steps</c> names them.</summary>
+public sealed record MemberStopResult(MemberStopOutcome Outcome, string Message, bool StepsAlreadyRan, IReadOnlyList<StoppedStep>? Steps = null);
 
 /// <summary>A D3 standing yes: this step kind of this workflow version, for this connection.</summary>
 public sealed record PreauthorisationView(string Id, string GrantId, string ClientHost, string WorkflowName, string VersionHash, string StepKind, DateTimeOffset ExpiresAt);
@@ -72,8 +76,8 @@ public sealed class MemberApprovalGate(
     ActionSigningAuthorizationService authorization, Providers.Stores.Surreal.SurrealActionSigningAuthorizationStore authorizations,
     IMemberApprovalStore store, WorkflowStartConfirmations confirmations, IStepUpApprovalService stepUp, IStepUpApprovalStore stepUpApprovals,
     IUserStore users, McpConnector.IMcpGrantStore connections, IConfiguration configuration, IOptions<MemberApprovalOptions> options, TimeProvider clock,
-    IStepUpDeviceStore devices, IOptions<StepUpOptions> stepUpOptions, ILogger<MemberApprovalGate> logger,
-    SurrealForge.Client.Query.ISurrealExecutor executor)
+    IStepUpDeviceStore devices, ILogger<MemberApprovalGate> logger,
+    DeviceApprovalDelay approvalDelay)
 {
     /// <summary>The member's live D3 pre-authorisations on live connections.</summary>
     public async Task<IReadOnlyList<PreauthorisationView>> ListPreauthorisationsAsync(Guid userId, CancellationToken ct)
@@ -181,7 +185,8 @@ public sealed class MemberApprovalGate(
             var device = row.DeviceApprovalId is { } deviceId ? await stepUpApprovals.GetAsync(deviceId, ct) : null;
             waiting.Add(new MemberStepView(step.Id, step.NodeId, node.NodeType.ToString(), rendered.Title, rendered.Facts, rendered.Approvable,
                 MemberStepRenderer.Digest(run.Id, step.NodeId, node.NodeType, intentHash, rendered), AZOA.WebAPI.Helpers.DisplayText.Clean(node.Name), step.Version, intentHash,
-                row.Id, row.Tier, row.ExpiresAt, row.DeviceApprovalId, device?.Status, ActionStepPolicy.CanPreAuthorise(node.NodeType)));
+                row.Id, row.Tier, row.ExpiresAt, row.DeviceApprovalId, device?.Status,
+                ActionStepPolicy.CanPreAuthorise(node.NodeType) && rendered.Approvable, rendered.Link));
         }
         return new MemberRunView(run.Id, run.Status.ToString(), run.StartedAt, await confirmations.AskedByAsync(ActionStepPolicy.DelegatedGrantOf(run), ct),
             AZOA.WebAPI.Helpers.DisplayText.Clean(action?.Name), waiting);
@@ -288,7 +293,19 @@ public sealed class MemberApprovalGate(
                 Tool = "member_stop_run", Target = runId.ToString("N"), Outcome = "ok", ConfirmedBy = "member",
             }, ct);
         var ran = stopped.Code == Models.Actions.ActionRunCodes.StoppedAfterStepsRan;
-        return new(MemberStopOutcome.Stopped, ran ? stopped.Message ?? "Stopped, but some steps had already run." : "Stopped. No step ran.", ran);
+        return new(MemberStopOutcome.Stopped, ran ? stopped.Message ?? "Stopped, but some steps had already run." : "Stopped. No step ran.", ran,
+            ran ? await StepsThatRanAsync(run, ct) : null);
+    }
+
+    /// <summary>The steps that started or finished before the stop landed (the same test ActionManager.EndRunAsync reports by), names cleaned.</summary>
+    private async Task<IReadOnlyList<StoppedStep>> StepsThatRanAsync(ActionRun run, CancellationToken ct)
+    {
+        var nodes = run.DefinitionSnapshotJson is null ? [] : ActionRunSnapshot.Read(run).Nodes;
+        return [.. ((await executions.GetByRunIdAsync(run.Id, ct)).Result ?? [])
+            .Where(exec => exec.State is not (ActionNodeState.Cancelled or ActionNodeState.Skipped) && (exec.State != ActionNodeState.Pending || exec.RecoveryState == "Admitted"))
+            .Select(exec => nodes.FirstOrDefault(node => node.Id == exec.NodeId) is { } node
+                ? new StoppedStep(node.Id, node.NodeType.ToString(), AZOA.WebAPI.Helpers.DisplayText.Clean(node.Name))
+                : new StoppedStep(exec.NodeId, "Unknown", exec.NodeId.ToString("N")))];
     }
 
     // Lazily applies expiry and a device rejection; returns the row's resulting status.
@@ -338,31 +355,12 @@ public sealed class MemberApprovalGate(
         return row;
     }
 
-    /// <summary>
-    /// F6c: a device added to an existing account approves Device-tier steps only after <c>StepUp:NewDeviceApprovalDelay</c>;
-    /// one enrolled within <c>StepUp:OnboardingWindow</c> of the account being created is exempt. Null when usable.
-    /// </summary>
+    /// <summary>F6c via <see cref="DeviceApprovalDelay"/>: null when the device may approve now, else the message naming the time it can.</summary>
     public async Task<string?> DeviceNotYetUsableAsync(Guid userId, string deviceId, CancellationToken ct)
     {
         if (await devices.GetAsync(deviceId, ct) is not { } device) return "This authenticator is not enrolled.";
-        if (await SelfRegisteredAtAsync(userId, ct) is { } created && device.EnrolledAt - created <= stepUpOptions.Value.OnboardingWindow) return null;
-        var usableAt = device.EnrolledAt + stepUpOptions.Value.NewDeviceApprovalDelay;
-        return clock.GetUtcNow() >= usableAt ? null
-            : $"Your authenticator was added recently. For your safety it can approve this from {usableAt:u}.";
-    }
-
-    /// <summary>
-    /// When the member created this account themselves (first-party sign-up or invite acceptance), else null. An account created
-    /// on someone's behalf (tenant-owned, a tenant's external subject, or the target of a member handoff) gets no onboarding
-    /// exemption: its creator may have held the first session (security review R4c).
-    /// </summary>
-    private async Task<DateTimeOffset?> SelfRegisteredAtAsync(Guid userId, CancellationToken ct)
-    {
-        if ((await users.GetByIdAsync(userId, ct)).Result is not { OwnerTenantId: null, ExternalUserId: null } user) return null;
-        string link = "user:" + userId.ToString("N"), bare = userId.ToString("N");
-        var handedOff = await executor.QueryAsync<Persistence.SurrealDb.Models.MemberHandoff>(
-            SurrealForge.Client.Query.SurrealQuery<Persistence.SurrealDb.Models.MemberHandoff>.From().Where(h => h.TargetUserId == link || h.TargetUserId == bare).Limit(1), ct);
-        return handedOff.Count > 0 ? null : new DateTimeOffset(DateTime.SpecifyKind(user.CreatedDate, DateTimeKind.Utc));
+        return await approvalDelay.NotUsableUntilAsync(userId, device, ct) is { } usableAt
+            ? $"Your authenticator was added recently. For your safety it can approve this from {usableAt:u}." : null;
     }
 
     private ApprovalSpec Spec(Guid userId, string deviceId, string tenant, ActionRun run, MemberStepView step, string idempotency)

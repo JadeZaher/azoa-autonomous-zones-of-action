@@ -34,6 +34,11 @@ public sealed class StepUpDevicesController(IStepUpDeviceService devices) : Cont
     public async Task<IActionResult> List(CancellationToken ct)
         => StepUpHttp.Render(this, await devices.ListAsync(User, ct));
 
+    /// <summary>The signed-in person's own device activity (added, removal requested, removed, notification outcome); first-party session only.</summary>
+    [HttpGet("devices/events"), Authorize(Policy = "FirstPartyLogin")]
+    public async Task<IActionResult> Events(CancellationToken ct)
+        => StepUpHttp.Render(this, await devices.ListEventsAsync(User, ct));
+
     /// <summary>Starts the delayed removal of a device.</summary>
     [HttpPost("devices/{deviceId}/removal"), Authorize(Policy = "FirstPartyLogin"), EnableRateLimiting("financial")]
     public async Task<IActionResult> RequestRemoval(string deviceId, CancellationToken ct)
