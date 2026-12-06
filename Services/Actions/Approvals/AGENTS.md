@@ -17,6 +17,9 @@ from facts, not a hand list (security review F1):
 - `Device` tier when the kind may sign (`ActionSigningScopes.Required(kind, "")` is non-empty or unknown), moves value (Economic),
   changes custody or credentials (`CustodyKinds`), creates debt or deploys (`DebtAndDeployKinds`: LoanOpen, LoanRepaymentRecord,
   ActionGraphBundleDeploy), or is unclassified. `Session` otherwise.
+- GovernanceProposalCreate and GovernanceTally are Device tier (`ElectionPublicationKinds`): they publish to an electorate of up to 100,000
+  (`ConsumerGovernanceService.cs:51-80`) and a recorded tally is final (`Finalization.cs:21,33`). GovernanceVote stays Session: a vote can be
+  changed while voting is open, because `SurrealGovernanceStore.Voting.cs` upserts the same person claim and only refuses a different voter or proposal.
 - Pre-authorisable (D3) only through the explicit allow-list `PreAuthorisableKinds` (HolonUpdate/Delete/Interact/Propagate/Compose/
   Clone/MoveSubtree, ActionGraphBundleGenerate) AND the derived rules (Member, Session tier, not governance). A new kind is not
   pre-authorisable until added; an unlisted kind is Member + Device (`Only_allow_listed_kinds_are_pre_authorisable_and_unlisted_kinds_fail_safe`).
@@ -110,6 +113,37 @@ ActionGraphBundleGenerate/Deploy and FungibleTokenCreate (no node-side read mode
 path would need engine work (a Member step that completes from a first-party action and re-admits the run); it is not built.
 Flow coverage limits, so nobody re-derives them: GovernanceProposalCreate/Tally have renderers (unit-tested) but the connector refuses to publish them ("awaits its required authority and durable recovery review"), Grant fails admission on a simulated-only node (its rail defaults to Algorand), and NFT mint/transfer/burn are a durable multi-stage lifecycle that waits for the participant's own controls, so their flow assertion stops at "the approved step reached the lifecycle".
 Tests: `tests/AZOA.WebAPI.Tests/Actions/ActionStepPolicyTests.cs`, `tests/AZOA.WebAPI.IntegrationTests/MemberApprovals/MemberStepRendererFlowTests.cs`.
+
+## §preauthorisation
+
+A standing "don't ask again" is bound to (member, connection, workflow, published version hash, NODE id, the values the member saw): id =
+`H("node-v2"|member|grant|workflow|version|kind|node|scope)` with `scope = H(resolved config) | affected-records fingerprint` (`MemberApprovalGate.ScopeOf`;
+the run id and upstream timestamps inside the frozen input are not part of it). At admission `IsPreauthorisedAsync` re-renders the step and matches only if it is
+still approvable AND the key equals a live row; a different target, different values, another node of the same kind or a new version parks normally.
+Rows written under the Phase 1 kind-wide key match nothing and are not listed (new rows keep `StepKind = Kind|NodeId|Title`; legacy rows have no `|`). No schema change.
+System records: for connector-started runs the engine refuses HolonUpdate/Interact/Propagate/Clone/Delete/MoveSubtree on any record (or owned descendant)
+with a non-empty asset type, and refuses giving a record one (`ReservedTargetRefusalAsync`, called from `ActionNodeStepHandler`); the renderer is Undescribable for them too.
+
+## §claims
+
+Every sentence a renderer states, and the code that proves it (kept short on purpose; remove a line before adding an unproven one):
+
+| Said on the page | Proven by |
+|---|---|
+| Update/Interact write only the listed fields | `HolonManager.UpdateAsync` (non-null fields, metadata merged per key), `InteractAsync` |
+| Propagate changes the owned records only, others left alone | `HolonManager.PropagateAsync` (`IsOwnedBy` filter) |
+| Compose receives names, counts, depth, types, chain ids, metadata key names, dates | `HolonManager.ComposeAsync` (`HolonComposition`) |
+| Clone creates a copy you own, original untouched | `HolonManager.CloneAsync` (`UserId = userId`, only the clone is upserted) |
+| Previous default wallet stops being default | `WalletManager.UpdateAsync` (`UnsetPreviousDefaultAsync`) |
+| Loan line adds a ledger row, no money moves, tracker status mirrored | `LoanRepaymentRecordNodeHandler` (`CreateAsync`, `MirrorStatusAsync`) |
+| Proposal public, electorate = tenant members fixed at creation | `ConsumerGovernanceService.cs:51,60,80` |
+| Tally records the result; running again returns it | `Finalization.cs:21,33` |
+| Platform fee none without a fee approval | `NftNativeFeePolicy.IsAuthorized` (zero quote only); network fees are not covered by it, so live chains say they may apply |
+
+Value classes: short written values (names, provider, chain, token id, metadata values) are shown in full or the step is Undescribable; links are
+http(s) only with the host called out; long free text (descriptions, memos) is shown whole in a scrollable block, the device-signed line carries a
+prefix plus the exact character count, and `MemberStepRenderer.Digest` covers the full text (it hashes every fact's label and value).
+A subtree step walks at most 500 records, otherwise `RenderedStep.TooLarge`; a render is reused for 5 s per (member, kind, frozen hash).
 
 ## §page-support
 

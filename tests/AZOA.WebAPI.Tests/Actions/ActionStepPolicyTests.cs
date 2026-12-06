@@ -42,6 +42,8 @@ public sealed class ActionStepPolicyTests
     [InlineData(ActionNodeType.CredentialRevoke, ActionStepClass.Member, MemberApprovalTier.Device, false)]
     [InlineData(ActionNodeType.Transfer, ActionStepClass.Member, MemberApprovalTier.Device, false)]
     [InlineData(ActionNodeType.Hold, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.GovernanceProposalCreate, ActionStepClass.Member, MemberApprovalTier.Device, false)]
+    [InlineData(ActionNodeType.GovernanceTally, ActionStepClass.Member, MemberApprovalTier.Device, false)]
     public void Each_kind_has_its_class_tier_and_pre_authorisation_rule(ActionNodeType kind, ActionStepClass expectedClass, MemberApprovalTier tier, bool preAuthorisable)
     {
         ActionStepPolicy.Classify(kind).Should().Be(expectedClass);
@@ -168,8 +170,8 @@ public sealed class ActionStepPolicyTests
         var holons = new Mock<AZOA.WebAPI.Interfaces.Managers.IHolonManager>();
         foreach (var id in new[] { holonId, parentId })
             holons.Setup(m => m.GetAsync(id, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon> { Result = new AZOA.WebAPI.Models.Holon { Id = id, Name = H("Rec"), UserId = member } });
-        holons.Setup(m => m.GetDescendantsAsync(holonId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>>
-            { Result = [new AZOA.WebAPI.Models.Holon { UserId = member }, new AZOA.WebAPI.Models.Holon { UserId = other }] });
+        holons.Setup(m => m.GetChildrenAsync(holonId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>>
+            { Result = [new AZOA.WebAPI.Models.Holon { Id = Guid.NewGuid(), UserId = member }, new AZOA.WebAPI.Models.Holon { Id = Guid.NewGuid(), UserId = other }] });
         Guid proposalId = Guid.NewGuid(), loanId = Guid.NewGuid();
         holons.Setup(m => m.GetAsync(proposalId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon>
         {
@@ -188,7 +190,9 @@ public sealed class ActionStepPolicyTests
             },
         });
         holons.Setup(m => m.GetChildrenAsync(loanId, member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>> { Result = [] });
-        return new(new MemberStepRenderer(wallets.Object, holons.Object, users.Object, nfts.Object, store.Object), member, walletId, other, nftId, holonId, parentId, proposalId, loanId);
+        var voters = new Mock<IElectorateCounter>();
+        voters.Setup(m => m.CountAsync(member, default)).ReturnsAsync(42);
+        return new(new MemberStepRenderer(wallets.Object, holons.Object, users.Object, nfts.Object, store.Object, voters.Object), member, walletId, other, nftId, holonId, parentId, proposalId, loanId);
     }
 
     private static string Frozen(ActionNodeType kind, string config)
@@ -211,7 +215,7 @@ public sealed class ActionStepPolicyTests
         ActionNodeType.HolonUpdate => System.Text.Json.JsonSerializer.Serialize(new
         {
             holonId = f.HolonId, model = new { name = "Renamed", description = "New text", parentHolonId = f.ParentId, providerName = "AZOA", chainId = "Simulated",
-                assetType = "Note", tokenId = "tok1", metadata = new { colour = "blue" }, peerHolonIds = new[] { f.ParentId }, isActive = false, isPublic = true },
+                tokenId = "tok1", metadata = new { colour = "blue" }, peerHolonIds = new[] { f.ParentId }, isActive = false, isPublic = true },
         }),
         ActionNodeType.HolonInteract => System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -305,7 +309,8 @@ public sealed class ActionStepPolicyTests
         facts["Destination address"].Should().Be("simrecipient");
         facts["Chain"].Should().Contain("simulated");
         facts["Owned by you"].Should().Be("yes");
-        facts.Should().ContainKey("Fees paid by");
+        facts.Should().ContainKey("Fees");
+        facts["Fees"].Should().Contain("Platform fee: none").And.Contain("no network fee", "the simulated chain says so; a live chain says network fees may apply");
     }
 
     [Fact]
@@ -437,11 +442,115 @@ public sealed class ActionStepPolicyTests
         (await Update(new { name = "Line one\nLine two" })).Approvable.Should().BeFalse("a multi-line name cannot be shown as it will be stored");
         var long5000 = await Update(new { description = new string('x', 5000) });
         long5000.Approvable.Should().BeTrue();
-        long5000.Facts.Single(fact => fact.Label == "Description").Value.Should().EndWith("→ 5000 characters").And.NotContain("xxxxxxxx");
+        var description = long5000.Facts.Single(fact => fact.Label == "Description");
+        description.FreeText.Should().BeTrue();
+        description.Value.Should().EndWith(new string('x', 5000), "long free text is shown in full on the page, never as a character count");
         (await Update(new { })).Approvable.Should().BeFalse("no field changes: there is nothing to approve");
         var rename = await Update(new { name = "Renamed" });
         rename.Facts.Single(fact => fact.Label == "Name").Value.Should().Be("“Rec” → “Renamed”", "old value, arrow, new value");
         (await Update(new { parentHolonId = Guid.NewGuid() })).Approvable.Should().BeFalse("a parent the member does not own cannot be described");
+        (await Update(new { assetType = "LoanLedgerEntry" })).Approvable.Should().BeFalse("an assistant's run never gives a record a system type");
+    }
+
+    /// <summary>S2: identifiers, addresses, links, token ids, chain ids and provider names are never summarised; links are http(s) only.</summary>
+    [Theory]
+    [InlineData("providerName", 65)]
+    [InlineData("chainId", 100)]
+    [InlineData("tokenId", 150)]
+    public async Task A_long_identifier_is_shown_in_full_and_an_overlong_one_refuses_the_step(string field, int length)
+    {
+        var f = Setup();
+        async Task<RenderedStep> Update(string value) => await f.Renderer.RenderAsync(f.Member, ActionNodeType.HolonUpdate,
+            Frozen(ActionNodeType.HolonUpdate, System.Text.Json.JsonSerializer.Serialize(new { holonId = f.HolonId, model = new Dictionary<string, string> { [field] = value } })));
+
+        var shown = await Update(new string('a', length));
+        shown.Approvable.Should().BeTrue();
+        shown.Facts.Select(fact => fact.Value).Should().Contain(value => value.Contains(new string('a', length)) && !value.Contains("characters"));
+        (await Update(new string('a', 201))).Approvable.Should().BeFalse("over the cap: refused, never summarised");
+    }
+
+    [Theory]
+    [InlineData("https://example.test/" + "p/ath/segment/that/goes/on/and/on/and/on/for/more/than/sixty-four/characters.json", true)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("data:text/html;base64,PHNjcmlwdD4=", false)]
+    [InlineData("ftp://example.test/x", false)]
+    public async Task A_link_is_shown_in_full_with_its_host_and_only_http_links_are_approvable(string uri, bool approvable)
+    {
+        var f = Setup();
+        var rendered = await f.Renderer.RenderAsync(f.Member, ActionNodeType.NftMint, Frozen(ActionNodeType.NftMint,
+            System.Text.Json.JsonSerializer.Serialize(new { walletId = f.WalletId, name = "Badge", description = "d", chainId = "Simulated", metadataUri = uri })));
+
+        rendered.Approvable.Should().Be(approvable);
+        if (approvable) rendered.Facts.Single(fact => fact.Label == "Metadata link").Value.Should().Be(uri + " (host: example.test)");
+    }
+
+    /// <summary>S1b: a system record (loan ledger, election, membership: any typed record) is never changed or removed by an assistant's run.</summary>
+    [Theory]
+    [InlineData(ActionNodeType.HolonUpdate)]
+    [InlineData(ActionNodeType.HolonInteract)]
+    [InlineData(ActionNodeType.HolonPropagate)]
+    [InlineData(ActionNodeType.HolonClone)]
+    [InlineData(ActionNodeType.HolonDelete)]
+    [InlineData(ActionNodeType.HolonMoveSubtree)]
+    public async Task A_system_record_is_neither_describable_nor_allowed_to_a_connector_run(ActionNodeType kind)
+    {
+        var f = Setup();
+        var config = Sample(kind, f).Replace(f.HolonId.ToString(), f.LoanId.ToString());
+
+        (await f.Renderer.RenderAsync(f.Member, kind, Frozen(kind, config))).Approvable.Should().BeFalse();
+        (await f.Renderer.ReservedTargetRefusalAsync(f.Member, kind, config)).Should().Contain("system records");
+        (await f.Renderer.ReservedTargetRefusalAsync(f.Member, kind, Sample(kind, f))).Should().BeNull("an ordinary record is fine");
+    }
+
+    [Fact]
+    public async Task Every_holon_mutation_states_the_record_type_and_what_it_affects_by_fingerprint()
+    {
+        var f = Setup();
+        foreach (var kind in new[] { ActionNodeType.HolonUpdate, ActionNodeType.HolonInteract, ActionNodeType.HolonPropagate, ActionNodeType.HolonClone, ActionNodeType.HolonDelete, ActionNodeType.HolonMoveSubtree })
+        {
+            var rendered = await f.Renderer.RenderAsync(f.Member, kind, Frozen(kind, Sample(kind, f)));
+            rendered.Facts.Should().Contain(fact => fact.Label == "Record type" && fact.Value == "ordinary record", kind.ToString());
+        }
+        var propagate = await f.Renderer.RenderAsync(f.Member, ActionNodeType.HolonPropagate, Frozen(ActionNodeType.HolonPropagate, Sample(ActionNodeType.HolonPropagate, f)));
+        propagate.Facts.Should().Contain(fact => fact.Label == "Affected records (fingerprint)", "the digest covers WHICH records, so a swapped set of the same size re-parks");
+    }
+
+    [Fact]
+    public async Task A_subtree_over_five_hundred_records_is_too_large_to_describe()
+    {
+        var f = Setup();
+        var many = Enumerable.Range(0, 501).Select(_ => (AZOA.WebAPI.Interfaces.IHolon)new AZOA.WebAPI.Models.Holon { Id = Guid.NewGuid(), UserId = f.Member }).ToList();
+        var holons = new Mock<AZOA.WebAPI.Interfaces.Managers.IHolonManager>();
+        holons.Setup(m => m.GetAsync(f.HolonId, f.Member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<AZOA.WebAPI.Interfaces.IHolon>
+            { Result = new AZOA.WebAPI.Models.Holon { Id = f.HolonId, UserId = f.Member, Name = "Big" } });
+        holons.Setup(m => m.GetChildrenAsync(f.HolonId, f.Member, null)).ReturnsAsync(new AZOA.WebAPI.Models.Responses.AZOAResult<IEnumerable<AZOA.WebAPI.Interfaces.IHolon>> { Result = many });
+        var renderer = new MemberStepRenderer(Mock.Of<AZOA.WebAPI.Interfaces.Managers.IWalletManager>(), holons.Object, Mock.Of<AZOA.WebAPI.Interfaces.Stores.IUserStore>(),
+            Mock.Of<AZOA.WebAPI.Interfaces.Stores.INftStore>(), Mock.Of<AZOA.WebAPI.Interfaces.Stores.IWalletStore>(), Mock.Of<IElectorateCounter>());
+
+        var rendered = await renderer.RenderAsync(f.Member, ActionNodeType.HolonPropagate, Frozen(ActionNodeType.HolonPropagate, Sample(ActionNodeType.HolonPropagate, f)));
+
+        rendered.Approvable.Should().BeFalse();
+        rendered.Title.Should().Contain("too many records");
+    }
+
+    [Fact]
+    public async Task An_election_step_states_its_electorate_size()
+    {
+        var f = Setup();
+        var create = await f.Renderer.RenderAsync(f.Member, ActionNodeType.GovernanceProposalCreate, Frozen(ActionNodeType.GovernanceProposalCreate, Sample(ActionNodeType.GovernanceProposalCreate, f)));
+        create.Facts.Single(fact => fact.Label == "Who can vote").Value.Should().StartWith("42 member(s)");
+    }
+
+    [Fact]
+    public async Task Compose_lists_everything_the_assistant_receives_and_a_loan_line_names_the_status_it_writes()
+    {
+        var f = Setup();
+        var compose = await f.Renderer.RenderAsync(f.Member, ActionNodeType.HolonCompose, Frozen(ActionNodeType.HolonCompose, Sample(ActionNodeType.HolonCompose, f)));
+        compose.Facts.Single(fact => fact.Label == "What the assistant receives").Value.Should().Contain("name").And.Contain("field NAMES").And.Contain("dates");
+        var loan = await f.Renderer.RenderAsync(f.Member, ActionNodeType.LoanRepaymentRecord, Frozen(ActionNodeType.LoanRepaymentRecord, Sample(ActionNodeType.LoanRepaymentRecord, f)));
+        loan.Facts.Single(fact => fact.Label == "Also changes").Value.Should().Contain("status").And.Contain("Open");
+        var clone = await f.Renderer.RenderAsync(f.Member, ActionNodeType.HolonClone, Frozen(ActionNodeType.HolonClone, Sample(ActionNodeType.HolonClone, f)));
+        clone.Facts.Single(fact => fact.Label == "Records copied that belong to other members").Value.Should().StartWith("1 of these are other members' public records");
     }
 
     [Fact]

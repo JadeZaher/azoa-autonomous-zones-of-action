@@ -216,6 +216,8 @@ export interface PreauthorisationView {
   workflowName: string
   versionHash: string
   stepKind: string
+  /** The step as the member approved it (its title), so the standing yes is for that step, not the kind. */
+  title: string
   expiresAt: string
 }
 
@@ -238,7 +240,7 @@ export interface MemberRunView {
     executionId: string
     stepKind: string
     title: string
-    facts: { label: string; value: string }[]
+    facts: { label: string; value: string; freeText?: boolean }[]
     approvable: boolean
     digest: string
     authorStepName: string

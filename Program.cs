@@ -1212,6 +1212,7 @@ builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.ActionSigningAuthorizati
 builder.Services.AddOptions<AZOA.WebAPI.Services.Actions.Workflow.MemberApprovalOptions>()
     .Bind(builder.Configuration.GetSection(AZOA.WebAPI.Services.Actions.Workflow.MemberApprovalOptions.SectionName));
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.IMemberApprovalStore, AZOA.WebAPI.Services.Actions.Approvals.SurrealMemberApprovalStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.IElectorateCounter, AZOA.WebAPI.Services.Actions.Approvals.GovernanceElectorateCounter>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.MemberStepRenderer>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.WorkflowAccessGrants>();
 builder.Services.AddScoped<AZOA.WebAPI.Services.Actions.Approvals.WorkflowStartConfirmations>();

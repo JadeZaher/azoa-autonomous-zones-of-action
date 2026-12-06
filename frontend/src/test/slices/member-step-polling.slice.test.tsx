@@ -79,6 +79,19 @@ describe('the approval page while the authenticator is deciding', () => {
   })
 })
 
+describe('the approval page when a poll fails for good', () => {
+  it('stops reading on a 404 and no longer claims to be waiting for the authenticator', async () => {
+    const reads = runReads(call => call === 1 ? HttpResponse.json(runBody(deviceStep('pending'))) : new HttpResponse(null, { status: 404 }))
+    await renderSliceWithAuth(<MemberRunPage />, { apis: [reads] })
+
+    expect(await screen.findByText('This run was not found.')).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for your authenticator…')).not.toBeInTheDocument()
+    const settled = reads.times.length
+    await new Promise(resolve => setTimeout(resolve, 400))
+    expect(reads.times.length).toBe(settled)
+  })
+})
+
 describe('the approval page after a stop or for a step it cannot approve', () => {
   it('names the steps that had already run, from the typed stop answer', async () => {
     const reads = runReads(() => HttpResponse.json(runBody(deviceStep(null, { tier: 'session' }))))

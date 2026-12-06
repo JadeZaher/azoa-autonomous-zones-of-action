@@ -57,7 +57,7 @@ public sealed class MemberStepRendererFlowTests(AZOATestWebApplicationFactory fa
     private sealed record Arrange(Guid Member, Guid Recipient, Guid Wallet, Guid RecipientWallet, Guid Holon, Guid Parent, Guid Loan, Guid Nft);
 
     /// <summary>One kind: its config, the first fact the member must see, and what must be true after approval.</summary>
-    private sealed record Case(ActionNodeType Kind, Func<Arrange, object> Config, string FirstLabel, string FirstValueContains, Func<Probe, Arrange, Task> Effect, bool NeedsNft = false, string? ReachesNftLifecycle = null);
+    private sealed record Case(ActionNodeType Kind, Func<Arrange, object> Config, (string Label, string Contains)[] Leading, Func<Probe, Arrange, Task> Effect, bool NeedsNft = false, string? ReachesNftLifecycle = null);
 
     /// <summary>Reads what a step left behind through the host's own managers.</summary>
     private sealed class Probe(IServiceProvider services)
@@ -81,41 +81,41 @@ public sealed class MemberStepRendererFlowTests(AZOATestWebApplicationFactory fa
     {
         [nameof(ActionNodeType.HolonUpdate)] = new(ActionNodeType.HolonUpdate,
             a => new { holonId = a.Holon, model = new { name = "Project v2", isActive = false } },
-            "Action", "Update this record", async (p, a) => { var holon = await p.HolonAsync(a.Holon, a.Member); holon.Name.Should().Be("Project v2"); holon.IsActive.Should().BeFalse(); }),
+            [("Action", "Update this record"), ("Record", "Project"), ("Record type", "ordinary record"), ("Name", "“Project” → “Project v2”"), ("Active", "yes → no")], async (p, a) => { var holon = await p.HolonAsync(a.Holon, a.Member); holon.Name.Should().Be("Project v2"); holon.IsActive.Should().BeFalse(); }),
         [nameof(ActionNodeType.HolonInteract)] = new(ActionNodeType.HolonInteract,
             a => new { holonId = a.Holon, request = new { setMetadata = new { colour = "red" } } },
-            "Action", "Adjust this record", async (p, a) => (await p.HolonAsync(a.Holon, a.Member)).Metadata["colour"].Should().Be("red")),
+            [("Action", "Adjust this record"), ("Record", "Project"), ("Record type", "ordinary record"), ("Sets field “colour”", "empty → “red”")], async (p, a) => (await p.HolonAsync(a.Holon, a.Member)).Metadata["colour"].Should().Be("red")),
         [nameof(ActionNodeType.HolonPropagate)] = new(ActionNodeType.HolonPropagate,
             a => new { holonId = a.Holon, request = new { property = "IsActive", value = false, includeSelf = true } },
-            "Action", "sets “active” to no", async (p, a) => (await p.HolonAsync(a.Holon, a.Member)).IsActive.Should().BeFalse()),
+            [("Action", "sets “active” to no"), ("Record", "Project"), ("Record type", "ordinary record"), ("Property", "IsActive"), ("Records changed", "1 (this record and 0 you own beneath it)")], async (p, a) => (await p.HolonAsync(a.Holon, a.Member)).IsActive.Should().BeFalse()),
         [nameof(ActionNodeType.HolonCompose)] = new(ActionNodeType.HolonCompose,
-            a => new { id = a.Holon }, "Action", "Read only", (_, _) => Task.CompletedTask),
+            a => new { id = a.Holon }, [("Action", "Read only"), ("Record", "Project"), ("Record type", "ordinary record"), ("Owner", "you"), ("Records under it", "0")], (_, _) => Task.CompletedTask),
         [nameof(ActionNodeType.HolonClone)] = new(ActionNodeType.HolonClone,
             a => new { holonId = a.Holon, request = new { name = "Project copy" } },
-            "Action", "Create a copy that you own", async (p, a) =>
+            [("Action", "Create a copy that you own"), ("Record", "Project"), ("Record type", "ordinary record"), ("Original owned by", "you"), ("Name of the copy", "“Project copy”")], async (p, a) =>
             {
                 using var scope = p.Scope();
                 (await scope.ServiceProvider.GetRequiredService<IHolonManager>().GetAllAsync(a.Member)).Result!.Should().Contain(holon => holon.Name == "Project copy" && holon.UserId == a.Member);
             }),
         [nameof(ActionNodeType.WalletUpdate)] = new(ActionNodeType.WalletUpdate,
             a => new { walletId = a.Wallet, model = new { label = "Rainy day" } },
-            "Action", "Update this wallet", async (p, a) =>
+            [("Action", "Update this wallet"), ("Wallet", "Savings"), ("Chain", "Simulated (simulated, no real value)"), ("Address", "sim"), ("Label", "“Savings” → “Rainy day”")], async (p, a) =>
             {
                 using var scope = p.Scope();
                 (await scope.ServiceProvider.GetRequiredService<IWalletManager>().GetAsync(a.Wallet, a.Member)).Result!.Label.Should().Be("Rainy day");
             }),
         [nameof(ActionNodeType.NftMint)] = new(ActionNodeType.NftMint,
             a => new { walletId = a.Wallet, name = "Badge", description = "A badge", chainId = "Simulated", metadataUri = "https://example.test/badge.json" },
-            "Action", "Create (mint) a new NFT", (_, _) => Task.CompletedTask, ReachesNftLifecycle: "NFT lifecycle"),
+            [("Action", "Create (mint) a new NFT"), ("Name (as written in the workflow)", "“Badge”"), ("Created in your wallet", "Savings"), ("Chain", "Simulated (simulated, no real value)")], (_, _) => Task.CompletedTask, ReachesNftLifecycle: "NFT lifecycle"),
         [nameof(ActionNodeType.NftTransfer)] = new(ActionNodeType.NftTransfer,
             a => new { nftId = a.Nft, request = new { targetUserId = a.Recipient, walletId = a.Wallet, memo = "gift" } },
-            "To", "another member", (_, _) => Task.CompletedTask, NeedsNft: true, ReachesNftLifecycle: "NFT"),
+            [("To", "another member"), ("Destination address", "sim"), ("Asset", "Seed"), ("Chain", "simulated"), ("Owned by you", "yes"), ("From wallet", "Savings")], (_, _) => Task.CompletedTask, NeedsNft: true, ReachesNftLifecycle: "NFT"),
         [nameof(ActionNodeType.NftBurn)] = new(ActionNodeType.NftBurn,
             a => new { nftId = a.Nft, walletId = a.Wallet },
-            "Action", "Burn (permanently destroy)", (_, _) => Task.CompletedTask, NeedsNft: true, ReachesNftLifecycle: "NFT"),
+            [("Action", "Burn (permanently destroy)"), ("Asset", "Seed"), ("From wallet", "Savings"), ("Chain", "simulated"), ("Owned by you", "yes")], (_, _) => Task.CompletedTask, NeedsNft: true, ReachesNftLifecycle: "NFT"),
         [nameof(ActionNodeType.LoanRepaymentRecord)] = new(ActionNodeType.LoanRepaymentRecord,
             a => new { loanHolonId = a.Loan, amount = "2500", entryKind = "Repayment", reference = "R-9" },
-            "Action", "Repayment line to this loan's ledger", async (p, a) =>
+            [("Action", "Repayment line to this loan's ledger"), ("Loan record", "Invoice 7"), ("Amount (base units)", "2500"), ("Currency", "USD"), ("Owed now → after", "12000 → 9500")], async (p, a) =>
             {
                 using var scope = p.Scope();
                 var children = (await scope.ServiceProvider.GetRequiredService<IHolonManager>().GetChildrenAsync(a.Loan, a.Member)).Result!;
@@ -205,8 +205,11 @@ public sealed class MemberStepRendererFlowTests(AZOATestWebApplicationFactory fa
         var (step, runId) = await RunApprovedAsync(arrange.Member, testCase.Kind, testCase.Config(arrange), new SimulatedDeviceHolder(), async step =>
         {
             step.GetProperty("tier").GetString().Should().Be(tier);
-            var first = step.GetProperty("facts").EnumerateArray().First(fact => fact.GetProperty("label").GetString() == testCase.FirstLabel);
-            first.GetProperty("value").GetString().Should().Contain(testCase.FirstValueContains);
+            // The exact leading lines, in order: deleting or reordering a fact in a renderer fails here, not only a missing property.
+            var facts = step.GetProperty("facts").EnumerateArray().Take(testCase.Leading.Length).ToList();
+            facts.Select(fact => fact.GetProperty("label").GetString()).Should().Equal(testCase.Leading.Select(lead => lead.Label));
+            foreach (var (fact, lead) in facts.Zip(testCase.Leading))
+                fact.GetProperty("value").GetString().Should().Contain(lead.Contains, lead.Label);
             step.GetProperty("canPreAuthorise").GetBoolean().Should().Be(ActionStepPolicy.CanPreAuthorise(testCase.Kind));
             step.GetProperty("title").GetString().Should().NotBeNullOrWhiteSpace().And.NotContain("cannot be described");
         });

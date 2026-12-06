@@ -14,6 +14,8 @@ import { useBackoffPolling, type PollOutcome } from '@/components/oidc/useBackof
  * the workflow's author are shown second and labelled. Approving sends the digest of exactly what this page showed; custody and
  * value-moving steps also need the AZOA Authenticator.
  */
+const TERMINAL_RUN_STATUSES = ['Succeeded', 'Failed', 'Cancelled']
+
 export default function MemberRunPage() {
   const { runId } = useParams<{ runId: string }>()
   const [run, setRun] = useState<MemberRunView | null>(null)
@@ -29,16 +31,17 @@ export default function MemberRunPage() {
   /** A 429 is the rate limit asking us to slow down, never an error to show: the caller waits and reads again. */
   const load = useCallback(async (): Promise<PollOutcome> => {
     const result = await oidcApi.readMemberRun(runId)
-    if (result.ok) { setRun(result.value); setError(null); return {} }
+    if (result.ok) { setRun(result.value); setError(null); return { stop: TERMINAL_RUN_STATUSES.includes(result.value.status) } }
     if (result.status === 429) return { rateLimited: true, retryAfterSeconds: result.retryAfterSeconds }
     setError(result.status === 404 ? 'This run was not found.' : result.message)
-    return {}
+    return { stop: result.status === 401 || result.status === 404 }
   }, [runId])
 
   useEffect(() => { void load() }, [load])
 
   const step = run?.waitingForYou[0]
-  const waitingOnDevice = step?.tier === 'device' && step.deviceApprovalStatus === 'pending'
+  // A failed read clears the "waiting on your authenticator" state it could no longer vouch for.
+  const waitingOnDevice = !error && step?.tier === 'device' && step.deviceApprovalStatus === 'pending'
 
   // While the authenticator is deciding, re-read so the page notices the approval (or rejection): 3 s backing off to 10 s, paused when hidden.
   useBackoffPolling(waitingOnDevice, load)
@@ -92,7 +95,7 @@ export default function MemberRunPage() {
             {step.facts.map(fact => (
               <div key={fact.label} className="grid grid-cols-[10rem_1fr] gap-2">
                 <dt className="font-semibold">{fact.label}</dt>
-                <dd className="break-all font-mono">{fact.value}</dd>
+                <dd className={fact.freeText ? 'max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono' : 'break-all font-mono'}>{fact.value}</dd>
               </div>
             ))}
           </dl>
@@ -126,7 +129,7 @@ export default function MemberRunPage() {
             <div className="flex items-start gap-3 text-sm">
               <Checkbox id="also-allow" checked={alsoAllow} disabled={busy} onCheckedChange={value => setAlsoAllow(value === true)} />
               <label htmlFor="also-allow" className="leading-5">
-                Also let {run.startedBy.clientHost} run {step.stepKind} steps of this workflow version without asking (30 days; withdraw under Connected AI tools)
+                Don't ask again for this exact step with these exact values (this workflow version, this assistant, 30 days)
               </label>
             </div>
           )}

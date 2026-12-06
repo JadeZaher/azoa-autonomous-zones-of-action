@@ -116,6 +116,16 @@ public static class ActionStepPolicy
         ActionNodeType.LoanOpen, ActionNodeType.LoanRepaymentRecord, ActionNodeType.ActionGraphBundleDeploy,
     };
 
+    /// <summary>
+    /// Publishes something irreversible in the member's name to a whole electorate (up to 100,000 members at creation,
+    /// ConsumerGovernanceService.CreateAsync:51-80; a recorded tally is final, FinalizeAsync:21,33): Device tier. A cast vote is NOT here:
+    /// it can be changed while voting is open (SurrealGovernanceStore.Voting.cs upserts the same person claim), so GovernanceVote stays Session.
+    /// </summary>
+    public static readonly IReadOnlySet<ActionNodeType> ElectionPublicationKinds = new HashSet<ActionNodeType>
+    {
+        ActionNodeType.GovernanceProposalCreate, ActionNodeType.GovernanceTally,
+    };
+
     /// <summary>Governance acts on membership decisions: always a live member decision, never a standing licence.</summary>
     public static readonly IReadOnlySet<ActionNodeType> GovernanceKinds = new HashSet<ActionNodeType>
     {
@@ -131,7 +141,7 @@ public static class ActionStepPolicy
     /// credentials, creates debt or deploys, or is unclassified; Session otherwise.
     /// </summary>
     public static MemberApprovalTier TierOf(ActionNodeType kind)
-        => CustodyKinds.Contains(kind) || DebtAndDeployKinds.Contains(kind) || MaySign(kind)
+        => CustodyKinds.Contains(kind) || DebtAndDeployKinds.Contains(kind) || ElectionPublicationKinds.Contains(kind) || MaySign(kind)
             || ActionNodeClassifications.For(kind).Kind == ActionNodeEffectKind.Economic || !ActionNodeClassifications.IsClassified(kind)
             ? MemberApprovalTier.Device : MemberApprovalTier.Session;
 

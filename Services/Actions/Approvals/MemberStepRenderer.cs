@@ -8,14 +8,18 @@ using AZOA.WebAPI.Services.Oidc;
 
 namespace AZOA.WebAPI.Services.Actions.Approvals;
 
-/// <summary>One fact the node states about a step, generated from its typed, frozen config.</summary>
-public sealed record StepFact(string Label, string Value);
+/// <summary>One fact the node states about a step, generated from its typed, frozen config. <c>FreeText</c> marks long author text shown in full in a scrollable block.</summary>
+public sealed record StepFact(string Label, string Value, bool FreeText = false);
 
 /// <summary>What the member approves: a node-authored title and facts, and whether it can be approved here at all.</summary>
 public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, bool Approvable, string? Link = null)
 {
     public static readonly RenderedStep Undescribable =
         new("This step cannot be described, so it cannot be approved here", [], false);
+
+    /// <summary>A subtree step over more records than can be listed honestly.</summary>
+    public static readonly RenderedStep TooLarge =
+        new("This step touches too many records to describe (more than 500), so it cannot be approved here", [], false);
 }
 
 /// <summary>
@@ -24,7 +28,7 @@ public sealed record RenderedStep(string Title, IReadOnlyList<StepFact> Facts, b
 /// (<see cref="ActionNodeConfig.StrictOptions"/>). Facts cover every config property (<see cref="Coverage"/>) and every reference
 /// must resolve, or the step is not approvable. See Services/Actions/Approvals/AGENTS.md §renderer.
 /// </summary>
-public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users, INftStore nfts, IWalletStore walletStore)
+public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonManager holons, IUserStore users, INftStore nfts, IWalletStore walletStore, IElectorateCounter electorate)
 {
     /// <summary>
     /// For each config type a renderer reads: the property paths it renders, and those declared not to affect the action.
@@ -113,6 +117,7 @@ public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonMan
         RenderedStep rendered;
         try { rendered = await render(this, member, configJson); }
         catch (NotDescribable) { return RenderedStep.Undescribable; }
+        catch (TooLarge) { return RenderedStep.TooLarge; }
         if (scopes.Count > 0 && rendered.Approvable)
             rendered = rendered with { Facts = [.. rendered.Facts, new StepFact("Signs with your authority", string.Join(", ", scopes.Select(ScopeInWords)))] };
         // Fail closed: what the member approves (and the device signs) must need no cleaning at all. A raw address, token id or
@@ -158,8 +163,8 @@ public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonMan
             new("Chain", simulated ? $"{nft.ChainType} (simulated, no real value)" : nft.ChainType),
             new("Owned by you", "yes"),
             new("From wallet", $"{T(from.Label ?? "unnamed")} · {from.Address} · id {request.WalletId}"),
-            new("Fees paid by", NoFeeApproval("the transfer")),
-            new("Memo", T(request.Memo ?? "none")),
+            new("Fees", Fees("the transfer", simulated)),
+            new("Memo", FullText(request.Memo ?? "none"), FreeText: true),
         ], true);
     }
 
@@ -215,16 +220,16 @@ public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonMan
             [new("Proposal", config.ProposalHolonId.ToString()), new("Proposal name (set by its author)", T(proposal.Name)), new("Your vote", T(config.Option))], true);
     }
 
+    /// <summary>Delete or move: an ordinary record the member owns, and the owned records under it that are also affected (listed by fingerprint).</summary>
     private async Task<RenderedStep> HolonAsync(string verb, Guid member, Guid holonId, Guid? parent)
     {
-        if (holonId == Guid.Empty || (await holons.GetAsync(holonId, member)).Result is not { } holon) return RenderedStep.Undescribable;
-        List<StepFact> facts = [new("Record", holonId.ToString()), new("Record name (set by its author)", T(holon.Name)), new("Owner", holon.UserId == member ? "you" : "not you")];
-        // Subtree operations act on everything under the record: the count is part of the digest, and execution re-renders it.
-        if ((await holons.GetDescendantsAsync(holonId, member)).Result is not { } descendants) return RenderedStep.Undescribable;
-        facts.Add(new("Records under it (also affected)", descendants.Count().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var holon = await OwnedOrdinaryHolonAsync(member, holonId);
+        var under = await OrdinaryOwnedDescendantsAsync(member, holonId);
+        List<StepFact> facts = [new("Record", holonId.ToString()), new("Record name (set by its author)", T(holon.Name)), new("Owner", "you"), new("Record type", TypeOf(holon)),
+            new("Records under it (also affected)", Count(under.Count)), SetFact(under.Select(record => record.Id))];
         if (parent is { } p)
         {
-            if (p == Guid.Empty || (await holons.GetAsync(p, member)).Result is not { } target) return RenderedStep.Undescribable;
+            var target = await OwnedHolonAsync(member, p);
             facts.Add(new("New parent record", $"{p} ({T(target.Name)})"));
         }
         return new($"{verb} record {Short(holonId.ToString())}", facts, true);
@@ -245,8 +250,13 @@ public sealed partial class MemberStepRenderer(IWalletManager wallets, IHolonMan
     /// <summary>Thrown by a renderer when a value cannot be shown exactly: the step becomes <see cref="RenderedStep.Undescribable"/>.</summary>
     private sealed class NotDescribable : Exception;
 
-    /// <summary>The fee line when no fee approval is carried: only a zero-fee quote proceeds (NftNativeFeePolicy.IsAuthorized).</summary>
-    private static string NoFeeApproval(string what) => $"nobody: without a fee approval {what} only goes ahead when the network charges no fee";
+    /// <summary>
+    /// The fee line. Without a carried fee approval only a zero PLATFORM fee quote proceeds (NftNativeFeePolicy.IsAuthorized); that says nothing
+    /// about the chain's own network fees or minimum balance, so a live chain says they may apply and the simulated chain says it has none.
+    /// </summary>
+    private static string Fees(string what, bool simulated) => simulated
+        ? $"Platform fee: none ({what} only goes ahead when the platform quote is zero). Simulated chain: no network fee"
+        : $"Platform fee: none ({what} only goes ahead when the platform quote is zero). Network fees and the chain's minimum balance may apply";
 
     private static string Short(string? value) => value is null ? "?" : value.Length <= 12 ? value : $"{value[..6]}…{value[^4..]}";
 }
