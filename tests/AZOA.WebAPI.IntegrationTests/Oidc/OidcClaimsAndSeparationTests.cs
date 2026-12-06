@@ -59,16 +59,18 @@ public sealed class OidcTokenSeparationTests(OidcRealBearerFactory factory) : IC
     {
         var clientId = await OidcFlow.SeedClientAsync(factory.Services);
         var stale = await LoggedInAsync(authTime: DateTimeOffset.UtcNow.AddHours(-2));
-        var fresh = await LoggedInAsync();
 
-        async Task<HttpResponseMessage> CompleteAsync(HttpClient session)
+        // The session is opened AFTER the request is parked: auth_time and the request's CreatedAt both truncate to whole seconds,
+        // so a session minted before parking is "older than the request" whenever a second boundary falls between the two.
+        async Task<HttpResponseMessage> CompleteAsync(Func<Task<HttpClient>> openSession)
         {
             var parked = await OidcFlow.AuthorizeAsync(_protocol, OidcFlow.Query(clientId, OidcFlow.NewVerifier(), extra: "prompt=login"));
+            var session = await openSession();
             return await session.PostAsJsonAsync($"connect/authorize/{OidcFlow.Param(parked, "request")}/complete", new { consent = true });
         }
 
-        using var staleResponse = await CompleteAsync(stale.Session);
-        using var freshResponse = await CompleteAsync(fresh.Session);
+        using var staleResponse = await CompleteAsync(() => Task.FromResult(stale.Session));
+        using var freshResponse = await CompleteAsync(async () => (await LoggedInAsync()).Session);
 
         staleResponse.IsSuccessStatusCode.Should().BeFalse("a session older than the request cannot satisfy prompt=login");
         freshResponse.StatusCode.Should().Be(HttpStatusCode.OK);
