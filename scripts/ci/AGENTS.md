@@ -10,3 +10,7 @@ The assembly runs serially (`DisableTestParallelization`, shared SurrealDB, one 
 - `verify` (aggregator job): every shard's TRX must contain exactly its assigned classes, no class may appear in two shards, every discovered class must have run, and no TRX may exist for a shard index >= `INTEGRATION_SHARDS`. It prints test totals and the slowest classes; `SHARD_WEIGHTS_OUT=path` writes a refreshed weights file.
 - `INTEGRATION_SHARDS` in ci.yml must equal the matrix length; `verify` fails on a mismatch.
 - Refreshing weights: take them from the aggregator's output of a green run, commit the file; nothing breaks if it is stale.
+
+## §where-the-time-goes (measured on run 47600899092 / shard run 47610535804)
+
+The 1,5xx integration tests spend ~25 min inside test methods and ~63 min in per-class start-up: each class builds its own `WebApplicationFactory` host and a fresh SurrealDB namespace plus the full generated schema, ~23 s per class over 161 classes, all serial (`AssemblyInfo.cs` disables parallelisation). `integration-class-weights.json` stores each class's wall seconds *including* that start-up (time since the previous test ended), which is why `verify` charges gaps to the next class rather than summing test durations.

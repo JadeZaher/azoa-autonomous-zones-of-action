@@ -24,10 +24,11 @@ on:
   pull_request:
     branches: ["**"]
 
-# A newer push to the same pull-request branch cancels the older in-progress run; main is never cancelled.
+# A newer push to the same pull request cancels its older in-progress run. The key uses the event name and the PR number
+# (never an author-chosen branch name), so a PR run can never share a group with a push to main; push runs are never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Database jobs load the immutable engine/storage contract after checkout.
 env:
@@ -37,7 +38,7 @@ env:
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.18.4
 
 jobs:
-  # --- .NET: unit + contracts, sharded integration, conformance evidence, one aggregator ---------------
+  # --- .NET: unit + contracts, sharded integration (shard 0 also runs the conformance gates), one aggregator ---------------
   # The aggregator below keeps the job id `dotnet` and the display name ".NET build + tests", so it is
   # the one status that summarises the whole .NET signal. See scripts/ci/AGENTS.md for the shard design.
   dotnet-unit:
@@ -176,71 +177,9 @@ jobs:
         # artifact after 10 idle minutes instead of silently eating the job's budget.
         run: dotnet test tests/AZOA.WebAPI.IntegrationTests/AZOA.WebAPI.IntegrationTests.csproj --configuration Release --no-build --filter "$(cat "$RUNNER_TEMP/shard/filter.txt")" --blame-hang-timeout 10m --blame-hang-dump-type mini --logger "trx;LogFileName=integration-shard-${{ matrix.shard }}.trx" --results-directory "${{ runner.temp }}/integration-results"
 
-      - name: Upload shard results
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: integration-shard-${{ matrix.shard }}-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/integration-results/integration-shard-${{ matrix.shard }}.trx
-            ${{ runner.temp }}/shard/classes.txt
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload integration hang dumps
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: integration-hang-${{ github.sha }}-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/integration-results/**/*.dmp
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # The five conformance gates, run once with their own TRX so the evidence bundle is unchanged.
-  conformance:
-    name: .NET conformance gates
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-
-      - name: Load Surreal release contract
-        run: python3 deploy/railway/surreal_contract.py --github-env >> "$GITHUB_ENV"
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Restore
-        run: dotnet restore azoa.sln
-
-      - name: Build
-        run: dotnet build azoa.sln --configuration Release --no-restore
-
-      - name: Start SurrealDB
-        run: |
-          docker run --detach --platform linux/amd64 \
-            --name azoa-ci-surrealdb \
-            --user 0:0 \
-            --publish 8020:8000 \
-            --volume azoa-ci-surrealdb-data:/data \
-            "$SURREALDB_IMAGE" \
-            start --log info --user root --pass root --bind 0.0.0.0:8000 "$SURREALDB_URI"
-
-          test "$(docker exec azoa-ci-surrealdb /surreal version)" = "$SURREALDB_VERSION for linux on x86_64"
-
-          for attempt in {1..30}; do
-            if docker exec azoa-ci-surrealdb /surreal is-ready --endpoint http://localhost:8000; then
-              exit 0
-            fi
-            sleep 2
-          done
-
-          docker logs azoa-ci-surrealdb
-          exit 1
-
+      # Shard 0 also runs the five conformance gates once on its SurrealDB (as the single job did) and hands their TRX to the aggregator.
       - name: Conformance gate evidence
+        if: matrix.shard == 0
         env:
           AZOA_CONTAINER_RUNTIME: docker
           AZOA_SURREALDB_CONTAINER_NAME: azoa-ci-surrealdb
@@ -291,6 +230,7 @@ jobs:
           PY
 
       - name: Upload conformance TRX for the aggregator
+        if: matrix.shard == 0
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: conformance-trx-${{ github.sha }}
@@ -298,12 +238,32 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Upload shard results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: integration-shard-${{ matrix.shard }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/integration-results/integration-shard-${{ matrix.shard }}.trx
+            ${{ runner.temp }}/shard/classes.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload integration hang dumps
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: integration-hang-${{ github.sha }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/integration-results/**/*.dmp
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Single required status for the whole .NET signal: fails unless every upstream job succeeded, proves
   # the shards covered every integration class exactly once, then packages and attests the evidence ONCE.
   dotnet:
     name: .NET build + tests
     if: always()
-    needs: [dotnet-unit, integration, conformance]
+    needs: [dotnet-unit, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

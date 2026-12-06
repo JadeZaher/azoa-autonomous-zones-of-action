@@ -59,7 +59,7 @@ const trxResults = (path) => {
   for (const [, attributes] of text.matchAll(/<UnitTestResult\s([^>]*?)\/?>/g)) {
     const read = (key) => (attributes.match(new RegExp(`\\b${key}="([^"]*)"`)) || [])[1];
     const [hours, minutes, seconds] = (read("duration") || "0:0:0").split(":").map(Number);
-    results.push({ name: decode(read("testName") || ""), outcome: read("outcome"), seconds: hours * 3600 + minutes * 60 + seconds });
+    results.push({ name: decode(read("testName") || ""), outcome: read("outcome"), seconds: hours * 3600 + minutes * 60 + seconds, start: Date.parse(read("startTime")), end: Date.parse(read("endTime")) });
   }
   return results;
 };
@@ -95,9 +95,10 @@ if (command === "classes") {
   const problems = [];
   const owner = new Map();
   const seconds = new Map();
+  const wall = new Map();
   const files = findTrx(trxRoot);
   for (const path of files) {
-    const index = Number(path.match(/integration-shard-(d+).trx$/)[1]);
+    const index = Number(path.match(/integration-shard-(\d+)\.trx$/)[1]);
     if (index >= shards) problems.push(`unexpected TRX for shard ${index} (INTEGRATION_SHARDS=${shards}): ${path}`);
   }
   let total = 0;
@@ -107,6 +108,13 @@ if (command === "classes") {
     if (matching.length !== 1) { problems.push(`shard ${shard}: expected 1 TRX, found ${matching.length}`); continue; }
     const results = trxResults(matching[0]);
     const ran = new Set();
+    // Wall cost per class: time since the previous test ended, so host/namespace start-up is charged to the class that pays it.
+    let previousEnd = null;
+    for (const result of [...results].sort((a, b) => a.start - b.start)) {
+      const cost = previousEnd === null ? result.seconds : Math.max(result.seconds, (result.end - previousEnd) / 1000);
+      previousEnd = Math.max(previousEnd ?? 0, result.end);
+      wall.set(classOf(result.name), (wall.get(classOf(result.name)) || 0) + cost);
+    }
     for (const result of results) {
       const name = classOf(result.name);
       ran.add(name);
@@ -124,8 +132,9 @@ if (command === "classes") {
   }
   for (const name of discovered) if (!owner.has(name)) problems.push(`discovered class never ran: ${name}`);
   console.log(`discovered classes: ${discovered.length}; executed classes: ${owner.size}; executed tests: ${total}; outcomes: ${JSON.stringify(outcomes)}`);
-  const slowest = [...seconds].sort((a, b) => b[1] - a[1]);
-  console.log("slowest classes (seconds):");
+  const slowest = [...wall].sort((a, b) => b[1] - a[1]);
+  console.log(`test-method seconds: ${[...seconds.values()].reduce((a, b) => a + b, 0).toFixed(0)}; wall seconds incl. start-up: ${[...wall.values()].reduce((a, b) => a + b, 0).toFixed(0)}`);
+  console.log("slowest classes (wall seconds incl. start-up):");
   for (const [name, value] of slowest.slice(0, 10)) console.log(`  ${value.toFixed(1)}  ${name}`);
   if (process.env.SHARD_WEIGHTS_OUT) {
     writeFileSync(process.env.SHARD_WEIGHTS_OUT, `${JSON.stringify(Object.fromEntries(slowest.map(([n, v]) => [n, Math.max(1, Math.round(v))])), null, 1)}\n`);
