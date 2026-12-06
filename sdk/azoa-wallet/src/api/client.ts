@@ -26,6 +26,13 @@ export interface AzoaApiConfig {
   onTokenRefresh?: () => Promise<string>;
   timeoutMs?: number;
   /**
+   * An origin this client must never call (a browser passes its own page origin when it could not learn the API origin). A request
+   * whose base resolves to it is refused before anything is sent: `CONFIGURATION_MISSING`, never a 404 from the wrong host.
+   */
+  refuseOrigin?: string;
+  /** Called when a request is refused for `refuseOrigin`; a browser reloads once to pick up injected configuration. */
+  onConfigurationMissing?: () => void;
+  /**
    * Enable verbose diagnostics: every request/response/error is logged via
    * `debugLogger` and parsed server-side exception detail (when the backend
    * runs with `AZOA:DebugErrors`) is attached to the resulting `SdkError`.
@@ -4786,6 +4793,11 @@ export class AzoaApiClient {
       }
     }
 
+    if (this.config.refuseOrigin && new URL(this.config.baseUrl).origin === new URL(this.config.refuseOrigin).origin) {
+      this.config.onConfigurationMissing?.();
+      throw new SdkError(SdkErrorCode.CONFIGURATION_MISSING, `${method} ${path}: no API origin is configured; nothing was sent`, { method, path });
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs ?? (isWorkflowDesignerInterview(path) ? 95000 : 30000));
 
@@ -4819,6 +4831,7 @@ export class AzoaApiClient {
   }
 
   private handleFetchError<T>(method: string, path: string, e: unknown): Result<T, SdkError> {
+    if (e instanceof SdkError) return this.fail(e);
     if (e instanceof DOMException && e.name === "AbortError") {
       return this.fail(new SdkError(SdkErrorCode.NETWORK_ERROR, `${method} ${path}: request timed out`, { method, path }));
     }

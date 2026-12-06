@@ -8,6 +8,7 @@ import UsersPage from '@/app/(dashboard)/users/page'
 import { Sidebar } from '@/components/layout/sidebar'
 import { NodePostureProvider } from '@/components/shared/node-posture'
 import { readNodePosture } from '@/lib/node-posture'
+import { pageNavigation } from '@/lib/page-navigation'
 import { DebugProvider } from '@/lib/debug-context'
 import { NetworkProvider } from '@/lib/network-context'
 import { SLICE_API_ORIGIN } from '../msw/api'
@@ -172,9 +173,11 @@ describe('navigation for a normal member', () => {
 
   it('sends a signed-out visitor to sign in and brings them back to the page they asked for', async () => {
     navigation.pathname = '/wallets'
-    navigation.router.replace.mockClear()
+    const fullNavigation = vi.spyOn(pageNavigation, 'replace').mockImplementation(() => {})
     await openOnNode(<DashboardLayout><p>wallets</p></DashboardLayout>, { blockchainMode: 'simulated', defaultNetwork: 'devnet' }, { signedIn: false })
 
-    await waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith('/login?returnTo=%2Fwallets'))
+    // A full navigation, so the sign-in page is served with its own runtime config; never a client-side hop that inherits this one's.
+    await waitFor(() => expect(fullNavigation).toHaveBeenCalledWith('/login?returnTo=%2Fwallets'))
+    expect(navigation.router.replace).not.toHaveBeenCalledWith(expect.stringContaining('/login'))
   })
 })

@@ -60,7 +60,8 @@ export function safeReturnTo(candidate: string | null | undefined): string | nul
   const value = candidate.trim()
   if (!value.startsWith('/')) return null
   if (value.startsWith('//')) return null
-  if (value.includes('\\')) return null
+  // A backslash or a control character (a tab inside "//") is read by browsers as another host.
+  if (value.includes('\\') || /[\u0000-\u001f\u007f]/.test(value)) return null
   return value
 }
 

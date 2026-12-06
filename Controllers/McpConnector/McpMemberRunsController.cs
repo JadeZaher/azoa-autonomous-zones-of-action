@@ -30,7 +30,12 @@ public sealed class McpMemberRunsController(McpMemberRunService runs) : Controll
 
     [HttpPost("runs/{runId:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid runId, CancellationToken ct)
-        => CallerId() is { } userId && await runs.CancelRunAsync(userId, runId, ct) ? NoContent() : NotFound();
+        => CallerId() is not { } userId ? Unauthorized() : await runs.CancelRunAsync(userId, runId, ct) switch
+        {
+            StopOutcome.Stopped => NoContent(),
+            StopOutcome.NotStoppable => Conflict(new { message = "This run has already finished." }),
+            _ => NotFound(),
+        };
 
     [HttpGet("confirmations/{confirmationId}")]
     public async Task<IActionResult> Confirmation(string confirmationId, CancellationToken ct)

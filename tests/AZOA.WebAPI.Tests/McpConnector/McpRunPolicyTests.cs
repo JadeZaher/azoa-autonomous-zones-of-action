@@ -204,6 +204,10 @@ public sealed class McpRunPolicyTests
         => McpClientRules.CleanName("Cla‮ude​" + new string('x', 100)).Should().NotContain("‮").And.NotContain("​").And.HaveLength(60);
 
     [Fact]
+    public void Client_names_keep_their_hyphens_and_words_so_every_screen_shows_the_same_name()
+        => McpClientRules.CleanName("zz-validation MCP client").Should().Be("zz-validation MCP client");
+
+    [Fact]
     public void The_connector_serves_no_operator_material()
     {
         var library = new McpSkillLibrary();

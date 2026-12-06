@@ -10,6 +10,8 @@ export enum SdkErrorCode {
   UNKNOWN = "UNKNOWN",
   AUTH_EXPIRED = "AUTH_EXPIRED",
   INVALID_INPUT = "INVALID_INPUT",
+  /** The client has no API origin to call (the page shipped without runtime configuration); nothing was sent. */
+  CONFIGURATION_MISSING = "CONFIGURATION_MISSING",
 }
 
 /**
@@ -138,6 +140,7 @@ export class SdkError extends Error {
 
 /** Copy for a person: the server's own message when it sent one, else the SDK message without its `METHOD /path:` prefix. */
 export function userFacingMessage(error: SdkError): string {
+  if (error.code === SdkErrorCode.CONFIGURATION_MISSING) return "Can't reach AZOA right now";
   return error.serverMessage?.trim() || error.message.replace(/^[A-Z]+ \S+: /, "");
 }
 

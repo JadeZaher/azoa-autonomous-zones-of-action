@@ -1,5 +1,3 @@
-import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import NumberYourReceiptsPage from '@/app/notes/number-your-receipts/page'
@@ -11,7 +9,6 @@ import {
   buildLlmsTxt,
   ESSAYS,
   injectsRuntimeApi,
-  isPublicDocument,
   jsonLdGraph,
   organizationJsonLd,
   publicDocuments,
@@ -88,34 +85,10 @@ describe('public documents', () => {
     expect(xml).toContain('<pubDate>Tue, 17 Nov 2026 00:00:00 GMT</pubDate>')
   })
 
-  it('keeps the runtime API url off public html and on the sign-in route', () => {
-    expect(injectsRuntimeApi('/')).toBe(false)
-    expect(injectsRuntimeApi('/architecture')).toBe(false)
-    expect(injectsRuntimeApi('/contact')).toBe(false)
-    expect(injectsRuntimeApi('/workflows/settle-once')).toBe(false)
-    expect(injectsRuntimeApi('/workflows/reconciliation-over-blind-retry')).toBe(false)
-    expect(injectsRuntimeApi('/login')).toBe(true)
-    expect(injectsRuntimeApi('/overview')).toBe(true)
-    for (const route of ['/claim', '/consent', '/documents', '/ride/abc']) expect(injectsRuntimeApi(route)).toBe(true)
-    expect(injectsRuntimeApi('/no-such-page')).toBe(false)
+  it('injects the runtime API url everywhere except a public document', () => {
+    for (const route of ['/', '/architecture', '/contact', '/workflows/settle-once']) expect(injectsRuntimeApi(route)).toBe(false)
+    for (const route of ['/login', '/overview', '/runs/abc', '/runs/confirm/abc', '/no-such-page', '/ride/abc']) expect(injectsRuntimeApi(route)).toBe(true)
     expect(injectsRuntimeApi(null)).toBe(true)
-  })
-
-  it('injects the runtime API url on every non-public page route (the /invite live defect)', () => {
-    const root = join(__dirname, '..', 'app')
-    const routes: string[] = []
-    const walk = (dir: string, segments: string[]) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory()) walk(join(dir, entry.name), /^\(.*\)$/.test(entry.name) ? segments : [...segments, entry.name])
-        else if (entry.name === 'page.tsx') routes.push('/' + segments.join('/'))
-      }
-    }
-    walk(root, [])
-    const dynamic = (route: string) => route.includes('[')
-    const missing = routes.filter((route) => !dynamic(route) && route !== '/' && !isPublicDocument(route) && !injectsRuntimeApi(route))
-    expect(missing).toEqual([])
-    expect(routes).toContain('/invite')
-    expect(routes).toContain('/confirm-email')
   })
 
   it('publishes a city-level operator address and honest simulation constant', () => {

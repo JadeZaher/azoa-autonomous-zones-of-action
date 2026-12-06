@@ -1,5 +1,7 @@
 /** Runtime public and internal API origins; see AGENTS.md §Runtime API origins. */
 
+import { pageNavigation } from './page-navigation'
+
 declare global {
   interface Window {
     __RUNTIME_CONFIG__?: { apiUrl?: string }
@@ -106,4 +108,30 @@ export function readInitialApiUrl(): string {
   // Public HTML does not receive a Railway API origin. App routes inject one.
   if (process.env.NODE_ENV === 'production') return 'https://azoa.ardanova.com'
   return DEFAULT_API_URL
+}
+
+const RELOAD_GUARD_KEY = 'azoa.runtimeConfigReload'
+const RELOAD_GUARD_MS = 30_000
+
+/**
+ * This document has no API origin, so its requests are refused (see `azoa.ts`). Reload the same URL once so the server injects
+ * the configuration; false when that was already tried for this URL a moment ago, so a node that truly lacks it cannot loop.
+ */
+export function reloadForRuntimeConfig(): boolean {
+  if (typeof window === 'undefined') return false
+  const here = `${window.location.pathname}${window.location.search}`
+  try {
+    const [url, at] = (window.sessionStorage.getItem(RELOAD_GUARD_KEY) ?? '').split('@')
+    if (url === here && Date.now() - Number(at) < RELOAD_GUARD_MS) return false
+    window.sessionStorage.setItem(RELOAD_GUARD_KEY, `${here}@${Date.now()}`)
+  } catch {
+    return false
+  }
+  pageNavigation.reload()
+  return true
+}
+
+/** The stand-in API origin a browser client must never call (it is only the page's own host); undefined when the real origin is known, or on the server. */
+export function originToRefuse(): string | undefined {
+  return typeof window !== 'undefined' && !hasBrowserApiOrigin() ? readInitialApiUrl() : undefined
 }

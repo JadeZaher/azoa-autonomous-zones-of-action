@@ -75,8 +75,11 @@ export function registrationErrorMessage(error: SdkError): string {
 
 /** One sentence for a failed sign-in. */
 export function signInErrorMessage(error: SdkError): string {
+  // Nothing reached AZOA, or the wrong host answered: never read that as a wrong password.
+  if (error.code === SdkErrorCode.CONFIGURATION_MISSING) return "Can't reach AZOA right now"
   if (error.status === 429) return 'Too many attempts right now. Wait a minute and try again.'
   if (error.code === SdkErrorCode.NETWORK_ERROR) return 'We could not reach the node. Check your connection and try again.'
   if ((error.status ?? 0) >= 500) return 'The node had a problem signing you in. Try again in a moment.'
+  if (error.status !== undefined && ![400, 401, 403].includes(error.status)) return "Can't reach AZOA right now"
   return error.serverMessage?.trim() || 'That email and password do not match an account. Check them and try again.'
 }

@@ -8,11 +8,14 @@ using AZOA.WebAPI.IntegrationTests.Factories;
 using AZOA.WebAPI.IntegrationTests.Oidc;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Actions;
+using AZOA.WebAPI.Models.Oidc;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using SurrealForge.Client;
+using SurrealForge.Client.Query;
 using Xunit;
 
 namespace AZOA.WebAPI.IntegrationTests.McpConnector;
@@ -128,6 +131,41 @@ public sealed class McpConnectorRunPolicyTests : IntegrationTestBase, IDisposabl
         approved.StatusCode.Should().Be(HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
         (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.Succeeded);
         (await _host.Session(member).GetAsync($"api/wallet/{walletId}")).IsSuccessStatusCode.Should().BeFalse("the member approved the delete");
+    }
+
+    [Fact]
+    public async Task Stopping_a_run_parked_for_the_member_ends_it_without_running_the_step_and_only_the_owners_own_login_can_stop_it()
+    {
+        var member = await MemberAsync();
+        var stranger = await MemberAsync();
+        var access = (await _host.ConnectAsync(member, "mcp:read dapp:develop action:execute", grantExecute: true)).GetProperty("access_token").GetString()!;
+        await using var client = await _host.McpClientAsync(access);
+        var walletId = await WalletAsync(member, "Savings");
+        var (actionId, hash) = await PublishAsync(client, Body("Tidy up", ("WalletDelete", JsonSerializer.Serialize(new { id = walletId })), ("HolonCreate", HolonConfig)));
+        var runId = (await RunAsync(client, actionId, hash)).GetProperty("run").GetProperty("runId").GetGuid();
+        (await SettleRunAsync(_host.Session(member), runId, _host.Services)).Status.Should().Be(ActionRunStatus.AwaitingReconciliation);
+        var step = await ApprovalViewAsync(_host.Session(member), runId);
+
+        // Neither the connector token nor another member can stop it.
+        var asConnector = _host.Server.CreateClient();
+        asConnector.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        (await asConnector.PostAsync($"api/connector/runs/{runId}/cancel", null)).IsSuccessStatusCode.Should().BeFalse();
+        (await _host.Session(stranger).PostAsync($"api/connector/runs/{runId}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}")).GetProperty("status").GetString().Should().Be("AwaitingReconciliation");
+
+        (await _host.Session(member).PostAsync($"api/connector/runs/{runId}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var after = await _host.Session(member).GetFromJsonAsync<JsonElement>($"api/connector/runs/{runId}");
+        after.GetProperty("status").GetString().Should().Be("Failed");
+        after.GetProperty("waitingForYou").GetArrayLength().Should().Be(0);
+        (await _host.Session(member).GetAsync($"api/wallet/{walletId}")).StatusCode.Should().Be(HttpStatusCode.OK, "the parked delete never ran");
+        (await ApproveAsync(_host.Session(member), runId, step)).IsSuccessStatusCode.Should().BeFalse("a stopped run has nothing left to approve");
+        (await _host.Session(member).PostAsync($"api/connector/runs/{runId}/cancel", null)).StatusCode.Should().Be(HttpStatusCode.Conflict, "an ended run cannot be stopped again");
+
+        using var scope = _host.Services.CreateScope();
+        var audit = await scope.ServiceProvider.GetRequiredService<ISurrealExecutor>().QueryAsync<McpToolAudit>(
+            SurrealQuery<McpToolAudit>.From().Where(row => row.UserId == member.ToString("N") && row.Tool == "member_stop_run"));
+        audit.Should().ContainSingle().Which.Target.Should().Be(runId.ToString("N"));
     }
 
     [Fact]
