@@ -190,6 +190,7 @@
     "tenant_payout_float.surql": "833cf88f126e6d0fb99a354eb142e5ae0fa2245dd1fd2492d6f3122117e586b0",
     "tenant_price_schedule.surql": "96b485e354e390375016ca36852eb26aee75012f4929cfb1565549688b9d9406",
     "tenant_profile.surql": "1c2561d82c577fd90f1abb1097bf8b079ee05f813169d7da97a32f34a5c1d70e",
+    "tenant_role_attestation.surql": "cce145630a73e8214f985dd89bc9fb0e2d3569892196c9a94479047c59f4e717",
     "user_external_login.surql": "539640cea98f909b45cc1245784d1cedbef3e1c687a0ab71f920eeb49aec6a64",
     "user.surql": "c29e9122d4888795249030376909e7ab0702d2a138030bca3a5fae468312af87",
     "wallet_auth_challenge_budget.surql": "fa2eaf82064bc40df1ebd14a24976922f8a235150eae8f477ee24db749a7af03",
