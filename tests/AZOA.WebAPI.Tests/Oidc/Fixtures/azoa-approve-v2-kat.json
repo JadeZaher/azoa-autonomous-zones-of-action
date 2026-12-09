@@ -1,0 +1,107 @@
+{
+  "schema": "azoa-approve-v2-kat-v1",
+  "enrolledKeys": [
+    {
+      "alg": "ML-DSA-65",
+      "keyId": "pq-1",
+      "publicKeyBase64Url": "ETpjjLXeBzBZgqvU_SZPeKHK8xxFbpfA6RI7ZI223wgxWoOs1f4nUHmiy_QdRm-Y"
+    },
+    {
+      "alg": "ES256",
+      "keyId": "es-2",
+      "publicKeyBase64Url": "CTJbhK3W_yhReqPM9R5HcJnC6xQ9Zo-44QozXIWu1wApUnukzfYfSHGaw-wVPmeQueILNF2Gr9gBKlN8pc73IEk"
+    },
+    {
+      "alg": "ES256",
+      "keyId": "es-1",
+      "publicKeyBase64Url": "AyxVfqfQ-SJLdJ3G7xhBapO85Q43YImy2wQtVn-o0fojTHWex_AZQmuUveYPOGGKs9wFLleAqdL7JE12n8jxGkM"
+    }
+  ],
+  "detail": {
+    "zebra": 42,
+    "alpha": {
+      "z": 1,
+      "a": true,
+      "note": null,
+      "items": [
+        3,
+        1,
+        2
+      ]
+    },
+    "utf8": "café — π"
+  },
+  "expected": {
+    "keySetDigest": "sha3-256:d6161ffe32a8cbb57272242dd4d649e322b0b6b1fe067d82da6957bb5b9ace18",
+    "actionDigest": "sha3-256:f4b257b63ff8dbbcd666a23ed2734e32c2358484dcd52e4f2db58a1279a56a33",
+    "cases": {
+      "withAudience": {
+        "request": {
+          "context": "AZOA-APPROVE-v2",
+          "requestId": "kat-req-0001",
+          "issuer": "https://azoa.example.test",
+          "subject": "user:kat-steward",
+          "deviceId": "device-kat-01",
+          "keySetDigest": "sha3-256:d6161ffe32a8cbb57272242dd4d649e322b0b6b1fe067d82da6957bb5b9ace18",
+          "action": {
+            "kind": "governance.ratify",
+            "summary": "Ratify agreement v1.0",
+            "detail": {
+              "zebra": 42,
+              "alpha": {
+                "z": 1,
+                "a": true,
+                "note": null,
+                "items": [
+                  3,
+                  1,
+                  2
+                ]
+              },
+              "utf8": "café — π"
+            },
+            "digest": "sha3-256:f4b257b63ff8dbbcd666a23ed2734e32c2358484dcd52e4f2db58a1279a56a33"
+          },
+          "issuedAt": 1800000000,
+          "expiresAt": 1800000300,
+          "audience": "azoa_neos_client"
+        },
+        "canonicalJson": "{\"action\":{\"detail\":{\"alpha\":{\"a\":true,\"items\":[3,1,2],\"note\":null,\"z\":1},\"utf8\":\"café — π\",\"zebra\":42},\"digest\":\"sha3-256:f4b257b63ff8dbbcd666a23ed2734e32c2358484dcd52e4f2db58a1279a56a33\",\"kind\":\"governance.ratify\",\"summary\":\"Ratify agreement v1.0\"},\"audience\":\"azoa_neos_client\",\"context\":\"AZOA-APPROVE-v2\",\"deviceId\":\"device-kat-01\",\"expiresAt\":1800000300,\"issuedAt\":1800000000,\"issuer\":\"https://azoa.example.test\",\"keySetDigest\":\"sha3-256:d6161ffe32a8cbb57272242dd4d649e322b0b6b1fe067d82da6957bb5b9ace18\",\"requestId\":\"kat-req-0001\",\"subject\":\"user:kat-steward\"}",
+        "signingPayloadSha3_256": "sha3-256:86820ffeba97dc1438bd8b13d5c4a75a4d56cac2bd8d9fb705a1375904b35549"
+      },
+      "withoutAudience": {
+        "request": {
+          "context": "AZOA-APPROVE-v2",
+          "requestId": "kat-req-0001",
+          "issuer": "https://azoa.example.test",
+          "subject": "user:kat-steward",
+          "deviceId": "device-kat-01",
+          "keySetDigest": "sha3-256:d6161ffe32a8cbb57272242dd4d649e322b0b6b1fe067d82da6957bb5b9ace18",
+          "action": {
+            "kind": "governance.ratify",
+            "summary": "Ratify agreement v1.0",
+            "detail": {
+              "zebra": 42,
+              "alpha": {
+                "z": 1,
+                "a": true,
+                "note": null,
+                "items": [
+                  3,
+                  1,
+                  2
+                ]
+              },
+              "utf8": "café — π"
+            },
+            "digest": "sha3-256:f4b257b63ff8dbbcd666a23ed2734e32c2358484dcd52e4f2db58a1279a56a33"
+          },
+          "issuedAt": 1800000000,
+          "expiresAt": 1800000300
+        },
+        "canonicalJson": "{\"action\":{\"detail\":{\"alpha\":{\"a\":true,\"items\":[3,1,2],\"note\":null,\"z\":1},\"utf8\":\"café — π\",\"zebra\":42},\"digest\":\"sha3-256:f4b257b63ff8dbbcd666a23ed2734e32c2358484dcd52e4f2db58a1279a56a33\",\"kind\":\"governance.ratify\",\"summary\":\"Ratify agreement v1.0\"},\"context\":\"AZOA-APPROVE-v2\",\"deviceId\":\"device-kat-01\",\"expiresAt\":1800000300,\"issuedAt\":1800000000,\"issuer\":\"https://azoa.example.test\",\"keySetDigest\":\"sha3-256:d6161ffe32a8cbb57272242dd4d649e322b0b6b1fe067d82da6957bb5b9ace18\",\"requestId\":\"kat-req-0001\",\"subject\":\"user:kat-steward\"}",
+        "signingPayloadSha3_256": "sha3-256:41d1289ce9eea55621e5e0bbe3f7c907233495910089891bb70e13d76b487e32"
+      }
+    }
+  }
+}

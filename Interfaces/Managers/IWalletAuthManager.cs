@@ -1,6 +1,10 @@
+using AZOA.WebAPI.Managers;
 using AZOA.WebAPI.Models.Responses;
 
 namespace AZOA.WebAPI.Interfaces.Managers;
+
+/// <summary>Session minted by a request-bound OIDC wallet signup (<c>POST /connect/authorize/{requestId}/wallet-signup</c>).</summary>
+public sealed record OidcWalletSignupSession(string Token, Guid UserId, bool Created);
 
 /// <summary>
 /// Wallet-challenge authentication + claim orchestration (user-sovereign-identity §1/§2).
@@ -70,5 +74,17 @@ public interface IWalletAuthManager
         string? chainType,
         string? signature,
         string? message,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Verifies a request-bound signature (<c>AZOA-OIDC-WALLET-v1|{requestId}|{clientId}</c>), claims <c>signup_claimed</c>
+    /// once per live <c>prompt=create</c> request of an <c>allowSignup</c> client, creates or locates the pseudonymous wallet
+    /// user (even when <c>Registration:Enabled=false</c>), and issues a <c>FirstPartyLogin</c> session token.
+    /// </summary>
+    Task<AZOAResult<OidcWalletSignupSession>> AuthenticateForOidcClientAsync(
+        string address,
+        string chainType,
+        string signature,
+        ClientSignupAuthorization authorization,
         CancellationToken ct = default);
 }

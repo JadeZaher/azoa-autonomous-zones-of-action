@@ -82,6 +82,17 @@ public sealed class ClientSignupRequest
     public string Password { get; set; } = string.Empty;
 }
 
+/// <summary>Body of <c>POST connect/authorize/{id}/wallet-signup</c> (zero-PII keypair proof).</summary>
+public sealed class ClientWalletSignupRequest
+{
+    public string Address { get; set; } = string.Empty;
+    public string ChainType { get; set; } = string.Empty;
+    public string Signature { get; set; } = string.Empty;
+}
+
+/// <summary>Session returned by <c>POST connect/authorize/{id}/wallet-signup</c> to complete the parked authorize request.</summary>
+public sealed record ClientWalletSignupResponse(string Token, Guid UserId, bool Created);
+
 public sealed record RotateKeysResponse(string OidcKid, string WebhookKid);
 
 /// <summary>OAuth token endpoint response.</summary>

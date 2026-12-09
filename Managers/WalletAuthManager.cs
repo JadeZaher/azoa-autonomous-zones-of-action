@@ -8,6 +8,7 @@ using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Services.Admin;
 using AZOA.WebAPI.Services.Auth;
+using AZOA.WebAPI.Services.Oidc;
 
 namespace AZOA.WebAPI.Managers;
 
@@ -17,6 +18,9 @@ public sealed class WalletAuthManager : IWalletAuthManager
     private const string DomainPrefix = "AZOA-AUTH-v1";
 
     private const string OwnershipPrefix = "AZOA-WALLET-OWNERSHIP-v1";
+
+    /// <summary>Domain separator for request-bound zero-PII OIDC keypair signup (<c>AZOA-OIDC-WALLET-v1|{requestId}|{clientId}</c>).</summary>
+    public const string OidcWalletPrefix = "AZOA-OIDC-WALLET-v1";
 
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(5);
 
@@ -30,6 +34,8 @@ public sealed class WalletAuthManager : IWalletAuthManager
     private readonly IHostEnvironment? _environment;
     private readonly ClaimInviteOptions _claimInvites;
     private readonly AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? _invitations;
+    private readonly IOidcStore? _oidcStore;
+    private readonly TimeProvider _clock;
 
     public WalletAuthManager(
         IWalletAuthChallengeStore challenges,
@@ -39,9 +45,13 @@ public sealed class WalletAuthManager : IWalletAuthManager
         IConfiguration config,
         IHostEnvironment? environment = null,
         ClaimInviteOptions? claimInvites = null,
-        AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? invitations = null)
+        AZOA.WebAPI.Services.PlatformInvitations.PlatformInvitationService? invitations = null,
+        IOidcStore? oidcStore = null,
+        TimeProvider? clock = null)
     {
         _invitations = invitations;
+        _oidcStore = oidcStore;
+        _clock = clock ?? TimeProvider.System;
         _challenges = challenges ?? throw new ArgumentNullException(nameof(challenges));
         _claimTokens = claimTokens ?? throw new ArgumentNullException(nameof(claimTokens));
         _userStore = userStore ?? throw new ArgumentNullException(nameof(userStore));
@@ -460,6 +470,88 @@ public sealed class WalletAuthManager : IWalletAuthManager
         };
         result.Message = "User claimed.";
         return result;
+    }
+
+    /// <summary>Builds the exact UTF-8 string a client keypair signs for <c>POST /connect/authorize/{requestId}/wallet-signup</c>.</summary>
+    public static string BuildOidcWalletMessage(string requestId, string clientId) => $"{OidcWalletPrefix}|{requestId}|{clientId}";
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<OidcWalletSignupSession>> AuthenticateForOidcClientAsync(
+        string address, string chainType, string signature, ClientSignupAuthorization authorization, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(authorization);
+        var effectiveChain = string.IsNullOrWhiteSpace(chainType) && address?.Trim().StartsWith("did:key:z", StringComparison.Ordinal) == true
+            ? "did:key"
+            : chainType;
+        if (!AZOA.WebAPI.Helpers.WalletAuthIdentity.TryCreate(address, effectiveChain, out var addr, out var chain)
+            || string.IsNullOrWhiteSpace(signature)
+            || !AZOA.WebAPI.Helpers.ByteEncoding.TryDecodeSignature(signature, out var signatureBytes))
+        {
+            return AZOAResult<OidcWalletSignupSession>.FailureWithCode(
+                "address, chainType and a valid signature are required.", AzoaErrorCodes.InvalidRequest);
+        }
+
+        if (_oidcStore is null || await LoadLiveOidcSignupPendingAsync(authorization.RequestId, ct) is not { } pending)
+            return AZOAResult<OidcWalletSignupSession>.FailureWithCode(
+                "The sign-up request is not available.", ClientSignupAuthorization.RequestInvalidCode);
+
+        var messageBytes = Encoding.UTF8.GetBytes(BuildOidcWalletMessage(authorization.RequestId, pending.ClientId));
+        bool verified;
+        try
+        {
+            verified = _signatureVerifier.Verify(chain, addr, messageBytes, signatureBytes);
+        }
+        catch (NotSupportedException)
+        {
+            verified = false;
+        }
+        if (!verified)
+            return AZOAResult<OidcWalletSignupSession>.FailureWithCode("Signature verification failed.", OidcErrors.InvalidGrant);
+
+        // Single-use CAS per pending authorize request; deliberate operator AllowSignup + live cryptographic key proof
+        // permits Tier 1 pseudonymous OIDC onboarding even when public Registration:Enabled=false.
+        if (!await _oidcStore.TryClaimSignupAsync(authorization.RequestId, ct))
+            return AZOAResult<OidcWalletSignupSession>.FailureWithCode(
+                "The sign-up request was already used.", ClientSignupAuthorization.RequestClaimedCode);
+
+        var bound = await _userStore.GetByAuthWalletAsync(addr, chain, ct);
+        if (bound.IsError)
+            return AZOAResult<OidcWalletSignupSession>.Failure(bound.Message);
+
+        IUser user;
+        bool created;
+        if (bound.Result is not null)
+        {
+            if (bound.Result.Id == NodeOperatorIdentity.UserId || !bound.Result.IsActive || bound.Result.OwnerTenantId is not null)
+                return AZOAResult<OidcWalletSignupSession>.FailureWithCode(
+                    "Wallet authentication is not available for this identity.", OidcErrors.AccessDenied);
+            user = bound.Result;
+            created = false;
+        }
+        else
+        {
+            var createdUser = await CreateSelfOwnedWalletUserAsync(addr, chain, inviteToken: null, ct);
+            if (createdUser.IsError || createdUser.Result is null)
+                return AZOAResult<OidcWalletSignupSession>.Failure(
+                    createdUser.IsError ? createdUser.Message : "Failed to create wallet account.");
+            user = createdUser.Result;
+            created = true;
+        }
+
+        return AZOAResult<OidcWalletSignupSession>.Success(
+            new OidcWalletSignupSession(GenerateLoginJwt(user), user.Id, created),
+            created ? "Wallet user created and logged in." : "Wallet user logged in.");
+    }
+
+    private async Task<AZOA.WebAPI.Models.Oidc.OidcPendingRequest?> LoadLiveOidcSignupPendingAsync(string requestId, CancellationToken ct)
+    {
+        var pending = await _oidcStore!.GetPendingAsync(requestId, ct);
+        return pending is { Kind: "authorize" }
+            && pending.ExpiresAt > _clock.GetUtcNow()
+            && (pending.Prompt ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("create")
+            && await _oidcStore.GetClientAsync(pending.ClientId, ct) is { Status: "active", AllowSignup: true }
+                ? pending
+                : null;
     }
 
 

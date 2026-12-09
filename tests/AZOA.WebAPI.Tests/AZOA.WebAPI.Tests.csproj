@@ -53,6 +53,7 @@
        genuinely config-driven instead of relying on hardcoded fallbacks. -->
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Oidc\Fixtures\azoa-approve-v2-kat.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\appsettings.Development.json" Link="appsettings.Development.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

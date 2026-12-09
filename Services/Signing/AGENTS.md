@@ -93,7 +93,7 @@ key set and completed envelope. No new secret export or fallback path is introdu
 
 ## Wallet authentication proofs
 
-`WalletSignatureVerifier` dispatches validated canonical identities to raw Ed25519 proofs for Algorand/Solana and EIP-191 personal-sign recovery for Ethereum. It rejects unknown chains, malformed signatures and noncanonical EVM s/v values. Address normalization and unique binding migration live in `Services/Auth/AGENTS.md`; no transaction-signing custody permissions are inferred from authentication.
+`WalletSignatureVerifier` dispatches validated canonical identities to raw Ed25519 proofs for Algorand/Solana/`ed25519` (including W3C `did:key:z6Mk...` multicodec `0xed01`), low-S ECDSA P-256 / SHA-256 (`p256`/`es256`, compressed or uncompressed SEC1 and `did:key:zDn...` multicodec `0x1200`), and EIP-191 personal-sign recovery for Ethereum. It rejects unknown chains, malformed signatures and noncanonical s/v values. Address normalization and unique binding migration live in `Services/Auth/AGENTS.md`; no transaction-signing custody permissions are inferred from authentication.
 
 ## Durable signing authority
 

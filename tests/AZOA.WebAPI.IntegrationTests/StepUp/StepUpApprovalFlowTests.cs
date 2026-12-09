@@ -44,12 +44,18 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
         (await s.StatusAsync(requestId)).Should().Be("pending");
 
         var request = await s.PendingRequestAsync(factory, requestId);
-        request.GetProperty("context").GetString().Should().Be("AZOA-APPROVE-v1");
+        request.GetProperty("context").GetString().Should().Be("AZOA-APPROVE-v2");
+        request.GetProperty("keySetDigest").GetString().Should().StartWith("sha3-256:");
+        request.GetProperty("audience").GetString().Should().Be(s.ClientId);
         request.GetProperty("subject").GetString().Should().NotBe(s.Sub, "the device sees the AZOA user id, the RP only the pairwise sub");
         using var decided = await s.DecideAsync(factory, requestId, s.Device.Sign(request));
 
         decided.StatusCode.Should().Be(HttpStatusCode.OK, await decided.Content.ReadAsStringAsync());
-        (await s.StatusAsync(requestId)).Should().Be("approved");
+        var polled = await s.Rp.GetFromJsonAsync<JsonElement>($"api/stepup/approvals/{requestId}");
+        polled.GetProperty("status").GetString().Should().Be("approved");
+        polled.GetProperty("keySetDigest").GetString().Should().Be(request.GetProperty("keySetDigest").GetString());
+        polled.GetProperty("requestCanonical").GetString().Should().Contain("\"context\":\"AZOA-APPROVE-v2\"");
+        polled.GetProperty("signatures").GetArrayLength().Should().Be(2);
 
         var delivery = await WaitForAsync(() => factory.Deliveries.FirstOrDefault(d => PayloadOf(d.Body).Contains(requestId, StringComparison.Ordinal)));
         delivery.ContentType.Should().Be("application/jwt");

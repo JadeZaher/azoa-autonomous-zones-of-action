@@ -14,11 +14,21 @@ public sealed record OidcSignupOutcome(bool Created, string? Error, int Status)
     public static OidcSignupOutcome Fail(string error, int status) => new(false, error, status);
 }
 
+/// <summary>Outcome of a client-scoped zero-PII wallet signup: a first-party login session, or a typed refusal.</summary>
+public sealed record OidcWalletSignupOutcome(ClientWalletSignupResponse? Session, string? Error, int Status)
+{
+    public static OidcWalletSignupOutcome Succeeded(ClientWalletSignupResponse session) => new(session, null, session.Created ? 201 : 200);
+    public static OidcWalletSignupOutcome Fail(string error, int status) => new(null, error, status);
+}
+
 /// <summary>Account creation bound to one pending authorize request (design §2.2; Services/Oidc/AGENTS.md §client-scoped-signup).</summary>
 public interface IOidcSignupService
 {
     /// <summary>Creates the account only when the request is live, has <c>prompt=create</c>, and its client has <c>allowSignup</c>.</summary>
     Task<OidcSignupOutcome> SignUpAsync(string requestId, ClientSignupRequest body, string sourceAddress, CancellationToken ct);
+
+    /// <summary>Creates or locates a zero-PII wallet account for a live <c>prompt=create</c> request of an <c>allowSignup</c> client.</summary>
+    Task<OidcWalletSignupOutcome> WalletSignUpAsync(string requestId, ClientWalletSignupRequest body, string sourceAddress, CancellationToken ct);
 }
 
 /// <summary>Fixed-window attempt counter keyed by an opaque string; process-local and pruned when it grows.</summary>
@@ -42,7 +52,9 @@ public sealed class OidcSignupThrottle(TimeProvider clock)
 }
 
 /// <inheritdoc/>
-public sealed class OidcSignupService(IOidcStore store, IUserManager users, OidcSignupThrottle throttle, IOptions<OidcOptions> options) : IOidcSignupService
+public sealed class OidcSignupService(
+    IOidcStore store, IUserManager users, OidcSignupThrottle throttle, IOptions<OidcOptions> options,
+    IWalletAuthManager? walletAuth = null) : IOidcSignupService
 {
     private const int MinimumPasswordLength = 8;
 
@@ -72,6 +84,36 @@ public sealed class OidcSignupService(IOidcStore store, IUserManager users, Oidc
             ClientSignupAuthorization.RequestInvalidCode => OidcSignupOutcome.Fail(OidcErrors.RequestExpired, 404),
             ClientSignupAuthorization.RequestClaimedCode => OidcSignupOutcome.Fail(OidcErrors.RequestExpired, 409),
             _ => OidcSignupOutcome.Fail(OidcErrors.InvalidRequest, 400),
+        };
+    }
+
+    /// <inheritdoc/>
+    public async Task<OidcWalletSignupOutcome> WalletSignUpAsync(string requestId, ClientWalletSignupRequest body, string sourceAddress, CancellationToken ct)
+    {
+        if (!throttle.TryAcquire("ip:" + sourceAddress, options.Value.SignupPerAddressPerHour))
+            return OidcWalletSignupOutcome.Fail(OidcErrors.AccessDenied, 429);
+        if (string.IsNullOrWhiteSpace(body.Address) || string.IsNullOrWhiteSpace(body.Signature))
+            return OidcWalletSignupOutcome.Fail(OidcErrors.InvalidRequest, 400);
+        if (walletAuth is null)
+            return OidcWalletSignupOutcome.Fail(OidcErrors.ServerError, 503);
+
+        if (await store.GetPendingAsync(requestId, ct) is not { } pending)
+            return OidcWalletSignupOutcome.Fail(OidcErrors.RequestExpired, 404);
+        if (!throttle.TryAcquire("client:" + pending.ClientId, options.Value.SignupPerClientPerHour))
+            return OidcWalletSignupOutcome.Fail(OidcErrors.AccessDenied, 429);
+
+        var result = await walletAuth.AuthenticateForOidcClientAsync(
+            body.Address, body.ChainType, body.Signature, ClientSignupAuthorization.For(requestId), ct);
+        if (!result.IsError && result.Result is { } session)
+            return OidcWalletSignupOutcome.Succeeded(new ClientWalletSignupResponse(session.Token, session.UserId, session.Created));
+
+        return result.Code switch
+        {
+            ClientSignupAuthorization.RequestInvalidCode => OidcWalletSignupOutcome.Fail(OidcErrors.RequestExpired, 404),
+            ClientSignupAuthorization.RequestClaimedCode => OidcWalletSignupOutcome.Fail(OidcErrors.RequestExpired, 409),
+            OidcErrors.InvalidGrant => OidcWalletSignupOutcome.Fail(OidcErrors.InvalidGrant, 400),
+            OidcErrors.AccessDenied => OidcWalletSignupOutcome.Fail(OidcErrors.AccessDenied, 403),
+            _ => OidcWalletSignupOutcome.Fail(OidcErrors.InvalidRequest, 400),
         };
     }
 }

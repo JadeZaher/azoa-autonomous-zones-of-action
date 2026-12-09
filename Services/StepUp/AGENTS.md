@@ -4,7 +4,7 @@ Design: `docs/design/oidc-provider.md` §3; wire contract: `azoa-authenticator/p
 
 ## §wire
 - `StepUpCanonicalJson` is a hand-written byte-exact port of `canonicalJson` (UTF-16 ordinal key order, safe integers only, `JSON.stringify` escaping with lowercase `\u00xx`). Never swap it for a System.Text.Json encoder; the signed bytes would differ. (Helpers/CanonicalJson is a different, application-intent encoding.)
-- The node persists `request_canonical` at creation and verifies against those exact bytes. The device contributes signatures only.
+- The node persists `request_canonical` (`AZOA-APPROVE-v2` with `keySetDigest` and client `audience` when minted for an enrolled device; `AZOA-APPROVE-v1` stays backward-compatible in `ApprovalVerifier`) at creation and verifies against those exact bytes in cheapest-first suite order (`ES256` before `ML-DSA-65` before `CURZI-8889-A`). `GET /api/stepup/approvals/{id}` returns `{requestCanonical, signatures, keySetDigest}` so relying parties can verify composite PQC proofs directly without losing `ML-DSA-65`.
 - `ApprovalVerifier` mirrors `verifyApproval` failure codes 1:1; HTTP mapping is in `Controllers/StepUp/StepUpApprovalsController.cs` (`StepUpHttp`): 404 unknown, 409 decided, 410 expired, 422 verification.
 - SHA3-256 and ML-DSA-65 use BouncyCastle (`extern alias BCCrypto2`); ES256 uses `ECDsa` with BC only to decompress/validate the point, and refuses high-S to agree with noble.
 
