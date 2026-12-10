@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import localFont from 'next/font/local'
 import { NetworkProvider } from '@/lib/network-context'
@@ -65,6 +65,11 @@ export async function generateMetadata(): Promise<Metadata> {
       ],
       apple: [{ url: '/favicons/azoa-favicon-180.png', sizes: '180x180', type: 'image/png' }],
     },
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'black-translucent',
+      title: 'AZOA',
+    },
     openGraph: {
       url: page ? absoluteUrl(page.path) : undefined,
       title: page ? title : undefined,
@@ -92,9 +97,10 @@ async function currentNodePosture(): Promise<NodePosture> {
   }
 }
 
-export const viewport = {
+export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  themeColor: '#171513',
 }
 
 // Force per-request rendering so resolveServerApiUrl() reads the live
