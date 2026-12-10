@@ -229,7 +229,7 @@ public class WalletManager : IWalletManager
         catch (Exception ex)
         {
             // Fall back to 0 / empty if blockchain unavailable.
-            System.Diagnostics.Debug.WriteLine($"Portfolio balance lookup failed for wallet {wallet.Id}: {ex.Message}");
+            _logger?.LogWarning(ex, "Portfolio balance lookup failed for wallet {WalletId}.", wallet.Id);
         }
 
         // Render-ready asset list (fungible-mint-and-render-model §11.5): shape chain
@@ -446,7 +446,7 @@ public class WalletManager : IWalletManager
         }
         catch (NotSupportedException ex)
         {
-            return new AZOAResult<IWallet> { IsError = true, Message = ex.Message };
+            return UnsupportedChainGenerationResult(chainType, ex);
         }
     }
 
@@ -500,9 +500,16 @@ public class WalletManager : IWalletManager
         }
         catch (NotSupportedException ex)
         {
-            return AZOAResult<IWallet>.Failure(ex.Message);
+            return UnsupportedChainGenerationResult(chainType, ex);
         }
     }
+
+    private static AZOAResult<IWallet> UnsupportedChainGenerationResult(string chainType, NotSupportedException ex) => new()
+    {
+        IsError = true,
+        Message = $"Wallet key generation is not supported for chain {chainType}.",
+        Exception = ex
+    };
 
     /// <inheritdoc/>
     public async Task<AZOAResult<IWallet>> BootstrapTenantWalletAsync(WalletGenerateRequest model, Guid userId,
@@ -524,7 +531,7 @@ public class WalletManager : IWalletManager
             var saved = await _walletStore.BootstrapTenantAsync(candidate, externalUserId, authority, ct);
             return saved.IsError || saved.Result is null ? saved : ValidateBootstrapWallet(saved.Result, userId, chain);
         }
-        catch (NotSupportedException exception) { return AZOAResult<IWallet>.Failure(exception.Message); }
+        catch (NotSupportedException exception) { return UnsupportedChainGenerationResult(chain, exception); }
     }
 
     /// <inheritdoc/>
@@ -547,7 +554,7 @@ public class WalletManager : IWalletManager
                 ? created
                 : AZOAResult<IWallet>.Failure("The system wallet id is already bound to a different wallet.");
         }
-        catch (NotSupportedException exception) { return AZOAResult<IWallet>.Failure(exception.Message); }
+        catch (NotSupportedException exception) { return UnsupportedChainGenerationResult(chain, exception); }
     }
 
     /// <summary>Refusal prefix when a Simulated-chain wallet is requested on a node that does not serve the Simulated chain.</summary>
@@ -716,7 +723,8 @@ public class WalletManager : IWalletManager
         }
         catch (Exception ex)
         {
-            return new AZOAResult<WalletExportResult> { IsError = true, Message = $"Decryption failed: {ex.Message}" };
+            _logger?.LogError(ex, "Wallet export decryption failed for wallet {WalletId}.", wallet.Id);
+            return new AZOAResult<WalletExportResult> { IsError = true, Message = "Wallet decryption failed.", Exception = ex };
         }
     }
 
@@ -789,7 +797,7 @@ public class WalletManager : IWalletManager
             return new AZOAResult<object>
             {
                 IsError = true,
-                Message = $"{wallet.ChainType} faucet failed: {ex.Message}",
+                Message = $"{wallet.ChainType} faucet failed.",
                 Exception = ex
             };
         }

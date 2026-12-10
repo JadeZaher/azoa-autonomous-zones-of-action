@@ -185,7 +185,7 @@ public sealed class DappCompositionManager : IDappCompositionManager
             // Validate JSON shape before persisting -- bad JSON should not land in
             // the store and silently break ComposeAsync downstream.
             try { _ = JsonSerializer.Deserialize<List<InputMapping>>(inputMappings); }
-            catch (JsonException ex) { return Fail<DappSeriesAction>($"Invalid InputMappings JSON: {ex.Message}"); }
+            catch (JsonException) { return Fail<DappSeriesAction>("Invalid InputMappings JSON."); }
         }
         target.InputMappings = inputMappings;
         return await _seriesStore.UpsertSeriesActionAsync(target, ct);
@@ -347,7 +347,8 @@ public sealed class DappCompositionManager : IDappCompositionManager
                     Mappings = DeploymentSeriesMappings.Resolve(ordered).Concat(request.Mappings ?? []).ToArray(),
                 };
             }
-            catch (Exception exception) when (exception is JsonException or ArgumentException) { return Fail<IActionGraphBundle>(exception.Message); }
+            catch (JsonException) { return Fail<IActionGraphBundle>("Invalid InputMappings JSON."); }
+            catch (ArgumentException exception) { return Fail<IActionGraphBundle>(exception.Message); }
         }
         var generated = await _bundleManager.GenerateAsync(bundleUpsert.Result.Id, generationRequest, userId, null, actingTenantId);
         if (generated.IsError || generated.Result is null) return Fail<IActionGraphBundle>(generated.Message);
@@ -478,10 +479,10 @@ public sealed class DappCompositionManager : IDappCompositionManager
             {
                 mappings = JsonSerializer.Deserialize<List<InputMapping>>(entry.InputMappings);
             }
-            catch (JsonException ex)
+            catch (JsonException)
             {
                 report.InputMappingConsistency = false;
-                report.Diagnostics.Add($"Entry {entry.Id}: malformed InputMappings JSON ({ex.Message}).");
+                report.Diagnostics.Add($"Entry {entry.Id}: malformed InputMappings JSON.");
                 continue;
             }
             if (mappings is null) continue;

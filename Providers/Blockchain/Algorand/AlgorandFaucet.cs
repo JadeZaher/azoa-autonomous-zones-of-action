@@ -159,7 +159,7 @@ public class AlgorandFaucet : IAlgorandFaucet
             // rather than blindly re-submitting. (Whether the submit actually
             // landed on-chain on an ambiguous failure is a reconciliation
             // concern — auto-retry is intentionally NOT done here.)
-            await idempotencyStore.FailAsync(idempotencyKey, ex.Message, CancellationToken.None);
+            await idempotencyStore.FailAsync(idempotencyKey, "Algorand faucet dispense failed.", CancellationToken.None);
             _logger.LogError(ex,
                 "Algorand faucet dispense failed for {To} (key {Key})", toAddress, idempotencyKey);
             throw;

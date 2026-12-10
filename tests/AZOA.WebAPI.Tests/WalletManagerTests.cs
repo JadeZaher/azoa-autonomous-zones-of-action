@@ -437,7 +437,26 @@ public class WalletManagerTests
         var result = await _manager.TopUpAsync(wallet.Id, 5m, userId);
 
         result.IsError.Should().BeTrue();
-        result.Message.Should().Contain("boom");
+        result.Message.Should().Be("Algorand faucet failed.");
+        result.Message.Should().NotContain("boom");
+        result.Exception.Should().BeOfType<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task ExportWalletAsync_CorruptedCiphertext_RedactsCryptographicExceptionDetails()
+    {
+        var userId = Guid.NewGuid();
+        var wallet = GivenOwnedAlgorandWallet(userId);
+        wallet.WalletType = WalletType.Platform;
+        wallet.EncryptedPrivateKey = Convert.ToHexString(new byte[40]);
+
+        var result = await _manager.ExportWalletAsync(wallet.Id, userId);
+
+        result.IsError.Should().BeTrue();
+        result.Result.Should().BeNull();
+        result.Message.Should().Be("Wallet decryption failed.");
+        result.Exception.Should().BeAssignableTo<System.Security.Cryptography.CryptographicException>();
+        result.Message.Should().NotContain(result.Exception!.Message);
     }
 
     [Fact]

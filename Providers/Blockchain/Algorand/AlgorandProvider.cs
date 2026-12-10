@@ -196,17 +196,17 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (HttpRequestException ex)
         {
             return Error<AtomicTransferGroupSubmission>(
-                $"Failed to fetch suggested params for the atomic transfer group: {ex.Message}", ex);
+                "Failed to fetch suggested params for the atomic transfer group.", ex);
         }
         catch (JsonException ex)
         {
             return Error<AtomicTransferGroupSubmission>(
-                $"Failed to fetch suggested params for the atomic transfer group: {ex.Message}", ex);
+                "Failed to fetch suggested params for the atomic transfer group.", ex);
         }
         catch (NotSupportedException ex)
         {
             return Error<AtomicTransferGroupSubmission>(
-                $"Failed to fetch suggested params for the atomic transfer group: {ex.Message}", ex);
+                "Failed to fetch suggested params for the atomic transfer group.", ex);
         }
 
         var source = new Address(request.Primary.FromAddress);
@@ -276,8 +276,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (HttpRequestException ex)
         {
             return Error<AtomicTransferGroupSubmission>(
-                "Atomic transfer group broadcast was not acknowledged; reconcile against chain truth before re-sending: " +
-                ex.Message,
+                "Atomic transfer group broadcast was not acknowledged; reconcile against chain truth before re-sending.",
                 ex);
         }
 
@@ -423,7 +422,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<string>($"Balance fetch failed: {ex.Message}", ex);
+            return Error<string>("Balance fetch failed.", ex);
         }
     }
 
@@ -446,7 +445,8 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool> { IsError = true, Result = false, Message = $"Validation failed: {ex.Message}" };
+            _logger.LogWarning(ex, "Algorand address validation failed for {Address}.", address);
+            return new AZOAResult<bool> { IsError = true, Result = false, Message = "Validation failed.", Exception = ex };
         }
     }
 
@@ -479,7 +479,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<FaucetDispenseResult>($"Algorand faucet failed: {ex.Message}", ex);
+            return Error<FaucetDispenseResult>("Algorand faucet failed.", ex);
         }
     }
 
@@ -632,7 +632,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<Dictionary<string, object>>($"Metadata fetch failed: {ex.Message}", ex);
+            return Error<Dictionary<string, object>>("Metadata fetch failed.", ex);
         }
     }
 
@@ -664,7 +664,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<List<Dictionary<string, object>>>($"Token fetch failed: {ex.Message}", ex);
+            return Error<List<Dictionary<string, object>>>("Token fetch failed.", ex);
         }
     }
 
@@ -732,7 +732,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<Dictionary<string, object>>($"Status fetch failed: {ex.Message}", ex);
+            return Error<Dictionary<string, object>>("Status fetch failed.", ex);
         }
     }
 
@@ -762,7 +762,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<Dictionary<string, object>>($"Chain info failed: {ex.Message}", ex);
+            return Error<Dictionary<string, object>>("Chain info failed.", ex);
         }
     }
 
@@ -961,7 +961,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         {
             return Error<string>(
                 $"Cannot release from bridge vault {vaultAddress}: its control could not be read from the "
-                + $"network ({ex.Message}). Refusing to release on an unproven vault.", ex);
+                + "network. Refusing to release on an unproven vault.", ex);
         }
 
         if (account is null)
@@ -1032,8 +1032,8 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (Exception ex)
         {
             return Error<string>(
-                $"Cannot destroy ASA {assetIndex}: its on-chain parameters could not be read "
-                + $"({ex.Message}). Refusing to destroy supply whose ownership is unproven.", ex);
+                $"Cannot destroy ASA {assetIndex}: its on-chain parameters could not be read. "
+                + "Refusing to destroy supply whose ownership is unproven.", ex);
         }
 
         if (asset?.Params is not { } assetParams)
@@ -1091,7 +1091,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return Error<AlgodAssetHolding?>($"account read failed: {ex.Message}", ex);
+            return Error<AlgodAssetHolding?>("account read failed.", ex);
         }
     }
 
@@ -1282,7 +1282,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (Exception ex)
         {
             return Error<RecipientAssetReadiness>(
-                $"recipient account read failed: {ex.Message}", ex);
+                "recipient account read failed.", ex);
         }
 
         if (account is null)
@@ -1376,7 +1376,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (Exception ex)
         {
             return Error<RecipientPreparationReceipt>(
-                $"Failed to fetch suggested params to {opLabel}: {ex.Message}", ex);
+                $"Failed to fetch suggested params to {opLabel}.", ex);
         }
 
         var recipient = new Address(request.RecipientAddress);
@@ -1458,7 +1458,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         {
             return Error<RecipientPreparationReceipt>(
                 $"Recipient preparation broadcast was not acknowledged to {opLabel}; reconcile against "
-                + $"chain truth before re-sending: {ex.Message}", ex);
+                + "chain truth before re-sending.", ex);
         }
 
         // Confirm on the acceptance leg: a group lands whole, so acceptance confirming
@@ -1692,8 +1692,8 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (Exception ex)
         {
             return Error<string>(
-                $"Cannot revoke ASA {assetIndex}: its on-chain parameters could not be read "
-                + $"({ex.Message}). Refusing to claw back an asset whose clawback authority is unproven.", ex);
+                $"Cannot revoke ASA {assetIndex}: its on-chain parameters could not be read. "
+                + "Refusing to claw back an asset whose clawback authority is unproven.", ex);
         }
 
         if (asset?.Params is not { } assetParams)
@@ -1863,7 +1863,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return ErrorT<ConfirmedTxn>($"Failed to fetch suggested params to {opLabel}: {ex.Message}", ex);
+            return ErrorT<ConfirmedTxn>($"Failed to fetch suggested params to {opLabel}.", ex);
         }
 
         // 2. Build + stamp common fields.
@@ -1876,7 +1876,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return ErrorT<ConfirmedTxn>($"Failed to build transaction to {opLabel}: {ex.Message}", ex);
+            return ErrorT<ConfirmedTxn>($"Failed to build transaction to {opLabel}.", ex);
         }
 
         // 3. Sign via the custody choke point (value-path-wiring C1). The key bytes
@@ -1893,7 +1893,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (Exception ex)
         {
-            return ErrorT<ConfirmedTxn>($"Failed to sign transaction to {opLabel}: {ex.Message}", ex);
+            return ErrorT<ConfirmedTxn>($"Failed to sign transaction to {opLabel}.", ex);
         }
 
         if (signResult.IsError || signResult.Result is null)
@@ -1923,7 +1923,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (Exception ex) when (refusedWith is not null)
         {
             return ErrorT<ConfirmedTxn>(
-                $"Algod refused the transaction to {opLabel} (tx {txId}, HTTP {(int)refusedWith.Value}); nothing entered the pool: {ex.Message}", ex);
+                $"Algod refused the transaction to {opLabel} (tx {txId}, HTTP {(int)refusedWith.Value}); nothing entered the pool.", ex);
         }
         catch (Exception ex)
         {
@@ -2149,7 +2149,7 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         catch (HttpRequestException ex)
         {
             return Error<PendingAtomicTransferLegObservation>(
-                $"Failed to read atomic transfer group leg {transactionId}: {ex.Message}", ex);
+                $"Failed to read atomic transfer group leg {transactionId}.", ex);
         }
     }
 
@@ -2193,15 +2193,21 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (HttpRequestException ex)
         {
-            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable, ex.Message);
+            _logger.LogWarning(ex, "Algorand Indexer lookup failed for atomic leg {TxId}.", transactionId);
+            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable,
+                "Algorand Indexer request failed.");
         }
         catch (JsonException ex)
         {
-            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable, ex.Message);
+            _logger.LogWarning(ex, "Algorand Indexer returned unreadable JSON for atomic leg {TxId}.", transactionId);
+            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable,
+                "Algorand Indexer returned an unreadable response.");
         }
         catch (NotSupportedException ex)
         {
-            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable, ex.Message);
+            _logger.LogWarning(ex, "Algorand Indexer returned unsupported content for atomic leg {TxId}.", transactionId);
+            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable,
+                "Algorand Indexer returned an unreadable response.");
         }
     }
 
@@ -2243,15 +2249,21 @@ public partial class AlgorandProvider : BaseBlockchainProvider, IAlgorandASAModu
         }
         catch (HttpRequestException ex)
         {
-            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable, ex.Message);
+            _logger.LogWarning(ex, "Algod pending lookup failed for atomic leg {TxId}.", transactionId);
+            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable,
+                "Algod pending request failed.");
         }
         catch (JsonException ex)
         {
-            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable, ex.Message);
+            _logger.LogWarning(ex, "Algod returned unreadable JSON for pending atomic leg {TxId}.", transactionId);
+            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable,
+                "Algod returned an unreadable pending transaction response.");
         }
         catch (NotSupportedException ex)
         {
-            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable, ex.Message);
+            _logger.LogWarning(ex, "Algod returned unsupported content for pending atomic leg {TxId}.", transactionId);
+            return Observation(transactionId, AtomicTransferLegObservationVerdict.Unavailable,
+                "Algod returned an unreadable pending transaction response.");
         }
     }
 

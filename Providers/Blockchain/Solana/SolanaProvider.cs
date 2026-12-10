@@ -257,7 +257,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<string>($"Balance fetch failed: {ex.Message}", ex);
+            return Error<string>("Balance fetch failed.", ex);
         }
     }
 
@@ -280,7 +280,8 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return new AZOAResult<bool> { IsError = true, Result = false, Message = $"Validation failed: {ex.Message}" };
+            _logger.LogWarning(ex, "Solana address validation failed for {Address}.", address);
+            return new AZOAResult<bool> { IsError = true, Result = false, Message = "Validation failed.", Exception = ex };
         }
     }
 
@@ -543,7 +544,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<List<Dictionary<string, object>>>($"Token fetch failed: {ex.Message}", ex);
+            return Error<List<Dictionary<string, object>>>("Token fetch failed.", ex);
         }
     }
 
@@ -582,7 +583,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<Dictionary<string, object>>($"Status fetch failed: {ex.Message}", ex);
+            return Error<Dictionary<string, object>>("Status fetch failed.", ex);
         }
     }
 
@@ -610,7 +611,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<Dictionary<string, object>>($"Chain info failed: {ex.Message}", ex);
+            return Error<Dictionary<string, object>>("Chain info failed.", ex);
         }
     }
 
@@ -687,7 +688,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<ConfirmedSolanaTxn>($"Failed to fetch a recent blockhash to {opLabel}: {ex.Message}", ex);
+            return Error<ConfirmedSolanaTxn>($"Failed to fetch a recent blockhash to {opLabel}.", ex);
         }
 
         // 2. Compile the canonical MESSAGE — the exact bytes a Solana validator
@@ -706,7 +707,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<ConfirmedSolanaTxn>($"Failed to build the transaction to {opLabel}: {ex.Message}", ex);
+            return Error<ConfirmedSolanaTxn>($"Failed to build the transaction to {opLabel}.", ex);
         }
 
         // 3. Sign via the custody choke point. Key bytes are resolved and zeroed
@@ -718,7 +719,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<ConfirmedSolanaTxn>($"Failed to sign the transaction to {opLabel}: {ex.Message}", ex);
+            return Error<ConfirmedSolanaTxn>($"Failed to sign the transaction to {opLabel}.", ex);
         }
 
         if (signResult.IsError || signResult.Result is null || signResult.Result.Length == 0)
@@ -756,7 +757,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
             return Error<ConfirmedSolanaTxn>(
-                $"Broadcast failed to {opLabel} (tx {txSignature}); reconcile against chain truth before re-sending: {ex.Message}", ex);
+                $"Broadcast failed to {opLabel} (tx {txSignature}); reconcile against chain truth before re-sending.", ex);
         }
 
         if (submitResponse.Error != null)
@@ -843,7 +844,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<string>($"the signed Solana transaction could not be decoded to read its signature: {ex.Message}", ex);
+            return Error<string>("the signed Solana transaction could not be decoded to read its signature.", ex);
         }
     }
 
@@ -990,7 +991,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<bool>($"Could not read account {account.Key}: {ex.Message}", ex);
+            return Error<bool>($"Could not read account {account.Key}.", ex);
         }
     }
 
@@ -1009,7 +1010,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<int>($"Could not read the decimals of mint {mint.Key}: {ex.Message}", ex);
+            return Error<int>($"Could not read the decimals of mint {mint.Key}.", ex);
         }
     }
 
@@ -1029,7 +1030,7 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidDataException or OverflowException)
         {
-            return Error<ulong>($"Could not read the rent-exempt minimum for a {dataSize}-byte account: {ex.Message}", ex);
+            return Error<ulong>($"Could not read the rent-exempt minimum for a {dataSize}-byte account.", ex);
         }
     }
 

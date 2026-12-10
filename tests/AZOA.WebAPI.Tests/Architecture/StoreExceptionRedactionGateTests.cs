@@ -4,51 +4,98 @@ using FluentAssertions;
 namespace AZOA.WebAPI.Tests.Architecture;
 
 /// <summary>
-/// Prevents raw internal exception messages (database table/query/parse errors) from leaking
-/// into serialized <c>AZOAResult.Message</c> error strings across SurrealDB stores.
+/// Prevents raw internal exception messages (database, RPC, crypto, or parse errors) from leaking
+/// into serialized <c>AZOAResult.Message</c> error strings across stores, controllers, managers, and blockchain providers.
 /// </summary>
 public sealed partial class StoreExceptionRedactionGateTests
 {
     private static readonly Lazy<IReadOnlyList<CSharpSource>> Production = new(CSharpSource.Production);
 
-    public static TheoryData<string, bool> Snippets => new()
+    public static TheoryData<string, bool, bool> Snippets => new()
     {
-        { "return new AZOAResult<bool>().CaptureException(ex, $\"SurrealNftStore.Delete failed: {ex.Message}\");", true },
-        { "return Err<ActionDefinition>($\"SurrealActionStore.Get failed: \" + ex.Message);", true },
-        { "// {ex.Message} in a comment does not execute", false },
-        { "return new AZOAResult<bool>().CaptureException(ex, \"SurrealNftStore.Delete failed.\");", false },
+        { "return new AZOAResult<bool>().CaptureException(ex, $\"SurrealNftStore.Delete failed: {ex.Message}\");", true, true },
+        { "return Err<ActionDefinition>($\"SurrealActionStore.Get failed: \" + ex.Message);", true, true },
+        { "return Err<ActionDefinition>(ex.Message + \" during lookup\");", true, true },
+        { "return new AZOAResult<ChainConfirmation> { Result = ChainConfirmation.Unknown, Message = ex.Message };", true, true },
+        { "return AZOAResult<IWallet>.Failure(exception.Message);", true, true },
+        { "return AZOAResult<IWallet>.Failure(exception.Message);", false, false },
+        { "// {ex.Message} in a comment does not execute", true, false },
+        { "/* {ex.Message} inside block comment */", true, false },
+        { "_logger?.LogWarning(ex, \"Failure: {Error}\", ex.Message);", true, false },
+        { "_logger.LogWarning(ex, \"Failure: {Error}\", ex.Message);", true, false },
+        { "return new AZOAResult<bool>().CaptureException(ex, \"SurrealNftStore.Delete failed.\");", true, false },
     };
 
     [Theory]
     [MemberData(nameof(Snippets))]
-    public void ExceptionLeakRule_IsRedOnInterpolatedOrConcatenatedMessage_AndGreenWhenStatic(string snippet, bool leaks)
-        => HasRawExceptionMessageLeak(snippet).Should().Be(leaks, snippet);
+    public void ExceptionLeakRule_IsRedOnInterpolatedOrConcatenatedMessage_AndGreenWhenStatic(
+        string snippet, bool disallowBareFailurePassThrough, bool leaks)
+        => HasRawExceptionMessageLeak(snippet, disallowBareFailurePassThrough).Should().Be(leaks, snippet);
 
     [Fact]
     public void SurrealStores_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
+        => AssertPrefixRedacted("Providers/Stores/Surreal/",
+            "internal SurrealDB exception text belongs in structured logs/debug Detail, never in Production AZOAResult.Message");
+
+    [Fact]
+    public void Controllers_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
+        => AssertPrefixRedacted("Controllers/",
+            "internal controller exception text must not leak into client-facing API results");
+
+    [Fact]
+    public void Managers_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
+        => AssertPrefixRedacted("Managers/",
+            "internal manager exception text (crypto/RPC) must not leak into AZOAResult.Message");
+
+    [Fact]
+    public void BlockchainProviders_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
+        => AssertPrefixRedacted("Providers/Blockchain/",
+            "raw upstream node/RPC/signing exceptions belong in logs and Exception, never in AZOAResult.Message",
+            disallowBareFailurePassThrough: false);
+
+    private static void AssertPrefixRedacted(string pathPrefix, string because, bool disallowBareFailurePassThrough = true)
     {
         var violations = Production.Value
-            .Where(source => source.RelativePath.StartsWith("Providers/Stores/Surreal/", StringComparison.Ordinal))
-            .Where(source => HasRawExceptionMessageLeak(source.Text))
+            .Where(source => source.RelativePath.StartsWith(pathPrefix, StringComparison.Ordinal))
+            .Where(source => HasRawExceptionMessageLeak(source.Text, disallowBareFailurePassThrough))
             .Select(source => source.RelativePath)
             .ToArray();
 
-        violations.Should().BeEmpty(
-            "internal SurrealDB exception text belongs in structured logs/debug Detail, never in Production AZOAResult.Message");
+        violations.Should().BeEmpty(because);
     }
 
-    private static bool HasRawExceptionMessageLeak(string source)
+    private static bool HasRawExceptionMessageLeak(string source, bool disallowBareFailurePassThrough)
     {
-        var uncommented = string.Join('\n', source
+        var withoutBlockComments = BlockComments().Replace(source, string.Empty);
+        var relevant = string.Join('\n', withoutBlockComments
             .Split('\n')
-            .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-        return RawExceptionInterpolation().IsMatch(uncommented)
-            || RawExceptionConcatenation().IsMatch(uncommented);
+            .Where(line =>
+            {
+                var trimmed = line.TrimStart();
+                return !trimmed.StartsWith("//", StringComparison.Ordinal)
+                    && !trimmed.StartsWith("_logger.Log", StringComparison.Ordinal)
+                    && !trimmed.StartsWith("_logger?.Log", StringComparison.Ordinal)
+                    && !trimmed.StartsWith("logger.Log", StringComparison.Ordinal)
+                    && !trimmed.StartsWith("logger?.Log", StringComparison.Ordinal);
+            }));
+        return RawExceptionInterpolation().IsMatch(relevant)
+            || RawExceptionConcatenation().IsMatch(relevant)
+            || RawExceptionMessageAssignment().IsMatch(relevant)
+            || (disallowBareFailurePassThrough && RawFailureExceptionPassThrough().IsMatch(relevant));
     }
 
-    [GeneratedRegex(@"\{(?:ex|exception)\.Message\}|\{\s*(?:ex|exception)\s*\}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"/\*[\s\S]*?\*/", RegexOptions.CultureInvariant)]
+    private static partial Regex BlockComments();
+
+    [GeneratedRegex(@"\{(?:ex|exception)\.Message\}|\$""[^""]*\{\s*(?:ex|exception)\s*\}", RegexOptions.CultureInvariant)]
     private static partial Regex RawExceptionInterpolation();
 
-    [GeneratedRegex(@"\+\s*(?:ex|exception)\.Message\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\+\s*(?:ex|exception)\.Message\b|\b(?:ex|exception)\.Message\s*\+", RegexOptions.CultureInvariant)]
     private static partial Regex RawExceptionConcatenation();
+
+    [GeneratedRegex(@"\bMessage\s*=\s*(?:ex|exception)\.Message\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RawExceptionMessageAssignment();
+
+    [GeneratedRegex(@"\.Failure\(\s*(?:ex|exception)\.Message\s*\)", RegexOptions.CultureInvariant)]
+    private static partial Regex RawFailureExceptionPassThrough();
 }

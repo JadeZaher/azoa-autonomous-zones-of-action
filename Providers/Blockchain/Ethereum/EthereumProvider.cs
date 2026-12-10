@@ -243,7 +243,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex)
         {
-            return Error<BigInteger>($"Could not read {what}: {ex.Message}", ex);
+            return Error<BigInteger>($"Could not read {what}.", ex);
         }
     }
 
@@ -637,7 +637,13 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return new AZOAResult<ChainConfirmation> { Result = ChainConfirmation.Unknown, Message = ex.Message };
+            _logger.LogWarning(ex, "Ethereum transaction confirmation probe failed.");
+            return new AZOAResult<ChainConfirmation>
+            {
+                Result = ChainConfirmation.Unknown,
+                Message = "Ethereum transaction confirmation probe failed.",
+                Exception = ex,
+            };
         }
     }
 
@@ -722,7 +728,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return Error<EthereumTxObservation>($"The status probe for {txHash} failed: {ex.Message}", ex);
+            return Error<EthereumTxObservation>($"The status probe for {txHash} failed.", ex);
         }
     }
 
@@ -759,7 +765,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
         {
-            return Error<object>($"Failed to ABI-encode the call to {signature.Canonical}: {ex.Message}", ex);
+            return Error<object>($"Failed to ABI-encode the call to {signature.Canonical}.", ex);
         }
 
         var caller = EthereumAddress.TryParse(request.FromAddress, out var parsedCaller) ? parsedCaller : null;
@@ -827,7 +833,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex)
         {
-            return Error<Dictionary<string, object>>($"Chain info failed: {ex.Message}", ex);
+            return Error<Dictionary<string, object>>("Chain info failed.", ex);
         }
     }
 
@@ -1049,7 +1055,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex)
         {
-            return Error<bool>($"Could not read the code at {address}: {ex.Message}", ex);
+            return Error<bool>($"Could not read the code at {address}.", ex);
         }
     }
 
@@ -1072,7 +1078,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex)
         {
-            return Error<string>($"eth_call to {contract} failed: {ex.Message}", ex);
+            return Error<string>($"eth_call to {contract} failed.", ex);
         }
     }
 
@@ -1099,7 +1105,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex)
         {
-            return Error<EthereumFeeData>($"Could not read the head block for fee data: {ex.Message}", ex);
+            return Error<EthereumFeeData>("Could not read the head block for fee data.", ex);
         }
 
         // eth_maxPriorityFeePerGas is optional; a node that does not implement it falls
@@ -1171,7 +1177,7 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         }
         catch (Exception ex)
         {
-            return Error<BigInteger>($"Cannot {opLabel}: gas estimation failed — {ex.Message}", ex);
+            return Error<BigInteger>($"Cannot {opLabel}: gas estimation failed.", ex);
         }
     }
 
@@ -1553,9 +1559,9 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
                     value: result.Clone(),
                     rawText: result.ValueKind == JsonValueKind.Null ? "null" : result.GetRawText());
             }
-            catch (JsonException ex)
+            catch (JsonException)
             {
-                return Failure($"the node returned an unparseable JSON-RPC body: {ex.Message}");
+                return Failure("the node returned an unparseable JSON-RPC body.");
             }
         }
 

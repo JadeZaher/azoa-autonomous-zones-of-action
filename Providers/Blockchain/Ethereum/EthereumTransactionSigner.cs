@@ -106,7 +106,7 @@ public sealed class EthereumTransactionSigner : ITransactionSigner
         catch (Exception ex)
         {
             // Message never includes key bytes.
-            return Fail($"Ethereum signing failed: {ex.Message}", ex);
+            return Fail("Ethereum signing failed.", ex);
         }
     }
 
