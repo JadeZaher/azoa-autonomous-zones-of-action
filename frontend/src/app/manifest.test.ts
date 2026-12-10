@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import vm from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import manifest from './manifest'
 import nextConfig from '../../next.config.js'
 
@@ -207,5 +207,35 @@ describe('AZOA PWA manifest and push-only service worker', () => {
     await twoDone
     expect(secondFocused).toBe(true)
     expect(twoClientHarness.opened).toEqual([])
+  })
+
+  it('sets baseline security headers on all routes and emits HSTS only in production', async () => {
+    try {
+      vi.stubEnv('NODE_ENV', 'test')
+      const nonProdRules = (await nextConfig.headers?.()) ?? []
+      const nonProdCatchAll = nonProdRules.find((rule) => rule.source === '/(.*)')
+      expect(nonProdCatchAll).toBeDefined()
+      const nonProdMap = Object.fromEntries(
+        (nonProdCatchAll?.headers ?? []).map((entry) => [entry.key.toLowerCase(), entry.value]),
+      )
+      expect(nonProdMap['x-content-type-options']).toBe('nosniff')
+      expect(nonProdMap['x-frame-options']).toBe('DENY')
+      expect(nonProdMap['content-security-policy']).toBe("frame-ancestors 'none'")
+      expect(nonProdMap['referrer-policy']).toBe('strict-origin-when-cross-origin')
+      expect(nonProdMap['permissions-policy']).toBe(
+        'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      )
+      expect(nonProdMap['strict-transport-security']).toBeUndefined()
+
+      vi.stubEnv('NODE_ENV', 'production')
+      const prodRules = (await nextConfig.headers?.()) ?? []
+      const prodCatchAll = prodRules.find((rule) => rule.source === '/(.*)')
+      const prodMap = Object.fromEntries(
+        (prodCatchAll?.headers ?? []).map((entry) => [entry.key.toLowerCase(), entry.value]),
+      )
+      expect(prodMap['strict-transport-security']).toBe('max-age=31536000; includeSubDomains')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
