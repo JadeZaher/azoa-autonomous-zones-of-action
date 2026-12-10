@@ -337,35 +337,35 @@ public sealed class ExchangeController : ControllerBase
     /// </summary>
     [HttpGet("holdings/{userId:guid}/{chainType}/{assetId}")]
     [EnableRateLimiting("financial")]
-    [ProducesResponseType(typeof(AZOAResult<ExchangeAvatarHoldingResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(AZOAResult<ExchangeAvatarHoldingResponse>), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(AZOAResult<ExchangeAvatarHoldingResponse>), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(AZOAResult<ExchangeAvatarHoldingResponse>), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(AZOAResult<ExchangeAvatarHoldingResponse>), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<AZOAResult<ExchangeAvatarHoldingResponse>>> GetAvatarHolding(
+    [ProducesResponseType(typeof(AZOAResult<ExchangeParticipantHoldingResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AZOAResult<ExchangeParticipantHoldingResponse>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(AZOAResult<ExchangeParticipantHoldingResponse>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(AZOAResult<ExchangeParticipantHoldingResponse>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(AZOAResult<ExchangeParticipantHoldingResponse>), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AZOAResult<ExchangeParticipantHoldingResponse>>> GetParticipantHolding(
         Guid userId,
         string chainType,
         string assetId,
         CancellationToken ct = default)
     {
-        var principal = TryResolveTenantPrincipal<ExchangeAvatarHoldingResponse>();
+        var principal = TryResolveTenantPrincipal<ExchangeParticipantHoldingResponse>();
         if (principal.Error is not null)
             return principal.Error;
 
         if (userId == Guid.Empty || string.IsNullOrWhiteSpace(chainType) || string.IsNullOrWhiteSpace(assetId))
         {
-            return BadRequest(AZOAResult<ExchangeAvatarHoldingResponse>.FailureWithCode(
+            return BadRequest(AZOAResult<ExchangeParticipantHoldingResponse>.FailureWithCode(
                 "userId, chainType, and assetId are required.", AzoaErrorCodes.InvalidRequest));
         }
 
-        var consentRefusal = await RequireLiveConsentAsync<ExchangeAvatarHoldingResponse>(userId, principal.TenantId, ct);
+        var consentRefusal = await RequireLiveConsentAsync<ExchangeParticipantHoldingResponse>(userId, principal.TenantId, ct);
         if (consentRefusal is not null)
             return consentRefusal;
 
         if (_wallets is null || _providers is null)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                AZOAResult<ExchangeAvatarHoldingResponse>.FailureWithCode(
+                AZOAResult<ExchangeParticipantHoldingResponse>.FailureWithCode(
                     "Holdings reads are not wired on this node.",
                     AzoaErrorCodes.DependencyUnavailable));
         }
@@ -374,7 +374,7 @@ public sealed class ExchangeController : ControllerBase
         if (walletsResult.IsError)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                AZOAResult<ExchangeAvatarHoldingResponse>.FailureWithCode(
+                AZOAResult<ExchangeParticipantHoldingResponse>.FailureWithCode(
                     "Unable to inspect participant wallets on this node.",
                     AzoaErrorCodes.DependencyUnavailable));
         }
@@ -387,7 +387,7 @@ public sealed class ExchangeController : ControllerBase
 
         if (wallet is null || string.IsNullOrWhiteSpace(wallet.Address))
         {
-            return NotFound(AZOAResult<ExchangeAvatarHoldingResponse>.FailureWithCode(
+            return NotFound(AZOAResult<ExchangeParticipantHoldingResponse>.FailureWithCode(
                 "No wallet exists for this participant on the requested chain.",
                 AzoaErrorCodes.NotFound));
         }
@@ -400,7 +400,7 @@ public sealed class ExchangeController : ControllerBase
         catch (BlockchainProviderNotFoundException)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                AZOAResult<ExchangeAvatarHoldingResponse>.FailureWithCode(
+                AZOAResult<ExchangeParticipantHoldingResponse>.FailureWithCode(
                     $"No blockchain provider is registered for chain '{wallet.ChainType}'.",
                     AzoaErrorCodes.DependencyUnavailable));
         }
@@ -410,15 +410,15 @@ public sealed class ExchangeController : ControllerBase
         if (balance.IsError || string.IsNullOrWhiteSpace(balance.Result))
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                AZOAResult<ExchangeAvatarHoldingResponse>.FailureWithCode(
+                AZOAResult<ExchangeParticipantHoldingResponse>.FailureWithCode(
                     string.IsNullOrWhiteSpace(balance.Message)
                         ? "The live holding balance could not be read from the chain."
                         : balance.Message,
                     AzoaErrorCodes.DependencyUnavailable));
         }
 
-        return Ok(AZOAResult<ExchangeAvatarHoldingResponse>.Success(
-            new ExchangeAvatarHoldingResponse(
+        return Ok(AZOAResult<ExchangeParticipantHoldingResponse>.Success(
+            new ExchangeParticipantHoldingResponse(
                 userId,
                 wallet.ChainType,
                 normalizedAssetId,
@@ -674,7 +674,7 @@ public sealed record ExchangeProjectTreasuryBalanceResponse(
     DateTimeOffset ObservedAt);
 
 /// <summary>Live on-chain asset holding of a consented participant wallet.</summary>
-public sealed record ExchangeAvatarHoldingResponse(
+public sealed record ExchangeParticipantHoldingResponse(
     Guid UserId,
     string ChainType,
     string AssetId,

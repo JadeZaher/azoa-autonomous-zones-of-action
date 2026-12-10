@@ -1,3 +1,4 @@
+using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Helpers;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Models.Blockchain;
@@ -36,7 +37,8 @@ public sealed class NftProtocolCostOfferTests
         else
         {
             var replacement = Mock.Of<IWallet>(wallet => wallet.Id == Guid.NewGuid() && wallet.UserId == recipient
-                && wallet.ChainType == "Algorand" && wallet.Address == "replacement-recipient");
+                && wallet.ChainType == "Algorand" && wallet.Address == "replacement-recipient"
+                && wallet.WalletType == WalletType.Platform);
             h.Wallets.Setup(store => store.GetByUserAsync(recipient, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AZOAResult<IEnumerable<IWallet>>.Success([replacement]));
         }

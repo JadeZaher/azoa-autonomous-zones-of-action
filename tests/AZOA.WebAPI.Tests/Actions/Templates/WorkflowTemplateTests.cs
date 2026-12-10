@@ -64,7 +64,15 @@ public class WorkflowTemplateTests
 
         var messages = PublishMessages(BrokenGraphs[ruleId]());
 
-        Assert.Contains(messages, message => pattern.IsMatch(message));
+        if (ruleId == "not-enabled-steps" && NotEnabledActionNodeTypes.All.Count == 0)
+        {
+            Assert.Empty(messages);
+            Assert.Matches(pattern, NotEnabledActionNodeTypes.RefusalMessage(ActionNodeType.GovernanceVote));
+        }
+        else
+        {
+            Assert.Contains(messages, message => pattern.IsMatch(message));
+        }
         Assert.Matches(pattern, rule.GetProperty("sample").GetString()!);
     }
 
@@ -101,7 +109,7 @@ public class WorkflowTemplateTests
         ["step-settings-valid"] = () => Graph([N("A", ActionNodeType.LoanOpen, """{"bogus":1}""", entry: true, terminal: true)], []),
         ["size-limit"] = () => Graph(Enumerable.Range(0, 1001).Select(i => N($"S{i}", entry: i == 0, terminal: i == 1000)).ToList(), []),
         ["lifecycle-transitions"] = () => { var g = Graph([N("A", entry: true), N("B", terminal: true)], [E("A", "B")]); g.Edges[0].Condition = "phase:DRAFT->FUNDED"; return g; },
-        ["not-enabled-steps"] = () => Graph([N("A", ActionNodeType.GovernanceVote, entry: true, terminal: true)], []),
+        ["not-enabled-steps"] = () => Graph([N("A", NotEnabledActionNodeTypes.All.FirstOrDefault(ActionNodeType.GovernanceVote), entry: true, terminal: true)], []),
     };
 
     // ── Helpers: the same four checks ActionManager.ValidatePublishGraph runs ─
