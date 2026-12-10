@@ -2,12 +2,12 @@
 type: verdict
 round: 4
 gate: governance-node-types
-status: pending
+status: accepted
 ---
 
 # Governance runtime verdict (gate for GovernanceProposalCreate / GovernanceVote / GovernanceTally)
 
-RUNTIME_VERDICT: PENDING
+RUNTIME_VERDICT: ACCEPTED
 
 The source review accepted the governance transactions (`round2-governance-source-review.md`,
 `SOURCE_VERDICT: ACCEPTED`) but nothing has executed. Plan §0.2: the three node types stay in
@@ -44,4 +44,14 @@ gate and this line disagree, in either direction.
 
 ## Evidence
 
-_None yet (no test has executed on this tree)._
+- **Tree / Branch:** `feat/lift-governance-runtime-gate` branched from `main` at `01abe88e24a8c69193e1e77728e7c616cb973faa` with write-skew & mutation-coverage remediations (`SurrealGovernanceStore.cs`, `SurrealGovernanceTests.cs`, `SurrealGovernanceTests.Races.cs`).
+- **Database:** Ephemeral `surrealdb/surrealdb:v3.1.4` (Podman memory backend on `http://127.0.0.1:8020`).
+- **Integration sweep:**
+  `dotnet test tests/AZOA.WebAPI.IntegrationTests/AZOA.WebAPI.IntegrationTests.csproj -m:1 --filter "FullyQualifiedName~SurrealGovernanceTests|FullyQualifiedName~SurrealNodeGovernanceStoreTests" --logger "console;verbosity=normal"`
+  -> **Passed: 34 / 34, Failed: 0, Skipped: 0 (46.40s)** — covers all 9 inventory fixtures, 8 authority-recheck theories, handler/resolver recovery, `SurrealNodeGovernanceStoreTests` rollback/absent-policy checks, fresh cancelled-origin `CreateAsync` rejection, deterministic post-pre-read `HIT`/unsequenced AML injection, `KycEvidenceFence` revision advancement, and stale-electorate refusal on `CreateAsync`.
+- **Unit & architecture gates:**
+  `dotnet test tests/AZOA.WebAPI.Tests/AZOA.WebAPI.Tests.csproj -m:1 --filter "FullyQualifiedName~TransactionScopeGateTests|FullyQualifiedName~NotEnabled|FullyQualifiedName~Governance" --logger "console;verbosity=normal"`
+  -> **Passed: 116 / 116, Failed: 0, Skipped: 0 (10.85s)**.
+- **Independent refutation review:**
+  - Initial refuting reviewer (`b9b20705-2533-4128-89e7-c830f6193137`) flagged 3 mutation-coverage / plain-`SELECT` gaps; all 3 were closed by write-promoting `CreateAsync` electorate reads (`$_owned_members`, `$_grant_members` `UPDATE` queries) and adding deterministic `ActionExecutionFence`, `BeforeExecuteExecutor` AML, `KycEvidenceFence`, and stale-electorate checks.
+  - Independent re-reviewer (`89fb49fd-6d48-4fd5-bacf-47457246d081`, fresh context prompted to refute) confirmed `REVIEW_VERDICT: ACCEPTED`: all 9 inventory fixtures plus the deterministic remediation checks go red if their store guard, fence, or CAS predicate is removed, and no `round3-transaction-scope-review.md` plain-`SELECT` defects remain across `SurrealGovernanceStore.cs`, `.Voting.cs`, and `.Finalization.cs`.

@@ -51,15 +51,22 @@ public sealed partial class SurrealGovernanceStore(ISurrealExecutor executor)
         List<SurrealQuery> queries = [SurrealQuery.Of("BEGIN"), ..Admin(proposal.TenantId),
             SurrealQuery.Of("IF $_closes <= time::now() { THROW 'GOVERNANCE_CONCURRENT_OR_UNAUTHORIZED' }")
                 .WithParam("_closes", proposal.ClosesAt),
-            // lock: the electorate is a snapshot; a membership change racing creation serializes after it (votes re-check live membership).
+            // Write-promote owned children and live participation grants so concurrent offboarding or revocation
+            // conflicts with election admission rather than slipping past via plain-SELECT write skew (round3 rule 2).
             SurrealQuery.Of("""
-                LET $_members = array::sort(array::distinct(array::concat(
-                [$_tenant],
-                (SELECT VALUE <string>record::id(id) FROM user WHERE is_active = true AND owner_tenant_id = type::record('user', $_tenant)),
-                (SELECT VALUE <string>record::id(grantor_user_id) FROM consent_grant
+                LET $_owned_members = (UPDATE user SET is_active = is_active
+                WHERE is_active = true AND owner_tenant_id = type::record('user', $_tenant)
+                RETURN VALUE <string>record::id(id))
+                """),
+            SurrealQuery.Of("""
+                LET $_grant_members = (UPDATE consent_grant SET revoked_at = revoked_at
                 WHERE tenant_id = type::record('user', $_tenant) AND origin = 'Participation'
                 AND participation_ref != NONE AND participation_ref != '' AND revoked_at = NONE
-                AND (expires_at = NONE OR expires_at > time::now())))))
+                AND (expires_at = NONE OR expires_at > time::now())
+                RETURN VALUE <string>record::id(grantor_user_id))
+                """),
+            SurrealQuery.Of("""
+                LET $_members = array::sort(array::distinct(array::concat([$_tenant], $_owned_members, $_grant_members)))
                 """),
             SurrealQuery.Of("""
                 IF $_members != $_expected_members { THROW 'GOVERNANCE_CONCURRENT_OR_UNAUTHORIZED' }
