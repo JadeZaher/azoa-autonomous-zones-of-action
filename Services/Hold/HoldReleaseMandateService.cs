@@ -38,7 +38,9 @@ public sealed partial class HoldReleaseMandateService(IHoldReleaseMandateStore m
         if (await SettleHoldPointerAsync(hold, ct)) hold = await holds.GetHoldAsync(request.Terms.HoldRecordId, ct) ?? hold;
         if (ClassifyHold(hold, request.HoldVersion) is { } held)
             return Refuse<HoldReleaseMandateOfferView>(held.Message, held.Code);
-        if (request.Terms.Asset != JsonSerializer.Deserialize<HoldDefinition>(hold.DefinitionJson)!.Asset
+        if (hold.DefinitionJson is not { } definitionJson)
+            return Refuse<HoldReleaseMandateOfferView>("The owned custody liability was not found.", AzoaErrorCodes.NotFound);
+        if (request.Terms.Asset != JsonSerializer.Deserialize<HoldDefinition>(definitionJson)!.Asset
             || request.Terms.Recipient is null || request.Terms.Recipient.OwnerUserId != SurrealRecordGuid.Parse(hold.BeneficiaryUserId))
             return Refuse<HoldReleaseMandateOfferView>("The original owned custody liability or beneficiary changed.", HoldMandateErrorCodes.TermsChanged);
         if (!await RecipientWalletBelongsAsync(request.Terms.Recipient, ct))
