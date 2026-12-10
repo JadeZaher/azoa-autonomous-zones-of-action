@@ -117,7 +117,7 @@ public sealed partial class SurrealConsentLifecycleTests : IAsyncLifetime
         var expiring = _store.RecordExpiryAsync(id);
         var revoking = _store.RevokeUserExplicitAsync(id, Authority());
         await Task.WhenAll(expiring, revoking);
-        var revoked = revoking.Result ?? await _store.RevokeUserExplicitAsync(id, Authority());
+        var revoked = (await revoking) ?? await _store.RevokeUserExplicitAsync(id, Authority());
         revoked.Should().NotBeNull();
         var current = (await _executor.QuerySingleAsync<Grant>(SurrealQuery<Grant>.Key(id.ToString("N"))))!;
         current.RevokedAt.Should().NotBeNull();
@@ -126,7 +126,7 @@ public sealed partial class SurrealConsentLifecycleTests : IAsyncLifetime
         notifications.Count(row => row.EventType == Event.WebhookEventType.Revoked).Should().Be(1);
         // Either racer may win; see Persistence/Surreal/AGENTS.md §consent-expiry-race.
         var expired = notifications.Where(row => row.EventType == Event.WebhookEventType.Expired).ToList();
-        expired.Should().HaveCount(expiring.Result ? 1 : 0, "expiry reports true exactly when it committed its notification");
+        expired.Should().HaveCount((await expiring) ? 1 : 0, "expiry reports true exactly when it committed its notification");
         expired.Should().NotContain(row => row.OccurredAt != expiry, "an expiry notification carries the original expiry time");
         (await _store.RecordExpiryAsync(id)).Should().BeFalse();
     }
@@ -188,7 +188,7 @@ public sealed partial class SurrealConsentLifecycleTests : IAsyncLifetime
         var admission = _store.AdmitParticipationAsync(command with { RequestId = Guid.NewGuid() }, Authority());
         var closure = _store.OffboardAsync(_tenant, command.ParticipationRef!, authority);
         await Task.WhenAll(admission, closure);
-        var closed = closure.Result ?? await _store.OffboardAsync(_tenant, command.ParticipationRef!, authority);
+        var closed = (await closure) ?? await _store.OffboardAsync(_tenant, command.ParticipationRef!, authority);
         closed.Should().NotBeNull();
         var grants = await _executor.QueryAsync<Grant>(SurrealQuery<Grant>.From());
         grants.Should().OnlyContain(row => row.RevokedAt == closed!.ClosedAt);

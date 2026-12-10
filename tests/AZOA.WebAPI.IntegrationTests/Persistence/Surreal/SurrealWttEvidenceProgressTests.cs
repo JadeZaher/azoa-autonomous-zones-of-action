@@ -36,7 +36,7 @@ public sealed class SurrealWttEvidenceProgressTests : IAsyncLifetime
         Assert.Equal(claimed[0].Id, claimed[1].Id);
         var updates = await Task.WhenAll(store.AdvanceAsync(claimed[0], "{\"page\":1}", new string('a', 64), "A"),
             store.AdvanceAsync(claimed[1], "{\"page\":2}", new string('b', 64), "B"));
-        var winner = Assert.Single(updates.Where(value => value is not null))!;
+        var winner = Assert.Single(updates, value => value is not null)!;
         var resumed = await store.ClaimAsync(binding, "{}");
         Assert.Equal(winner.StateJson, resumed.StateJson);
         Assert.Equal(winner.NextCursor, resumed.NextCursor);

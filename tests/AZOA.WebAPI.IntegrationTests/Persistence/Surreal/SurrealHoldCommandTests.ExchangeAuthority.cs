@@ -73,7 +73,7 @@ public sealed partial class SurrealHoldCommandTests
         await Task.WhenAll(authorize, revoke).WaitAsync(TimeSpan.FromSeconds(15));
 
         var persisted = (await _store.GetExchangeSourceAsync(source.Id))!;
-        if (authorize.Result is null)
+        if ((await authorize) is null)
             persisted.State.Should().Be("Prepared", "a refused first egress leaves the saved wire unsent");
         else
             persisted.State.Should().Be("Submitted", "an authorization that committed did so before the revocation");

@@ -167,8 +167,8 @@ public sealed class SurrealPersonOperationClaimTests : IAsyncLifetime
         var release = _store.ReleaseAsync(_scope, _operation, "person", "first", DateTimeOffset.UtcNow);
         var claim = _store.TryClaimAsync(Candidate("second"));
         await Task.WhenAll(release, claim);
-        release.Result.IsError.Should().BeFalse();
-        claim.Result.IsError.Should().BeFalse();
+        (await release).IsError.Should().BeFalse();
+        (await claim).IsError.Should().BeFalse();
         var settled = await _store.TryClaimAsync(Candidate("second"));
         settled.Result!.UserId.Should().Be("second");
         (await _store.ReleaseAsync(_scope, _operation, "person", "first", DateTimeOffset.UtcNow)).Result.Should().BeFalse();

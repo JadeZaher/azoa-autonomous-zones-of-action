@@ -102,8 +102,10 @@ public sealed partial class SurrealNftLifecycleStoreTests
         var accepting = acceptances.ClaimAsync(row, receipt, deadline.Token);
         var retiring = acceptances.RetireAsync(receipt.Request, receipt.AcceptingAuthority, deadline.Token);
         await Task.WhenAll(accepting, retiring);
-        ((accepting.Result is not null) ^ retiring.Result).Should().BeTrue();
-        ((await _store.GetAsync(row.Id)) is not null).Should().Be(accepting.Result is not null);
+        var accepted = await accepting;
+        var retired = await retiring;
+        ((accepted is not null) ^ retired).Should().BeTrue();
+        ((await _store.GetAsync(row.Id)) is not null).Should().Be(accepted is not null);
         var execution = await _executor.QuerySingleAsync<ActionNodeExecution>(SurrealQuery<ActionNodeExecution>.Key(receipt.Request.ExecutionId.ToString("N")));
         execution!.Version.Should().Be(receipt.Request.ExpectedExecutionVersion + 1);
     }

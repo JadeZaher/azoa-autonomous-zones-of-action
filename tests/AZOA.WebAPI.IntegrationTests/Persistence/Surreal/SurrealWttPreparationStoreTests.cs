@@ -42,7 +42,7 @@ public sealed class SurrealWttPreparationStoreTests : IAsyncLifetime
         var saved = (await store.GetAsync(winners[0].Id))!;
         var filled = await Task.WhenAll(store.TrySaveSignedAsync(saved, "{\"wire\":\"a\"}"),
             store.TrySaveSignedAsync(saved, "{\"wire\":\"b\"}"));
-        Assert.Single(filled.Where(value => value is not null));
+        Assert.Single(filled, value => value is not null);
         var replay = await store.ClaimAsync(Candidate(binding, "new-blockhash-after-restart"));
         Assert.Equal(saved.PlanJson, replay.PlanJson);
         Assert.Equal(filled.Single(value => value is not null)!.SignedPreparationJson, replay.SignedPreparationJson);

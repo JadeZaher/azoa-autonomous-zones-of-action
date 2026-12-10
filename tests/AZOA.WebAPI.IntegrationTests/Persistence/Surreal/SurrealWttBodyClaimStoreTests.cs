@@ -37,7 +37,7 @@ public sealed class SurrealWttBodyClaimStoreTests : IAsyncLifetime
     {
         var first = Candidate("operation-a"); var other = Candidate("operation-b");
         var winners = await Task.WhenAll(store.ClaimAsync(first), store.ClaimAsync(other));
-        var winner = Assert.Single(winners.Where(value => value is not null))!;
+        var winner = Assert.Single(winners, value => value is not null)!;
         Assert.Equal(winner.OperationId, (await store.GetAsync(winner.Id))!.OperationId);
         Assert.NotNull(await store.ClaimAsync(winner));
         Assert.Null(await store.ClaimAsync(winner.OperationId == first.OperationId ? other : first));
