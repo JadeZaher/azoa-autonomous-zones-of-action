@@ -91,8 +91,8 @@ describe("controller route parity (OI-69)", () => {
       expect(routes.length).toBeGreaterThan(0);
     });
 
-    it("declares exactly the four routes this SDK section depends on", () => {
-      expect(routes).toHaveLength(4);
+    it("declares the exact eight routes exposed on ExchangeController", () => {
+      expect(routes).toHaveLength(8);
     });
 
     it("still exposes the operator retired-row list and resolve where API_PATHS expects them", () => {
@@ -108,6 +108,22 @@ describe("controller route parity (OI-69)", () => {
       expect(routes).toContainEqual({
         httpMethod: "GET",
         path: API_PATHS.EXCHANGE_RECEIPT("idempotencyKey"),
+      });
+    });
+
+    it("exposes the tenant unit, treasury balance, and consented participant holding read routes", () => {
+      expect(routes).toContainEqual({ httpMethod: "GET", path: "/api/exchange/platform-unit" });
+      expect(routes).toContainEqual({
+        httpMethod: "GET",
+        path: "/api/exchange/treasuries/chainType/projectReference/balance",
+      });
+      expect(routes).toContainEqual({
+        httpMethod: "GET",
+        path: "/api/exchange/treasuries/chainType/projectReference/balance/assetId",
+      });
+      expect(routes).toContainEqual({
+        httpMethod: "GET",
+        path: "/api/exchange/holdings/userId/chainType/assetId",
       });
     });
   });
