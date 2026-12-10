@@ -41,7 +41,7 @@ public sealed class ExchangeTenantReadTests
 
         var unit = await controller.GetPlatformUnit(CancellationToken.None);
         var treasury = await controller.GetProjectTreasuryBalance(Chain, ProjectReference, PlatformAssetId, CancellationToken.None);
-        var holding = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var holding = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         StatusOf(unit).Should().Be(StatusCodes.Status403Forbidden);
         StatusOf(treasury).Should().Be(StatusCodes.Status403Forbidden);
@@ -55,7 +55,7 @@ public sealed class ExchangeTenantReadTests
 
         var unit = await controller.GetPlatformUnit(CancellationToken.None);
         var treasury = await controller.GetProjectTreasuryBalance(Chain, ProjectReference, PlatformAssetId, CancellationToken.None);
-        var holding = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var holding = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         StatusOf(unit).Should().Be(StatusCodes.Status403Forbidden);
         StatusOf(treasury).Should().Be(StatusCodes.Status403Forbidden);
@@ -139,42 +139,42 @@ public sealed class ExchangeTenantReadTests
     }
 
     [Fact]
-    public async Task GetAvatarHolding_refuses_403_when_live_consent_is_absent()
+    public async Task GetParticipantHolding_refuses_403_when_live_consent_is_absent()
     {
         var wallets = new Mock<IWalletStore>();
         var controller = CreateController(consentGiven: false, wallets: wallets.Object);
 
-        var response = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var response = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         StatusOf(response).Should().Be(StatusCodes.Status403Forbidden);
         wallets.Verify(w => w.GetByUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task GetAvatarHolding_refuses_503_when_consent_gate_is_missing()
+    public async Task GetParticipantHolding_refuses_503_when_consent_gate_is_missing()
     {
         var controller = CreateController(includeConsentGate: false);
 
-        var response = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var response = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         StatusOf(response).Should().Be(StatusCodes.Status503ServiceUnavailable);
     }
 
     [Fact]
-    public async Task GetAvatarHolding_returns_404_when_consented_member_has_no_wallet_on_chain()
+    public async Task GetParticipantHolding_returns_404_when_consented_member_has_no_wallet_on_chain()
     {
         var wallets = new Mock<IWalletStore>();
         wallets.Setup(w => w.GetByUserAsync(MemberId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<IEnumerable<IWallet>>.Success(Array.Empty<IWallet>()));
 
         var controller = CreateController(wallets: wallets.Object, providers: new Mock<IBlockchainProviderFactory>().Object);
-        var response = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var response = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         StatusOf(response).Should().Be(StatusCodes.Status404NotFound);
     }
 
     [Fact]
-    public async Task GetAvatarHolding_returns_503_when_provider_fails_rather_than_fabricating_zero()
+    public async Task GetParticipantHolding_returns_503_when_provider_fails_rather_than_fabricating_zero()
     {
         var wallets = WalletsFor(MemberId, Chain, WalletAddress);
         var provider = new Mock<IBlockchainProvider>();
@@ -184,13 +184,13 @@ public sealed class ExchangeTenantReadTests
         var factory = FactoryFor(Chain, provider.Object);
         var controller = CreateController(wallets: wallets.Object, providers: factory.Object);
 
-        var response = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var response = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         StatusOf(response).Should().Be(StatusCodes.Status503ServiceUnavailable);
     }
 
     [Fact]
-    public async Task GetAvatarHolding_returns_live_chain_holding_for_consented_member_default_wallet()
+    public async Task GetParticipantHolding_returns_live_chain_holding_for_consented_member_default_wallet()
     {
         var wallets = new Mock<IWalletStore>();
         var secondary = new Wallet { Id = Guid.NewGuid(), UserId = MemberId, ChainType = Chain, Address = "SECONDARYADDR", IsDefault = false };
@@ -205,10 +205,10 @@ public sealed class ExchangeTenantReadTests
         var factory = FactoryFor(Chain, provider.Object);
         var controller = CreateController(wallets: wallets.Object, providers: factory.Object);
 
-        var response = await controller.GetAvatarHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
+        var response = await controller.GetParticipantHolding(MemberId, Chain, PlatformAssetId, CancellationToken.None);
 
         var ok = response.Result.Should().BeOfType<OkObjectResult>().Which;
-        var body = ok.Value.Should().BeOfType<AZOAResult<ExchangeAvatarHoldingResponse>>().Which.Result!;
+        var body = ok.Value.Should().BeOfType<AZOAResult<ExchangeParticipantHoldingResponse>>().Which.Result!;
         body.UserId.Should().Be(MemberId);
         body.ChainType.Should().Be(Chain);
         body.AssetId.Should().Be(PlatformAssetId);
