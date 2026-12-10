@@ -520,6 +520,26 @@ public class SolanaProviderSplPipelineTests
         scopeFactory.Should().NotBeNull("custody must be resolvable per signing op");
     }
 
+    [Fact]
+    public async Task Rpc_error_messages_are_redacted_on_balance_and_spl_queries()
+    {
+        const string internalDetail = "internal validator secret node-10.0.0.9 failed";
+        using var stub = new SolanaRpcStub
+        {
+            BalanceRpcError = internalDetail,
+            TokenAccountsRpcError = internalDetail,
+        };
+        var provider = NewProvider(stub);
+
+        var sol = await provider.GetBalanceAsync(_recipient.Key);
+        sol.IsError.Should().BeTrue();
+        sol.Message.Should().NotContain("secret").And.NotContain("10.0.0.9").And.NotContain("validator");
+
+        var spl = await provider.GetBalanceAsync(_recipient.Key, _mint.Key);
+        spl.IsError.Should().BeTrue();
+        spl.Message.Should().NotContain("secret").And.NotContain("10.0.0.9").And.NotContain("validator");
+    }
+
     // ─── Test doubles ───
 
     /// <summary>Wraps the real signer so a test can assert on the exact bytes in and out.</summary>
@@ -554,6 +574,7 @@ public class SolanaProviderSplPipelineTests
         public string ConfirmationStatus { get; set; } = "confirmed";
         public object? SignatureError { get; set; }
         public string? TokenAccountsRpcError { get; set; }
+        public string? BalanceRpcError { get; set; }
         public List<string> TokenAccountAmounts { get; } = new();
         public bool TransactionFound { get; set; } = true;
 
@@ -666,6 +687,8 @@ public class SolanaProviderSplPipelineTests
                         : Result(id, null);
 
                 case "getBalance":
+                    if (BalanceRpcError is not null)
+                        return RpcError(id, BalanceRpcError);
                     return Result(id, new { value = 1_000_000_000L });
 
                 default:
