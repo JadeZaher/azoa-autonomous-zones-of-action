@@ -69,7 +69,7 @@ self.addEventListener('notificationclick', (event) => {
             ) {
               const navigated = await client.navigate(destination)
               if (navigated && 'focus' in navigated) {
-                return navigated.focus()
+                return await navigated.focus()
               }
             }
           } catch {
