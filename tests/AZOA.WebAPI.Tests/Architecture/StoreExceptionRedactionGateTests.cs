@@ -34,6 +34,23 @@ public sealed partial class StoreExceptionRedactionGateTests
         string snippet, bool disallowBareFailurePassThrough, bool leaks)
         => HasRawExceptionMessageLeak(snippet, disallowBareFailurePassThrough).Should().Be(leaks, snippet);
 
+    public static TheoryData<string, bool> BlockchainRpcFieldSnippets => new()
+    {
+        { "return Error<BigInteger>($\"Could not read balance: {response.ErrorMessage}\");", true },
+        { "return Error<BigInteger>($\"Could not read balance: '{response.RawText}'\");", true },
+        { "return Error<EthereumPreparationView>(\"Cancellation requires reconciliation: \" + response.ErrorMessage);", true },
+        { "_logger.LogWarning(\"Ethereum RPC failed: {RpcError}\", response.ErrorMessage);", false },
+        { "throw new HttpRequestException(\"Ethereum submission requires reconciliation: \" + response.ErrorMessage);", false },
+        { "if (response.ErrorMessage.Contains(\"already known\", StringComparison.OrdinalIgnoreCase)) return Ok(ids);", false },
+        { "return Error<BigInteger>(\"Could not read balance.\");", false },
+    };
+
+    [Theory]
+    [MemberData(nameof(BlockchainRpcFieldSnippets))]
+    public void BlockchainRpcFieldLeakRule_IsRedOnInterpolatedOrConcatenatedRpcFields_AndGreenWhenStaticOrLogged(
+        string snippet, bool leaks)
+        => HasRawBlockchainRpcFieldLeak(snippet).Should().Be(leaks, snippet);
+
     [Fact]
     public void SurrealStores_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
         => AssertPrefixRedacted("Providers/Stores/Surreal/",
@@ -51,9 +68,20 @@ public sealed partial class StoreExceptionRedactionGateTests
 
     [Fact]
     public void BlockchainProviders_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
-        => AssertPrefixRedacted("Providers/Blockchain/",
+    {
+        AssertPrefixRedacted("Providers/Blockchain/",
             "raw upstream node/RPC/signing exceptions belong in logs and Exception, never in AZOAResult.Message",
             disallowBareFailurePassThrough: false);
+
+        var rpcLeaks = Production.Value
+            .Where(source => source.RelativePath.StartsWith("Providers/Blockchain/", StringComparison.Ordinal))
+            .Where(source => HasRawBlockchainRpcFieldLeak(source.Text))
+            .Select(source => source.RelativePath)
+            .ToArray();
+
+        rpcLeaks.Should().BeEmpty(
+            "raw upstream RPC ErrorMessage/RawText payloads belong in structured logs, never in caller-facing AZOAResult.Message");
+    }
 
     [Fact]
     public void SecurityCriticalServices_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
@@ -86,10 +114,10 @@ public sealed partial class StoreExceptionRedactionGateTests
         violations.Should().BeEmpty(because);
     }
 
-    private static bool HasRawExceptionMessageLeak(string source, bool disallowBareFailurePassThrough)
+    private static string StripNonLeakLines(string source, bool ignoreHttpRequestExceptionThrows = false)
     {
         var withoutBlockComments = BlockComments().Replace(source, string.Empty);
-        var relevant = string.Join('\n', withoutBlockComments
+        return string.Join('\n', withoutBlockComments
             .Split('\n')
             .Where(line =>
             {
@@ -98,13 +126,25 @@ public sealed partial class StoreExceptionRedactionGateTests
                     && !trimmed.StartsWith("_logger.Log", StringComparison.Ordinal)
                     && !trimmed.StartsWith("_logger?.Log", StringComparison.Ordinal)
                     && !trimmed.StartsWith("logger.Log", StringComparison.Ordinal)
-                    && !trimmed.StartsWith("logger?.Log", StringComparison.Ordinal);
+                    && !trimmed.StartsWith("logger?.Log", StringComparison.Ordinal)
+                    && !(ignoreHttpRequestExceptionThrows && trimmed.StartsWith("throw new HttpRequestException(", StringComparison.Ordinal));
             }));
+    }
+
+    private static bool HasRawExceptionMessageLeak(string source, bool disallowBareFailurePassThrough)
+    {
+        var relevant = StripNonLeakLines(source);
         return RawExceptionInterpolation().IsMatch(relevant)
             || RawExceptionConcatenation().IsMatch(relevant)
             || RawExceptionMessageAssignment().IsMatch(relevant)
             || RawUpstreamErrorMessageLeak().IsMatch(relevant)
             || (disallowBareFailurePassThrough && RawFailureExceptionPassThrough().IsMatch(relevant));
+    }
+
+    private static bool HasRawBlockchainRpcFieldLeak(string source)
+    {
+        var relevant = StripNonLeakLines(source, ignoreHttpRequestExceptionThrows: true);
+        return RawBlockchainRpcPayloadLeak().IsMatch(relevant);
     }
 
     [GeneratedRegex(@"/\*[\s\S]*?\*/", RegexOptions.CultureInvariant)]
@@ -124,4 +164,7 @@ public sealed partial class StoreExceptionRedactionGateTests
 
     [GeneratedRegex(@"\{[^}]*\.Error\.Message\}|\+\s*[\w.]+\.Error\.Message\b|\b[\w.]+\.Error\.Message\s*\+|\bMessage\s*=\s*[\w.]+\.Error\.Message\b", RegexOptions.CultureInvariant)]
     private static partial Regex RawUpstreamErrorMessageLeak();
+
+    [GeneratedRegex(@"\{[^}]*\.(?:ErrorMessage|RawText)\}|\+\s*[\w.]+\.(?:ErrorMessage|RawText)\b|\b[\w.]+\.(?:ErrorMessage|RawText)\s*\+|\bMessage\s*=\s*[\w.]+\.(?:ErrorMessage|RawText)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RawBlockchainRpcPayloadLeak();
 }

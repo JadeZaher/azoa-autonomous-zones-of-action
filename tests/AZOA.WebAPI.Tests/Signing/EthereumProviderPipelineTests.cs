@@ -534,6 +534,33 @@ public class EthereumProviderPipelineTests
         result.Result.Should().NotBe("0");
     }
 
+    [Fact]
+    public async Task Rpc_error_messages_are_redacted_on_balance_and_gas_estimate_queries()
+    {
+        const string revertDetail = "execution reverted: internal validator secret node-10.0.0.9 failed";
+        using (var balanceStub = new EthereumRpcStub { BalanceRpcError = revertDetail })
+        {
+            var balance = await NewProvider(balanceStub).GetBalanceAsync(PlatformAddress);
+            balance.IsError.Should().BeTrue();
+            balance.Message.Should().NotContain("secret").And.NotContain("10.0.0.9").And.NotContain("validator");
+        }
+
+        using (var revertStub = new EthereumRpcStub { EstimateGasError = revertDetail })
+        {
+            var reverted = await NewProvider(revertStub).TransferAsync(null!, PlatformAddress, Recipient, 5);
+            reverted.IsError.Should().BeTrue();
+            reverted.Message.Should().Contain("execution reverted");
+            reverted.Message.Should().NotContain("secret").And.NotContain("10.0.0.9").And.NotContain("validator");
+        }
+
+        using (var upstreamStub = new EthereumRpcStub { EstimateGasError = "internal proxy secret node-10.0.0.9 timeout" })
+        {
+            var failed = await NewProvider(upstreamStub).TransferAsync(null!, PlatformAddress, Recipient, 5);
+            failed.IsError.Should().BeTrue();
+            failed.Message.Should().NotContain("secret").And.NotContain("10.0.0.9").And.NotContain("proxy");
+        }
+    }
+
     // ─── ERC-20 ───
 
     [Fact]

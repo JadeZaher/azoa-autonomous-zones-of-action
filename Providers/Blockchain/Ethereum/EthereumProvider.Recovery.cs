@@ -166,7 +166,11 @@ public partial class EthereumProvider : IEthereumRecoveryModule
             row = won;
         }
         var response = await RpcCallAsync("eth_sendRawTransaction", new object?[] { EthereumHex.Data(Convert.FromBase64String(next.SignedBase64)) }, ct);
-        if (response.IsError) return Error<EthereumPreparationView>("Cancellation remains durable and requires reconciliation: " + response.ErrorMessage);
+        if (response.IsError)
+        {
+            _logger.LogWarning("Ethereum RPC eth_sendRawTransaction cancellation failed for preparation {PreparationId}: {RpcError}", row.Id, response.ErrorMessage);
+            return Error<EthereumPreparationView>("Cancellation remains durable and requires reconciliation.");
+        }
         if (!response.TryGetString(out var echoed) || !string.Equals(echoed, next.TransactionId, StringComparison.OrdinalIgnoreCase))
             return Error<EthereumPreparationView>("Cancellation node response has a mismatched identity.");
         return Ok(PreparationView(row));

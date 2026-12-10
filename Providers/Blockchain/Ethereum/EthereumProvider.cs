@@ -235,9 +235,15 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         {
             var response = await RpcReadAsync(method, parameters, ct);
             if (response.IsError)
-                return Error<BigInteger>($"Could not read {what}: {response.ErrorMessage}");
+            {
+                _logger.LogWarning("Ethereum RPC {Method} failed while reading {What}: {RpcError}", method, what, response.ErrorMessage);
+                return Error<BigInteger>($"Could not read {what}.");
+            }
             if (!response.TryGetString(out var hex) || !EthereumHex.TryParseQuantity(hex, out var value))
-                return Error<BigInteger>($"Could not read {what}: the node returned '{response.RawText}', not a hex quantity.");
+            {
+                _logger.LogWarning("Ethereum RPC {Method} returned non-quantity while reading {What}: {RawText}", method, what, response.RawText);
+                return Error<BigInteger>($"Could not read {what}: the node did not return a valid hex quantity.");
+            }
 
             return Ok(value);
         }
@@ -659,8 +665,10 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         {
             var receiptResponse = await RpcReadAsync("eth_getTransactionReceipt", new object?[] { normalized }, ct);
             if (receiptResponse.IsError)
-                return Error<EthereumTxObservation>(
-                    $"The receipt lookup for {normalized} failed: {receiptResponse.ErrorMessage}");
+            {
+                _logger.LogWarning("Ethereum RPC eth_getTransactionReceipt failed for {TxHash}: {RpcError}", normalized, receiptResponse.ErrorMessage);
+                return Error<EthereumTxObservation>($"The receipt lookup for {normalized} failed.");
+            }
 
             if (!receiptResponse.IsNullResult && receiptResponse.Value.ValueKind == JsonValueKind.Object)
             {
@@ -713,8 +721,10 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
             // Unknown (dropped, never broadcast, or an RPC that cannot see it).
             var poolResponse = await RpcReadAsync("eth_getTransactionByHash", new object?[] { normalized }, ct);
             if (poolResponse.IsError)
-                return Error<EthereumTxObservation>(
-                    $"The mempool lookup for {normalized} failed: {poolResponse.ErrorMessage}");
+            {
+                _logger.LogWarning("Ethereum RPC eth_getTransactionByHash failed for {TxHash}: {RpcError}", normalized, poolResponse.ErrorMessage);
+                return Error<EthereumTxObservation>($"The mempool lookup for {normalized} failed.");
+            }
 
             if (!poolResponse.IsNullResult && poolResponse.Value.ValueKind == JsonValueKind.Object)
                 return Ok(new EthereumTxObservation(
@@ -1047,9 +1057,15 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         {
             var response = await RpcReadAsync("eth_getCode", new object?[] { address, "latest" }, ct);
             if (response.IsError)
-                return Error<bool>($"Could not read the code at {address}: {response.ErrorMessage}");
+            {
+                _logger.LogWarning("Ethereum RPC eth_getCode failed for {Address}: {RpcError}", address, response.ErrorMessage);
+                return Error<bool>($"Could not read the code at {address}.");
+            }
             if (!response.TryGetString(out var code) || !EthereumHex.TryParseData(code, out var bytes))
-                return Error<bool>($"Could not read the code at {address}: the node returned '{response.RawText}'.");
+            {
+                _logger.LogWarning("Ethereum RPC eth_getCode returned invalid payload for {Address}: {RawText}", address, response.RawText);
+                return Error<bool>($"Could not read the code at {address}: the node returned an invalid payload.");
+            }
 
             return Ok(bytes.Length > 0);
         }
@@ -1070,9 +1086,15 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         {
             var response = await RpcReadAsync("eth_call", new object?[] { call, "latest" }, ct);
             if (response.IsError)
-                return Error<string>($"eth_call to {contract} failed: {response.ErrorMessage}");
+            {
+                _logger.LogWarning("Ethereum RPC eth_call failed for {Contract}: {RpcError}", contract, response.ErrorMessage);
+                return Error<string>($"eth_call to {contract} failed.");
+            }
             if (!response.TryGetString(out var data))
-                return Error<string>($"eth_call to {contract} returned '{response.RawText}', not hex data.");
+            {
+                _logger.LogWarning("Ethereum RPC eth_call returned non-hex payload for {Contract}: {RawText}", contract, response.RawText);
+                return Error<string>($"eth_call to {contract} did not return valid hex data.");
+            }
 
             return Ok(data);
         }
@@ -1094,7 +1116,10 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         {
             var block = await RpcReadAsync("eth_getBlockByNumber", new object?[] { "latest", false }, ct);
             if (block.IsError)
-                return Error<EthereumFeeData>($"Could not read the head block for fee data: {block.ErrorMessage}");
+            {
+                _logger.LogWarning("Ethereum RPC eth_getBlockByNumber (latest) failed for fee data: {RpcError}", block.ErrorMessage);
+                return Error<EthereumFeeData>("Could not read the head block for fee data.");
+            }
             if (block.IsNullResult || block.Value.ValueKind != JsonValueKind.Object)
                 return Error<EthereumFeeData>("Could not read the head block for fee data: the node returned no block.");
 
@@ -1155,13 +1180,21 @@ public partial class EthereumProvider : BaseBlockchainProvider, IEthereumValueMo
         {
             var response = await RpcReadAsync("eth_estimateGas", new object?[] { call, "latest" }, ct);
             if (response.IsError)
+            {
+                _logger.LogWarning("Ethereum RPC eth_estimateGas failed for {Op}: {RpcError}", opLabel, response.ErrorMessage);
+                var reason = response.ErrorMessage.Contains("execution reverted", StringComparison.OrdinalIgnoreCase)
+                    ? "execution reverted"
+                    : "the transaction would revert or fail";
                 return Error<BigInteger>(
-                    $"Cannot {opLabel}: the node refused to estimate gas, which means the transaction would revert "
-                    + $"— {response.ErrorMessage}. Refusing to broadcast a transaction that is already known to fail.");
+                    $"Cannot {opLabel}: the node refused to estimate gas ({reason}). Refusing to broadcast a transaction that is already known to fail.");
+            }
 
             if (!response.TryGetString(out var hex) || !EthereumHex.TryParseQuantity(hex, out var estimate) || estimate.IsZero)
+            {
+                _logger.LogWarning("Ethereum RPC eth_estimateGas returned unusable gas estimate for {Op}: {RawText}", opLabel, response.RawText);
                 return Error<BigInteger>(
-                    $"Cannot {opLabel}: the node returned '{response.RawText}' for eth_estimateGas, not a usable gas amount.");
+                    $"Cannot {opLabel}: the node did not return a usable gas amount for eth_estimateGas.");
+            }
 
             var buffered = estimate * _gasLimitBufferPercent / 100;
             if (buffered < estimate)
