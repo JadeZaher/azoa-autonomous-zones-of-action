@@ -56,7 +56,7 @@ export const LANDING_STYLES = `
 .az-h1{margin:0;font-size:clamp(56px,8.5vw,140px);line-height:0.94;font-weight:700;letter-spacing:-0.03em;text-transform:uppercase;max-width:1200px;}
 .az-hero-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px;margin-top:32px;}
 .az-hero-lede{margin:0;font-size:clamp(17px,1.5vw,21px);line-height:1.45;max-width:560px;color:#3d362c;text-wrap:pretty;}
-.az-hero-lede a{pointer-events:auto;color:#A63D15;}
+.az-hero-lede a{pointer-events:auto;color:#A63D15;text-decoration:underline;text-underline-offset:3px;}
 .az-hero-lede a:hover{color:#16120D;}
 .az-hero-cta{display:flex;gap:12px;pointer-events:auto;flex-wrap:wrap;}
 .az-hero-badge{position:absolute;top:76px;right:32px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.1em;color:#6f665a;display:flex;align-items:center;gap:8px;}
@@ -78,6 +78,7 @@ export const LANDING_STYLES = `
 .az-domains-note{max-width:1400px;margin:0 auto;padding:56px 0 110px;}
 .az-domains-note p{margin:0;font-size:clamp(22px,2.6vw,36px);line-height:1.3;font-weight:500;letter-spacing:-0.015em;max-width:1000px;text-wrap:pretty;}
 .az-accent{color:#A63D15;}
+a.az-accent{text-decoration:underline;text-underline-offset:3px;}
 
 .az-dark{border-top:1px solid #16120D;background:#16120D;color:#F2EDE3;padding:110px 32px;}
 .az-dark .az-kicker{color:#E08A5B;}
@@ -142,6 +143,8 @@ export const LANDING_STYLES = `
 /* Federation route */
 .az-fed-header{padding:180px 32px 90px;border-bottom:1px solid #16120D;}
 .az-fed-lede{margin:32px 0 0;font-size:clamp(17px,1.5vw,21px);line-height:1.5;max-width:640px;color:#3d362c;text-wrap:pretty;}
+.az-fed-header p a:not(.az-btn){color:#A63D15;text-decoration:underline;text-underline-offset:3px;}
+.az-fed-header p a:not(.az-btn):hover{color:#16120D;}
 .az-fed-section{padding:100px 32px;border-bottom:1px solid #16120D;}
 .az-fed-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1px;background:#16120D;border:1px solid #16120D;}
 .az-fed-cell{background:#F2EDE3;padding:48px 36px;display:flex;flex-direction:column;gap:16px;}
@@ -157,23 +160,25 @@ export const LANDING_STYLES = `
 .az-ardanova-item{display:flex;flex-direction:column;gap:10px;border-top:1px solid #3d362c;padding-top:20px;}
 .az-ardanova-item .lbl{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.12em;color:#E08A5B;}
 .az-ardanova-item p{margin:0;font-size:16px;line-height:1.6;color:#b7ad9c;text-wrap:pretty;}
-.az-ardanova-item a{color:#E08A5B;}
+.az-ardanova-item a{color:#E08A5B;text-decoration:underline;text-underline-offset:3px;}
 .az-ardanova-item a:hover{color:#F2EDE3;}
 
 /* Architecture route */
 .az-arch-section{padding:100px 32px;border-bottom:1px solid #16120D;}
 .az-arch-grid{max-width:1400px;margin:0 auto;display:grid;grid-template-columns:minmax(180px,1fr) 3fr;gap:32px;}
-.az-arch-body{max-width:840px;}
+.az-arch-body{max-width:840px;min-width:0;}
 .az-arch-h2{margin:0 0 24px;font-size:clamp(30px,3.6vw,52px);line-height:1.02;font-weight:700;letter-spacing:-0.02em;text-transform:uppercase;}
 .az-arch-body p{margin:0 0 18px;font-size:17px;line-height:1.6;color:#3d362c;text-wrap:pretty;}
 .az-arch-body p:last-child{margin-bottom:0;}
 .az-arch-body ul,.az-arch-body ol{margin:0 0 18px;padding-left:1.2em;}
 .az-arch-body li{margin:0 0 8px;font-size:17px;line-height:1.6;color:#3d362c;text-wrap:pretty;}
-.az-arch-body a{color:#A63D15;}
-.az-arch-body a:hover{color:#16120D;}
+.az-arch-body a:not(.az-btn){color:#A63D15;text-decoration:underline;text-underline-offset:3px;}
+.az-arch-body a:not(.az-btn):hover{color:#16120D;}
 .az-arch-section--dark{background:#16120D;color:#F2EDE3;border-bottom:none;}
 .az-arch-section--dark .az-kicker{color:#E08A5B;}
-.az-arch-section--dark .az-arch-body p{color:#b7ad9c;}
+.az-arch-section--dark .az-arch-body p,.az-arch-section--dark .az-arch-body li{color:#b7ad9c;}
+.az-arch-section--dark .az-arch-body a:not(.az-btn){color:#E08A5B;}
+.az-arch-section--dark .az-arch-body a:not(.az-btn):hover{color:#F2EDE3;}
 .az-arch-diagram{width:100%;max-width:720px;margin-top:40px;display:block;}
 .az-arch-diagram--mobile{display:none;}
 
