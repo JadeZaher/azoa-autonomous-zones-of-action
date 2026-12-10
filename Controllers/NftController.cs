@@ -107,7 +107,16 @@ public class NftController : ControllerBase
         request.ReserveOwnerTenantId = User.GetActingTenantOrPrincipalTenantId(); // L1.1: the partitions door's tenant, from the principal.
         var result = await _fungibleTokenManager.CreateAsync(userId.Value, request, userId.Value,
             ReadIdempotencyKey(), GetApiKeyId() ?? userId.Value.ToString("N"), User.GetActingTenantId());
-        if (result.IsError || result.Result is null) return BadRequest(result);
+        if (result.IsError || result.Result is null)
+        {
+            if (result.Message?.StartsWith(KycAuthorizationError.Forbidden, StringComparison.Ordinal) == true
+                || string.Equals(result.Code, AzoaErrorCodes.Forbidden, StringComparison.Ordinal))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, result);
+            }
+
+            return BadRequest(result);
+        }
         return result.Result.Operation?.State == "Completed" ? Ok(result) : Accepted(result);
     }
     [HttpPost("{id:guid}/transfer")]

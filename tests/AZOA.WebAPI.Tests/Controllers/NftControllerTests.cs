@@ -184,4 +184,48 @@ public class NftControllerTests
 
         result.Result.Should().BeOfType<NotFoundObjectResult>();
     }
+
+    [Fact]
+    public async Task FungibleMint_KycForbidden_Returns403Forbidden()
+    {
+        var req = new FungibleMintRequest { Name = "Probe", UnitName = "PRB", ChainType = "Algorand", Total = 1000, Decimals = 6, HolonId = Guid.NewGuid() };
+        _fungibleTokenManager
+            .Setup(m => m.CreateAsync(
+                _actor,
+                req,
+                _actor,
+                It.IsAny<string?>(),
+                It.IsAny<string>(),
+                It.IsAny<Guid?>()))
+            .ReturnsAsync(AZOAResult<FungibleTokenResult>.Failure(
+                KycAuthorizationError.Forbidden
+                + KycAuthorizationError.VerificationRequiredMessage));
+
+        var action = await _controller.FungibleMint(req);
+
+        var objectResult = action.Result.Should().BeOfType<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        var payload = objectResult.Value.Should().BeOfType<AZOAResult<FungibleTokenResult>>().Subject;
+        payload.IsError.Should().BeTrue();
+        payload.Message.Should().StartWith(KycAuthorizationError.Forbidden);
+    }
+
+    [Fact]
+    public async Task FungibleMint_ValidationFailure_ReturnsBadRequest()
+    {
+        var req = new FungibleMintRequest { Name = "Probe", UnitName = "PRB", ChainType = "Algorand", Total = 1000, Decimals = 6, HolonId = Guid.NewGuid() };
+        _fungibleTokenManager
+            .Setup(m => m.CreateAsync(
+                _actor,
+                req,
+                _actor,
+                It.IsAny<string?>(),
+                It.IsAny<string>(),
+                It.IsAny<Guid?>()))
+            .ReturnsAsync(AZOAResult<FungibleTokenResult>.Failure("A valid token descriptor is required."));
+
+        var action = await _controller.FungibleMint(req);
+
+        action.Result.Should().BeOfType<BadRequestObjectResult>();
+    }
 }
