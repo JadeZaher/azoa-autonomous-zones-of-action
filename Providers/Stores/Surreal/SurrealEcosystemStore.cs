@@ -53,7 +53,7 @@ public sealed class SurrealEcosystemStore : IEcosystemStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<Ecosystem>().CaptureException(ex, $"SurrealEcosystemStore.GetByActionGraphBundleAsync failed: {ex.Message}");
+            return new AZOAResult<Ecosystem>().CaptureException(ex, "SurrealEcosystemStore.GetByActionGraphBundleAsync failed.");
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class SurrealEcosystemStore : IEcosystemStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<Ecosystem>().CaptureException(ex, $"SurrealEcosystemStore.GetByIdAsync failed: {ex.Message}");
+            return new AZOAResult<Ecosystem>().CaptureException(ex, "SurrealEcosystemStore.GetByIdAsync failed.");
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class SurrealEcosystemStore : IEcosystemStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<Ecosystem>().CaptureException(ex, $"SurrealEcosystemStore.UpsertAsync failed: {ex.Message}");
+            return new AZOAResult<Ecosystem>().CaptureException(ex, "SurrealEcosystemStore.UpsertAsync failed.");
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class SurrealEcosystemStore : IEcosystemStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex, $"SurrealEcosystemStore.DeleteAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealEcosystemStore.DeleteAsync failed.");
         }
     }
 
@@ -134,7 +134,7 @@ public sealed class SurrealEcosystemStore : IEcosystemStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<EcosystemNode>>().CaptureException(ex, $"SurrealEcosystemStore.GetNodesAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<EcosystemNode>>().CaptureException(ex, "SurrealEcosystemStore.GetNodesAsync failed.");
         }
     }
 
@@ -151,7 +151,7 @@ public sealed class SurrealEcosystemStore : IEcosystemStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<EcosystemNode>().CaptureException(ex, $"SurrealEcosystemStore.UpsertNodeAsync failed: {ex.Message}");
+            return new AZOAResult<EcosystemNode>().CaptureException(ex, "SurrealEcosystemStore.UpsertNodeAsync failed.");
         }
     }
 

@@ -305,7 +305,9 @@ public sealed class SurrealUserStore : IUserStore
         var update = SurrealWriter.UpdateOnly<GeneratedUser>(SurrealId.ToSurrealId(userId))
             .Where(row => row.DappRole == expectedRole)
             .Set(row => row.DappRole, normalized);
-        if (!string.Equals(normalized, expectedRole, StringComparison.Ordinal))
+        var demoted = (AzoaDappRoles.CanManage(expectedRole) && !AzoaDappRoles.CanManage(normalized))
+            || (AzoaDappRoles.CanDevelop(expectedRole) && !AzoaDappRoles.CanDevelop(normalized));
+        if (demoted)
             update = update.Set(row => row.AuthNotBefore, DateTimeOffset.UtcNow);
         var response = await _executor.ExecuteAsync(update.Build(), ct);
         response.EnsureAllOk();

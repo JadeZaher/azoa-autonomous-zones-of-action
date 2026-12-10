@@ -41,7 +41,7 @@ public sealed class SurrealConsentAuditStore : IConsentAuditStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex, $"SurrealConsentAuditStore.AppendAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealConsentAuditStore.AppendAsync failed.");
         }
     }
 
@@ -61,7 +61,7 @@ public sealed class SurrealConsentAuditStore : IConsentAuditStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<ConsentAuditEntry>>().CaptureException(ex, $"SurrealConsentAuditStore.ListByTenantAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<ConsentAuditEntry>>().CaptureException(ex, "SurrealConsentAuditStore.ListByTenantAsync failed.");
         }
     }
 

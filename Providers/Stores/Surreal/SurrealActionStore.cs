@@ -82,9 +82,9 @@ public sealed class SurrealActionStore : IActionStore
             await HydrateChildrenAsync(action, ct);
             return Ok(action);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionDefinition>($"SurrealActionStore.GetActionAsync({id}) failed: {ex.Message}");
+            return Err<ActionDefinition>("SurrealActionStore.GetActionAsync failed.");
         }
     }
 
@@ -100,9 +100,9 @@ public sealed class SurrealActionStore : IActionStore
             var rows = await _executor.QueryAsync<ActionPoco>(q, ct);
             return await HydrateManyAsync(rows, ct);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionDefinition>>($"SurrealActionStore.GetActionsByUserAsync failed: {ex.Message}");
+            return Err<IEnumerable<ActionDefinition>>("SurrealActionStore.GetActionsByUserAsync failed.");
         }
     }
 
@@ -119,9 +119,9 @@ public sealed class SurrealActionStore : IActionStore
             var rows = await _executor.QueryAsync<ActionPoco>(q, ct);
             return await HydrateManyAsync(rows, ct);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionDefinition>>($"SurrealActionStore.GetPublicActionsAsync failed: {ex.Message}");
+            return Err<IEnumerable<ActionDefinition>>("SurrealActionStore.GetPublicActionsAsync failed.");
         }
     }
 
@@ -137,9 +137,9 @@ public sealed class SurrealActionStore : IActionStore
             var rows = await _executor.QueryAsync<ActionPoco>(q, ct);
             return await HydrateManyAsync(rows, ct);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionDefinition>>($"SurrealActionStore.GetActionsByDappSeriesAsync failed: {ex.Message}");
+            return Err<IEnumerable<ActionDefinition>>("SurrealActionStore.GetActionsByDappSeriesAsync failed.");
         }
     }
 
@@ -151,9 +151,9 @@ public sealed class SurrealActionStore : IActionStore
             var rows = await _executor.QueryAsync<ActionPoco>(q, ct);
             return await HydrateManyAsync(rows, ct);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionDefinition>>($"SurrealActionStore.GetAllActionsAsync failed: {ex.Message}");
+            return Err<IEnumerable<ActionDefinition>>("SurrealActionStore.GetAllActionsAsync failed.");
         }
     }
 
@@ -252,9 +252,9 @@ public sealed class SurrealActionStore : IActionStore
 
             return new AZOAResult<ActionDefinition> { Result = action, Message = "Upserted." };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionDefinition>($"SurrealActionStore.UpsertActionAsync({action.Id}) failed: {ex.Message}");
+            return Err<ActionDefinition>("SurrealActionStore.UpsertActionAsync failed.");
         }
     }
 
@@ -322,9 +322,9 @@ public sealed class SurrealActionStore : IActionStore
                 IsError = !deleted,
             };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<bool>($"SurrealActionStore.DeleteActionAsync({id}) failed: {ex.Message}");
+            return Err<bool>("SurrealActionStore.DeleteActionAsync failed.");
         }
     }
 
@@ -407,9 +407,9 @@ public sealed class SurrealActionStore : IActionStore
                 ? Missing<ActionTemplate>($"ActionTemplate {id} not found.")
                 : Ok(ToDomain(rows[0]));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionTemplate>($"SurrealActionStore.GetActionTemplateAsync({id}) failed: {ex.Message}");
+            return Err<ActionTemplate>("SurrealActionStore.GetActionTemplateAsync failed.");
         }
     }
 
@@ -423,9 +423,9 @@ public sealed class SurrealActionStore : IActionStore
             IEnumerable<ActionTemplate> result = rows.Select(ToDomain).ToList();
             return new AZOAResult<IEnumerable<ActionTemplate>> { Result = result, Message = "Success" };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionTemplate>>($"SurrealActionStore.GetAllActionTemplatesAsync failed: {ex.Message}");
+            return Err<IEnumerable<ActionTemplate>>("SurrealActionStore.GetAllActionTemplatesAsync failed.");
         }
     }
 
@@ -451,9 +451,9 @@ public sealed class SurrealActionStore : IActionStore
 
             return new AZOAResult<ActionTemplate> { Result = template, Message = "Upserted." };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionTemplate>($"SurrealActionStore.UpsertActionTemplateAsync({template.Id}) failed: {ex.Message}");
+            return Err<ActionTemplate>("SurrealActionStore.UpsertActionTemplateAsync failed.");
         }
     }
 
@@ -487,9 +487,9 @@ public sealed class SurrealActionStore : IActionStore
                 IsError = !deleted,
             };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<bool>($"SurrealActionStore.DeleteActionTemplateAsync({id}) failed: {ex.Message}");
+            return Err<bool>("SurrealActionStore.DeleteActionTemplateAsync failed.");
         }
     }
 
@@ -517,10 +517,9 @@ public sealed class SurrealActionStore : IActionStore
 
             return new AZOAResult<ActionNodeTemplate> { Result = template, Message = "Upserted." };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionNodeTemplate>(
-                $"SurrealActionStore.UpsertActionNodeTemplateAsync({template.Id}) failed: {ex.Message}");
+            return Err<ActionNodeTemplate>("SurrealActionStore.UpsertActionNodeTemplateAsync failed.");
         }
     }
 
@@ -534,10 +533,9 @@ public sealed class SurrealActionStore : IActionStore
             IEnumerable<ActionNodeTemplate> result = rows.Select(ToDomain).ToList();
             return new AZOAResult<IEnumerable<ActionNodeTemplate>> { Result = result, Message = "Success" };
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionNodeTemplate>>(
-                $"SurrealActionStore.GetAllActionNodeTemplatesAsync failed: {ex.Message}");
+            return Err<IEnumerable<ActionNodeTemplate>>("SurrealActionStore.GetAllActionNodeTemplatesAsync failed.");
         }
     }
 

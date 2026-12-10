@@ -53,10 +53,9 @@ public sealed class SurrealActionAccessRequestStore : IActionAccessRequestStore
             resp.EnsureAllOk();
             return Ok(request, "Created.");
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionAccessRequest>(
-                $"SurrealActionAccessRequestStore.CreateAsync({request.Id}) failed: {ex.Message}");
+            return Err<ActionAccessRequest>("SurrealActionAccessRequestStore.CreateAsync failed.");
         }
     }
 
@@ -76,10 +75,9 @@ public sealed class SurrealActionAccessRequestStore : IActionAccessRequestStore
                 ? Missing<ActionAccessRequest>($"ActionAccessRequest {id} not found.")
                 : Ok(ToDomain(rows[0]));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionAccessRequest>(
-                $"SurrealActionAccessRequestStore.GetByIdAsync({id}) failed: {ex.Message}");
+            return Err<ActionAccessRequest>("SurrealActionAccessRequestStore.GetByIdAsync failed.");
         }
     }
 
@@ -103,10 +101,9 @@ public sealed class SurrealActionAccessRequestStore : IActionAccessRequestStore
             var rows = await _executor.QueryAsync<ActionAccessRequestPoco>(q, ct);
             return OkMany(rows.Select(ToDomain).ToList());
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionAccessRequest>>(
-                $"SurrealActionAccessRequestStore.GetByActionAsync({actionId}) failed: {ex.Message}");
+            return Err<IEnumerable<ActionAccessRequest>>("SurrealActionAccessRequestStore.GetByActionAsync failed.");
         }
     }
 
@@ -128,10 +125,9 @@ public sealed class SurrealActionAccessRequestStore : IActionAccessRequestStore
             var rows = await _executor.QueryAsync<ActionAccessRequestPoco>(q, ct);
             return OkMany(rows.Select(ToDomain).ToList());
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<IEnumerable<ActionAccessRequest>>(
-                $"SurrealActionAccessRequestStore.GetByRequesterAsync({requesterUserId}) failed: {ex.Message}");
+            return Err<IEnumerable<ActionAccessRequest>>("SurrealActionAccessRequestStore.GetByRequesterAsync failed.");
         }
     }
 
@@ -160,10 +156,9 @@ public sealed class SurrealActionAccessRequestStore : IActionAccessRequestStore
                 ? Ok<ActionAccessRequest>(null!, $"No pending request for action {actionId} / requester {requesterUserId}.")
                 : Ok(ToDomain(rows[0]));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionAccessRequest>(
-                $"SurrealActionAccessRequestStore.GetPendingForActionAndRequesterAsync({actionId},{requesterUserId}) failed: {ex.Message}");
+            return Err<ActionAccessRequest>("SurrealActionAccessRequestStore.GetPendingForActionAndRequesterAsync failed.");
         }
     }
 
@@ -203,10 +198,9 @@ public sealed class SurrealActionAccessRequestStore : IActionAccessRequestStore
             resp.EnsureAllOk();
             return Ok(request, "Updated.");
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Err<ActionAccessRequest>(
-                $"SurrealActionAccessRequestStore.UpdateAsync({request.Id}) failed: {ex.Message}");
+            return Err<ActionAccessRequest>("SurrealActionAccessRequestStore.UpdateAsync failed.");
         }
     }
 

@@ -55,11 +55,16 @@ public sealed class SoulboundIssuanceTests
         var rail = new CredentialRailHarness();
         rail.UseOnlyExternalWallet(rail.RecipientB, "EXT-UNPROVEN-ADDR", proven: false);
 
+        var model = CredentialRailHarness.SoulboundModelFor("778899");
         var mint = await rail.Rail.Service.MintAsync(rail.IssuerA, rail.RecipientB,
-            CredentialRailHarness.SoulboundModelFor("778899"), "unproven-recipient",
+            model, "unproven-recipient",
             credential: AZOA.WebAPI.Tests.TestSupport.NftLifecycleHarness.Credential(rail.IssuerA));
+        var quote = await rail.Rail.Service.QuoteMintCostsAsync(rail.IssuerA, rail.RecipientB,
+            model, "unproven-quote");
 
         mint.IsError.Should().BeTrue();
+        quote.IsError.Should().BeTrue();
+        quote.Message.Should().Contain("wallet on this chain");
         rail.Rail.Prepared.Should().BeEmpty();
         rail.Rail.Store.Ownership.Should().BeEmpty();
     }

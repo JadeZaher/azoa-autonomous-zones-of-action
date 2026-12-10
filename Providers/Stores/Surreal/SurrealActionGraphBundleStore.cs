@@ -47,7 +47,7 @@ public sealed class SurrealActionGraphBundleStore : IActionGraphBundleStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IActionGraphBundle>().CaptureException(ex, $"SurrealActionGraphBundleStore.GetByIdAsync failed: {ex.Message}");
+            return new AZOAResult<IActionGraphBundle>().CaptureException(ex, "SurrealActionGraphBundleStore.GetByIdAsync failed.");
         }
     }
 
@@ -75,7 +75,7 @@ public sealed class SurrealActionGraphBundleStore : IActionGraphBundleStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IActionGraphBundle>().CaptureException(ex, $"SurrealActionGraphBundleStore.GetByNameAndUserAsync failed: {ex.Message}");
+            return new AZOAResult<IActionGraphBundle>().CaptureException(ex, "SurrealActionGraphBundleStore.GetByNameAndUserAsync failed.");
         }
     }
 
@@ -93,7 +93,7 @@ public sealed class SurrealActionGraphBundleStore : IActionGraphBundleStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<IActionGraphBundle>>().CaptureException(ex, $"SurrealActionGraphBundleStore.GetAllAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<IActionGraphBundle>>().CaptureException(ex, "SurrealActionGraphBundleStore.GetAllAsync failed.");
         }
     }
 
@@ -117,7 +117,7 @@ public sealed class SurrealActionGraphBundleStore : IActionGraphBundleStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IActionGraphBundle>().CaptureException(ex, $"SurrealActionGraphBundleStore.UpsertAsync failed: {ex.Message}");
+            return new AZOAResult<IActionGraphBundle>().CaptureException(ex, "SurrealActionGraphBundleStore.UpsertAsync failed.");
         }
     }
 
@@ -138,7 +138,7 @@ public sealed class SurrealActionGraphBundleStore : IActionGraphBundleStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex, $"SurrealActionGraphBundleStore.DeleteAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealActionGraphBundleStore.DeleteAsync failed.");
         }
     }
 

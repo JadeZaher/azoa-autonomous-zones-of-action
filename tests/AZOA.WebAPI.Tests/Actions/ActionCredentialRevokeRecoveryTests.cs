@@ -128,6 +128,37 @@ public sealed class ActionCredentialRevokeRecoveryTests
         (await fixture.Rail.Store.GetAuthorityAsync(fixture.NftId.ToString("N")))!.Revoked.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_InvalidNetwork_FailsTerminallyWithoutParking()
+    {
+        var fixture = await Fixture.CreateAsync();
+        var config = new CredentialRevokeNodeConfig
+        {
+            AssetId = fixture.AssetId,
+            ChainType = "Algorand",
+            Network = "bogus-net",
+            Reason = "Invalid network.",
+        };
+        var node = new ActionNode { Id = Guid.NewGuid(), NodeType = ActionNodeType.CredentialRevoke, Config = JsonSerializer.Serialize(config) };
+        var context = new ActionNodeExecutionContext(Guid.NewGuid(), node.Id, new ActionDefinition { Id = Guid.NewGuid(), Nodes = [node] }, fixture.Issuer);
+        var input = new ActionFrozenNodeInput(1, context.RunId, node.Id, node.NodeType, fixture.Issuer, null,
+            JsonSerializer.SerializeToElement(config), new Dictionary<Guid, ActionNodeExecution>(), new Dictionary<Guid, ActionNodeExecution>());
+        var frozen = CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(input));
+        var reference = ActionNftOperationService.Reference(context, CanonicalJson.HashCanonical(frozen));
+        fixture.Rail.AuthorizeWorkflow(frozen, reference);
+        var preparedBefore = fixture.Rail.Prepared.Count;
+
+        var executed = await fixture.Operations.ExecuteAsync(context, default);
+
+        executed.PendingOperation.Should().NotBeNull();
+        executed.PendingOperation!.Status.Should().Be(ActionExternalOperationStatus.Failed);
+        var tombstone = await fixture.Rail.Store.GetAsync(reference.OperationId!);
+        tombstone.Should().NotBeNull();
+        tombstone!.State.Should().Be("Failed");
+        tombstone.Stage.Should().Be("AdmissionFailure");
+        fixture.Rail.Prepared.Count.Should().Be(preparedBefore);
+    }
+
     private sealed class Fixture
     {
         internal NftLifecycleHarness Rail { get; } = new();

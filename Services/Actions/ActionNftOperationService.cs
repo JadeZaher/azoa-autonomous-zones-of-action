@@ -252,7 +252,8 @@ public sealed class ActionNftOperationService(INftManager nfts, ICredentialManag
             => "NFT burn requires an asset and signing wallet.",
         ActionNodeType.CredentialRevoke when !Config<CredentialRevokeNodeConfig>(input, out var revoke)
             || string.IsNullOrWhiteSpace(revoke.AssetId) || string.IsNullOrWhiteSpace(revoke.ChainType)
-            => "Credential revocation requires chain and asset identity.",
+            || (revoke.Network is not null && (!Enum.TryParse<ChainNetwork>(revoke.Network, true, out var parsedNetwork) || !Enum.IsDefined(parsedNetwork)))
+            => "Credential revocation requires valid chain, network, and asset identity.",
         _ => null,
     };
 
