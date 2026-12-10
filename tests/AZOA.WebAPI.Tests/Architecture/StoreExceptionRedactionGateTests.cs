@@ -23,6 +23,8 @@ public sealed partial class StoreExceptionRedactionGateTests
         { "/* {ex.Message} inside block comment */", true, false },
         { "_logger?.LogWarning(ex, \"Failure: {Error}\", ex.Message);", true, false },
         { "_logger.LogWarning(ex, \"Failure: {Error}\", ex.Message);", true, false },
+        { "return Error<string>($\"Balance failed: {response.Error.Message}\");", true, true },
+        { "_logger.LogWarning(\"Solana RPC failed (code {RpcCode}): {RpcError}\", response.Error.Code, response.Error.Message);", true, false },
         { "return new AZOAResult<bool>().CaptureException(ex, \"SurrealNftStore.Delete failed.\");", true, false },
     };
 
@@ -101,6 +103,7 @@ public sealed partial class StoreExceptionRedactionGateTests
         return RawExceptionInterpolation().IsMatch(relevant)
             || RawExceptionConcatenation().IsMatch(relevant)
             || RawExceptionMessageAssignment().IsMatch(relevant)
+            || RawUpstreamErrorMessageLeak().IsMatch(relevant)
             || (disallowBareFailurePassThrough && RawFailureExceptionPassThrough().IsMatch(relevant));
     }
 
@@ -118,4 +121,7 @@ public sealed partial class StoreExceptionRedactionGateTests
 
     [GeneratedRegex(@"\.Failure\(\s*(?:ex|exception)\.Message\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex RawFailureExceptionPassThrough();
+
+    [GeneratedRegex(@"\{[^}]*\.Error\.Message\}|\+\s*[\w.]+\.Error\.Message\b|\b[\w.]+\.Error\.Message\s*\+|\bMessage\s*=\s*[\w.]+\.Error\.Message\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RawUpstreamErrorMessageLeak();
 }

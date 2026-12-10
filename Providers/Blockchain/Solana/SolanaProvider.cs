@@ -223,7 +223,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
             {
                 var response = await RpcReadAsync<SolanaBalanceResult>("getBalance", new object[] { address }, ct);
                 if (response.Error != null)
-                    return Error<string>($"Balance failed: {response.Error.Message}");
+                {
+                    _logger.LogWarning("Solana RPC getBalance failed (code {RpcCode}): {RpcError}", response.Error.Code, response.Error.Message);
+                    return Error<string>("Balance lookup failed.");
+                }
 
                 var sol = (response.Result?.Value ?? 0) / 1_000_000_000.0;
                 return Ok(sol.ToString("F9"), $"Retrieved {sol:F9} SOL for {address}");
@@ -237,7 +240,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
             // A failed RPC read is NOT a zero balance. Reporting "0" for an unreachable
             // node would let a caller believe the holding is empty — fail loud instead.
             if (tokenResp.Error != null)
-                return Error<string>($"SPL balance failed for mint {tokenId}: {tokenResp.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getTokenAccountsByOwner failed for mint {Mint} (code {RpcCode}): {RpcError}", tokenId, tokenResp.Error.Code, tokenResp.Error.Message);
+                return Error<string>($"SPL balance lookup failed for mint {tokenId}.");
+            }
 
             var accounts = tokenResp.Result?.Value;
             if (accounts is null || accounts.Count == 0)
@@ -274,7 +280,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         {
             var response = await RpcReadAsync<SolanaBalanceResult>("getBalance", new object[] { address }, ct);
             if (response.Error != null)
-                return new AZOAResult<bool> { IsError = true, Result = false, Message = $"Address not found: {response.Error.Message}" };
+            {
+                _logger.LogWarning("Solana RPC getBalance validation failed (code {RpcCode}): {RpcError}", response.Error.Code, response.Error.Message);
+                return new AZOAResult<bool> { IsError = true, Result = false, Message = "Address lookup failed." };
+            }
 
             return Ok(true, "Valid Solana address — confirmed on network");
         }
@@ -478,7 +487,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         { return Error<Dictionary<string, object>>("A valid Solana mint address is required."); }
         var response = await RpcReadAsync<SolanaTokenSupplyResult>("getTokenSupply", [mint.Key, new { commitment = "finalized" }], ct);
         if (response.Error is not null)
-            return Error<Dictionary<string, object>>($"Token supply is unavailable: {response.Error.Message}");
+        {
+            _logger.LogWarning("Solana RPC getTokenSupply failed for mint {Mint} (code {RpcCode}): {RpcError}", mint.Key, response.Error.Code, response.Error.Message);
+            return Error<Dictionary<string, object>>("Token supply is unavailable.");
+        }
         var supply = response.Result?.Value;
         if (supply is null || !AZOA.WebAPI.Helpers.UInt64Text.TryParse(supply.Amount, out _)
             || supply.Decimals is not { } decimals || decimals is < 0 or > 255)
@@ -521,7 +533,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
                 new object[] { ownerAddress, new { programId = TokenProgram.ProgramIdKey.Key }, new { encoding = "jsonParsed" } }, ct);
 
             if (tokenResp.Error != null)
-                return Error<List<Dictionary<string, object>>>($"Token fetch failed: {tokenResp.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getTokenAccountsByOwner failed for owner {Owner} (code {RpcCode}): {RpcError}", ownerAddress, tokenResp.Error.Code, tokenResp.Error.Message);
+                return Error<List<Dictionary<string, object>>>("Token lookup failed.");
+            }
 
             var tokens = new List<Dictionary<string, object>>();
             foreach (var acc in tokenResp.Result?.Value ?? new List<SolanaTokenAccount>())
@@ -561,7 +576,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
                 new object[] { txHash, new { encoding = "json", commitment = "confirmed" } }, ct);
 
             if (response.Error != null)
-                return Error<Dictionary<string, object>>($"Transaction not found: {response.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getTransaction failed for {TxHash} (code {RpcCode}): {RpcError}", txHash, response.Error.Code, response.Error.Message);
+                return Error<Dictionary<string, object>>("Transaction lookup failed.");
+            }
 
             var tx = response.Result;
             if (tx is null)
@@ -680,7 +698,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
                 "getLatestBlockhash", new object[] { new { commitment = "finalized" } }, ct);
 
             if (blockhashResp.Error != null)
-                return Error<ConfirmedSolanaTxn>($"Failed to fetch a recent blockhash to {opLabel}: {blockhashResp.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getLatestBlockhash failed for {OpLabel} (code {RpcCode}): {RpcError}", opLabel, blockhashResp.Error.Code, blockhashResp.Error.Message);
+                return Error<ConfirmedSolanaTxn>($"Failed to fetch a recent blockhash to {opLabel}.");
+            }
 
             blockhash = blockhashResp.Result?.Value?.Blockhash ?? string.Empty;
             if (string.IsNullOrWhiteSpace(blockhash))
@@ -761,8 +782,11 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         }
 
         if (submitResponse.Error != null)
+        {
+            _logger.LogWarning("Solana RPC sendTransaction rejected {OpLabel} tx {TxSignature} (code {RpcCode}): {RpcError}", opLabel, txSignature, submitResponse.Error.Code, submitResponse.Error.Message);
             return Error<ConfirmedSolanaTxn>(
-                $"The cluster rejected the transaction to {opLabel} (tx {txSignature}): {submitResponse.Error.Message}");
+                $"The cluster rejected the transaction to {opLabel} (tx {txSignature}).");
+        }
 
         // A signature the cluster echoes back that differs from the one inside our
         // signed bytes means we do not know what was broadcast. Never record either id.
@@ -985,7 +1009,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
                 ct);
 
             if (response.Error != null)
-                return Error<bool>($"Could not read account {account.Key}: {response.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getAccountInfo failed for {Account} (code {RpcCode}): {RpcError}", account.Key, response.Error.Code, response.Error.Message);
+                return Error<bool>($"Could not read account {account.Key}.");
+            }
 
             return Ok(response.Result?.Value is not null);
         }
@@ -1001,7 +1028,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
         {
             var response = await RpcReadAsync<SolanaTokenSupplyResult>("getTokenSupply", new object[] { mint.Key }, ct);
             if (response.Error != null)
-                return Error<int>($"Could not read the decimals of mint {mint.Key}: {response.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getTokenSupply decimals lookup failed for mint {Mint} (code {RpcCode}): {RpcError}", mint.Key, response.Error.Code, response.Error.Message);
+                return Error<int>($"Could not read the decimals of mint {mint.Key}.");
+            }
 
             if (response.Result?.Value?.Decimals is not { } decimals || decimals is < 0 or > 255)
                 return Error<int>($"Could not read the decimals of mint {mint.Key}: the cluster returned no supply record.");
@@ -1022,7 +1052,10 @@ public partial class SolanaProvider : BaseBlockchainProvider, ISolanaMetaplexMod
                 "getMinimumBalanceForRentExemption", new object[] { dataSize }, ct);
 
             if (response.Error != null)
-                return Error<ulong>($"Could not read the rent-exempt minimum for a {dataSize}-byte account: {response.Error.Message}");
+            {
+                _logger.LogWarning("Solana RPC getMinimumBalanceForRentExemption failed for {Size} bytes (code {RpcCode}): {RpcError}", dataSize, response.Error.Code, response.Error.Message);
+                return Error<ulong>($"Could not read the rent-exempt minimum for a {dataSize}-byte account.");
+            }
             if (response.Result == 0)
                 return Error<ulong>($"The cluster reported a zero rent-exempt minimum for a {dataSize}-byte account.");
 
