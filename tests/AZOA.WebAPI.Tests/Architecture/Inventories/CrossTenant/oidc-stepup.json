@@ -153,5 +153,25 @@
     "store": "IStepUpEnrolmentTokenStore",
     "method": "GetAsync",
     "tenantCheck": "Enrolment tokens are single-use secrets stored only as digests and redeemed by the holder; minted only for the authenticated first-party user."
+  },
+  {
+    "store": "ITenantRoleAttestationStore",
+    "method": "GetByTenantAndIdAsync",
+    "tenantCheck": "query-scoped: reads by attestation id and returns null unless row.TenantId equals the authenticated tenant key owner's TenantId."
+  },
+  {
+    "store": "ITenantRoleAttestationStore",
+    "method": "ListByTenantAsync",
+    "tenantCheck": "query-scoped: SurrealQuery<TenantRoleAttestation>.Where(a => a.TenantId == tenantId) pins every query to the authenticated tenant key owner."
+  },
+  {
+    "store": "ITenantRoleAttestationStore",
+    "method": "TryRevokeForTenantAsync",
+    "tenantCheck": "query-scoped: SurrealWriter.UpdateOnly Where(a => a.TenantId == current.TenantId && a.Status == active && a.StateVersion == current.StateVersion) enforces tenant ownership and CAS."
+  },
+  {
+    "store": "ITenantRoleAttestationStore",
+    "method": "UpsertForTenantAsync",
+    "tenantCheck": "caller-checked: TenantRoleAttestationService.IssueAsync computes the deterministic id from the authenticated tenantId and verifies an active OIDC membership or live consent grant to that tenant before writing."
   }
 ]

@@ -14,8 +14,8 @@ internal static class StepUpHttp
 {
     private static readonly HashSet<string> Unprocessable = new(StringComparer.Ordinal)
     {
-        "CONTEXT_MISMATCH", "DIGEST_MISMATCH", "POLICY_UNMET", "UNSUPPORTED_ALGORITHM", "UNEXPECTED_SIGNATURE",
-        "MISSING_SIGNATURE", "BAD_SIGNATURE", StepUpErrorCodes.DuplicateAlgorithm,
+        "CONTEXT_MISMATCH", "AUDIENCE_MISMATCH", "DIGEST_MISMATCH", "KEYSET_MISMATCH", "POLICY_UNMET",
+        "UNSUPPORTED_ALGORITHM", "UNEXPECTED_SIGNATURE", "MISSING_SIGNATURE", "BAD_SIGNATURE", StepUpErrorCodes.DuplicateAlgorithm,
     };
 
     public static int StatusFor(string? code) => code switch

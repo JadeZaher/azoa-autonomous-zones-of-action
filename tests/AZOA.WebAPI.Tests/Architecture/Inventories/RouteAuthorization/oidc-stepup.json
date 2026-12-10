@@ -55,6 +55,17 @@
     ]
   },
   {
+    "route": "POST /connect/authorize/{requestid}/wallet-signup",
+    "controller": "OidcAuthorizeController",
+    "action": "WalletSignUp",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "Credential-free OIDC protocol endpoint: IP and per-client rate limits, no-store, no value movement; verifies request-bound keypair signature AZOA-OIDC-WALLET-v1|{requestId}|{clientId} (Ed25519 did:key/Solana/Algorand, P-256 low-S, secp256k1) for a live pending prompt=create request of an allowSignup client, single-use signup_claimed CAS, issues login session token.",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
     "route": "POST /connect/authorize/{requestid}/complete",
     "controller": "OidcAccountController",
     "action": "Complete",
@@ -231,6 +242,39 @@
     "enforcement": "Step-up approvals (docs/design/oidc-provider.md section 3); the approval detail always carries the server-bound tenant; cancels a pending removal of the caller's own device.",
     "policies": [
       "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/tenant/role-attestations",
+    "controller": "TenantRoleAttestationsController",
+    "action": "Issue",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "TenantScope policy (tenant API key only, never a child or acting-tenant principal); tenant from claims; requires an active OIDC tenant membership or live Participation/UserExplicit consent grant to this tenant; non-financial governance badge only, never invokes value rails.",
+    "policies": [
+      "TenantScope"
+    ]
+  },
+  {
+    "route": "POST /api/tenant/role-attestations/{attestationid}/revoke",
+    "controller": "TenantRoleAttestationsController",
+    "action": "Revoke",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "TenantScope policy (tenant API key only, never a child or acting-tenant principal); tenant from claims; CAS-revokes only role attestations owned by the authenticated tenant (foreign or unknown ids return 404).",
+    "policies": [
+      "TenantScope"
+    ]
+  },
+  {
+    "route": "DELETE /api/tenant/role-attestations/{attestationid}",
+    "controller": "TenantRoleAttestationsController",
+    "action": "Delete",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "TenantScope policy (tenant API key only, never a child or acting-tenant principal); tenant from claims; CAS-revokes only role attestations owned by the authenticated tenant (foreign or unknown ids return 404).",
+    "policies": [
+      "TenantScope"
     ]
   }
 ]

@@ -107,6 +107,22 @@ public sealed class OidcAuthorizeController(IOidcAuthorizeService authorize, IOi
         return outcome.Created ? StatusCode(outcome.Status) : StatusCode(outcome.Status, new OidcErrorResponse { Error = outcome.Error! });
     }
 
+    /// <summary>
+    /// Zero-PII client-scoped keypair signup: verifies <c>AZOA-OIDC-WALLET-v1|{requestId}|{clientId}</c> over Ed25519
+    /// (<c>did:key</c>/Solana/Algorand), P-256 (<c>es256</c>/<c>p256</c>) or secp256k1, claims <c>signup_claimed</c> once,
+    /// creates or locates the pseudonymous wallet user even when <c>Registration:Enabled=false</c>, and returns a login token.
+    /// </summary>
+    [HttpPost("connect/authorize/{requestId}/wallet-signup")]
+    public async Task<IActionResult> WalletSignUp(string requestId, [FromBody] ClientWalletSignupRequest body, CancellationToken ct)
+    {
+        Response.NoStore();
+        var outcome = await signup.WalletSignUpAsync(
+            requestId, body ?? new ClientWalletSignupRequest(), RateLimitPartitionKey.Address(HttpContext.Connection.RemoteIpAddress), ct);
+        return outcome.Session is not null
+            ? StatusCode(outcome.Status, outcome.Session)
+            : StatusCode(outcome.Status, new OidcErrorResponse { Error = outcome.Error! });
+    }
+
     /// <summary>Public subset the login page may show before sign-in.</summary>
     [HttpGet("connect/authorize/{requestId}")]
     public async Task<IActionResult> Describe(string requestId, CancellationToken ct)

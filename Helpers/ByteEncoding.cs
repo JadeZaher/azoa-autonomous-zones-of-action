@@ -59,9 +59,17 @@ public static class ByteEncoding
         }
         catch (FormatException)
         {
-            bytes = Array.Empty<byte>();
-            return false;
+            // fall through to unpadded base64url (WebCrypto / did:key / step-up clients)
         }
+
+        if (System.Buffers.Text.Base64Url.IsValid(s))
+        {
+            bytes = System.Buffers.Text.Base64Url.DecodeFromChars(s);
+            return true;
+        }
+
+        bytes = Array.Empty<byte>();
+        return false;
     }
 
     public static byte[] HexToBytes(string hex)

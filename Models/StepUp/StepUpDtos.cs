@@ -25,8 +25,15 @@ public sealed class CreateApprovalRequest
 /// <summary>Allowlist projection returned to the relying party; never carries the AZOA user id.</summary>
 public sealed record ApprovalCreatedResponse(string RequestId, DateTimeOffset ExpiresAt, string Status);
 
-/// <summary>Pollable approval state for the relying party.</summary>
-public sealed record ApprovalStatusResponse(string RequestId, string Status, DateTimeOffset? DecidedAt, string Digest);
+/// <summary>Pollable approval state and composite PQC signature bundle for the relying party.</summary>
+public sealed record ApprovalStatusResponse(
+    string RequestId,
+    string Status,
+    DateTimeOffset? DecidedAt,
+    string Digest,
+    string? RequestCanonical = null,
+    IReadOnlyList<SignatureEntryDto>? Signatures = null,
+    string? KeySetDigest = null);
 
 /// <summary>One signature over the stored canonical request.</summary>
 public sealed class SignatureEntryDto

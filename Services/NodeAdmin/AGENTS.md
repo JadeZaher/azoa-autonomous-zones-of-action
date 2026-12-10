@@ -392,7 +392,7 @@ table with a tag and a reason.
 | Managers/KycControlPlaneManager.cs | 4 | legacy-only | tenant/subject exclusions (tenant select, AML subject, audit filter) and the overview of the legacy identity |
 | Managers/NodeOperatorManager.cs | 5 | legacy-only | legacy operator login and session issuance |
 | Managers/UserManager.cs | 11 | legacy-only | keeps the reserved user out of the user API (register, get, list, update, delete, roles, email) |
-| Managers/WalletAuthManager.cs | 3 | legacy-only | the reserved user can never bind or log in with a wallet |
+| Managers/WalletAuthManager.cs | 4 | legacy-only | the reserved user can never bind or log in with a wallet |
 | Program.cs | 7 | legacy-only | `OnTokenValidated` legacy operator branch (revisions, integrity, reserved-subject guard) |
 | Program.cs | 8 | actor-aware | dual-accepting policies (`FirstPartyLogin` deferral, `NodeOperatorSession`, `RecentNodeOperatorSession`, `DappRoleAssignment`, `Operator`, `NodeGovern`): the node-admin branch runs first, the legacy predicate is unchanged |
 | Providers/Stores/Surreal/SurrealAdminBootstrapStateStore.cs | 2 | legacy-only | legacy credential binding |

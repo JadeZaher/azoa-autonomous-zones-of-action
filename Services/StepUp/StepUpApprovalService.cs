@@ -90,8 +90,13 @@ public sealed partial class StepUpApprovalService(
         var expiresAt = now + options.Value.ClampedApprovalTtl;
         var detail = ApprovalEnvelope.MergeDetail(spec.RelyingPartyDetail, spec.TenantId, spec.ResourceType, spec.ResourceId,
             spec.AmountMinor, spec.Currency, spec.ExtraDetail);
-        var built = ApprovalEnvelope.Build(requestId, issuer, spec.UserId, spec.DeviceId, spec.ActionKind, spec.Summary,
-            detail, now, expiresAt);
+        var device = await devices.GetAsync(spec.DeviceId, ct);
+        var built = device is not null
+            ? ApprovalEnvelope.BuildV2(requestId, issuer, spec.UserId, spec.DeviceId,
+                ApprovalEnvelope.ComputeKeySetDigest(StepUpDeviceRules.ParseKeys(device)),
+                spec.ActionKind, spec.Summary, detail, now, expiresAt, spec.ClientId)
+            : ApprovalEnvelope.Build(requestId, issuer, spec.UserId, spec.DeviceId,
+                spec.ActionKind, spec.Summary, detail, now, expiresAt);
         var row = new StepUpApproval
         {
             Id = requestId,
@@ -149,8 +154,9 @@ public sealed partial class StepUpApprovalService(
         var row = gate.Row!;
 
         var enrolled = StepUpDeviceRules.ParseKeys(device);
+        var expectedAudience = ExtractStringField(row.RequestCanonical, "context") == ApprovalEnvelope.ContextV2 ? row.ClientId : null;
         var failure = verifier.Verify(row.RequestCanonical, enrolled, options.Value.RequiredAlgorithms, signatures,
-            clock.GetUtcNow().ToUnixTimeSeconds());
+            clock.GetUtcNow().ToUnixTimeSeconds(), expectedAudience);
         if (failure == "EXPIRED") return await ExpireAsync(row, ct);
         if (failure is not null) return Fail<ApprovalStatusResponse>("The approval could not be verified.", failure);
 
@@ -288,7 +294,31 @@ public sealed partial class StepUpApprovalService(
         => row.UserId == userId && row.ActionKind == request.ActionKind && row.ResourceType == request.ResourceType
            && row.ResourceId == request.ResourceId && row.AmountMinor == amountMinor && row.Currency == currency;
 
-    private static ApprovalStatusResponse Status(StepUpApproval row) => new(row.Id, row.Status, row.DecidedAt, row.Digest);
+    private static readonly JsonSerializerOptions StoredSignatureJson = new() { PropertyNameCaseInsensitive = true };
+
+    private static ApprovalStatusResponse Status(StepUpApproval row)
+        => new(
+            row.Id,
+            row.Status,
+            row.DecidedAt,
+            row.Digest,
+            string.IsNullOrEmpty(row.RequestCanonical) ? null : row.RequestCanonical,
+            ParseSignatures(row.SignaturesJson),
+            ExtractStringField(row.RequestCanonical, "keySetDigest"));
+
+    private static IReadOnlyList<SignatureEntryDto>? ParseSignatures(string? signaturesJson)
+    {
+        if (string.IsNullOrWhiteSpace(signaturesJson)) return null;
+        try { return JsonSerializer.Deserialize<List<SignatureEntryDto>>(signaturesJson, StoredSignatureJson); }
+        catch (JsonException) { return null; }
+    }
+
+    private static string? ExtractStringField(string? requestCanonical, string field)
+    {
+        if (string.IsNullOrWhiteSpace(requestCanonical)) return null;
+        try { return JsonNode.Parse(requestCanonical)?[field]?.GetValue<string>(); }
+        catch (JsonException) { return null; }
+    }
 
     private static AZOAResult<T> Fail<T>(string message, string code) => AZOAResult<T>.FailureWithCode(message, code);
 

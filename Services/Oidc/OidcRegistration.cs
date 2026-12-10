@@ -27,6 +27,8 @@ public static class OidcRegistration
         services.AddScoped<IOidcMembershipService, OidcMembershipService>();
         services.AddScoped<IOidcClientRegistry, OidcClientRegistry>();
         services.AddScoped<IOidcEmailProofService, OidcEmailProofService>();
+        services.AddScoped<ITenantRoleAttestationStore, SurrealTenantRoleAttestationStore>();
+        services.AddScoped<ITenantRoleAttestationService, TenantRoleAttestationService>();
         services.AddHostedService<OidcKeyRotationWorker>();
         return services;
     }
