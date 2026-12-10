@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import manifest from './manifest'
 import nextConfig from '../../next.config.js'
@@ -74,5 +75,137 @@ describe('AZOA PWA manifest and push-only service worker', () => {
     for (const payload of malicious) {
       expect(safeNotificationPath(payload)).toBe('/overview')
     }
+  })
+
+  it('handles push previews, focus happy path, and multi-client navigate/focus fallbacks', async () => {
+    interface MockClient {
+      url: string
+      navigate?: (url: string) => Promise<{ focus?: () => Promise<void> } | null>
+    }
+
+    const swSource = readFileSync(join(PUBLIC_DIR, 'sw.js'), 'utf8')
+    const createHarness = (clients: MockClient[] = []) => {
+      const handlers: Record<string, (event: Record<string, unknown>) => void> = {}
+      const shown: Array<{ title: string; options: Record<string, unknown> }> = []
+      const opened: string[] = []
+      const selfMock = {
+        location: { origin: 'https://azoa.ardanova.com' },
+        addEventListener: (name: string, handler: (event: Record<string, unknown>) => void) => {
+          handlers[name] = handler
+        },
+        skipWaiting: async () => undefined,
+        registration: {
+          showNotification: async (title: string, options: Record<string, unknown>) => {
+            shown.push({ title, options })
+          },
+        },
+        clients: {
+          claim: async () => undefined,
+          matchAll: async () => clients,
+          openWindow: async (url: string) => {
+            opened.push(url)
+          },
+        },
+      }
+      vm.runInNewContext(swSource, { self: selfMock, URL })
+      return { handlers, shown, opened }
+    }
+
+    // Generic push preview
+    const pushHarness = createHarness()
+    let pushDone: Promise<unknown> = Promise.resolve()
+    pushHarness.handlers.push({
+      data: { json: () => ({ title: 'SECRET_TITLE', body: 'SECRET_BODY', url: '/runs/abc' }) },
+      waitUntil: (promise: Promise<unknown>) => {
+        pushDone = promise
+      },
+    })
+    await pushDone
+    expect(pushHarness.shown).toHaveLength(1)
+    expect(pushHarness.shown[0].title).toBe('AZOA update')
+    expect(pushHarness.shown[0].options.body).toBe('You have a new update in AZOA.')
+
+    // Happy path: first client focuses without calling openWindow
+    let focusedCount = 0
+    const happyHarness = createHarness([
+      {
+        url: 'https://azoa.ardanova.com/overview',
+        navigate: async () => ({
+          focus: async () => {
+            focusedCount += 1
+          },
+        }),
+      },
+    ])
+    let happyDone: Promise<unknown> = Promise.resolve()
+    happyHarness.handlers.notificationclick({
+      notification: { data: { url: '/runs/abc' }, close: () => undefined },
+      waitUntil: (promise: Promise<unknown>) => {
+        happyDone = promise
+      },
+    })
+    await happyDone
+    expect(focusedCount).toBe(1)
+    expect(happyHarness.opened).toEqual([])
+
+    // Single-client navigate() rejection and async focus() rejection fall back to openWindow
+    for (const failingClient of [
+      {
+        url: 'https://azoa.ardanova.com/overview',
+        navigate: async () => {
+          throw new Error('tab unloading')
+        },
+      },
+      {
+        url: 'https://azoa.ardanova.com/overview',
+        navigate: async () => ({
+          focus: async () => {
+            throw new Error('focus rejected')
+          },
+        }),
+      },
+    ] as MockClient[]) {
+      const h = createHarness([failingClient])
+      let clickDone: Promise<unknown> = Promise.resolve()
+      h.handlers.notificationclick({
+        notification: { data: { url: '/runs/abc' }, close: () => undefined },
+        waitUntil: (promise: Promise<unknown>) => {
+          clickDone = promise
+        },
+      })
+      await clickDone
+      expect(h.opened).toEqual(['https://azoa.ardanova.com/runs/abc'])
+    }
+
+    // 2-client fallback: first client focus() rejects -> second client focuses without openWindow
+    let secondFocused = false
+    const twoClientHarness = createHarness([
+      {
+        url: 'https://azoa.ardanova.com/overview',
+        navigate: async () => ({
+          focus: async () => {
+            throw new Error('first tab focus failed')
+          },
+        }),
+      },
+      {
+        url: 'https://azoa.ardanova.com/wallets',
+        navigate: async () => ({
+          focus: async () => {
+            secondFocused = true
+          },
+        }),
+      },
+    ])
+    let twoDone: Promise<unknown> = Promise.resolve()
+    twoClientHarness.handlers.notificationclick({
+      notification: { data: { url: '/runs/abc' }, close: () => undefined },
+      waitUntil: (promise: Promise<unknown>) => {
+        twoDone = promise
+      },
+    })
+    await twoDone
+    expect(secondFocused).toBe(true)
+    expect(twoClientHarness.opened).toEqual([])
   })
 })
