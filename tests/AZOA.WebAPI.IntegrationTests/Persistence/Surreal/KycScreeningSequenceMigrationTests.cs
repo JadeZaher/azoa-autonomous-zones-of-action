@@ -178,8 +178,6 @@ public sealed class KycScreeningSequenceMigrationTests : IAsyncLifetime
 
     private async Task ApplyMigrationAsync() => await RunScriptAsync(File.ReadAllText(Path.Combine(SurrealDir(), "Migrations", Migration)));
 
-    private async Task RunAsync(string surql) => (await _executor.ExecuteAsync(SurrealQuery.Of(surql))).EnsureAllOk();
-
     // Whole files go through /sql exactly as the deploy tool sends them (multi-statement, LET/FOR/transactions).
     private async Task<string> RunScriptAsync(string surql)
     {

@@ -24,8 +24,6 @@ namespace AZOA.WebAPI.IntegrationTests.MemberApprovals;
 /// </summary>
 public sealed class MemberApprovalFlowTests : MemberApprovalFlowBase
 {
-    private const string LoanConfig = """{"principal":"12000","currencyCode":"USD","currencyKind":"FiatCurrency","name":"Invoice 7"}""";
-
     /// <summary>The mail edge (the only third-party seam faked here): captures what a real provider would be handed.</summary>
     internal sealed class CapturingMail(Microsoft.AspNetCore.DataProtection.IDataProtectionProvider provider) : AZOA.WebAPI.Services.Auth.IOutboundEmailSender
     {

@@ -35,7 +35,7 @@ public class EmailSenderFlowTests(AZOATestWebApplicationFactory factory) : Integ
     }
 
     private WebApplicationFactory<Program> Node(ResendStub stub, bool resend = true)
-        => factory.WithWebHostBuilder(host =>
+        => Factory.WithWebHostBuilder(host =>
         {
             host.UseSetting("Registration:Mode", "InviteOnly");
             host.UseSetting("Auth:FrontendBaseUrl", "https://app.mail.test");
@@ -191,7 +191,7 @@ public class EmailSenderFlowTests(AZOATestWebApplicationFactory factory) : Integ
     [InlineData("smtp", "", "")]
     public void An_incomplete_or_unknown_provider_refuses_to_boot(string provider, string apiKey, string from)
     {
-        using var host = factory.WithWebHostBuilder(builder =>
+        using var host = Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Email:Provider", provider);
             builder.UseSetting("Email:Resend:ApiKey", apiKey);

@@ -60,7 +60,7 @@ public sealed class SurrealHostedSessionVoidTests : IAsyncLifetime
             var beginning = Task.Run(() => _store.ClaimAdmissionAsync(Begin(key)));
             await Task.WhenAll(voiding, beginning);
 
-            voiding.Result.Result!.Id.Should().Be(beginning.Result.Result!.Id, $"round {round}: the unique admission index admits one row");
+            (await voiding).Result!.Id.Should().Be((await beginning).Result!.Id, $"round {round}: the unique admission index admits one row");
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class SurrealHostedSessionVoidTests : IAsyncLifetime
             var attaching = Task.Run(() => AttachAsync(id, fence));
             await Task.WhenAll(abandoning, attaching);
 
-            (abandoning.Result is null).Should().NotBe(attaching.Result is null, $"round {round}: exactly one CAS lands");
+            ((await abandoning) is null).Should().NotBe((await attaching) is null, $"round {round}: exactly one CAS lands");
         }
     }
 
