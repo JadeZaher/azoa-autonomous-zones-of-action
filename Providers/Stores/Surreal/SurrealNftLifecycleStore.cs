@@ -56,7 +56,7 @@ public sealed class SurrealNftLifecycleStore(ISurrealExecutor executor) : INftLi
             SurrealQuery.Of("LET $_intent = (UPDATE type::record($_intent_table, $_intent_id) SET version = version WHERE version = $_intent_version AND state = 'Preparing' RETURN AFTER)")
                 .WithParam("_intent_table", NftLifecycle.SchemaNameConst).WithParam("_intent_id", lifecycle.Id).WithParam("_intent_version", lifecycle.Version),
             SurrealQuery.Of("IF array::len($_intent) != 1 { THROW 'NFT_RESERVATION_CONFLICT' }"),
-            SurrealQuery.Of("LET $_reserved = (UPDATE type::record($_asset_table, $_asset_id) SET active_lifecycle_id = $_intent_id WHERE version = $_asset_version AND burned = false AND (active_lifecycle_id = NONE OR active_lifecycle_id = $_intent_id) RETURN AFTER)")
+            SurrealQuery.Of("LET $_reserved = (UPDATE type::record($_asset_table, $_asset_id) SET active_lifecycle_id = $_intent_id WHERE version = $_asset_version AND burned = false AND revoked = false AND (active_lifecycle_id = NONE OR active_lifecycle_id = $_intent_id) RETURN AFTER)")
                 .WithParam("_asset_table", NftAssetAuthority.SchemaNameConst).WithParam("_asset_id", authority.Id)
                 .WithParam("_asset_version", authority.Version).WithParam("_intent_id", lifecycle.Id),
             SurrealQuery.Of("IF array::len($_reserved) != 1 { THROW 'NFT_RESERVATION_CONFLICT' }"),
@@ -290,7 +290,7 @@ public sealed class SurrealNftLifecycleStore(ISurrealExecutor executor) : INftLi
         // raw: confirmed lifecycle CAS, unique asset authority, and ownership projection commit together; see AGENTS.md.
         var guard = SurrealQuery.Of("LET $_won = (UPDATE type::record($_lifecycle_table, $_lifecycle_id) SET state = 'Completed', version = version + 1 WHERE version = $_expected AND state = 'Confirmed' RETURN AFTER)")
             .WithParam("_lifecycle_table", NftLifecycle.SchemaNameConst).WithParam("_lifecycle_id", expected.Id).WithParam("_expected", expected.Version);
-        var authorityGuard = SurrealQuery.Of("LET $_asset = (UPDATE type::record($_authority_table, $_authority_id) SET version = version WHERE version = $_authority_version AND burned = false AND active_lifecycle_id = $_lifecycle_id RETURN AFTER)")
+        var authorityGuard = SurrealQuery.Of("LET $_asset = (UPDATE type::record($_authority_table, $_authority_id) SET version = version WHERE version = $_authority_version AND burned = false AND revoked = false AND active_lifecycle_id = $_lifecycle_id RETURN AFTER)")
             .WithParam("_authority_table", NftAssetAuthority.SchemaNameConst).WithParam("_authority_id", authority.Id)
             .WithParam("_authority_version", authority.Version - 1).WithParam("_lifecycle_id", expected.Id);
         var statements = new List<SurrealQuery>

@@ -49,11 +49,14 @@ public sealed class ActionNftOperationService(INftManager nfts, ICredentialManag
             return ActionNodeHandlerResult.Pending(new(ActionExternalOperationStatus.Failed, reference, Detail: prior.Detail));
         if (prior is null && NeedsWorkflowCostConsent(input))
             return ActionNodeHandlerResult.Pending(CostConsentPending(reference));
-        var detail = NeedsWorkflowCostConsent(input) ? null
+        var dispatch = NeedsWorkflowCostConsent(input) ? new DispatchOutcome(null)
             : await DispatchAsync(input, reference.RequestKey, reference.IntentHash, admissionOnly: false, ct);
+        if (dispatch.TerminalPreClaimRefusal && await store.GetAsync(reference.OperationId!, ct) is null)
+            return ActionNodeHandlerResult.Pending(await RejectAsync(reference, input,
+                dispatch.Detail ?? "Credential revocation was refused before admission.", ct));
         var observation = await ObserveCoreAsync(reference, input, admitMissing: false, ct);
-        if (observation.Status == ActionExternalOperationStatus.Ambiguous && detail is not null)
-            observation = observation with { Detail = detail };
+        if (observation.Status == ActionExternalOperationStatus.Ambiguous && dispatch.Detail is not null)
+            observation = observation with { Detail = dispatch.Detail };
         return observation.Status == ActionExternalOperationStatus.Succeeded
             ? ActionNodeHandlerResult.Ok(observation.Output, txHash: observation.TransactionId, chainType: observation.ChainType)
             : ActionNodeHandlerResult.Pending(observation);
@@ -76,9 +79,10 @@ public sealed class ActionNftOperationService(INftManager nfts, ICredentialManag
         if (row is null && NeedsWorkflowCostConsent(input)) return CostConsentPending(reference);
         if (row is null && admitMissing)
         {
-            var detail = await DispatchAsync(input, reference.RequestKey, reference.IntentHash, admissionOnly: true, ct);
+            var dispatch = await DispatchAsync(input, reference.RequestKey, reference.IntentHash, admissionOnly: true, ct);
             row = await store.GetAsync(reference.OperationId!, ct);
-            if (row is null) return Ambiguous(reference, detail ?? "NFT admission requires current participant authority.");
+            if (row is null)
+                return Ambiguous(reference, dispatch.Detail ?? "NFT admission requires current participant authority.");
         }
         if (row is null) return Ambiguous(reference, "NFT admission has no durable receipt; the original request may still arrive.");
         if (!Matches(row, input, reference.IntentHash)) return Ambiguous(reference, "NFT lifecycle differs from the frozen action intent.");
@@ -115,7 +119,14 @@ public sealed class ActionNftOperationService(INftManager nfts, ICredentialManag
         return new(ActionExternalOperationStatus.Succeeded, reference, output, TransactionId: row.FinalTransactionId, ChainType: row.ChainType);
     }
 
-    private async Task<string?> DispatchAsync(ActionFrozenNodeInput input, string key, string intentHash, bool admissionOnly, CancellationToken ct)
+    private sealed record DispatchOutcome(string? Detail, bool TerminalPreClaimRefusal = false);
+
+    private static bool IsDeterministicPreClaimRefusal(AZOAResult<CredentialRevokeResult> response)
+        => response.IsError && (response.Code is AzoaErrorCodes.Forbidden or AzoaErrorCodes.OperationNotAllowed
+                or AzoaErrorCodes.Conflict or AzoaErrorCodes.InvalidRequest or "NFT_FEE_AUTHORIZATION_REQUIRED"
+            || response.Message?.StartsWith(KycAuthorizationError.Forbidden, StringComparison.Ordinal) == true);
+
+    private async Task<DispatchOutcome> DispatchAsync(ActionFrozenNodeInput input, string key, string intentHash, bool admissionOnly, CancellationToken ct)
     {
         var authority = Authority(input, intentHash);
         var request = new AZOARequest { IdempotencyKey = key, NftAdmissionOnly = admissionOnly, ActionAuthority = authority };
@@ -123,31 +134,33 @@ public sealed class ActionNftOperationService(INftManager nfts, ICredentialManag
         {
             case ActionNodeType.NftMint:
             case ActionNodeType.Grant:
-                if (!MintConfig(input, out var mint)) return "NFT mint configuration is invalid.";
-                return (await nfts.MintAsync(mint, input.ActorUserId, request, input.ActingTenantId)).Message;
+                if (!MintConfig(input, out var mint)) return new("NFT mint configuration is invalid.");
+                return new((await nfts.MintAsync(mint, input.ActorUserId, request, input.ActingTenantId)).Message);
             case ActionNodeType.NftTransfer:
             case ActionNodeType.Transfer:
-                if (!Config<NftTransferNodeConfig>(input, out var transfer)) return "NFT transfer configuration is invalid.";
-                return (await nfts.TransferAsync(transfer.NftId, transfer.Request, input.ActorUserId, request, input.ActingTenantId)).Message;
+                if (!Config<NftTransferNodeConfig>(input, out var transfer)) return new("NFT transfer configuration is invalid.");
+                return new((await nfts.TransferAsync(transfer.NftId, transfer.Request, input.ActorUserId, request, input.ActingTenantId)).Message);
             case ActionNodeType.Refund:
                 if (!Config<RefundNodeConfig>(input, out var refund) || RefundSource(input, refund) is not { } source)
-                    return "Refund requires one exact succeeded transfer earlier in the frozen run.";
+                    return new("Refund requires one exact succeeded transfer earlier in the frozen run.");
                 var refunded = admissionOnly
                     ? await lifecycle.AdmitRefundAsync(input.ActorUserId, source, key, ct, input.ActingTenantId ?? Guid.Empty, refund.Request.FeeAuthorization, authority)
                     : await lifecycle.RefundAsync(input.ActorUserId, source, key, ct, input.ActingTenantId ?? Guid.Empty, refund.Request.FeeAuthorization, authority);
-                return refunded.Message;
+                return new(refunded.Message);
             case ActionNodeType.NftBurn:
-                if (!Config<NftBurnNodeConfig>(input, out var burn)) return "NFT burn configuration is invalid.";
+                if (!Config<NftBurnNodeConfig>(input, out var burn)) return new("NFT burn configuration is invalid.");
                 request.NftFeeAuthorization = burn.FeeAuthorization;
-                return (await nfts.BurnAsync(burn.NftId, burn.WalletId, input.ActorUserId, request, input.ActingTenantId)).Message;
+                return new((await nfts.BurnAsync(burn.NftId, burn.WalletId, input.ActorUserId, request, input.ActingTenantId)).Message);
             case ActionNodeType.CredentialRevoke:
-                if (!Config<CredentialRevokeNodeConfig>(input, out var revoke)) return "Credential revocation configuration is invalid.";
-                return (await credentials.RevokeAsync(revoke.AssetId, new CredentialRevokeRequest
+                if (!Config<CredentialRevokeNodeConfig>(input, out var revoke))
+                    return new("Credential revocation configuration is invalid.", TerminalPreClaimRefusal: true);
+                var revoked = await credentials.RevokeAsync(revoke.AssetId, new CredentialRevokeRequest
                 {
                     ChainType = revoke.ChainType, Network = revoke.Network, ContractAddress = revoke.ContractAddress,
                     Reason = revoke.Reason, FeeAuthorization = revoke.FeeAuthorization, AdmissionOnly = admissionOnly,
                     ActionAuthority = authority,
-                }, input.ActorUserId, key, input.ActingTenantId, ct)).Message;
+                }, input.ActorUserId, key, input.ActingTenantId, ct);
+                return new(revoked.Message, IsDeterministicPreClaimRefusal(revoked));
             default: throw new InvalidOperationException("Unsupported NFT action.");
         }
     }

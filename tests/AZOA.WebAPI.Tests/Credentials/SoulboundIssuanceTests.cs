@@ -48,4 +48,31 @@ public sealed class SoulboundIssuanceTests
         result.Result!.State.Should().NotBe("Completed");
         rail.Rail.Store.Ownership.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task UnprovenExternalWalletForRecipient_IsRefusedOnMintAndQuote()
+    {
+        var rail = new CredentialRailHarness();
+        rail.UseOnlyExternalWallet(rail.RecipientB, "EXT-UNPROVEN-ADDR", proven: false);
+
+        var mint = await rail.Rail.Service.MintAsync(rail.IssuerA, rail.RecipientB,
+            CredentialRailHarness.SoulboundModelFor("778899"), "unproven-recipient",
+            credential: AZOA.WebAPI.Tests.TestSupport.NftLifecycleHarness.Credential(rail.IssuerA));
+
+        mint.IsError.Should().BeTrue();
+        rail.Rail.Prepared.Should().BeEmpty();
+        rail.Rail.Store.Ownership.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SignatureProvenExternalWalletForRecipient_IsAcceptedOnMint()
+    {
+        var rail = new CredentialRailHarness();
+        rail.UseOnlyExternalWallet(rail.RecipientB, "EXT-PROVEN-ADDR", proven: true);
+
+        var issued = await rail.IssueAsync("778899");
+
+        issued.Outcome!.IsError.Should().BeFalse(issued.Outcome.Message);
+        issued.Record!.HolderAddress.Should().Be("EXT-PROVEN-ADDR");
+    }
 }

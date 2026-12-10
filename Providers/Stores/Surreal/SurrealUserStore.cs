@@ -301,8 +301,13 @@ public sealed class SurrealUserStore : IUserStore
     {
         if (userId == NodeOperatorIdentity.UserId || !AzoaDappRoles.IsAssignableRole(role))
             return AZOAResult<IUser>.Failure("Invalid role assignment.");
-        var response = await _executor.ExecuteAsync(SurrealWriter.UpdateOnly<GeneratedUser>(SurrealId.ToSurrealId(userId))
-            .Where(row => row.DappRole == expectedRole).Set(row => row.DappRole, AzoaDappRoles.Normalize(role)).Build(), ct);
+        var normalized = AzoaDappRoles.Normalize(role);
+        var update = SurrealWriter.UpdateOnly<GeneratedUser>(SurrealId.ToSurrealId(userId))
+            .Where(row => row.DappRole == expectedRole)
+            .Set(row => row.DappRole, normalized);
+        if (!string.Equals(normalized, expectedRole, StringComparison.Ordinal))
+            update = update.Set(row => row.AuthNotBefore, DateTimeOffset.UtcNow);
+        var response = await _executor.ExecuteAsync(update.Build(), ct);
         response.EnsureAllOk();
         var saved = response.GetValues<GeneratedUser>(0).SingleOrDefault();
         return saved is null ? AZOAResult<IUser>.FailureWithCode("Role changed concurrently.", AzoaErrorCodes.Conflict)

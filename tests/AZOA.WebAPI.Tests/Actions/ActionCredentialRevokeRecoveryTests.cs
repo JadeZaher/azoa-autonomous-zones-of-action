@@ -52,6 +52,11 @@ public sealed class ActionCredentialRevokeRecoveryTests
         output.LifecycleId.Should().Be(reference.OperationId);
         output.TxHash.Should().Be(completed.TransactionId);
         (await fixture.Rail.Store.GetAuthorityAsync(fixture.NftId.ToString("N")))!.Revoked.Should().BeTrue();
+        var ownership = fixture.Rail.Store.Ownership[fixture.NftId.ToString("N")];
+        ownership.UserId.Should().Be("user:" + fixture.Issuer.ToString("N"));
+        ownership.CurrentOwner.Should().Be(fixture.Issuer.ToString("N"));
+        ownership.IsCurrent.Should().BeTrue();
+        ownership.IsActive.Should().BeFalse();
 
         fixture.Rail.Access.Setup(access => access.RequireValueAccessAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AZOAResult<bool>.Failure("Authority revoked after settlement."));
@@ -95,6 +100,34 @@ public sealed class ActionCredentialRevokeRecoveryTests
         (await fixture.Rail.Store.GetAsync(reference.OperationId!)).Should().BeEquivalentTo(original);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_DeterministicPreClaimRefusal_FailsTerminallyWithoutParking(bool holder)
+    {
+        var fixture = await Fixture.CreateAsync();
+        var actor = holder ? fixture.Holder : Guid.NewGuid();
+        fixture.Rail.AddWallet(actor);
+        var (reference, frozen) = fixture.Intent(actor);
+        var input = JsonSerializer.Deserialize<ActionFrozenNodeInput>(frozen)!;
+        var node = new ActionNode { Id = input.NodeId, NodeType = input.NodeType, Config = input.Config.GetRawText() };
+        var context = new ActionNodeExecutionContext(input.RunId, input.NodeId,
+            new ActionDefinition { Id = Guid.NewGuid(), Nodes = [node] }, actor);
+        var preparedBefore = fixture.Rail.Prepared.Count;
+
+        var executed = await fixture.Operations.ExecuteAsync(context, default);
+
+        executed.PendingOperation.Should().NotBeNull();
+        executed.PendingOperation!.Status.Should().Be(ActionExternalOperationStatus.Failed,
+            "deterministic pre-claim refusals must terminate the step instead of parking in NeedsOperator");
+        var tombstone = await fixture.Rail.Store.GetAsync(reference.OperationId!);
+        tombstone.Should().NotBeNull();
+        tombstone!.State.Should().Be("Failed");
+        tombstone.Stage.Should().Be("AdmissionFailure");
+        fixture.Rail.Prepared.Count.Should().Be(preparedBefore);
+        (await fixture.Rail.Store.GetAuthorityAsync(fixture.NftId.ToString("N")))!.Revoked.Should().BeFalse();
+    }
+
     private sealed class Fixture
     {
         internal NftLifecycleHarness Rail { get; } = new();
@@ -109,7 +142,7 @@ public sealed class ActionCredentialRevokeRecoveryTests
             Rail.AddWallet(Issuer);
             Rail.AddWallet(Holder);
             Operations = new(Mock.Of<INftManager>(), new CredentialManager(Rail.Store, Rail.Service, Rail.Factory.Object),
-                Rail.Store, Rail.Service, Mock.Of<IActionNodeExecutionStore>(), Rail.Service);
+                Rail.Store, Rail.Service, Rail.ActionExecutions.Object, Rail.Service);
         }
 
         internal static async Task<Fixture> CreateAsync()

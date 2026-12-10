@@ -66,60 +66,55 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
                 };
 
             var poco   = ToNftPoco(userNFT);
+            var id     = SurrealId.ToSurrealId(userNFT.Id);
 
-            // Coercion-safe SET-based UPSERT (SurrealWriter): omits null option<>
-            // fields (3.x rejects an explicit null on option<string> like
-            // description) and type::string-wraps string columns.
-            var q = SurrealWriter.Upsert(poco);
-
-            var resp = await _executor.ExecuteAsync(q, ct);
-            resp.EnsureAllOk();
-
-            var saved  = resp.GetValues<GeneratedNft>(0).FirstOrDefault();
-            var result = saved is not null ? FromPoco(saved) : userNFT;
-
-            // The issuance path, made real. issuer_user_id is the ONLY column the
-            // revocation authorization decision turns on, and ToNftPoco deliberately
-            // never writes it -- so without this call every soulbound credential is
-            // minted with a null issuer and the whole revocation rail is inert: every
-            // revoke dies at "no recorded issuer". This is its one production writer.
-            //
-            // D41: the issuer stamped is the one the ISSUANCE seam put on the row
-            // (UserNFTService.MintUserNFTAsync(issuer, recipient, model), which reads it from the
-            // authenticated caller). It is NEVER derived from userNFT.UserId -- that is the HOLDER,
-            // and stamping it made "only the issuer may revoke" mean "the holder may revoke their
-            // own credential", which is the exact inversion D19 forbids and the vacuous rail this
-            // track exists to end.
-            //
-            // A soulbound row that carries no issuer is a SELF-MINTED badge, not a credential: it
-            // is left with issuer_user_id NONE and the revoke path fails closed on it, rather than
-            // being handed a fabricated authority. The write-once guard inside SetIssuerUserIdAsync
-            // (WHERE issuer_user_id IS NONE) then keeps the column immutable in the DATABASE, so a
-            // later write can never re-point revocation authority at a different party -- including
-            // the round trip through FromPoco/ToNftPoco after RecordCredentialRevokedAsync moves the
-            // row, which re-stamps the SAME issuer and is therefore idempotent.
+            // Enforce (chain_type, contract_address, token_id, is_current = true) singleton AND
+            // write-once issuer_user_id inside one BEGIN..COMMIT transaction.
+            var statements = new List<SurrealQuery> { SurrealQuery.Of("BEGIN") };
+            if (!string.IsNullOrWhiteSpace(poco.TokenId))
+            {
+                statements.Add(SurrealQuery.Of("""
+                    UPDATE type::table($_t) SET is_current = false
+                    WHERE id != type::record($_t, $_id)
+                      AND chain_type = $_chain
+                      AND contract_address = $_contract
+                      AND token_id = $_token
+                      AND is_current = true
+                    RETURN NONE
+                    """)
+                    .WithParam("_t", GeneratedNft.SchemaNameConst)
+                    .WithParam("_id", id)
+                    .WithParam("_chain", poco.ChainType)
+                    .WithParam("_contract", poco.ContractAddress)
+                    .WithParam("_token", poco.TokenId));
+            }
+            statements.Add(SurrealGeneratedStatementScope.Apply(SurrealWriter.Upsert(poco), "upsert"));
             if (userNFT.IsSoulbound && userNFT.IssuerUserId != Guid.Empty)
             {
-                var stamped = await SetIssuerUserIdAsync(userNFT.Id, userNFT.IssuerUserId, ct);
-                if (stamped.IsError)
-                    return new AZOAResult<IUserNFT>
-                    {
-                        IsError = true,
-                        Result  = result,
-                        Message =
-                            $"Soulbound credential {userNFT.Id} was written but its issuer could not be "
-                          + $"recorded ({stamped.Message}). A credential with no recorded issuer is "
-                          + "permanently unrevocable, so the mint is reported as failed rather than "
-                          + "quietly issuing one nobody can ever revoke."
-                    };
+                statements.Add(SetIssuerUserIdInBatchQuery(userNFT.Id, userNFT.IssuerUserId));
+                statements.Add(SurrealQuery.Of("IF $_stamped = NONE { THROW 'CREDENTIAL_ISSUER_CONFLICT' }"));
             }
+            statements.Add(SurrealQuery.Of("COMMIT"));
+
+            var resp = await _executor.ExecuteAsync(SurrealQuery.Combine(statements.ToArray()), ct);
+            resp.EnsureAllOk();
+
+            var saved  = await _executor.QuerySingleAsync<GeneratedNft>(SurrealQuery.SelectById(GeneratedNft.SchemaNameConst, id), ct);
+            var result = saved is not null ? FromPoco(saved) : userNFT;
 
             return new AZOAResult<IUserNFT> { Result = result, Message = "Saved." };
         }
+        catch (SurrealStatementException ex) when (ex.Message.Contains("CREDENTIAL_ISSUER_CONFLICT", StringComparison.Ordinal))
+        {
+            return new AZOAResult<IUserNFT>
+            {
+                IsError = true,
+                Message = $"Credential {userNFT.Id} already records a different issuer; refusing to re-point revocation authority."
+            };
+        }
         catch (Exception ex)
         {
-            return new AZOAResult<IUserNFT>().CaptureException(ex,
-                $"SurrealNftStore.UpsertUserNFTAsync failed: {ex.Message}");
+            return new AZOAResult<IUserNFT>().CaptureException(ex, "SurrealNftStore.UpsertUserNFTAsync failed.");
         }
     }
 
@@ -139,8 +134,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IUserNFT>().CaptureException(ex,
-                $"SurrealNftStore.GetUserNFTByIdAsync failed: {ex.Message}");
+            return new AZOAResult<IUserNFT>().CaptureException(ex, "SurrealNftStore.GetUserNFTByIdAsync failed.");
         }
     }
 
@@ -169,8 +163,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IUserNFT>().CaptureException(ex,
-                $"SurrealNftStore.GetUserNFTByTokenIdAsync failed: {ex.Message}");
+            return new AZOAResult<IUserNFT>().CaptureException(ex, "SurrealNftStore.GetUserNFTByTokenIdAsync failed.");
         }
     }
 
@@ -462,10 +455,15 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<CredentialOwnershipRecord?>().CaptureException(ex,
-                $"SurrealNftStore.FindCurrentByAssetIdAsync failed: {ex.Message}");
+            return new AZOAResult<CredentialOwnershipRecord?>().CaptureException(ex, "SurrealNftStore.FindCurrentByAssetIdAsync failed.");
         }
     }
+
+    private static SurrealQuery SetIssuerUserIdInBatchQuery(Guid credentialId, Guid issuerUserId)
+        => SurrealQuery.Of("LET $_stamped = (UPDATE ONLY type::record($_t, $_id) SET issuer_user_id = $_issuer WHERE issuer_user_id IS NONE OR issuer_user_id = $_issuer RETURN AFTER)")
+            .WithParam("_t", GeneratedNft.SchemaNameConst)
+            .WithParam("_id", SurrealId.ToSurrealId(credentialId))
+            .WithParam("_issuer", SurrealRecordParam.Of("user", SurrealId.ToSurrealId(issuerUserId)));
 
     /// <inheritdoc />
     public async Task<AZOAResult<bool>> SetIssuerUserIdAsync(
@@ -524,8 +522,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex,
-                $"SurrealNftStore.SetIssuerUserIdAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealNftStore.SetIssuerUserIdAsync failed.");
         }
     }
 
@@ -543,31 +540,49 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
 
         try
         {
-            // The SAME live row, re-pointed at the issuer -- NOT a new row and NOT
-            // is_current = false. A confirmed clawback MOVED the asset, it did not
-            // destroy it, so the (chain, contract, token_id, is_current = true) singleton
-            // must keep naming exactly one row or every credential read surface loses the
-            // asset entirely. issuer_user_id is untouched: the party that issued a
-            // credential does not change by taking it back.
-            var query = SurrealQuery
-                .Of("UPDATE type::record($_t, $_id) SET user_id = $_issuer, current_owner = type::string($_owner), last_transfer_date = time::now() RETURN AFTER")
-                .WithParam("_t", GeneratedNft.SchemaNameConst)
-                .WithParam("_id", SurrealId.ToSurrealId(credentialId))
-                .WithParam("_issuer", SurrealRecordParam.Of("user", SurrealId.ToSurrealId(issuerUserId)))
-                .WithParam("_owner", issuerAddress.Trim());
+            var id = SurrealId.ToSurrealId(credentialId);
+            var issuerId = SurrealId.ToSurrealId(issuerUserId);
+            // Atomic BEGIN..COMMIT: re-point the live ownership row to the issuer, mark it inactive,
+            // and mirror revocation onto nft_asset_authority so ownership and authority never diverge.
+            var query = SurrealQuery.Combine(
+                SurrealQuery.Of("BEGIN"),
+                SurrealQuery.Of("""
+                    LET $_revoked = (UPDATE ONLY type::record($_t, $_id)
+                        SET user_id = $_issuer, current_owner = type::string($_owner), is_active = false, last_transfer_date = time::now()
+                        WHERE is_current = true AND is_soulbound = true AND is_active = true AND issuer_user_id = $_issuer
+                        RETURN AFTER)
+                    """)
+                    .WithParam("_t", GeneratedNft.SchemaNameConst)
+                    .WithParam("_id", id)
+                    .WithParam("_issuer", SurrealRecordParam.Of("user", issuerId))
+                    .WithParam("_owner", issuerAddress.Trim()),
+                SurrealQuery.Of("IF $_revoked = NONE { THROW 'CREDENTIAL_REVOKE_GUARD_FAILED' }"),
+                SurrealQuery.Of("""
+                    UPDATE nft_asset_authority
+                        SET holder_user_id = $_issuer_id, owner_address = type::string($_owner), revoked = true, version += 1, updated_at = time::now()
+                        WHERE nft_id = $_id AND burned = false AND revoked = false
+                        RETURN NONE
+                    """)
+                    .WithParam("_issuer_id", issuerId),
+                SurrealQuery.Of("COMMIT"));
 
             var resp = await _executor.ExecuteAsync(query, ct);
             resp.EnsureAllOk();
 
-            var saved = resp.GetValues<GeneratedNft>(0).FirstOrDefault();
-            return saved is null
-                ? new AZOAResult<bool> { IsError = true, Result = false, Message = "Credential not found." }
-                : new AZOAResult<bool> { Result = true, Message = "Ownership returned to the issuer." };
+            return new AZOAResult<bool> { Result = true, Message = "Ownership returned to the issuer." };
+        }
+        catch (SurrealStatementException ex) when (ex.Message.Contains("CREDENTIAL_REVOKE_GUARD_FAILED", StringComparison.Ordinal))
+        {
+            return new AZOAResult<bool>
+            {
+                IsError = true,
+                Result  = false,
+                Message = "Credential is not an active revocable holding for this issuer."
+            };
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex,
-                $"SurrealNftStore.RecordCredentialRevokedAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealNftStore.RecordCredentialRevokedAsync failed.");
         }
     }
 

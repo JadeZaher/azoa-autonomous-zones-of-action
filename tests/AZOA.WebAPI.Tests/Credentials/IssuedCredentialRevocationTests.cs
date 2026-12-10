@@ -95,6 +95,32 @@ public sealed class IssuedCredentialRevocationTests
         otherAuthority.Revoked.Should().BeFalse();
         _rail.Rail.Store.Ownership[other.Id.ToString("N")].IsActive.Should().BeTrue();
     }
+    [Fact]
+    public async Task AlreadyRevokedCredential_CannotBeRevokedAgainUnderAFreshIdempotencyKey()
+    {
+        var credential = await IssuedToRecipient(TokenId);
+        var first = await _rail.RevokeAsync(TokenId, _rail.IssuerA, idempotencyKey: "revoke-1");
+        first.IsError.Should().BeFalse(first.Message);
+
+        var second = await _rail.RevokeAsync(TokenId, _rail.IssuerA, idempotencyKey: "revoke-2");
+
+        second.IsError.Should().BeTrue("an already-revoked credential must not succeed as a no-op under a new key");
+        second.Code.Should().Be(AzoaErrorCodes.Forbidden);
+        var authority = await _rail.Rail.Store.GetAuthorityAsync(credential.Id.ToString("N"));
+        authority!.Revoked.Should().BeTrue();
+        _rail.VerifyClawbacks(1);
+    }
+    [Fact]
+    public async Task IssuerWithOnlyUnprovenExternalWallet_IsRefusedOnRevoke()
+    {
+        await IssuedToRecipient(TokenId);
+        _rail.UseOnlyExternalWallet(_rail.IssuerA, "EXT-UNPROVEN-ISSUER", proven: false);
+
+        var result = await _rail.RevokeAsync(TokenId, _rail.IssuerA, idempotencyKey: "ext-unproven-revoke");
+
+        result.IsError.Should().BeTrue();
+        _rail.VerifyNoClawback();
+    }
     private async Task<CredentialOwnershipRecord> IssuedToRecipient(string tokenId)
     {
         var issued = await _rail.IssueAsync(tokenId);

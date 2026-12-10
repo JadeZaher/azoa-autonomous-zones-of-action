@@ -3,6 +3,7 @@ using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Managers;
+using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Blockchain;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
@@ -49,10 +50,28 @@ internal sealed class CredentialRailHarness
         if (user == IssuerA) IssuerAddress = address;
         if (user == RecipientB) RecipientAddress = address;
     }
+    internal void UseOnlyExternalWallet(Guid user, string address, bool proven)
+    {
+        var wallet = Mock.Of<IWallet>(item => item.Id == Guid.NewGuid() && item.UserId == user
+            && item.ChainType == Chain && item.Address == address && item.WalletType == WalletType.External);
+        Rail.Wallets.Setup(store => store.GetByUserAsync(user, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IEnumerable<IWallet>>.Success([wallet]));
+        Rail.Wallets.Setup(store => store.GetByIdAsync(wallet.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AZOAResult<IWallet>.Success(wallet));
+        if (proven)
+            Rail.OwnershipProofs.Setup(store => store.GetAsync(Chain, address, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new WalletOwnershipProof(user, wallet.Id, Chain, address, DateTime.UtcNow));
+        else
+            Rail.OwnershipProofs.Setup(store => store.GetAsync(Chain, address, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((WalletOwnershipProof?)null);
+        if (user == IssuerA) IssuerAddress = address;
+        if (user == RecipientB) RecipientAddress = address;
+    }
     internal void HasNoWallet(Guid user) => Rail.Wallets.Setup(store => store.GetByUserAsync(user, It.IsAny<CancellationToken>()))
         .ReturnsAsync(AZOAResult<IEnumerable<IWallet>>.Success(Array.Empty<IWallet>()));
-    internal void VerifyNoClawback() => Rail.Module.Verify(module => module.PrepareNftTransactionAsync(
-        It.Is<NftTransactionIntent>(intent => intent.Kind == NftTransactionKinds.Revoke), It.IsAny<CancellationToken>()), Times.Never);
+    internal void VerifyNoClawback() => VerifyClawbacks(0);
+    internal void VerifyClawbacks(int count) => Rail.Module.Verify(module => module.PrepareNftTransactionAsync(
+        It.Is<NftTransactionIntent>(intent => intent.Kind == NftTransactionKinds.Revoke), It.IsAny<CancellationToken>()), Times.Exactly(count));
     internal void UseProvider(IBlockchainProvider provider) => Rail.Factory.Setup(factory => factory.GetProvider(It.IsAny<string>(), It.IsAny<ChainNetwork>())).Returns(provider);
     internal CredentialManager Manager => new(Rail.Store, Rail.Service, Rail.Factory.Object);
 
