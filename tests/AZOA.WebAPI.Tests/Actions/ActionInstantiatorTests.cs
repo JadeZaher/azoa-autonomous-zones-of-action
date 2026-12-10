@@ -114,7 +114,7 @@ public class ActionInstantiatorTests
         Assert.Equal(userId, action.UserId);
         Assert.Equal(templateId, action.TemplateId);
         Assert.Equal(2, action.Nodes.Count);
-        Assert.Equal(1, action.Edges.Count);
+        Assert.Single(action.Edges);
         Assert.Single(action.Nodes.Where(n => n.IsEntry));
         Assert.Single(action.Nodes.Where(n => n.IsTerminal));
     }

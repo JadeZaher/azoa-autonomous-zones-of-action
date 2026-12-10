@@ -538,9 +538,6 @@ public sealed class DiditStandaloneKycTests
 
     [Theory]
     [MemberData(nameof(AmlSequences))]
-    [InlineData("OperatorDeny,VendorHit,VendorClear")]
-    [InlineData("OperatorDeny,VendorUnreadable,VendorClear")]
-    [InlineData("OperatorDeny,VendorClear,VendorHit,VendorClear")]
     public async Task AmlStreamPrecedence_ThroughTheRealGate(string sequence)
     {
         using var node = new Node();

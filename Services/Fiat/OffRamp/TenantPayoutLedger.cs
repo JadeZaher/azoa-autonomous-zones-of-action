@@ -159,7 +159,7 @@ public sealed class SurrealTenantPayoutLedger(ISurrealExecutor executor, TimePro
             : SurrealQuery<TenantPayoutCredit>.From()
                 .Where(row => row.FloatId == floatId && row.State == TenantPayoutCreditStates.Pending
                     && row.AvailableAt != null && row.AvailableAt <= now);
-        return await executor.QueryAsync<TenantPayoutCredit>(query.OrderBy(row => row.AvailableAt).Limit(Math.Clamp(limit, 1, 200)), ct);
+        return await executor.QueryAsync<TenantPayoutCredit>(query.OrderBy(row => (object)row.AvailableAt!).Limit(Math.Clamp(limit, 1, 200)), ct);
     }
 
     /// <inheritdoc />

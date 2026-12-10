@@ -683,7 +683,7 @@ public sealed partial class FiatRailProvider : IValueRailProvider, IFiatOnRampRa
                 AdmissionKey = session.AdmissionKey,
                 SubjectUserId = request.SubjectUserId.ToString("N"),
                 TenantId = request.TenantId?.ToString("N"),
-                Purpose = request.Purpose,
+                Purpose = request.Purpose ?? string.Empty,
                 Currency = checkout.Currency,
                 AmountMinorUnits = request.AmountMinorUnits,
                 ProductName = checkout.ProductName,

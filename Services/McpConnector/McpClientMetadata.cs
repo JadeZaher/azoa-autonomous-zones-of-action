@@ -153,7 +153,7 @@ public static class McpOutboundAddressGuard
 /// <inheritdoc/>
 // Registered as a singleton: the per-host fetch budget is instance state.
 public sealed class McpClientMetadataFetcher(
-    IHttpClientFactory httpClients, IMemoryCache cache, IOptions<McpConnectorOptions> options, TimeProvider clock,
+    IHttpClientFactory httpClients, IMemoryCache cache, IOptions<McpConnectorOptions> options,
     ILogger<McpClientMetadataFetcher> logger, McpBudget budget) : IMcpClientMetadataFetcher
 {
     public const string HttpClientName = "mcp-client-metadata";
