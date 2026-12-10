@@ -39,8 +39,7 @@ public sealed class SurrealHolonTypeRegistryStore : IHolonTypeRegistryStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<HolonType>>().CaptureException(ex,
-                $"SurrealHolonTypeRegistryStore.ListAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<HolonType>>().CaptureException(ex, "SurrealHolonTypeRegistryStore.ListAsync failed.");
         }
     }
 
@@ -62,8 +61,7 @@ public sealed class SurrealHolonTypeRegistryStore : IHolonTypeRegistryStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<HolonType>().CaptureException(ex,
-                $"SurrealHolonTypeRegistryStore.GetByAssetTypeAsync failed: {ex.Message}");
+            return new AZOAResult<HolonType>().CaptureException(ex, "SurrealHolonTypeRegistryStore.GetByAssetTypeAsync failed.");
         }
     }
 
@@ -83,8 +81,7 @@ public sealed class SurrealHolonTypeRegistryStore : IHolonTypeRegistryStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<HolonType>().CaptureException(ex,
-                $"SurrealHolonTypeRegistryStore.UpsertAsync failed: {ex.Message}");
+            return new AZOAResult<HolonType>().CaptureException(ex, "SurrealHolonTypeRegistryStore.UpsertAsync failed.");
         }
     }
 
@@ -109,8 +106,7 @@ public sealed class SurrealHolonTypeRegistryStore : IHolonTypeRegistryStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex,
-                $"SurrealHolonTypeRegistryStore.DeleteAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealHolonTypeRegistryStore.DeleteAsync failed.");
         }
     }
 

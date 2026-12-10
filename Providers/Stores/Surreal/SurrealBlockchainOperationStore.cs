@@ -75,8 +75,7 @@ public sealed class SurrealBlockchainOperationStore : IBlockchainOperationStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IBlockchainOperation>()
-                .CaptureException(ex, $"SurrealBlockchainOperationStore.GetByIdAsync failed: {ex.Message}");
+            return new AZOAResult<IBlockchainOperation>().CaptureException(ex, "SurrealBlockchainOperationStore.GetByIdAsync failed.");
         }
     }
 
@@ -154,8 +153,7 @@ public sealed class SurrealBlockchainOperationStore : IBlockchainOperationStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<IBlockchainOperation>>()
-                .CaptureException(ex, $"SurrealBlockchainOperationStore.GetByUserAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<IBlockchainOperation>>().CaptureException(ex, "SurrealBlockchainOperationStore.GetByUserAsync failed.");
         }
     }
 
@@ -268,8 +266,7 @@ public sealed class SurrealBlockchainOperationStore : IBlockchainOperationStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IBlockchainOperation>()
-                .CaptureException(ex, $"SurrealBlockchainOperationStore.UpsertAsync failed: {ex.Message}");
+            return new AZOAResult<IBlockchainOperation>().CaptureException(ex, "SurrealBlockchainOperationStore.UpsertAsync failed.");
         }
     }
 
@@ -326,8 +323,7 @@ public sealed class SurrealBlockchainOperationStore : IBlockchainOperationStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>()
-                .CaptureException(ex, $"SurrealBlockchainOperationStore.DeleteAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealBlockchainOperationStore.DeleteAsync failed.");
         }
     }
 

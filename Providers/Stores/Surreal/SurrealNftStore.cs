@@ -185,8 +185,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<IUserNFT>>().CaptureException(ex,
-                $"SurrealNftStore.GetUserNFTsByUserAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<IUserNFT>>().CaptureException(ex, "SurrealNftStore.GetUserNFTsByUserAsync failed.");
         }
     }
 
@@ -207,8 +206,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex,
-                $"SurrealNftStore.DeleteUserNFTAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealNftStore.DeleteUserNFTAsync failed.");
         }
     }
 
@@ -241,8 +239,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IHolonNFTBinding>().CaptureException(ex,
-                $"SurrealNftStore.UpsertHolonNFTBindingAsync failed: {ex.Message}");
+            return new AZOAResult<IHolonNFTBinding>().CaptureException(ex, "SurrealNftStore.UpsertHolonNFTBindingAsync failed.");
         }
     }
 
@@ -262,8 +259,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IHolonNFTBinding>().CaptureException(ex,
-                $"SurrealNftStore.GetHolonNFTBindingByIdAsync failed: {ex.Message}");
+            return new AZOAResult<IHolonNFTBinding>().CaptureException(ex, "SurrealNftStore.GetHolonNFTBindingByIdAsync failed.");
         }
     }
 
@@ -285,8 +281,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<IHolonNFTBinding>>().CaptureException(ex,
-                $"SurrealNftStore.GetHolonNFTBindingsByUserNFTAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<IHolonNFTBinding>>().CaptureException(ex, "SurrealNftStore.GetHolonNFTBindingsByUserNFTAsync failed.");
         }
     }
 
@@ -307,8 +302,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex,
-                $"SurrealNftStore.DeleteHolonNFTBindingAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealNftStore.DeleteHolonNFTBindingAsync failed.");
         }
     }
 
@@ -341,8 +335,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IWalletNFTBinding>().CaptureException(ex,
-                $"SurrealNftStore.UpsertWalletNFTBindingAsync failed: {ex.Message}");
+            return new AZOAResult<IWalletNFTBinding>().CaptureException(ex, "SurrealNftStore.UpsertWalletNFTBindingAsync failed.");
         }
     }
 
@@ -362,8 +355,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IWalletNFTBinding>().CaptureException(ex,
-                $"SurrealNftStore.GetWalletNFTBindingByIdAsync failed: {ex.Message}");
+            return new AZOAResult<IWalletNFTBinding>().CaptureException(ex, "SurrealNftStore.GetWalletNFTBindingByIdAsync failed.");
         }
     }
 
@@ -385,8 +377,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<IEnumerable<IWalletNFTBinding>>().CaptureException(ex,
-                $"SurrealNftStore.GetWalletNFTBindingsByUserNFTAsync failed: {ex.Message}");
+            return new AZOAResult<IEnumerable<IWalletNFTBinding>>().CaptureException(ex, "SurrealNftStore.GetWalletNFTBindingsByUserNFTAsync failed.");
         }
     }
 
@@ -407,8 +398,7 @@ public sealed class SurrealNftStore : INftStore, ICredentialIssuerStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex,
-                $"SurrealNftStore.DeleteWalletNFTBindingAsync failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "SurrealNftStore.DeleteWalletNFTBindingAsync failed.");
         }
     }
 

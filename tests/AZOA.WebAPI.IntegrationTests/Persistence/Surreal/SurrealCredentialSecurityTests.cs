@@ -41,10 +41,11 @@ public sealed class SurrealCredentialSecurityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TryAssignDappRoleAsync_DemotingManager_BumpsAuthNotBeforeAtomically()
+    public async Task TryAssignDappRoleAsync_BumpsAuthNotBeforeOnlyOnDemotion()
     {
         var userId = Guid.NewGuid();
         var id = userId.ToString("N");
+        var initialWatermark = DateTimeOffset.UtcNow.AddHours(-2);
         (await _executor.ExecuteAsync(SurrealWriter.Create(new UserRow
         {
             Id = id,
@@ -52,17 +53,29 @@ public sealed class SurrealCredentialSecurityTests : IAsyncLifetime
             Email = id + "@test.invalid",
             PasswordHash = "fixture",
             IsActive = true,
-            DappRole = AzoaDappRoles.Manager,
-            AuthNotBefore = DateTimeOffset.UtcNow.AddHours(-2),
+            DappRole = AzoaDappRoles.User,
+            AuthNotBefore = initialWatermark,
         }))).EnsureAllOk();
 
-        var demoted = await _users.TryAssignDappRoleAsync(userId, AzoaDappRoles.Manager, AzoaDappRoles.User);
+        // Promotion preserves the active session watermark.
+        var promoted = await _users.TryAssignDappRoleAsync(userId, AzoaDappRoles.User, AzoaDappRoles.Manager);
+        promoted.IsError.Should().BeFalse(promoted.Message);
+        (await _executor.QuerySingleAsync<UserRow>(SurrealQuery<UserRow>.Key(id)))!.AuthNotBefore
+            .Should().BeCloseTo(initialWatermark, TimeSpan.FromMilliseconds(1));
 
+        // Demoting manager -> developer bumps AuthNotBefore atomically.
+        var halfDemoted = await _users.TryAssignDappRoleAsync(userId, AzoaDappRoles.Manager, AzoaDappRoles.Developer);
+        halfDemoted.IsError.Should().BeFalse(halfDemoted.Message);
+        var afterManagerLoss = (await _executor.QuerySingleAsync<UserRow>(SurrealQuery<UserRow>.Key(id)))!.AuthNotBefore!.Value;
+        afterManagerLoss.Should().BeAfter(DateTimeOffset.UtcNow.AddMinutes(-1));
+
+        // Demoting developer -> user bumps AuthNotBefore again.
+        await Task.Delay(25);
+        var demoted = await _users.TryAssignDappRoleAsync(userId, AzoaDappRoles.Developer, AzoaDappRoles.User);
         demoted.IsError.Should().BeFalse(demoted.Message);
-        demoted.Result!.DappRole.Should().Be(AzoaDappRoles.User);
         var stored = await _executor.QuerySingleAsync<UserRow>(SurrealQuery<UserRow>.Key(id));
         stored!.DappRole.Should().Be(AzoaDappRoles.User);
-        stored.AuthNotBefore.Should().BeAfter(DateTimeOffset.UtcNow.AddMinutes(-1));
+        stored.AuthNotBefore!.Value.Should().BeOnOrAfter(afterManagerLoss);
     }
 
     [Fact]
