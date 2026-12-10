@@ -45,7 +45,7 @@ public sealed class CredentialManager(INftLifecycleStore store, INftLifecycleSer
                 return AZOAResult<CredentialRevokeResult>.FailureWithCode("This revocation request was cancelled; use a new key for a new request.", "NFT_CANCELLED");
             if (replay.AssetId != assetId || !string.Equals(replay.ChainType, request.ChainType, StringComparison.OrdinalIgnoreCase)
                 || (requestedNetwork is not null && replay.Network != requestedNetwork.Value.ToString())
-                || (request.ContractAddress is not null && request.ContractAddress != replay.ContractAddress))
+                || (request.ContractAddress is not null && !ChainAddressIdentity.Equivalent(request.ChainType, request.ContractAddress, replay.ContractAddress)))
                 return AZOAResult<CredentialRevokeResult>.FailureWithCode("Idempotency-Key belongs to another credential.", AzoaErrorCodes.Conflict);
             nftId = Guid.Parse(replay.NftId);
         }

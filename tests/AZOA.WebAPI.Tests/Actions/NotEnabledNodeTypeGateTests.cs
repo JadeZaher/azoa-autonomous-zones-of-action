@@ -33,18 +33,12 @@ public sealed class NotEnabledNodeTypeGateTests
     }
 
     [Theory]
-    [InlineData(ActionNodeType.CredentialRevoke)]
-    public void KnownBrokenPrimitives_AreBlocked(ActionNodeType nodeType) =>
-        NotEnabledActionNodeTypes.IsBlocked(nodeType).Should().BeTrue(
-            "governance cannot be trusted to count and the credential rail cannot "
-            + "authorize; both are gated until their design tracks close");
-
-    [Theory]
     [InlineData(ActionNodeType.LoanOpen)]
     [InlineData(ActionNodeType.LoanRepaymentRecord)]
     [InlineData(ActionNodeType.LoanBalance)]
     [InlineData(ActionNodeType.HolonCreate)]
     [InlineData(ActionNodeType.Transfer)]
+    [InlineData(ActionNodeType.CredentialRevoke)]
     public void EverythingElse_IsNotBlocked(ActionNodeType nodeType) =>
         NotEnabledActionNodeTypes.IsBlocked(nodeType).Should().BeFalse(
             "the gate must not quietly widen — it is a named, tracked exception list");
@@ -82,12 +76,8 @@ public sealed class NotEnabledNodeTypeGateTests
     [Fact]
     public void EveryBlockedType_IsANamedTrackedException()
     {
-        NotEnabledActionNodeTypes.All.Should().BeEquivalentTo(new[]
-            {
-                ActionNodeType.CredentialRevoke,
-            },
-            "each blocked type is tracked by a design track or verdict; adding one without a track "
-            + "turns a temporary gate into silent dead surface; lifting one must change this test with its verdict (RV-L1-05)");
+        NotEnabledActionNodeTypes.All.Should().BeEmpty(
+            "all tracked activation gates (governance + CredentialRevoke) have lifted under their recorded verdicts");
 
         var source = SourceOf("Services", "Actions", "NotEnabledActionNodeTypes.cs");
         source.Should().Contain("round2-governance-source-review.md",

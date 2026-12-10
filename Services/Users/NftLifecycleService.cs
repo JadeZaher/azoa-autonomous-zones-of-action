@@ -629,7 +629,23 @@ public sealed partial class NftLifecycleService(INftLifecycleStore store, IWalle
     }
 
     private async Task<IWallet?> WalletAsync(Guid user, string chain, CancellationToken ct, Guid? walletId = null)
-        => (await wallets.GetByUserAsync(user, ct)).Result?.FirstOrDefault(wallet => wallet.ChainType.Equals(chain, StringComparison.OrdinalIgnoreCase) && (!walletId.HasValue || wallet.Id == walletId.Value));
+    {
+        var candidates = (await wallets.GetByUserAsync(user, ct)).Result?
+            .Where(wallet => wallet.ChainType.Equals(chain, StringComparison.OrdinalIgnoreCase) && (!walletId.HasValue || wallet.Id == walletId.Value))
+            .OrderByDescending(wallet => wallet.WalletType == WalletType.Platform)
+            .ThenBy(wallet => wallet.Id)
+            .ToArray();
+        if (candidates is null || candidates.Length == 0) return null;
+        foreach (var candidate in candidates)
+        {
+            if (candidate.WalletType == WalletType.Platform) return candidate;
+            if (ownershipProofs is not null && await ownershipProofs.GetAsync(chain, candidate.Address, ct) is { } proof
+                && proof.WalletId == candidate.Id && proof.UserId == user
+                && ChainAddressIdentity.Equivalent(chain, candidate.Address, proof.Address))
+                return candidate;
+        }
+        return null;
+    }
     private void ArchivePrepared(NftLifecycle row, string verdict)
     {
         if (row.PreparedTransactionJson is null) return;

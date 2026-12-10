@@ -208,6 +208,7 @@ defer further loops until after QA → [`round4-post-qa-deferrals.md`](tracks/pl
 | Round 4 assessments | adversarial + optimism + 2 controller audits + 2 liveness sweeps | ledger §Round-4 inputs | **DONE** |
 | Round 4 plan | opus critic: R1 REJECT (9 changes) → R2 ACCEPT-WITH-CHANGES → R3 final | `round4-plan.md` §Revision history | **FINAL** (`c854f2c`) |
 | Round 4 execution | — | — | **W0 launching** |
+| `credential-third-party-issuance` Phase 4 | `feat/harden-credential-issuance-phase4` (from `3ddda497`) | Adversarial review (`6b52d676` + re-review `3aac8f35` PASS); security review (`53a5fbaf` REJECTED 4 blocking findings -> fixed `TryAssignDappRoleAsync` watermark + live role gate, `WalletAsync` proven wallets, atomic `SurrealNftStore` mutations, terminal workflow refusals -> re-review `128e1f9c` PASS); SurrealDB `v3.1.4` `62/62`, unit/gates `129/129` | **PASS** (`CredentialRevoke` lifted) |
 
 Full evidence for every row, with file:line, is in the [join ledger](tracks/platform-stub-closeout_20261015/round3-join-ledger.md).
 

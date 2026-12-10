@@ -97,7 +97,14 @@ namespace AZOA.WebAPI.Services.Actions.Handlers
             // IS the credential's recorded issuer. The config carries no user at all.
             var r = await _credentials.RevokeAsync(
                 cfg.AssetId,
-                new CredentialRevokeRequest { ChainType = cfg.ChainType, Reason = cfg.Reason },
+                new CredentialRevokeRequest
+                {
+                    ChainType = cfg.ChainType,
+                    Network = cfg.Network,
+                    ContractAddress = cfg.ContractAddress,
+                    Reason = cfg.Reason,
+                    FeeAuthorization = cfg.FeeAuthorization,
+                },
                 context.ActingUserId,
                 clientIdempotencyKey,
                 context.ActingTenantId,

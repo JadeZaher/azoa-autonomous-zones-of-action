@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces.Managers;
+using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
 
@@ -19,13 +20,16 @@ public class CredentialController : ControllerBase
     private readonly ICredentialManager _credentialManager;
     private readonly INftLifecycleService _lifecycle;
     private readonly AZOA.WebAPI.Services.Signing.SigningAdmissionAuthorityFactory? _signingAuthority;
+    private readonly IUserStore _users;
 
     public CredentialController(ICredentialManager credentialManager, INftLifecycleService lifecycle,
-        AZOA.WebAPI.Services.Signing.SigningAdmissionAuthorityFactory? signingAuthority = null)
+        AZOA.WebAPI.Services.Signing.SigningAdmissionAuthorityFactory? signingAuthority = null,
+        IUserStore? users = null)
     {
         _credentialManager = credentialManager;
         _lifecycle = lifecycle;
         _signingAuthority = signingAuthority;
+        _users = users ?? throw new InvalidOperationException("User store is not registered.");
     }
 
     /// <summary>Quotes the exact issuer-funded credential creation before participant consent.</summary>
@@ -35,7 +39,9 @@ public class CredentialController : ControllerBase
     {
         var caller = GetUserIdFromClaims();
         if (caller is null) return Unauthorized();
-        if (!User.HasDappManagerRole() || !User.HasSigningScope(AzoaScopes.NftMint)) return Forbid();
+        if (!await HasLiveDappManagerRoleAsync(caller.Value, HttpContext.RequestAborted)
+            || !User.HasSigningScope(AzoaScopes.NftMint))
+            return Forbid();
         if (caller.Value == recipientUserId)
             return BadRequest(AZOAResult<NftProtocolCostOffer>.Failure("A credential requires a distinct issuer and recipient."));
         var model = request ?? new UserNFTMintModel();
@@ -57,7 +63,7 @@ public class CredentialController : ControllerBase
         if (callerUserId is null)
             return Unauthorized(AZOAResult<NftLifecycleView>.Failure("Invalid token."));
 
-        if (!User.HasDappManagerRole())
+        if (!await HasLiveDappManagerRoleAsync(callerUserId.Value, HttpContext.RequestAborted))
             return StatusCode(StatusCodes.Status403Forbidden,
                 AZOAResult<NftLifecycleView>.FailureWithCode(
                     $"Issuing a credential to another user requires the '{AzoaDappRoles.Manager}' role. " +
@@ -146,6 +152,14 @@ public class CredentialController : ControllerBase
                 return key.Trim();
         }
         return null;
+    }
+
+    private async Task<bool> HasLiveDappManagerRoleAsync(Guid userId, CancellationToken ct)
+    {
+        if (!User.HasDappManagerRole()) return false;
+        var stored = await _users.GetByIdAsync(userId, ct);
+        return stored is { IsError: false, Result: { IsActive: true } member }
+            && string.Equals(AzoaDappRoles.Normalize(member.DappRole), AzoaDappRoles.Manager, StringComparison.OrdinalIgnoreCase);
     }
 
     private Guid? GetUserIdFromClaims()

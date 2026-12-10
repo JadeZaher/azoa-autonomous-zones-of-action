@@ -2,7 +2,7 @@
 type: Track Plan
 title: Credential third-party issuance — plan
 description: Phase plan for making soulbound issuance a two-party operation so issuer-authorized revocation becomes real.
-tags: [plan, credential-third-party-issuance_20260906, pending]
+tags: [plan, credential-third-party-issuance_20260906, done]
 timestamp: 2026-09-06T00:00:00Z
 resource: ./metadata.json
 ---
@@ -125,18 +125,22 @@ would have to come with a matching change to a test this lane does not own.
 - [x] An unconfirmed revoke comes back `IsError = true` with
       `REVOCATION_PENDING_CONFIRMATION` and maps to **202**, not 200 and not 400.
 
-## Phase 4 — verify ⬜
+## Phase 4 — verify ✅
 
-- [ ] Adversarial review in a **separate context**, prompted to refute, aimed
+- [x] Adversarial review in a **separate context**, prompted to refute, aimed
       squarely at fabricated success: find any path that reports a successful revoke
       without a confirmed broadcast.
-- [ ] **`/security-review` — non-negotiable.** This is a value path and a
+- [x] **`/security-review` — non-negotiable.** This is a value path and a
       key-authority path. Give it the ISSUANCE gate too, not only revocation:
       `dapp:manager` is now a value-adjacent authority.
-- [ ] One serial sweep at the end: build + backend, then SDK and frontend.
-- [ ] Record the verdict in the §2 review ledger.
-- [ ] Remove `Services/Actions/NotEnabledActionNodeTypes`' `CredentialRevoke` entry as the
-      FINAL step (metadata.json §enforcement_gate). Left in place by this pass.
+- [x] One serial sweep at the end: build + backend, then SDK and frontend.
+- [x] Record the verdict in the §2 review ledger.
+- [x] Remove `Services/Actions/NotEnabledActionNodeTypes`' `CredentialRevoke` entry as the
+      FINAL step (metadata.json §enforcement_gate).
+
+**Phase 4 verification evidence (`feat/harden-credential-issuance-phase4` from `3ddda497`):**
+- Adversarial review (`6b52d676`) & security review (`53a5fbaf`) audited AC1–AC8; 4 blocking security findings (stale `dapp_role` JWT across demotion, unproven `External` wallets in `WalletAsync`, non-atomic `SurrealNftStore.UpsertUserNFTAsync`/`RecordCredentialRevokedAsync`, and `CredentialRevoke` pre-claim refusals parking in `NeedsOperator`) plus LOWs 5–7 were fixed and verified (`SurrealCredentialSecurityTests|SurrealNftLifecycleStoreTests`: **62/62 passed** on SurrealDB `v3.1.4`, `0` skipped; targeted unit/architecture gates: **129/129 passed**, `0` skipped).
+- Fresh independent re-reviewers returned `ADVERSARIAL_VERDICT: ACCEPTED` (`3aac8f35`) and `SECURITY_VERDICT: ACCEPTED` (`128e1f9c`), and `ActionNodeType.CredentialRevoke` was removed from `Services/Actions/NotEnabledActionNodeTypes.cs`.
 
 ### Owed / deferred
 

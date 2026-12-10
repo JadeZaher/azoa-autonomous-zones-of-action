@@ -6,10 +6,8 @@ namespace AZOA.WebAPI.Services.Actions;
 public static class NotEnabledActionNodeTypes
 {
     // Governance lifted under SOURCE_VERDICT: ACCEPTED (round2-governance-source-review.md) and RUNTIME_VERDICT: ACCEPTED (round4-governance-runtime-verdict.md).
-    private static readonly HashSet<ActionNodeType> Blocked =
-    [
-        ActionNodeType.CredentialRevoke,
-    ];
+    // CredentialRevoke lifted after Phase 4 adversarial & security verification (conductor/tracks/credential-third-party-issuance_20260906/plan.md).
+    private static readonly HashSet<ActionNodeType> Blocked = [];
 
     public static bool IsBlocked(ActionNodeType nodeType) => Blocked.Contains(nodeType);
     public static IReadOnlySet<ActionNodeType> All => Blocked;

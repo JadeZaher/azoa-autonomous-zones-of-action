@@ -39,15 +39,17 @@ public sealed class SurrealNftStoreCredentialIssuerTests
     {
         var code = CodeOf("public async Task<AZOAResult<IUserNFT>> UpsertUserNFTAsync");
 
-        code.Should().Contain("SetIssuerUserIdAsync(",
+        code.Should().Contain("BEGIN", "ownership upsert and issuer stamping must commit in one transaction");
+        code.Should().Contain("COMMIT");
+        code.Should().Contain("SetIssuerUserIdInBatchQuery(",
             "the mint path is the only production writer of issuer_user_id; without this "
             + "call the revocation rail has no authorization anchor to read");
         code.Should().Contain("IsSoulbound",
             "only soulbound rows are credentials; an ordinary NFT gets no issuer stamp");
-        code.Should().Contain("SetIssuerUserIdAsync(userNFT.Id, userNFT.IssuerUserId",
+        code.Should().Contain("SetIssuerUserIdInBatchQuery(userNFT.Id, userNFT.IssuerUserId",
             "D41: the issuer stamped is the one the ISSUANCE seam recorded from the authenticated "
             + "caller and carried on the row");
-        code.Should().NotContain("SetIssuerUserIdAsync(userNFT.Id, userNFT.UserId",
+        code.Should().NotContain("SetIssuerUserIdInBatchQuery(userNFT.Id, userNFT.UserId",
             "user_id is the HOLDER. Stamping it is what made \"only the issuer may revoke\" mean "
             + "\"the holder may revoke their own credential\" — the vacuous rail D41 exists to end");
     }
@@ -82,8 +84,8 @@ public sealed class SurrealNftStoreCredentialIssuerTests
     {
         var code = CodeOf("public async Task<AZOAResult<IUserNFT>> UpsertUserNFTAsync");
 
-        code.Should().MatchRegex(@"stamped\s*\.\s*IsError",
-            "the stamp result must be inspected, not fire-and-forget");
+        code.Should().Contain("IF $_stamped = NONE { THROW 'CREDENTIAL_ISSUER_CONFLICT' }",
+            "conflicting issuer must fail inside the transaction and roll back the upsert");
         code.Should().Contain("IsError = true",
             "an unrecorded issuer must surface as a failed mint");
     }
@@ -130,15 +132,18 @@ public sealed class SurrealNftStoreCredentialIssuerTests
     /// because it came home.
     /// </summary>
     [Fact]
-    public void RecordCredentialRevoked_RepointsTheLiveRow_WithoutRewritingIssuerOrCurrency()
+    public void RecordCredentialRevoked_RepointsTheLiveRowAtomically_WithoutRewritingIssuerOrRetiringCurrency()
     {
         var code = CodeOf("public async Task<AZOAResult<bool>> RecordCredentialRevokedAsync");
 
-        code.Should().Contain("user_id = $_issuer");
-        code.Should().Contain("current_owner =");
-        code.Should().NotContain("issuer_user_id",
-            "the party that issued a credential does not change by taking it back");
-        code.Should().NotContain("is_current",
+        code.Should().Contain("BEGIN");
+        code.Should().Contain("COMMIT");
+        code.Should().Contain("THROW 'CREDENTIAL_REVOKE_GUARD_FAILED'");
+        code.Should().Contain("SET user_id = $_issuer, current_owner = type::string($_owner), is_active = false");
+        code.Should().Contain("WHERE is_current = true AND is_soulbound = true AND is_active = true AND issuer_user_id = $_issuer");
+        code.Should().Contain("UPDATE nft_asset_authority");
+        code.Should().Contain("revoked = true");
+        code.Should().NotContain("SET is_current =",
             "a clawback moved the asset, it did not retire the row");
     }
 

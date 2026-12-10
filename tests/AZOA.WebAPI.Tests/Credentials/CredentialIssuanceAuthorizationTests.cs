@@ -38,6 +38,26 @@ public sealed class CredentialIssuanceAuthorizationTests
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         VerifyNothingWasIssued();
     }
+    [Theory]
+    [InlineData(AzoaDappRoles.User, true)]
+    [InlineData(AzoaDappRoles.Manager, false)]
+    public async Task Issue_And_QuoteIssueCosts_AreRefused_WhenManagerWasDemotedOrDeactivatedInStore(
+        string storedRole, bool isActive)
+    {
+        var controller = CreateController(dappRole: AzoaDappRoles.Manager, storedRole: storedRole, isActive: isActive,
+            extraClaims: new Claim("scope", AzoaScopes.NftMint));
+
+        var issue = await controller.Issue(_recipient, CredentialModel());
+        var quote = await controller.QuoteIssueCosts(_recipient, CredentialModel());
+
+        issue.Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        quote.Should().BeOfType<ForbidResult>();
+        VerifyNothingWasIssued();
+        _mint.Verify(m => m.QuoteMintCostsAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<UserNFTMintModel>(), It.IsAny<string>(),
+            It.IsAny<CancellationToken>(), It.IsAny<Guid>()), Times.Never);
+    }
     [Fact]
     public async Task Issue_IsRefused_WhenAScopedKeyLacksTheMintCapability()
     {
@@ -114,6 +134,10 @@ public sealed class CredentialIssuanceAuthorizationTests
 
     private CredentialController CreateController(
         string dappRole, string? authMethod = null, params Claim[] extraClaims)
+        => CreateController(dappRole, dappRole, isActive: true, authMethod: authMethod, extraClaims: extraClaims);
+
+    private CredentialController CreateController(
+        string dappRole, string storedRole, bool isActive, string? authMethod = null, params Claim[] extraClaims)
     {
         var now = DateTimeOffset.UtcNow;
         var claims = new List<Claim>
@@ -131,9 +155,9 @@ public sealed class CredentialIssuanceAuthorizationTests
 
         var users = new Mock<IUserStore>();
         users.Setup(store => store.GetByIdAsync(_caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(AZOAResult<IUser>.Success(Mock.Of<IUser>(user => user.IsActive)));
+            .ReturnsAsync(AZOAResult<IUser>.Success(Mock.Of<IUser>(user => user.IsActive == isActive && user.DappRole == storedRole)));
         var signing = new SigningAdmissionAuthorityFactory(users.Object, Mock.Of<IWalletStore>(), Mock.Of<ISurrealExecutor>());
-        return new CredentialController(_revoke.Object, _mint.Object, signing)
+        return new CredentialController(_revoke.Object, _mint.Object, signing, users.Object)
         {
             ControllerContext = new ControllerContext
             {
