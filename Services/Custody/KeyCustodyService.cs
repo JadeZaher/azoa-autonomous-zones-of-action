@@ -319,7 +319,7 @@ public sealed class KeyCustodyService : IKeyCustodyService
         }
         catch (Exception ex)
         {
-            return result.CaptureException(ex, $"Platform signing failed: {ex.Message}");
+            return result.CaptureException(ex, "Platform signing failed.");
         }
         finally
         {
@@ -433,7 +433,7 @@ public sealed class KeyCustodyService : IKeyCustodyService
         }
         catch (Exception ex)
         {
-            return result.CaptureException(ex, $"Re-wrap failed: {ex.Message}");
+            return result.CaptureException(ex, "Re-wrap failed.");
         }
     }
 
@@ -466,7 +466,7 @@ public sealed class KeyCustodyService : IKeyCustodyService
         }
         catch (Exception ex)
         {
-            return result.CaptureException(ex, $"Decryption failed: {ex.Message}");
+            return result.CaptureException(ex, "Decryption failed.");
         }
 
         try
@@ -478,7 +478,7 @@ public sealed class KeyCustodyService : IKeyCustodyService
         {
             // Capture the signer's failure as an error result — the finally below
             // still zeroes the key. The exception message must never include key bytes.
-            return result.CaptureException(ex, $"Signing failed: {ex.Message}");
+            return result.CaptureException(ex, "Signing failed.");
         }
         finally
         {

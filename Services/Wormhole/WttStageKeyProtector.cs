@@ -30,7 +30,9 @@ public sealed class WttStageKeyProtector : IWttStageKeyProtector, IDisposable
             foreach (var entry in configuration.Keys)
             {
                 if (!ValidVersion(entry.Key)) throw new InvalidOperationException("Invalid WTT stage encryption key version.");
-                var key = Convert.FromBase64String(entry.Value);
+                byte[] key;
+                try { key = Convert.FromBase64String(entry.Value); }
+                catch (FormatException) { throw new InvalidOperationException("WTT stage encryption keys must be valid base64."); }
                 if (key.Length != 32)
                 {
                     CryptographicOperations.ZeroMemory(key);
@@ -41,7 +43,7 @@ public sealed class WttStageKeyProtector : IWttStageKeyProtector, IDisposable
             if (!keys.ContainsKey(ActiveKeyId)) throw new InvalidOperationException("WTT active encryption key version is unavailable.");
             IsConfigured = true;
         }
-        catch (Exception exception) when (exception is InvalidOperationException or FormatException)
+        catch (InvalidOperationException exception)
         {
             foreach (var key in keys.Values) CryptographicOperations.ZeroMemory(key);
             keys.Clear();

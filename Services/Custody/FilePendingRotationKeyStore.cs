@@ -77,7 +77,7 @@ public sealed class FilePendingRotationKeyStore : IPendingRotationKeyStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex, $"Failed to persist pending-rotation marker: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "Failed to persist pending-rotation marker.");
         }
         finally
         {
@@ -97,7 +97,7 @@ public sealed class FilePendingRotationKeyStore : IPendingRotationKeyStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex, $"Failed to clear pending-rotation marker: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "Failed to clear pending-rotation marker.");
         }
         finally
         {
@@ -120,7 +120,7 @@ public sealed class FilePendingRotationKeyStore : IPendingRotationKeyStore
         }
         catch (Exception ex)
         {
-            return new AZOAResult<PendingRotationRecord?>().CaptureException(ex, $"Failed to read pending-rotation marker: {ex.Message}");
+            return new AZOAResult<PendingRotationRecord?>().CaptureException(ex, "Failed to read pending-rotation marker.");
         }
         finally
         {

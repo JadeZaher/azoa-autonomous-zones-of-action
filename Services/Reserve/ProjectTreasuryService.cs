@@ -765,7 +765,7 @@ public sealed class SurrealProjectTreasuryLedgerStore : IProjectTreasuryLedgerSt
         catch (Exception ex)
         {
             return new AZOAResult<ProjectTreasuryLedger?>()
-                .CaptureException(ex, $"Project treasury ledger read failed: {ex.Message}");
+                .CaptureException(ex, "Project treasury ledger read failed.");
         }
     }
 
@@ -803,7 +803,7 @@ public sealed class SurrealProjectTreasuryLedgerStore : IProjectTreasuryLedgerSt
                     new ProjectTreasuryLedgerClaim(existing.Result, Created: false), "Already resolved.");
 
             return new AZOAResult<ProjectTreasuryLedgerClaim>()
-                .CaptureException(ex, $"Project treasury ledger create failed: {ex.Message}");
+                .CaptureException(ex, "Project treasury ledger create failed.");
         }
     }
 
@@ -841,7 +841,7 @@ public sealed class SurrealProjectTreasuryLedgerStore : IProjectTreasuryLedgerSt
         catch (Exception ex)
         {
             return new AZOAResult<ProjectTreasuryLedger>()
-                .CaptureException(ex, $"Project treasury ledger update failed: {ex.Message}");
+                .CaptureException(ex, "Project treasury ledger update failed.");
         }
     }
 
@@ -865,7 +865,7 @@ public sealed class SurrealProjectTreasuryLedgerStore : IProjectTreasuryLedgerSt
         catch (Exception ex)
         {
             return new AZOAResult<IReadOnlyList<ProjectTreasuryLedger>>()
-                .CaptureException(ex, $"Project treasury ledger list failed: {ex.Message}");
+                .CaptureException(ex, "Project treasury ledger list failed.");
         }
     }
 }
