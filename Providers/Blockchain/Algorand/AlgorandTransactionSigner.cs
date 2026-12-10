@@ -46,7 +46,7 @@ public sealed class AlgorandTransactionSigner : ITransactionSigner
         }
         catch (Exception ex)
         {
-            return Fail($"Algorand signing failed: {ex.Message}", ex);
+            return Fail("Algorand signing failed.", ex);
         }
     }
 

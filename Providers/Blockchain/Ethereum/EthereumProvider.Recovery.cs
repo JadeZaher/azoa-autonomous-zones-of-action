@@ -114,7 +114,7 @@ public partial class EthereumProvider : IEthereumRecoveryModule
             catch (Exception exception) when (exception is InvalidOperationException or HttpRequestException)
             {
                 // D6: the signed candidate is durable; a refused or unconfirmed send is a recovery outcome (409), not a server fault.
-                return Error<EthereumPreparationView>("The recovered candidate is durable but was not sent; reconcile it: " + exception.Message);
+                return Error<EthereumPreparationView>("The recovered candidate is durable but was not sent; reconcile it.", exception);
             }
             return Ok(PreparationView(prepared.Result));
         }

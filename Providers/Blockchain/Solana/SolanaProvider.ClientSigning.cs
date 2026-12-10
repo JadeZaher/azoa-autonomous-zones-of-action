@@ -110,8 +110,9 @@ public partial class SolanaProvider : IClientSignedTransferModule
         catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or JsonException
             or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
         {
+            _logger.LogWarning(exception, "Failed finalized history probe for expired blockhash tx {TxId}.", transactionId);
             return Observation(ClientSigningVerdicts.Unproven, transactionId,
-                "The blockhash expired, but this node cannot prove from finalized history that the plan never landed: " + exception.Message,
+                "The blockhash expired, and this node cannot prove from finalized history that the plan never landed.",
                 evidenceJson);
         }
         if (signed is not null)

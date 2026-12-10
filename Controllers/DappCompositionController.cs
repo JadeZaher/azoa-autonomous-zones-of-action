@@ -66,9 +66,9 @@ public class DappCompositionController : ControllerBase
             var manifest = System.Text.Json.JsonSerializer.Deserialize<DappManifest>(seriesLoad.Result.Manifest!);
             return Ok(new AZOAResult<DappManifest> { Result = manifest, Message = "Success" });
         }
-        catch (System.Text.Json.JsonException ex)
+        catch (System.Text.Json.JsonException)
         {
-            return BadRequest(Fail<DappManifest>($"Stored manifest is malformed: {ex.Message}"));
+            return BadRequest(Fail<DappManifest>("Stored manifest is malformed."));
         }
     }
 
