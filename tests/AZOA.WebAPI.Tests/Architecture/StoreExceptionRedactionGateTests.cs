@@ -53,6 +53,26 @@ public sealed partial class StoreExceptionRedactionGateTests
             "raw upstream node/RPC/signing exceptions belong in logs and Exception, never in AZOAResult.Message",
             disallowBareFailurePassThrough: false);
 
+    [Fact]
+    public void SecurityCriticalServices_NeverInterpolateOrConcatenateExceptionMessagesIntoUserResults()
+    {
+        foreach (var prefix in new[]
+        {
+            "Services/Custody/",
+            "Services/Commerce/",
+            "Services/Fiat/",
+            "Services/Reserve/",
+            "Services/Sagas/",
+            "Services/Wormhole/",
+            "Services/CrossChainBridgeService.cs",
+            "Services/WormholeAdapter.cs",
+        })
+        {
+            AssertPrefixRedacted(prefix,
+                "internal service exception text across custody/commerce/fiat/reserve/bridge/sagas must not leak to callers");
+        }
+    }
+
     private static void AssertPrefixRedacted(string pathPrefix, string because, bool disallowBareFailurePassThrough = true)
     {
         var violations = Production.Value

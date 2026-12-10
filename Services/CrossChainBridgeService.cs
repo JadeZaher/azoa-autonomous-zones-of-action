@@ -217,7 +217,7 @@ public class CrossChainBridgeService : ICrossChainBridgeService
         }
         catch (Exception ex)
         {
-            return Error<BridgeTransactionResult>($"Bridge initiation failed: {ex.Message}", ex);
+            return Error<BridgeTransactionResult>("Bridge initiation failed.", ex);
         }
     }
 
@@ -899,7 +899,8 @@ public class CrossChainBridgeService : ICrossChainBridgeService
         }
         catch (Exception ex)
         {
-            burnError = ex.Message;
+            _logger.LogError(ex, "Bridge reversal target burn threw for bridge {Id}.", tx.Id);
+            burnError = "burn step failed unexpectedly";
         }
 
         if (burnResult is { IsError: false } && !string.IsNullOrWhiteSpace(burnResult.Result))

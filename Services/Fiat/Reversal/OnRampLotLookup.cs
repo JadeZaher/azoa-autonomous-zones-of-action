@@ -111,7 +111,7 @@ public sealed class SurrealOnRampLotLookup : IOnRampLotLookup
         catch (Exception ex)
         {
             return new AZOAResult<IReadOnlyList<OnRampLot>>()
-                .CaptureException(ex, $"On-ramp lot read failed: {ex.Message}");
+                .CaptureException(ex, "On-ramp lot read failed.");
         }
     }
 
@@ -135,7 +135,7 @@ public sealed class SurrealOnRampLotLookup : IOnRampLotLookup
         catch (Exception ex)
         {
             return new AZOAResult<OnRampLot?>()
-                .CaptureException(ex, $"On-ramp lot read failed: {ex.Message}");
+                .CaptureException(ex, "On-ramp lot read failed.");
         }
     }
 }

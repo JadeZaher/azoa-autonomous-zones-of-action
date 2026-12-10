@@ -140,7 +140,7 @@ public class WormholeAdapter : IWormholeAdapter
         }
         catch (Exception ex)
         {
-            return Error<bool>($"VAA could not be parsed from bytes: {ex.Message}", ex);
+            return Error<bool>("VAA could not be parsed from bytes.", ex);
         }
 
         if (!parsed.StructurallyParsed)
@@ -244,7 +244,7 @@ public class WormholeAdapter : IWormholeAdapter
             catch (Exception ex)
             {
                 return Error<bool>(
-                    $"Signature verification threw for guardian {s.GuardianIndex}: {ex.Message}", ex);
+                    $"Signature verification threw for guardian {s.GuardianIndex}.", ex);
             }
 
             if (!ok)

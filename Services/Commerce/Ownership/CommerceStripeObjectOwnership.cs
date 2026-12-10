@@ -54,7 +54,7 @@ public sealed class CommerceStripeObjectOwnership : IStripeObjectOwnership
         }
         catch (Exception ex)
         {
-            return new AZOAResult<bool>().CaptureException(ex, $"Commerce ownership read failed: {ex.Message}");
+            return new AZOAResult<bool>().CaptureException(ex, "Commerce ownership read failed.");
         }
     }
 

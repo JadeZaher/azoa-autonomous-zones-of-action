@@ -54,7 +54,7 @@ public sealed class CommerceForeignObjectRecorder
         }
         catch (Exception ex)
         {
-            return new AZOAResult<long>().CaptureException(ex, $"Foreign-object record failed: {ex.Message}");
+            return new AZOAResult<long>().CaptureException(ex, "Foreign-object record failed.");
         }
     }
 

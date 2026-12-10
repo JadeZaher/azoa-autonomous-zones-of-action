@@ -49,8 +49,8 @@ public sealed class WttGuardianTransport(HttpClient http, IOptions<WttGuardianOp
                 details.Add(endpoint!.Host + ": malformed envelope or a body other than the published one");
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { details.Add(endpoint!.Host + ": timed out"); }
-            catch (HttpRequestException exception) { details.Add(endpoint!.Host + ": " + exception.Message); }
-            catch (IOException exception) { details.Add(endpoint!.Host + ": " + exception.Message); }
+            catch (HttpRequestException) { details.Add(endpoint!.Host + ": guardian transport request failed"); }
+            catch (IOException) { details.Add(endpoint!.Host + ": guardian transport request failed"); }
         }
         return new(false, null, "Awaiting guardian signatures: " + string.Join("; ", details));
     }

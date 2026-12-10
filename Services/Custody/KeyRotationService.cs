@@ -113,8 +113,10 @@ public sealed class KeyRotationService : IKeyRotationService
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Failed to build the new-key verifier token; rotation not started.");
             result.IsError = true;
-            result.Message = $"Failed to build the new-key verifier token; rotation not started: {ex.Message}";
+            result.Exception = ex;
+            result.Message = "Failed to build the new-key verifier token; rotation not started.";
             return result;
         }
 
@@ -165,11 +167,11 @@ public sealed class KeyRotationService : IKeyRotationService
 
                 var rewrap = _custody.RewrapAsync(wallet, oldSvc, newSvc);
                 if (rewrap.IsError || rewrap.Result is null)
-                    throw new InvalidOperationException($"Re-wrap failed for wallet {wallet.Id}: {rewrap.Message}");
+                    throw new KeyRotationAbortException($"Re-wrap failed for wallet {wallet.Id}: {rewrap.Message}");
 
                 var saved = await _walletStore.UpsertAsync(rewrap.Result, ct);
                 if (saved.IsError)
-                    throw new InvalidOperationException($"Persist failed for wallet {wallet.Id}: {saved.Message}");
+                    throw new KeyRotationAbortException($"Persist failed for wallet {wallet.Id}: {saved.Message}");
 
                 mutated.Add(wallet);
                 rewrapped++;
@@ -185,7 +187,7 @@ public sealed class KeyRotationService : IKeyRotationService
             // (e.g. a torn write) that the per-wallet path did not surface.
             var finalWallets = await _walletStore.GetAllAsync(ct);
             if (finalWallets.IsError || finalWallets.Result is null)
-                throw new InvalidOperationException(
+                throw new KeyRotationAbortException(
                     $"Post-rotation readability sweep could not reload wallets: {finalWallets.Message}");
 
             foreach (var w in finalWallets.Result)
@@ -193,7 +195,7 @@ public sealed class KeyRotationService : IKeyRotationService
                 if (string.IsNullOrEmpty(w.EncryptedPrivateKey) && string.IsNullOrEmpty(w.EncryptedSeedPhrase))
                     continue; // external / no stored key — nothing to read.
                 if (!IsReadableUnder(newSvc, w))
-                    throw new InvalidOperationException(
+                    throw new KeyRotationAbortException(
                         $"Post-rotation readability sweep FAILED: wallet {w.Id} is not readable under the intended final key.");
             }
 
@@ -228,6 +230,7 @@ public sealed class KeyRotationService : IKeyRotationService
             var rollbackOk = await RollbackAsync(mutated, snapshots, ct);
 
             result.IsError = true;
+            result.Exception = ex;
             result.Result = new KeyRotationReport
             {
                 Total = wallets.Count,
@@ -236,9 +239,10 @@ public sealed class KeyRotationService : IKeyRotationService
                 Skipped = skipped,
                 RolledBack = rollbackOk
             };
+            var detail = ex is KeyRotationAbortException abort ? $": {abort.OperatorSummary}" : ".";
             result.Message = rollbackOk
-                ? $"Rotation aborted and rolled back to pre-rotation state: {ex.Message}"
-                : $"Rotation aborted; ROLLBACK INCOMPLETE — manual review required: {ex.Message}";
+                ? $"Rotation aborted and rolled back to pre-rotation state{detail}"
+                : $"Rotation aborted; ROLLBACK INCOMPLETE — manual review required{detail}";
             _logger.LogError(ex,
                 "Wallet key rotation aborted after {Mutated} wallets; rollbackOk={RollbackOk}",
                 mutated.Count, rollbackOk);
@@ -308,5 +312,11 @@ public sealed class KeyRotationService : IKeyRotationService
             }
         }
         return allOk;
+    }
+
+    private sealed class KeyRotationAbortException(string operatorSummary)
+        : InvalidOperationException(operatorSummary)
+    {
+        public string OperatorSummary { get; } = operatorSummary;
     }
 }

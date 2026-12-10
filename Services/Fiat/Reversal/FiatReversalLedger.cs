@@ -227,7 +227,7 @@ public sealed class SurrealFiatReversalLedger : IFiatReversalLedger
                     new FiatReversalClaim(existing.Result, Created: false), "Already recorded.");
 
             return new AZOAResult<FiatReversalClaim>()
-                .CaptureException(ex, $"Reversal ledger write failed: {ex.Message}");
+                .CaptureException(ex, "Reversal ledger write failed.");
         }
     }
 
@@ -250,7 +250,7 @@ public sealed class SurrealFiatReversalLedger : IFiatReversalLedger
         catch (Exception ex)
         {
             return new AZOAResult<FiatReversal?>()
-                .CaptureException(ex, $"Reversal ledger read failed: {ex.Message}");
+                .CaptureException(ex, "Reversal ledger read failed.");
         }
     }
 
@@ -287,7 +287,7 @@ public sealed class SurrealFiatReversalLedger : IFiatReversalLedger
         catch (Exception ex)
         {
             return new AZOAResult<FiatReversal>()
-                .CaptureException(ex, $"Reversal ledger update failed: {ex.Message}");
+                .CaptureException(ex, "Reversal ledger update failed.");
         }
     }
 
@@ -309,7 +309,7 @@ public sealed class SurrealFiatReversalLedger : IFiatReversalLedger
         catch (Exception ex)
         {
             return new AZOAResult<IReadOnlyList<FiatReversal>>()
-                .CaptureException(ex, $"Reversal ledger read failed: {ex.Message}");
+                .CaptureException(ex, "Reversal ledger read failed.");
         }
     }
 
@@ -337,7 +337,7 @@ public sealed class SurrealFiatReversalLedger : IFiatReversalLedger
         catch (Exception ex)
         {
             return new AZOAResult<IReadOnlyList<FiatReversal>>()
-                .CaptureException(ex, $"Reversal ledger read failed: {ex.Message}");
+                .CaptureException(ex, "Reversal ledger read failed.");
         }
     }
 
@@ -361,7 +361,7 @@ public sealed class SurrealFiatReversalLedger : IFiatReversalLedger
             // FAIL CLOSED is the caller's job, not this one's: an unreadable ledger is an error,
             // and RiskHoldValueGate refuses on an error rather than reading a default of false.
             return new AZOAResult<bool>()
-                .CaptureException(ex, $"Reversal flag read failed: {ex.Message}");
+                .CaptureException(ex, "Reversal flag read failed.");
         }
     }
 }

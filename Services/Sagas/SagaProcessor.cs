@@ -127,7 +127,8 @@ public sealed class SagaProcessor : ISagaProcessor
         catch (Exception ex)
         {
             // Handler threw — treat as a failed attempt (durably recorded).
-            result = StepResult.Fail($"Handler threw: {ex.GetType().Name}: {ex.Message}");
+            _logger.LogError(ex, "Saga step {SagaName}.{StepName} threw on attempt {Attempt}.", step.SagaName, step.StepName, attempt);
+            result = StepResult.Fail($"Handler threw: {ex.GetType().Name}.");
         }
 
         // A handler may request SUSPENSION instead of completing or failing

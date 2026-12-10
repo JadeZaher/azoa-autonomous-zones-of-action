@@ -48,12 +48,12 @@ public sealed class SagaStep<TPayload> : ISagaStep, IStepDispatch
                 ? default!
                 : JsonSerializer.Deserialize<TPayload>(payloadJson, JsonOptions)!;
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
             // A corrupt/unsupported payload is a non-retryable defect — surface
             // it as a failed attempt so the normal retry→compensation→dead-letter
             // machinery records it rather than throwing out of the processor.
-            return StepResult.Fail($"Payload deserialization failed for step '{stepName}': {ex.Message}");
+            return StepResult.Fail($"Payload deserialization failed for step '{stepName}'.");
         }
 
         var handler = scope.GetRequiredService<IStepHandler<TPayload>>();

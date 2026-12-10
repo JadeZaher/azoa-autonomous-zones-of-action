@@ -201,7 +201,7 @@ public sealed class SurrealTenantPriceScheduleStore : ITenantPriceScheduleStore
         catch (Exception ex)
         {
             return new AZOAResult<RegisteredPriceSchedule?>()
-                .CaptureException(ex, $"Price schedule read failed: {ex.Message}");
+                .CaptureException(ex, "Price schedule read failed.");
         }
     }
 
@@ -233,7 +233,7 @@ public sealed class SurrealTenantPriceScheduleStore : ITenantPriceScheduleStore
         catch (Exception ex)
         {
             return new AZOAResult<IReadOnlyList<RegisteredPriceSchedule>>()
-                .CaptureException(ex, $"Price schedule read failed: {ex.Message}");
+                .CaptureException(ex, "Price schedule read failed.");
         }
     }
 
@@ -272,7 +272,7 @@ public sealed class SurrealTenantPriceScheduleStore : ITenantPriceScheduleStore
         catch (Exception ex)
         {
             return new AZOAResult<IReadOnlyList<RegisteredPriceSchedule>>()
-                .CaptureException(ex, $"Price schedule read failed: {ex.Message}");
+                .CaptureException(ex, "Price schedule read failed.");
         }
     }
 
@@ -305,7 +305,7 @@ public sealed class SurrealTenantPriceScheduleStore : ITenantPriceScheduleStore
                     "That price version already exists.", AzoaErrorCodes.Conflict);
 
             return new AZOAResult<TenantPriceSchedule>()
-                .CaptureException(ex, $"Price schedule write failed: {ex.Message}");
+                .CaptureException(ex, "Price schedule write failed.");
         }
     }
 
@@ -331,7 +331,7 @@ public sealed class SurrealTenantPriceScheduleStore : ITenantPriceScheduleStore
         catch (Exception ex)
         {
             return new AZOAResult<TenantPriceSchedule?>()
-                .CaptureException(ex, $"Price schedule read failed: {ex.Message}");
+                .CaptureException(ex, "Price schedule read failed.");
         }
     }
 

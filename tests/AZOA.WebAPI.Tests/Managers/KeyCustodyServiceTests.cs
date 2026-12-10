@@ -159,6 +159,35 @@ public class KeyCustodyServiceTests
         signerCalled.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task WithSigningKeyAsync_corrupted_ciphertext_redacts_cryptographic_exception_details()
+    {
+        var keyService = KeyService(EncKeyA);
+        var owner = Guid.NewGuid();
+        var wallet = new Wallet
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            ChainType = "Algorand",
+            WalletType = WalletType.Platform,
+            EncryptedPrivateKey = Convert.ToHexString(new byte[40]),
+        };
+        var svc = NewService(StoreReturning(wallet), keyService);
+
+        var signerCalled = false;
+        var result = await svc.WithSigningKeyAsync(wallet.Id, owner, _ =>
+        {
+            signerCalled = true;
+            return Task.FromResult("SIGNED");
+        });
+
+        signerCalled.Should().BeFalse();
+        result.IsError.Should().BeTrue();
+        result.Message.Should().Be("Decryption failed.");
+        result.Exception.Should().BeAssignableTo<System.Security.Cryptography.CryptographicException>();
+        result.Message.Should().NotContain(result.Exception!.Message);
+    }
+
     // ─── External wallets are never signable ───
 
     [Fact]
