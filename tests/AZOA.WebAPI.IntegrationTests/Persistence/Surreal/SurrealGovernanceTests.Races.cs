@@ -1,8 +1,13 @@
 using System.Text.Json;
+using AZOA.WebAPI.Helpers;
+using AZOA.WebAPI.Models.Kyc;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
+using AZOA.WebAPI.Providers.Stores.Surreal;
 using FluentAssertions;
+using SurrealForge.Client;
 using SurrealForge.Client.Idempotency;
 using SurrealForge.Client.Query;
+using HolonRow = AZOA.WebAPI.Persistence.SurrealDb.Models.Holon;
 using RunRow = AZOA.WebAPI.Persistence.SurrealDb.Models.ActionRun;
 
 namespace AZOA.WebAPI.IntegrationTests.Persistence.Surreal;
@@ -162,6 +167,124 @@ public sealed partial class SurrealGovernanceTests
     private static SurrealQuery CancelRun(string runId) => SurrealWriter.UpdateOnly<RunRow>(runId)
         .Where(row => row.Status == RunRow.ActionRunStatusKind.Running)
         .Set(row => row.Status, RunRow.ActionRunStatusKind.Cancelled).Build();
+
+    [Theory]
+    [InlineData("hit")]
+    [InlineData("unsequenced")]
+    public async Task Vote_in_transaction_AML_guard_rejects_hit_or_unsequenced_row_appended_after_pre_read(string mutation)
+    {
+        await SeedProposal();
+        var receipt = await Command(_voter);
+        var intercepted = new SurrealGovernanceStore(new BeforeExecuteExecutor(_executor, async () =>
+        {
+            if (mutation == "hit")
+            {
+                (await new SurrealKycScreeningStore(_executor).SaveResultAsync(new KycScreeningResult
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    SubjectUserId = _voter,
+                    TenantId = _tenant,
+                    LineageKey = "lineage",
+                    Decision = KycScreeningDecision.HIT,
+                    PolicyVersion = "v1",
+                    ScreenedAt = DateTimeOffset.UtcNow.AddSeconds(1),
+                })).IsError.Should().BeFalse();
+            }
+            else
+            {
+                await Save(new KycScreeningResult
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    SubjectUserId = "user:" + _voter,
+                    TenantId = "user:" + _tenant,
+                    LineageKey = "lineage",
+                    Decision = KycScreeningDecision.NO_HIT,
+                    PolicyVersion = "v1",
+                    ScreenedAt = DateTimeOffset.UtcNow,
+                    Sequence = null,
+                });
+            }
+        }));
+
+        var vote = await intercepted.VoteAsync(_proposal, Claim("yes"), _approval, _identity, receipt, default);
+
+        vote.IsError.Should().BeTrue();
+        (await _store.DecisionsAsync(_proposal, default)).Should().BeEmpty();
+        (await _store.ReceiptAsync(receipt.Id, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Vote_advances_shared_KycEvidenceFence_guard_inside_commit()
+    {
+        await SeedProposal();
+        var guardId = KycEvidenceFence.GuardId(_voter, _tenant);
+        var readRevision = SurrealQuery.Of("SELECT VALUE authority_revision FROM ONLY type::record('kyc_authority_guard', $_guard_id)")
+            .WithParam("_guard_id", guardId);
+
+        (await _executor.QueryAsync<long>(readRevision)).Should().BeEmpty();
+        (await _store.VoteAsync(_proposal, Claim("yes"), _approval, _identity, await Command(_voter), default)).IsError.Should().BeFalse();
+        (await _executor.QueryAsync<long>(readRevision)).Should().ContainSingle().Which.Should().Be(1L);
+        (await _store.VoteAsync(_proposal, Claim("no"), _approval, _identity, await Command(_voter), default)).IsError.Should().BeFalse();
+        (await _executor.QueryAsync<long>(readRevision)).Should().ContainSingle().Which.Should().Be(2L);
+    }
+
+    [Theory]
+    [InlineData("offboarded-child")]
+    [InlineData("revoked-participation")]
+    [InlineData("missing-active-member")]
+    public async Task Create_refuses_stale_electorate_after_offboarding_or_participation_revocation(string scenario)
+    {
+        var receipt = await Command(_tenant);
+        switch (scenario)
+        {
+            case "offboarded-child":
+                await Execute(SurrealWriter.UpdateOnly<User>(_voter).Where(seed => true).Unset(row => row.OwnerTenantId).Build());
+                break;
+            case "revoked-participation":
+                await Execute(SurrealWriter.UpdateOnly<User>(_voter).Where(seed => true).Unset(row => row.OwnerTenantId).Build());
+                await Save(new ConsentGrant
+                {
+                    Id = "participation",
+                    GrantorUserId = "user:" + _voter,
+                    TenantId = "user:" + _tenant,
+                    Origin = "Participation",
+                    ParticipationRef = "project",
+                    Scopes = "wallet:read",
+                    ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+                });
+                await Execute(SurrealWriter.UpdateOnly<ConsentGrant>("participation").Where(seed => true)
+                    .Set(row => row.RevokedAt, DateTimeOffset.UtcNow).Build());
+                break;
+            case "missing-active-member":
+                _proposal.ElectorateJson = JsonSerializer.Serialize(new[] { _tenant });
+                break;
+        }
+
+        var result = await _store.CreateAsync(_proposal, Projection(), receipt, default);
+
+        result.IsError.Should().BeTrue();
+        (await _store.GetAsync(_proposal.Id, default)).Should().BeNull();
+        (await _executor.QuerySingleAsync<HolonRow>(SurrealQuery<HolonRow>.Key(_proposal.Id))).Should().BeNull();
+        (await _store.ReceiptAsync(receipt.Id, default)).Should().BeNull();
+    }
+
+    private sealed class BeforeExecuteExecutor(ISurrealExecutor inner, Func<Task> beforeFirstExecute) : ISurrealExecutor
+    {
+        private int _triggered;
+
+        public Task<IReadOnlyList<T>> QueryAsync<T>(SurrealQuery query, CancellationToken ct = default)
+            => inner.QueryAsync<T>(query, ct);
+
+        public Task<T?> QuerySingleAsync<T>(SurrealQuery query, CancellationToken ct = default) where T : class
+            => inner.QuerySingleAsync<T>(query, ct);
+
+        public async Task<SurrealResponse> ExecuteAsync(SurrealQuery query, CancellationToken ct = default)
+        {
+            if (Interlocked.Exchange(ref _triggered, 1) == 0)
+                await beforeFirstExecute();
+            return await inner.ExecuteAsync(query, ct);
+        }
+    }
 
     /// <summary>The competing writer retries a transient 3.x conflict exactly as production writers do.</summary>
     private Task Contended(SurrealQuery statement) => SurrealTransientConflict.RetryOnConflictAsync(async () =>

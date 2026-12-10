@@ -85,9 +85,6 @@ public sealed class NotEnabledNodeTypeGateTests
         NotEnabledActionNodeTypes.All.Should().BeEquivalentTo(new[]
             {
                 ActionNodeType.CredentialRevoke,
-                ActionNodeType.GovernanceProposalCreate,
-                ActionNodeType.GovernanceVote,
-                ActionNodeType.GovernanceTally,
             },
             "each blocked type is tracked by a design track or verdict; adding one without a track "
             + "turns a temporary gate into silent dead surface; lifting one must change this test with its verdict (RV-L1-05)");

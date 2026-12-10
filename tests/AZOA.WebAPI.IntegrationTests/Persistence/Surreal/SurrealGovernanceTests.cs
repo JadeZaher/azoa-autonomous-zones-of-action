@@ -129,11 +129,31 @@ public sealed partial class SurrealGovernanceTests : IAsyncLifetime
         var results = await Task.WhenAll(_store.CreateAsync(_proposal, projection, receipt, default), _store.CreateAsync(_proposal, projection, receipt, default));
         results.Should().OnlyContain(result => !result.IsError);
         (await _store.GetAsync(_proposal.Id, default)).Should().NotBeNull();
+        (await _executor.QuerySingleAsync<HolonRow>(SurrealQuery<HolonRow>.Key(projection.Id))).Should().NotBeNull();
         (await _store.ReceiptAsync(receipt.Id, default))!.OutputJson.Should().Be(receipt.OutputJson);
+        var freshId = Guid.NewGuid().ToString("N");
+        var freshProposal = new GovernanceProposal
+        {
+            Id = freshId, TenantId = _proposal.TenantId, CreatorId = _proposal.CreatorId,
+            DefinitionHash = _proposal.DefinitionHash, IntentHash = _proposal.IntentHash,
+            DefinitionJson = _proposal.DefinitionJson, ElectorateJson = _proposal.ElectorateJson,
+            ElectorateHash = _proposal.ElectorateHash, UniquenessScope = _proposal.UniquenessScope,
+            OperationKey = ConsumerGovernanceHolonTypes.UniquenessOperationKeyFor(Guid.ParseExact(freshId, "N")),
+            OpensAt = _proposal.OpensAt, ClosesAt = _proposal.ClosesAt, CreatedAt = _proposal.CreatedAt,
+        };
+        var freshProjection = new HolonRow
+        {
+            Id = freshId, Name = projection.Name, ProviderName = projection.ProviderName, UserId = projection.UserId,
+            AssetType = projection.AssetType, IsPublic = projection.IsPublic, IsActive = projection.IsActive,
+            Metadata = projection.Metadata,
+        };
         var other = await Command(_tenant);
+        other.ProposalId = freshId;
         await Execute(SurrealWriter.UpdateOnly<RunRow>(other.RunId).Where(seed => true).Set(row => row.Status, RunRow.ActionRunStatusKind.Cancelled).Build());
-        var rejected = await _store.CreateAsync(_proposal, projection, other, default);
+        var rejected = await _store.CreateAsync(freshProposal, freshProjection, other, default);
         rejected.IsError.Should().BeTrue();
+        (await _store.GetAsync(freshProposal.Id, default)).Should().BeNull();
+        (await _executor.QuerySingleAsync<HolonRow>(SurrealQuery<HolonRow>.Key(freshProjection.Id))).Should().BeNull();
         (await _store.ReceiptAsync(other.Id, default)).Should().BeNull();
     }
 
