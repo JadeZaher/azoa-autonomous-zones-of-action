@@ -114,4 +114,25 @@ public sealed class ApiSecurityHeadersMiddlewareTests
         context.Response.Headers["Strict-Transport-Security"].ToString()
             .Should().Be("max-age=31536000; includeSubDomains");
     }
+
+    [Fact]
+    public async Task EarlyRedirectShortCircuit_BeforeMvc_StillReceivesSecurityHeaders()
+    {
+        var responseFeature = new TestHttpResponseFeature();
+        var context = CreateContext(responseFeature, scheme: "http", forwardedProto: "https");
+        var middleware = new ApiSecurityHeadersMiddleware(ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status307TemporaryRedirect;
+            ctx.Response.Headers.Location = "https://azoa.example/health";
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(context);
+        await responseFeature.FireStartingAsync();
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status307TemporaryRedirect);
+        context.Response.Headers["X-Frame-Options"].ToString().Should().Be("DENY");
+        context.Response.Headers["Strict-Transport-Security"].ToString()
+            .Should().Be("max-age=31536000; includeSubDomains");
+    }
 }

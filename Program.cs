@@ -2240,8 +2240,8 @@ if (!app.Environment.IsEnvironment("IntegrationTest"))
     }
 }
 
-app.UseHttpsRedirection();
 app.UseAzoaApiSecurityHeaders();
+app.UseHttpsRedirection();
 app.UseRouting();
 app.UseCors("Default");
 // W1-A1: Observer middleware — captures 401/429/5xx and unhandled exceptions into JSONL logs.
