@@ -229,7 +229,7 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => reconcileCommand(view))}>Reconcile saved command with server</Button>
             {pending.kind === 'accept' && view.state === 'AwaitingConsent' && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => observe(view, true))}>Replace unaccepted quote</Button>}</> : <>
             {view.state === 'AwaitingConsent' && <>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => command(view, 'continue'))}>Renew this operation's authorization</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => command(view, 'continue'))}>Renew this operation&apos;s authorization</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => observe(view, true))}>Get current cost quote</Button>
               {view.quote && <Button size="sm" disabled={busy} onClick={() => void run(() => command(view, 'accept'))}>Accept this exact cost quote</Button>}
             </>}

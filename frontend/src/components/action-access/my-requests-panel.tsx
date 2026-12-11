@@ -55,7 +55,7 @@ export function MyRequestsPanel() {
         <div>
           <h3 className="text-sm font-semibold">My access requests</h3>
           <p className="text-sm text-muted-foreground">
-            Requests you've opened to run invite-only actions.
+            Requests you&apos;ve opened to run invite-only actions.
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={load} disabled={loading}>
@@ -68,7 +68,7 @@ export function MyRequestsPanel() {
 
       {!loading && requests.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          You haven't requested access to any invite-only actions yet.
+          You haven&apos;t requested access to any invite-only actions yet.
         </p>
       ) : (
         <ul className="divide-y rounded-md border">

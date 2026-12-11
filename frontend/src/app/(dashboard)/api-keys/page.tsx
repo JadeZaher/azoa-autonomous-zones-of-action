@@ -249,7 +249,7 @@ function NewKeyDisplay({ apiKey, onDismiss }: { apiKey: ApiKeyCreateResult; onDi
       <CardHeader className="pb-2">
         <CardTitle className="text-sm">Key Created: {apiKey.name}</CardTitle>
         <CardDescription className="text-destructive font-medium">
-          Copy this key now. You won't be able to see it again.
+          Copy this key now. You won&apos;t be able to see it again.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

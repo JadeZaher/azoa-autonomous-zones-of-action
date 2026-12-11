@@ -930,7 +930,7 @@ function StartPublicAction() {
             />
           ) : (
             <p className="text-xs text-muted-foreground">
-              This action isn't published for execution yet.
+              This action isn&apos;t published for execution yet.
             </p>
           )}
 

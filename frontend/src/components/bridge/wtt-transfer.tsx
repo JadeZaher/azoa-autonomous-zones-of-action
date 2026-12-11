@@ -32,7 +32,7 @@ function Row({ label, value }: { label: string; value: string | null | undefined
 function BudgetFields({ title, value, onChange }: { title: string; value: WttChainBudget; onChange: (next: WttChainBudget) => void }) {
   return (
     <div className="space-y-1">
-      <Label className="text-xs">{title} (base units of that chain's fee currency)</Label>
+      <Label className="text-xs">{title} (base units of that chain&apos;s fee currency)</Label>
       <div className="grid grid-cols-3 gap-2">
         <Input placeholder="Network fee cap" value={value.maximumNetworkFee} onChange={(event) => onChange({ ...value, maximumNetworkFee: event.target.value })} />
         <Input placeholder="Locked deposit cap" value={value.maximumLockedDeposit} onChange={(event) => onChange({ ...value, maximumLockedDeposit: event.target.value })} />
@@ -146,10 +146,10 @@ export function WttTransferPanel() {
               ))}
             </div>
             <Input placeholder="Token address or asset id (blank for the chain's native asset)" value={form.tokenAddress} onChange={(event) => update({ tokenAddress: event.target.value })} />
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.nativeAsset} onChange={(event) => update({ nativeAsset: event.target.checked })} />Send the chain's native asset</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.nativeAsset} onChange={(event) => update({ nativeAsset: event.target.checked })} />Send the chain&apos;s native asset</label>
             <Input placeholder="Amount (base units)" value={form.amount} onChange={(event) => update({ amount: event.target.value })} />
             <Input placeholder="Recipient address on the destination chain (apps acting for you may only use your own wallets)" value={form.recipient} onChange={(event) => update({ recipient: event.target.value })} />
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.unwrapNative} onChange={(event) => update({ unwrapNative: event.target.checked })} />Deliver as the destination's native asset (needs the recipient's own signature later)</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.unwrapNative} onChange={(event) => update({ unwrapNative: event.target.checked })} />Deliver as the destination&apos;s native asset (needs the recipient&apos;s own signature later)</label>
             <BudgetFields title="Source chain budget" value={sourceBudget} onChange={(value) => { generation.current += 1; setOffer(null); setSourceBudget(value) }} />
             <BudgetFields title="Destination chain budget" value={targetBudget} onChange={(value) => { generation.current += 1; setOffer(null); setTargetBudget(value) }} />
             <Button size="sm" disabled={busy || !form.sourceWallet || !form.targetWallet || !form.amount || !form.recipient} onClick={requestQuote}>Get offer</Button>
