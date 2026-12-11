@@ -28,7 +28,7 @@ namespace AZOA.WebAPI.IntegrationTests;
 public sealed class EthereumProtocolTests : IAsyncLifetime
 {
     private readonly string _namespace = $"test{Guid.NewGuid():N}";
-    private readonly HttpClient _rpc = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly HttpClient _rpc = new(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(30) };
     private Process? _chain;
     private Task? _stderrDrain;
     private long _stderrCharacters;

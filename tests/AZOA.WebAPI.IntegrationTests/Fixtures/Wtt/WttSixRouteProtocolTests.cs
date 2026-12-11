@@ -12,7 +12,7 @@ namespace AZOA.WebAPI.IntegrationTests.Fixtures.Wtt;
 public sealed class WttSixRouteProtocolTests : IDisposable
 {
     private const int Solana = 1, Ethereum = 2, Algorand = 8;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(30) };
     private readonly string _state = LocateState();
 
     public void Dispose() => _http.Dispose();

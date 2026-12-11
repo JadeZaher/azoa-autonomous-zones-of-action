@@ -33,7 +33,7 @@ namespace AZOA.WebAPI.IntegrationTests;
 public sealed class EthereumDexProtocolTests : IAsyncLifetime
 {
     private readonly string _namespace = $"test{Guid.NewGuid():N}";
-    private readonly HttpClient _rpc = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly HttpClient _rpc = new(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(30) };
     private readonly Guid _actor = Guid.NewGuid();
     private readonly Guid _wallet = Guid.NewGuid();
     private Process? _chain;
