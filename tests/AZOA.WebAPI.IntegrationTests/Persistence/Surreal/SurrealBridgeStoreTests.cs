@@ -474,7 +474,6 @@ public class SurrealBridgeStoreTests : IntegrationTestBase
             Password   = SurrealTestDefaults.Password,
         };
 
-        var http = new HttpClient();
         var connection = new SurrealDbNetConnection(options);
         var executor = new DefaultSurrealExecutor(connection);
         return await Task.FromResult<ISurrealExecutor>(executor);

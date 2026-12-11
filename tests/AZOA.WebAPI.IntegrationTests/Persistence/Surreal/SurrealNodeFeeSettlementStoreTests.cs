@@ -841,7 +841,7 @@ public sealed class SurrealNodeFeeSettlementStoreTests : IAsyncLifetime
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var http = SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
             using var response = await http.GetAsync(SurrealTestDefaults.Endpoint + "/health");
             return response.IsSuccessStatusCode;
         }

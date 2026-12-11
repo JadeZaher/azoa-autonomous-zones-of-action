@@ -800,7 +800,7 @@ public sealed class G5_RestoreDrillTest : IntegrationTestBase
         var credentials = Convert.ToBase64String(
             System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
 
-        using var http = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var http = SurrealTestDefaults.CreateHttpClient();
         http.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credentials);
         // SurrealDB 3.x requires "Surreal-NS"/"Surreal-DB" header names; the
@@ -851,7 +851,7 @@ public sealed class G5_RestoreDrillTest : IntegrationTestBase
         {
             var ddl = await File.ReadAllTextAsync(file);
 
-            using var ddlClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+            using var ddlClient = SurrealTestDefaults.CreateHttpClient();
             ddlClient.DefaultRequestHeaders.Authorization =
                 new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credentials);
             // SurrealDB 3.x requires "Surreal-NS"/"Surreal-DB" header names.

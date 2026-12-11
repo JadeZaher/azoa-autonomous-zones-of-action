@@ -123,7 +123,7 @@ public sealed class SurrealNodeTransparencyStoreTests : IAsyncLifetime
     {
         try
         {
-            using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var probe = SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
             var response = await probe.GetAsync($"{SurrealTestDefaults.Endpoint}/health");
             return response.IsSuccessStatusCode;
         }

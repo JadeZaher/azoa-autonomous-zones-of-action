@@ -322,7 +322,7 @@ public sealed class SurrealUserStoreTests : IAsyncLifetime
     {
         try
         {
-            using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var probe = SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
             var r = await probe.GetAsync($"{SurrealTestDefaults.Endpoint}/health");
             return r.IsSuccessStatusCode;
         }

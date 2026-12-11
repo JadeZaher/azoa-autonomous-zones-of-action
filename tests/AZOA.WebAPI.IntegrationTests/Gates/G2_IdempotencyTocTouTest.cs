@@ -370,10 +370,7 @@ public sealed class G2_IdempotencyTocTouTest : IntegrationTestBase
     /// </summary>
     private static async Task BootstrapSagaSchemaAsync(string testNamespace)
     {
-        using var ddlClient = new HttpClient
-        {
-            BaseAddress = new Uri(SurrealTestDefaults.Endpoint)
-        };
+        using var ddlClient = SurrealTestDefaults.CreateHttpClient();
         var credentials = Convert.ToBase64String(
             System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
         ddlClient.DefaultRequestHeaders.Authorization =

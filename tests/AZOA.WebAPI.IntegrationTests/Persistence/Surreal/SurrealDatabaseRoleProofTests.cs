@@ -138,7 +138,7 @@ public sealed class SurrealDatabaseRoleProofTests
     {
         try
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var client = SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
             return (await client.GetAsync($"{SurrealTestDefaults.Endpoint}/health")).IsSuccessStatusCode;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -165,7 +165,7 @@ public sealed class SurrealDatabaseRoleProofTests
         string? namespaceName = null,
         string? database = null)
     {
-        using var client = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var client = SurrealTestDefaults.CreateHttpClient();
         var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{user}:{password}"));
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credentials);

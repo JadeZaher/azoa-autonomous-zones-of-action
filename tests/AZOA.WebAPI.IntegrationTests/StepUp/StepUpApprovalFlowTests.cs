@@ -26,7 +26,7 @@ public sealed class StepUpApprovalFlowTests(StepUpTestFactory factory) : IClassF
 
     private async Task ExpireAsync(string requestId)
     {
-        using var surreal = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var surreal = SurrealTestDefaults.CreateHttpClient();
         surreal.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}")));
         surreal.DefaultRequestHeaders.Add("Surreal-NS", factory.TestNamespace);

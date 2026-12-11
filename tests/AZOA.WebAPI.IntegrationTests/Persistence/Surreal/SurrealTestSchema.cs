@@ -101,11 +101,7 @@ internal static class SurrealTestSchema
 
     private static HttpClient NewClient(string credentials)
     {
-        var c = new HttpClient
-        {
-            BaseAddress = new Uri(SurrealTestDefaults.Endpoint),
-            Timeout = SchemaHttpTimeout
-        };
+        var c = SurrealTestDefaults.CreateHttpClient(SchemaHttpTimeout);
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
         return c;
     }
