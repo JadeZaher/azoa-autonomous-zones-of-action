@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { TenantPayoutFloatView, TenantPayoutTopUp } from 'azoa-sdk'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,8 +44,13 @@ export default function PayoutBalancePage() {
     } finally { setBusy(false) }
   }, [])
 
-  useEffect(() => { void load() }, [load])
-  useEffect(() => { if (userId) setPending(readSavedRequest(SCOPE, userId)) }, [userId])
+  useEffect(() => scheduleEffect(load), [load])
+  useEffect(() => {
+    if (!userId) return
+    return scheduleEffect(() => {
+      setPending(readSavedRequest(SCOPE, userId))
+    })
+  }, [userId])
 
   async function startTopUp() {
     if (!userId) return

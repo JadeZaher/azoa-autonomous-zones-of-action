@@ -11,6 +11,7 @@ import { Separator } from '@/components/ui/separator'
 import { JsonViewer } from '@/components/shared/json-viewer'
 import { ResultDisplay } from '@/components/shared/result-display'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { useWallets } from '@/lib/azoa-hooks'
 
@@ -61,7 +62,7 @@ export default function SwapPage() {
   const [cleanupConsent, setCleanupConsent] = useState(false)
   const [sequenceFee, setSequenceFee] = useState('')
   const [sequenceReason, setSequenceReason] = useState('')
-  const [stageReservation, setStageReservation] = useState<EthereumPreparationView | null>(null)
+  const [stageReservationState, setStageReservationState] = useState<{ scope: string; value: EthereumPreparationView | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const generation = useRef(0)
@@ -78,15 +79,23 @@ export default function SwapPage() {
 
   useEffect(() => {
     if (!userId) return
-    const raw = localStorage.getItem(storageKey(userId))
-    if (!raw) return
-    try {
-      const restored = JSON.parse(raw) as SavedSwap
-      setSaved(restored)
-      if (restored.operationId) void azoa.api.getDexSwap(restored.operationId)
-        .then((result) => { if (isOk(result)) setOperation(result.value) })
-        .catch(() => localStorage.removeItem(storageKey(userId)))
-    } catch { localStorage.removeItem(storageKey(userId)) }
+    let current = true
+    const cancel = scheduleEffect(() => {
+      if (!current) return
+      const raw = localStorage.getItem(storageKey(userId))
+      if (!raw) return
+      try {
+        const restored = JSON.parse(raw) as SavedSwap
+        setSaved(restored)
+        if (restored.operationId) void azoa.api.getDexSwap(restored.operationId)
+          .then((result) => { if (current && isOk(result)) setOperation(result.value) })
+          .catch(() => localStorage.removeItem(storageKey(userId)))
+      } catch { localStorage.removeItem(storageKey(userId)) }
+    })
+    return () => {
+      current = false
+      cancel()
+    }
   }, [userId])
 
   // A cancelled Ethereum stage may still own its nonce at the allocator even when the journal saved no signature
@@ -94,14 +103,21 @@ export default function SwapPage() {
   const reservationKey = saved?.provider === 'UniswapV3' && operation?.currentStage?.state === 'Cancelled'
     ? operation.currentStage.preparationKey ?? null : null
   const reservationNetwork = operation?.network.network
+  const reservationScope = reservationKey && reservationNetwork ? `${reservationKey}:${reservationNetwork}` : null
+  const stageReservation = reservationScope && stageReservationState?.scope === reservationScope ? stageReservationState.value : null
   useEffect(() => {
-    if (!reservationKey || !reservationNetwork) { setStageReservation(null); return }
+    if (!reservationKey || !reservationNetwork || !reservationScope) return
     let current = true
     void azoa.api.listEthereumPreparations(reservationNetwork as 'Devnet' | 'Testnet' | 'Mainnet').then((listed) => {
-      if (current) setStageReservation(isOk(listed) ? listed.value.find((item) => item.preparationKey === reservationKey) ?? null : null)
+      if (current) {
+        setStageReservationState({
+          scope: reservationScope,
+          value: isOk(listed) ? listed.value.find((item) => item.preparationKey === reservationKey) ?? null : null,
+        })
+      }
     })
     return () => { current = false }
-  }, [reservationKey, reservationNetwork, operation?.version])
+  }, [reservationKey, reservationNetwork, reservationScope, operation?.version])
 
   // Any scope change starts a new generation so late responses cannot project into another account or network.
   const changeScope = (apply: () => void) => {

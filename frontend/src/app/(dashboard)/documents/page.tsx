@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Check, Copy, RefreshCw, Share2 } from 'lucide-react'
 import {
   buildSignedRideAlongUrl,
@@ -68,9 +69,9 @@ export default function DocumentsPage() {
   const [documents, setDocuments] = useState<AccountDocumentReportView[]>([])
   const [deferrals, setDeferrals] = useState<ProviderDeferralView[]>([])
 
-  useEffect(() => {
+  useEffect(() => scheduleEffect(() => {
     setOrigin(window.location.origin)
-  }, [])
+  }), [])
 
   const transport = useMemo(
     () =>
@@ -148,9 +149,7 @@ export default function DocumentsPage() {
     setLoading(false)
   }, [transport, userId])
 
-  useEffect(() => {
-    void loadAll()
-  }, [loadAll])
+  useEffect(() => scheduleEffect(loadAll), [loadAll])
 
   async function runAction<T>(fn: () => Promise<T>, onSuccess: (value: T) => void, fallbackError: string) {
     setMutating(true)

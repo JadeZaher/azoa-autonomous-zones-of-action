@@ -13,6 +13,7 @@
 // authenticated dashboard.
 import { useCallback, useEffect, useState } from 'react'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -308,7 +309,10 @@ function AuditTab<T extends { action: string; occurredAt: string }>({
     setLoaded(true)
   }, [path])
 
-  useEffect(() => { if (!loaded) load(null, true) }, [loaded, load])
+  useEffect(() => {
+    if (loaded) return
+    return scheduleEffect(() => load(null, true))
+  }, [loaded, load])
 
   return (
     <div className="space-y-3">
@@ -368,7 +372,14 @@ export default function NodeTransparencyConsolePage() {
     setCheckpointAvailable(isOk(res))
   }, [])
 
-  useEffect(() => { fetchSnapshot(); fetchCheckpoint() }, [fetchSnapshot, fetchCheckpoint])
+  useEffect(() => {
+    const cancelSnapshot = scheduleEffect(fetchSnapshot)
+    const cancelCheckpoint = scheduleEffect(fetchCheckpoint)
+    return () => {
+      cancelSnapshot()
+      cancelCheckpoint()
+    }
+  }, [fetchSnapshot, fetchCheckpoint])
 
   return (
     <div className="space-y-6">

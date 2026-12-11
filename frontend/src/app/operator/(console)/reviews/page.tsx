@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { scheduleEffect } from "@/lib/async-effect";
 import {
     RefreshCw,
     ShieldAlert,
@@ -78,9 +79,7 @@ export default function OperatorReviewsPage() {
         [],
     );
 
-    useEffect(() => {
-        void load();
-    }, [load]);
+    useEffect(() => scheduleEffect(load), [load]);
 
     return (
         <div className="space-y-6">
@@ -621,7 +620,8 @@ function ComplianceReviewDesk({
     );
 
     useEffect(() => {
-        void load();
+        void reloadToken;
+        return scheduleEffect(load);
     }, [load, reloadToken]);
 
     const overdueCount = queue.filter((item) => item.overdue).length;

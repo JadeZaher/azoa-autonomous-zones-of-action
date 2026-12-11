@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/table'
 import { ErrorBanner } from '@/components/shared/error-banner'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { useAzoa } from '@/lib/azoa-context'
 import type {
   AnalyticsQueryParams,
@@ -190,12 +191,12 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     if (!userId) return
-    void loadPositions(applied)
+    return scheduleEffect(() => loadPositions(applied))
   }, [userId, applied, loadPositions])
 
   useEffect(() => {
     if (!userId) return
-    void loadPage(applied, skip)
+    return scheduleEffect(() => loadPage(applied, skip))
   }, [userId, applied, skip, loadPage])
 
   const applyWindow = useCallback(() => {
