@@ -11,7 +11,8 @@
     "test": "vitest run --project unit --project slices",
     "test:watch": "vitest --project unit --project slices",
     "test:browser": "vitest run --project slices-browser",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
