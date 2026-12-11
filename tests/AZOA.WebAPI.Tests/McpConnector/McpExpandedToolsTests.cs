@@ -38,6 +38,10 @@ public sealed class McpExpandedToolsTests
             new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
     }
 
+    private static string WitnessForGrant(string grantId, Guid userId)
+        => JsonSerializer.Serialize(new AZOA.WebAPI.Models.Signing.SigningCredentialWitness(
+            1, "mcp", userId, null, null, null, null, null, null, [], false, McpGrantId: grantId));
+
     private static string Text(CallToolResult result)
         => string.Join("", result.Content.OfType<TextContentBlock>().Select(b => b.Text));
 
@@ -75,9 +79,9 @@ public sealed class McpExpandedToolsTests
         var targetAction = Guid.NewGuid();
         var otherAction = Guid.NewGuid();
         var store = new StubActionRunStore([
-            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = targetAction, Status = ActionRunStatus.Succeeded, StartedAt = DateTime.UtcNow },
-            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = targetAction, ActingTenantId = Guid.NewGuid(), Status = ActionRunStatus.Failed, FailReason = "secret tenant", StartedAt = DateTime.UtcNow },
-            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = otherAction, Status = ActionRunStatus.Failed, FailReason = "boom", StartedAt = DateTime.UtcNow },
+            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = targetAction, Status = ActionRunStatus.Succeeded, StartedAt = DateTime.UtcNow, AuthenticationWitnessJson = WitnessForGrant("grant-1", userId) },
+            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = targetAction, ActingTenantId = Guid.NewGuid(), Status = ActionRunStatus.Failed, FailReason = "secret tenant", StartedAt = DateTime.UtcNow, AuthenticationWitnessJson = WitnessForGrant("grant-1", userId) },
+            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = otherAction, Status = ActionRunStatus.Failed, FailReason = "boom", StartedAt = DateTime.UtcNow, AuthenticationWitnessJson = WitnessForGrant("grant-1", userId) },
         ]);
 
         var res = await AzoaConnectorTools.ListMyRunsCoreAsync(CreateCaller(userId, McpClaims.ScopeRead), store, targetAction, 20, CancellationToken.None);
@@ -85,6 +89,29 @@ public sealed class McpExpandedToolsTests
         using var doc = JsonDocument.Parse(Text(res));
         doc.RootElement.GetProperty("count").GetInt32().Should().Be(1);
         doc.RootElement.GetProperty("runs")[0].GetProperty("run").GetProperty("workflowId").GetGuid().Should().Be(targetAction);
+    }
+
+    [Fact]
+    public async Task ListMyRuns_lists_only_runs_started_under_the_callers_own_grant()
+    {
+        var userId = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var runUnderGrantA = Guid.NewGuid();
+        var store = new StubActionRunStore([
+            new ActionRun { Id = runUnderGrantA, UserId = userId, ActionId = actionId, Status = ActionRunStatus.Succeeded, StartedAt = DateTime.UtcNow, AuthenticationWitnessJson = WitnessForGrant("grant-1", userId) },
+            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = actionId, Status = ActionRunStatus.Succeeded, StartedAt = DateTime.UtcNow, AuthenticationWitnessJson = WitnessForGrant("grant-B", userId) },
+            new ActionRun { Id = Guid.NewGuid(), UserId = userId, ActionId = actionId, Status = ActionRunStatus.Succeeded, StartedAt = DateTime.UtcNow },
+        ]);
+
+        var asGrantA = await AzoaConnectorTools.ListMyRunsCoreAsync(CreateCaller(userId, McpClaims.ScopeRead), store, null, 20, CancellationToken.None);
+        using var docA = JsonDocument.Parse(Text(asGrantA));
+        docA.RootElement.GetProperty("count").GetInt32().Should().Be(1);
+        docA.RootElement.GetProperty("runs")[0].GetProperty("run").GetProperty("runId").GetGuid().Should().Be(runUnderGrantA);
+
+        var otherGrantCaller = CreateCaller(userId, McpClaims.ScopeRead) with { GrantId = "grant-C" };
+        var asGrantC = await AzoaConnectorTools.ListMyRunsCoreAsync(otherGrantCaller, store, null, 20, CancellationToken.None);
+        using var docC = JsonDocument.Parse(Text(asGrantC));
+        docC.RootElement.GetProperty("count").GetInt32().Should().Be(0);
     }
 
     [Fact]
