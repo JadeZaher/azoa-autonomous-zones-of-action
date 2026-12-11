@@ -21,6 +21,7 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
   const lock = useRef(false)
   const journal = useRef<Journal>({ requests: [], commands: [] })
   const [saved, setSaved] = useState<SavedRequest[]>([])
+  const [commands, setCommands] = useState<Command[]>([])
   const [operations, setOperations] = useState<FungibleCreationView[]>([])
   const [draft, setDraft] = useState({ chainType: 'Algorand', name: 'Project Share', unitName: 'PSHARE', total: '1000000', decimals: '0', holonId: '' })
   const [busy, setBusy] = useState(false)
@@ -35,7 +36,10 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
   function persist(next: Journal) {
     localStorage.setItem(storageKey, JSON.stringify(next))
     journal.current = next
-    if (alive.current) setSaved(next.requests)
+    if (alive.current) {
+      setSaved(next.requests)
+      setCommands(next.commands)
+    }
   }
 
   function merge(view: FungibleCreationView) {
@@ -64,6 +68,7 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
         if (!Array.isArray(decoded.requests) || !Array.isArray(decoded.commands)) throw new Error('Saved creation journal is invalid; preserve it before repairing browser storage.')
         journal.current = decoded
         setSaved(decoded.requests)
+        setCommands(decoded.commands)
       }
       setReady(true)
       void discover()
@@ -205,13 +210,13 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => admit(request))}>Replay original request</Button>
     </div>)}
     <Button variant="outline" disabled={busy || !ready} onClick={() => void run(() => discover())}>Discover server operations</Button>
-    {journal.current.commands.filter(command => !operations.some(view => view.operationId === command.operationId)).map(command =>
+    {commands.filter(command => !operations.some(view => view.operationId === command.operationId)).map(command =>
       <div key={command.operationId} className="text-sm">
         <span>Saved {command.kind} for operation {command.operationId}</span>
         <Button variant="outline" disabled={busy || !ready} onClick={() => void run(() => recoverSavedOperation(command.operationId))}>Recover saved command operation</Button>
       </div>)}
     {operations.filter(view => view.purpose !== 'PlatformGenesis').map(view => {
-      const pending = journal.current.commands.find(item => item.operationId === view.operationId)
+      const pending = commands.find(item => item.operationId === view.operationId)
       return <article key={view.operationId} className="space-y-2 rounded border p-3 text-sm">
         <p className="font-medium">{view.state} - {view.chainType} / {view.network}</p>
         <p className="break-all">Operation {view.operationId} - revision {view.version}</p>
