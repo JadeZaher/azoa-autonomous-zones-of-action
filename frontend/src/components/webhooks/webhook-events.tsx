@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { WebhookEventStatus, ConsentWebhookEventStatus, WebhookEventRetryCommand, WebhookEventRetryReceipt } from 'azoa-sdk'
 import { azoa } from '@/lib/azoa'
 import { operatorRequest } from '@/lib/operator-client'
@@ -67,16 +68,19 @@ function EventList({ userId, operatorTenantId, family = 'action' }: PanelProps) 
       if (generation === readGeneration.current) setError(cause instanceof Error ? cause.message : 'Delivery history could not be read.')
     }
   }, [api, offset])
-  useEffect(() => {
+  useEffect(() => scheduleEffect(() => {
     try { const raw = localStorage.getItem(storageKey); if (raw) setSaved(parseSaved(raw)); setReady(true) }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved retry could not be read.') }
-  }, [storageKey])
+  }), [storageKey])
   const invalidateRead = useCallback(() => {
     readGeneration.current += 1
   }, [])
   useEffect(() => {
-    void load()
-    return () => { invalidateRead() }
+    const cancel = scheduleEffect(load)
+    return () => {
+      cancel()
+      invalidateRead()
+    }
   }, [load, invalidateRead])
   async function run(work: () => Promise<void>) {
     if (lock.current) return

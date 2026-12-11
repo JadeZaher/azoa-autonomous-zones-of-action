@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { azoa, isOk } from '@/lib/azoa'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -84,9 +85,9 @@ function MintUserNftForm({ onStarted }: { onStarted: (value: NftLifecycleView) =
   const [costOffer, setCostOffer] = useState<NftProtocolCostOffer | null>(null)
   const [costAccepted, setCostAccepted] = useState(false)
   const [feeQuote, setFeeQuote] = useState<NftFeeQuote | null>(null)
-  useEffect(() => {
+  useEffect(() => scheduleEffect(() => {
     request.current = null; setSavedRequestKey(null); setLocked(false); setCorrupt(false)
-    setCostOffer(null); setCostAccepted(false)
+    setCostOffer(null); setCostAccepted(false); setFeeQuote(null); setLoading(false); setError(null)
     if (!userId) return
     const stored = localStorage.getItem(`azoa:nft-mint:${userId}`)
     if (!stored) return
@@ -98,8 +99,7 @@ function MintUserNftForm({ onStarted }: { onStarted: (value: NftLifecycleView) =
         setCostOffer(saved.costOffer ?? null); setCostAccepted(Boolean(saved.body.protocolCostAuthorization))
       } else throw new Error('Invalid saved request')
     } catch { setCorrupt(true); setError('The saved mint request needs reconciliation before a new request.') }
-  }, [userId])
-  useEffect(() => { setFeeQuote(null); setLoading(false); setError(null) }, [chainType, userId])
+  }), [userId])
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!userId || corrupt) return
@@ -146,7 +146,16 @@ function MintUserNftForm({ onStarted }: { onStarted: (value: NftLifecycleView) =
       <form onSubmit={submit} className="space-y-3">
         <div><Label htmlFor="user-nft-name">Name</Label><Input id="user-nft-name" required value={name} disabled={locked} onChange={e => setName(e.target.value)} /></div>
         <div><Label htmlFor="user-nft-chain">Chain</Label>
-          <Select value={chainType} disabled={locked} onValueChange={value => setChainType(value ?? 'Algorand')}>
+          <Select
+            value={chainType}
+            disabled={locked}
+            onValueChange={value => {
+              setChainType(value ?? 'Algorand')
+              setFeeQuote(null)
+              setLoading(false)
+              setError(null)
+            }}
+          >
             <SelectTrigger id="user-nft-chain"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="Algorand">Algorand</SelectItem><SelectItem value="Ethereum">Ethereum</SelectItem><SelectItem value="Solana">Solana</SelectItem></SelectContent>
           </Select>
@@ -492,17 +501,24 @@ function UserNftDetail({ nft, onStarted }: { nft: UserNft; onStarted: (value: Nf
   const [composite, setComposite] = useState<unknown>(null)
   const [compositeLoading, setCompositeLoading] = useState(false)
   const [compositeError, setCompositeError] = useState(false)
+  const latestBindings = useRef(0)
+
+  useEffect(() => () => {
+    latestBindings.current++
+  }, [])
 
   const fetchBindings = useCallback(async () => {
+    const seq = ++latestBindings.current
     const [holonRes, walletRes] = await Promise.all([
       azoa.api.request<BoundHolon[]>('GET', `/api/usernft/${nft.id}/holons`),
       azoa.api.request<BoundWallet[]>('GET', `/api/usernft/${nft.id}/wallets`),
     ])
+    if (seq !== latestBindings.current) return
     if (isOk(holonRes)) setHolons(holonRes.value)
     if (isOk(walletRes)) setWallets(walletRes.value)
   }, [nft.id])
 
-  useEffect(() => { fetchBindings() }, [fetchBindings])
+  useEffect(() => scheduleEffect(fetchBindings), [fetchBindings])
 
   const handleUnbindHolon = async (holonId: string) => {
     await azoa.api.request('DELETE', `/api/usernft/holons/${holonId}`)
@@ -645,11 +661,18 @@ function UserNftList({ userId, onStarted }: { userId: string; onStarted: (value:
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<UserNft | null>(null)
+  const latestNfts = useRef(0)
+
+  useEffect(() => () => {
+    latestNfts.current++
+  }, [])
 
   const fetchNfts = useCallback(async () => {
+    const seq = ++latestNfts.current
     setLoading(true)
     setError(null)
     const res = await azoa.api.request<UserNft[]>('GET', `/api/usernft/user/${userId}`)
+    if (seq !== latestNfts.current) return
     if (isOk(res)) {
       setNfts(res.value)
     } else {
@@ -658,7 +681,7 @@ function UserNftList({ userId, onStarted }: { userId: string; onStarted: (value:
     setLoading(false)
   }, [userId])
 
-  useEffect(() => { fetchNfts() }, [fetchNfts])
+  useEffect(() => scheduleEffect(fetchNfts), [fetchNfts])
 
   if (loading) {
     return (
@@ -740,12 +763,12 @@ export default function UserNftsPage() {
     }
     if (value.state === "Completed") setRefreshKey(key => key + 1)
   }
-  useEffect(() => {
+  useEffect(() => scheduleEffect(() => {
     setLifecycleOwner(userId); setLifecycle(null)
     if (!userId) return
     const stored = localStorage.getItem(`azoa:nft-operation:${userId}`)
     if (stored) { try { const value = JSON.parse(stored); if (typeof value.operationId === "string") setLifecycle(value) } catch { localStorage.removeItem(`azoa:nft-operation:${userId}`) } }
-  }, [userId])
+  }), [userId])
 
   return (
     <div className="space-y-6">

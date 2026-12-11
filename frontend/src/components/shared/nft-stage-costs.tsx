@@ -3,6 +3,7 @@
 // Recipient-stage Solana costs (F-M11): the stage's paying participant reviews and accepts an exact offer.
 // See `src/components/shared/AGENTS.md` §nft-stage-costs.
 import { useEffect, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { NftLifecycleView, NftProtocolCostOffer, NftStageAcceptance, NftStageCostAcceptance } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -29,34 +30,42 @@ function ScopedStageCosts({ payer, value, costsChanged, onChange }: {
   const alive = useRef(false)
   const inFlight = useRef(false)
   const needsReview = value.needsStageCosts === true || costsChanged
+  const isSpent = ready && Boolean(saved?.acceptance) && !needsReview
+  const activeSaved = isSpent ? null : saved
+  const isAccepted = accepted || isSpent
 
   useEffect(() => {
     alive.current = true
-    try {
-      const raw = localStorage.getItem(storageKey)
-      const restored = raw ? JSON.parse(raw) as Saved : null
-      if (restored) {
-        if (restored.offer?.quote.lifecycleId !== value.operationId || restored.offer.quote.actorUserId !== payer
-          || (restored.acceptance && restored.acceptance.stage.requestId !== restored.stage.requestId))
-          throw new Error('Saved stage costs do not match this operation.')
-        // An unsent offer for an older version or generation is stale; an acceptance is kept until the node shows its outcome.
-        if (restored.acceptance || (restored.stage.expectedVersion === value.version && restored.stage.generation === value.preparationGeneration))
-          setSaved(restored)
-        else localStorage.removeItem(storageKey)
-      }
-      setReady(true)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved stage costs could not be restored.') }
-    return () => { alive.current = false }
+    const cancelRestore = scheduleEffect(() => {
+      if (!alive.current) return
+      try {
+        const raw = localStorage.getItem(storageKey)
+        const restored = raw ? JSON.parse(raw) as Saved : null
+        if (restored) {
+          if (restored.offer?.quote.lifecycleId !== value.operationId || restored.offer.quote.actorUserId !== payer
+            || (restored.acceptance && restored.acceptance.stage.requestId !== restored.stage.requestId))
+            throw new Error('Saved stage costs do not match this operation.')
+          // An unsent offer for an older version or generation is stale; an acceptance is kept until the node shows its outcome.
+          if (restored.acceptance || (restored.stage.expectedVersion === value.version && restored.stage.generation === value.preparationGeneration))
+            setSaved(restored)
+          else localStorage.removeItem(storageKey)
+        }
+        setReady(true)
+      } catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved stage costs could not be restored.') }
+    })
+    return () => { cancelRestore(); alive.current = false }
   }, [payer, storageKey, value.operationId, value.version, value.preparationGeneration])
 
   // The node no longer asks for costs: a saved acceptance bound (or the stage moved on), so the saved request is spent.
   useEffect(() => {
-    if (ready && saved?.acceptance && !needsReview) {
-      localStorage.removeItem(storageKey)
+    if (!isSpent) return
+    localStorage.removeItem(storageKey)
+    return scheduleEffect(() => {
+      if (!alive.current) return
       setSaved(null)
       setAccepted(true)
-    }
-  }, [ready, saved, needsReview, storageKey])
+    })
+  }, [isSpent, storageKey])
 
   const quote = async () => {
     if (!ready || inFlight.current || saved?.acceptance) return
@@ -115,21 +124,21 @@ function ScopedStageCosts({ payer, value, costsChanged, onChange }: {
     setError(null)
   }
 
-  if (!needsReview && !saved && !accepted) return null
+  if (!needsReview && !activeSaved && !isAccepted) return null
   return <div className="space-y-3 rounded border p-3">
     {costsChanged
       ? <p role="status">The network costs for this stage changed since you accepted them, so nothing was signed. Review and accept the current costs to continue.</p>
       : needsReview && <p>This stage pays network fees and may create the receiving account, and you are its payer. Nothing is signed until you accept the exact costs.</p>}
-    {saved && <NftProtocolCostReview offer={saved.offer} accepted={false} heading="Stage costs" />}
+    {activeSaved && <NftProtocolCostReview offer={activeSaved.offer} accepted={false} heading="Stage costs" />}
     <div className="flex flex-wrap gap-2">
-      {needsReview && !saved &&
+      {needsReview && !activeSaved &&
         <Button disabled={!ready || busy} onClick={() => void quote()}>{costsChanged ? 'Review current stage costs' : 'Review stage costs'}</Button>}
-      {saved &&
-        <Button disabled={!ready || busy} onClick={() => void accept()}>{saved.acceptance ? 'Retry saved cost acceptance' : 'Accept stage costs'}</Button>}
-      {saved && error &&
+      {activeSaved &&
+        <Button disabled={!ready || busy} onClick={() => void accept()}>{activeSaved.acceptance ? 'Retry saved cost acceptance' : 'Accept stage costs'}</Button>}
+      {activeSaved && error &&
         <Button variant="outline" disabled={!ready || busy} onClick={discard}>Discard this offer and review a new one</Button>}
     </div>
-    {accepted && !needsReview && <p>Stage costs accepted. Continue the lifecycle to prepare and sign this stage.</p>}
+    {isAccepted && !needsReview && <p>Stage costs accepted. Continue the lifecycle to prepare and sign this stage.</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>
 }

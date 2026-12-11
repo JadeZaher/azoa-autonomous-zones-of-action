@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { ActionRunResult, DeploymentArtifactView, DeploymentReceipt } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -33,7 +34,7 @@ function DeploymentOperationsSession({ userId, selected, onSelect, onTerminal }:
     } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : 'Discovery failed.') }
     finally { if (alive.current) setBusy(false) }
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(load), [load])
   const act = async (action: 'refresh' | 'continue' | 'cancel') => {
     if (!selected) return
     const expected = selection.current
@@ -88,10 +89,13 @@ function RuntimeInvocation({ userId, receipt }: { userId: string; receipt: Deplo
   const storageKey = `azoa:deployment-invoke:${userId}:${receipt.operationId}`
   useEffect(() => {
     alive.current = true
-    try { const raw = localStorage.getItem(storageKey); if (raw) { const saved = JSON.parse(raw) as { key: string; input: unknown }; if (!saved.key) throw new Error('Invalid request'); setRequest(saved); setInput(JSON.stringify(saved.input, null, 2)); setAcknowledged(true) }; setReady(true) }
-    catch { setError('Saved invocation cannot be read. Preserve it until the original request is reconciled.') }
+    const cancelRestore = scheduleEffect(() => {
+      if (!alive.current) return
+      try { const raw = localStorage.getItem(storageKey); if (raw) { const saved = JSON.parse(raw) as { key: string; input: unknown }; if (!saved.key) throw new Error('Invalid request'); setRequest(saved); setInput(JSON.stringify(saved.input, null, 2)); setAcknowledged(true) }; setReady(true) }
+      catch { setError('Saved invocation cannot be read. Preserve it until the original request is reconciled.') }
+    })
     void azoa.api.getDeploymentArtifact(receipt.artifactId).then(result => { if (!alive.current) return; if (isOk(result)) setArtifact(result.value); else setError(result.error.message) }).catch(cause => { if (alive.current) setError(String(cause)) })
-    return () => { alive.current = false }
+    return () => { cancelRestore(); alive.current = false }
   }, [storageKey, receipt.artifactId])
   const invoke = async () => {
     if (!artifact || !acknowledged) return
