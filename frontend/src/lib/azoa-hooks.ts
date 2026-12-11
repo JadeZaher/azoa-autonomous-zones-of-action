@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { scheduleEffect } from './async-effect'
 import { azoa, isOk, safeUnwrap } from './azoa'
 import type { BalanceInfo, HolonResult, PortfolioSummary, ChainBalance } from './azoa'
 import { useNetwork } from './network-context'
@@ -41,7 +42,10 @@ export function useBalance(chain: string, address: string | null, tokenId?: stri
 
   // `networkKey` is a dep so balances refetch on switch AND once the
   // backend RPC config lands (endpoints may change under the same network).
-  useEffect(() => { refresh() }, [refresh, networkKey])
+  useEffect(() => {
+    void networkKey
+    return scheduleEffect(refresh)
+  }, [refresh, networkKey])
 
   return { balance, loading, error, refresh }
 }
@@ -70,7 +74,10 @@ export function usePortfolio(userId: string | null) {
     setLoading(false)
   }, [userId, request])
 
-  useEffect(() => { refresh() }, [refresh, networkKey])
+  useEffect(() => {
+    void networkKey
+    return scheduleEffect(refresh)
+  }, [refresh, networkKey])
 
   return { portfolio, loading, error, refresh }
 }
@@ -117,7 +124,7 @@ export function useHolons(filters?: {
     setLoading(false)
   }, [hasFilters, name, userId, chainId, assetType, isActive, request])
 
-  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => scheduleEffect(refresh), [refresh])
 
   return { holons, loading, error, refresh }
 }
@@ -173,7 +180,7 @@ export function useWallets(userId: string | null) {
     setLoading(false)
   }, [userId, request])
 
-  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => scheduleEffect(refresh), [refresh])
 
   return { wallets, loading, error, refresh }
 }
