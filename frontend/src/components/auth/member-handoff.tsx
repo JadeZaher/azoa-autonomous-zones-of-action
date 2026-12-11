@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { MemberLink } from '@/components/auth/member-link'
+import { pageNavigation } from '@/lib/page-navigation'
 
 type Invitation = NonNullable<ReturnType<typeof takeHandoffFragment>>
 
@@ -65,7 +66,7 @@ export function MemberHandoff({ claim }: { claim: boolean }) {
       if (!signedIn) signedIn = await recoverClaimLogin(memberId, password)
       if (!signedIn) { setError('The account could not be confirmed. Retry the same password, or request a fresh invitation.'); return }
       setPassword('')
-      if (claim) window.location.assign('/consent#requestId=' + encodeURIComponent(invitation.requestId))
+      if (claim) pageNavigation.replace('/consent#requestId=' + encodeURIComponent(invitation.requestId))
       else {
         const result = await azoa.api.readMemberHandoff(invitation.requestId)
         if (result.ok) setDescriptor(result.value)

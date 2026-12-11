@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Activity, ArrowRight, Check, Clock3, ExternalLink, ServerCog, ShieldAlert, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -19,6 +20,7 @@ import { OPERATOR_REQUEST_HEADER } from '@/lib/operator-contracts'
 import type { NodeOperatorOverviewResponse } from '@/lib/operator-contracts'
 
 export default function OperatorOverviewPage() {
+  const router = useRouter()
   const [overview, setOverview] = useState<NodeOperatorOverviewResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +52,7 @@ export default function OperatorOverviewPage() {
         credentials: 'same-origin',
         headers: { [OPERATOR_REQUEST_HEADER]: '1' },
       })
-      window.location.assign('/operator/login')
+      router.replace('/operator/login')
     } catch (reason) {
       setRevokeError(reason instanceof OperatorRequestError
         ? reason.message
