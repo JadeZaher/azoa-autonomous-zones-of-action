@@ -187,7 +187,7 @@ public sealed class AlgorandNativeProtocolTests
             var uri = new Uri(Environment.GetEnvironmentVariable(variable) ?? fallback);
             if (uri.Scheme != "http" || !IPAddress.TryParse(uri.Host, out var address) || !IPAddress.IsLoopback(address))
                 throw new InvalidOperationException("Local AVM fixtures require an HTTP loopback IP.");
-            var client = new HttpClient { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
+            var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
             client.DefaultRequestHeaders.Add("X-Algo-API-Token", Environment.GetEnvironmentVariable("AZOA_ALGORAND_LOCAL_TOKEN") ?? new string('a', 64));
             return client;
         }

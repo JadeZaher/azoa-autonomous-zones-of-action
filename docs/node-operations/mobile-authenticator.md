@@ -17,7 +17,7 @@ this page covers only what the node must have configured for it.
 | Invitation links that the app can open | `https://azoa.ardanova.com/invite#<token>` (`Registration__Invitations__BaseUrl`) |
 | An API origin whose certificate is valid | [domains-and-certificates.md](domains-and-certificates.md) |
 
-Distribution (as stated by the owner): a self-hosted F-Droid repository at `https://fdroid.azoa.ardanova.com/repo` (published on Cloudflare R2; APK `app.azoa.authenticator_1.apk`). Official F-Droid inclusion is blocked by the camera
+Distribution: a self-hosted F-Droid repository at `https://fdroid.azoa.ardanova.com/repo` (published on Cloudflare R2; APK `app.azoa.authenticator_1.apk`). Official F-Droid inclusion is blocked by the camera
 library's proprietary scanner ([known-gaps.md](known-gaps.md)).
 
 If the signing certificate changes, update `assetlinks.json` in the repo and deploy; App Links verification fails until it matches.
