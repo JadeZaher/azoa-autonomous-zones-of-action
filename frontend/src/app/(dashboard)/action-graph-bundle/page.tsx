@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -191,7 +192,7 @@ function EcosystemSection({ bundleId }: { bundleId: string }) {
   const [label, setLabel] = useState('')
   const [attaching, setAttaching] = useState(false)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
@@ -203,12 +204,9 @@ function EcosystemSection({ bundleId }: { bundleId: string }) {
     } finally {
       setLoading(false)
     }
-  }
-
-  useEffect(() => {
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundleId])
+
+  useEffect(() => scheduleEffect(load), [load])
 
   const handleAttach = async () => {
     if (!refId.trim()) return
@@ -357,7 +355,7 @@ export default function ActionGraphBundlePage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const loadBundles = async () => {
+  const loadBundles = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
@@ -372,11 +370,9 @@ export default function ActionGraphBundlePage() {
     } finally {
       setLoading(false)
     }
-  }
-
-  useEffect(() => {
-    loadBundles()
   }, [])
+
+  useEffect(() => scheduleEffect(loadBundles), [loadBundles])
 
   const handleDeleted = () => {
     setSelected(null)
