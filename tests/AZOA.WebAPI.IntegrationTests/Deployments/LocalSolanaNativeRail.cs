@@ -44,7 +44,7 @@ internal sealed class LocalSolanaNativeRail : IAsyncDisposable
             throw new InvalidOperationException("Native protocol fixtures require an HTTP loopback IP.");
         _expectedGenesis = Environment.GetEnvironmentVariable("AZOA_SOLANA_LOCAL_GENESIS")
             ?? throw new InvalidOperationException("Pin AZOA_SOLANA_LOCAL_GENESIS from the local validator before running the fixture.");
-        _rpc = new() { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
+        _rpc = new(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
         Custody = new(Context, () => (byte[])Actor.PrivateKey.KeyBytes.Clone());
     }
 
