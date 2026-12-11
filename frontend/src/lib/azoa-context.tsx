@@ -15,7 +15,10 @@ import { hasBrowserApiOrigin } from './runtime-config'
 import { holdsTenantProvisioning } from './tenant-authority'
 import { userFacingMessage } from 'azoa-sdk'
 import { registrationErrorMessage, signInErrorMessage } from './account-messages'
+import { scheduleEffect } from './async-effect'
 import type { AuthProfile } from './azoa'
+
+const EMPTY_WALLETS: WalletEntry[] = []
 
 // ─── Types ───
 
@@ -101,15 +104,18 @@ export { AzoaContext }
 export function AzoaProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthProfile | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [wallets, setWallets] = useState<WalletEntry[]>([])
-  const [walletsLoading, setWalletsLoading] = useState(false)
-  const [walletsError, setWalletsError] = useState<string | null>(null)
+  const [walletsByUser, setWalletsByUser] = useState<{ userId: string; items: WalletEntry[] } | null>(null)
+  const [walletsLoadingUser, setWalletsLoadingUser] = useState<string | null>(null)
+  const [walletsErrorByUser, setWalletsErrorByUser] = useState<{ userId: string; error: string } | null>(null)
 
   // False once unmounted: late responses must not set state.
   const mounted = useRef(true)
+  const walletRequestSeq = useRef(0)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   // Restore session on mount
@@ -145,18 +151,30 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const userId = azoa.auth.userId
-  const [tenantAdministrator, setTenantAdministrator] = useState<boolean | null>(null)
+  const userIdRef = useRef(userId)
+  useEffect(() => {
+    userIdRef.current = userId
+  }, [userId])
+  const [tenantAdminByUser, setTenantAdminByUser] = useState<{ userId: string; isAdmin: boolean } | null>(null)
 
   // Tenant administration is a property of the account's API keys, not of the profile; read once per session.
   useEffect(() => {
-    if (!userId) { setTenantAdministrator(null); return }
+    if (!userId) return
     let cancelled = false
     void (async () => {
       const keys = await azoa.api.listApiKeys()
-      if (!cancelled) setTenantAdministrator(isOk(keys) && holdsTenantProvisioning(keys.value))
+      if (!cancelled) {
+        setTenantAdminByUser({
+          userId,
+          isAdmin: isOk(keys) && holdsTenantProvisioning(keys.value),
+        })
+      }
     })()
     return () => { cancelled = true }
   }, [userId])
+
+  const tenantAdministrator =
+    userId && tenantAdminByUser?.userId === userId ? tenantAdminByUser.isAdmin : null
 
   const member = useMemo<MemberFacts>(
     () => tenantAdministrator === null || !user
@@ -165,18 +183,33 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
     [tenantAdministrator, user],
   )
 
+  const wallets = useMemo(
+    () => (userId && walletsByUser?.userId === userId ? walletsByUser.items : EMPTY_WALLETS),
+    [userId, walletsByUser],
+  )
+  const walletsLoading = userId !== null && walletsLoadingUser === userId
+  const walletsError =
+    userId && walletsErrorByUser?.userId === userId ? walletsErrorByUser.error : null
+
   const refreshWallets = useCallback(async () => {
-    if (!userId) { setWallets([]); return }
-    setWalletsLoading(true); setWalletsError(null)
-    const result = await azoa.api.request<WalletEntry[]>('GET', `/api/wallet?userId=${userId}`)
-    if (!mounted.current) return
-    if (isOk(result)) setWallets(result.value.map(normalizeWalletEntry)); else setWalletsError(result.error.message)
-    setWalletsLoading(false)
+    const seq = ++walletRequestSeq.current
+    const targetUserId = userId
+    if (!targetUserId) {
+      setWalletsByUser(null)
+      setWalletsErrorByUser(null)
+      setWalletsLoadingUser(null)
+      return
+    }
+    setWalletsLoadingUser(targetUserId)
+    setWalletsErrorByUser(null)
+    const result = await azoa.api.request<WalletEntry[]>('GET', `/api/wallet?userId=${targetUserId}`)
+    if (!mounted.current || seq !== walletRequestSeq.current || userIdRef.current !== targetUserId) return
+    if (isOk(result)) setWalletsByUser({ userId: targetUserId, items: result.value.map(normalizeWalletEntry) })
+    else setWalletsErrorByUser({ userId: targetUserId, error: result.error.message })
+    setWalletsLoadingUser((cur) => (cur === targetUserId ? null : cur))
   }, [userId])
 
-  useEffect(() => {
-    if (userId) refreshWallets(); else setWallets([])
-  }, [userId, refreshWallets])
+  useEffect(() => (userId ? scheduleEffect(refreshWallets) : undefined), [userId, refreshWallets])
 
   const refreshProfile = useCallback(async () => {
     if (!azoa.auth.isAuthenticated) return
@@ -216,8 +249,9 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
+    walletRequestSeq.current++
     await azoa.auth.logout()
-    setUser(null); setWallets([]); setWalletsError(null)
+    setUser(null); setTenantAdminByUser(null); setWalletsByUser(null); setWalletsErrorByUser(null); setWalletsLoadingUser(null)
   }, [])
 
   /**
@@ -225,8 +259,9 @@ export function AzoaProvider({ children }: { children: ReactNode }) {
    * user, then clears the local session (same effect as `logout` locally).
    */
   const logoutEverywhere = useCallback(async () => {
+    walletRequestSeq.current++
     const result = await azoa.auth.logoutEverywhere()
-    setUser(null); setWallets([]); setWalletsError(null)
+    setUser(null); setTenantAdminByUser(null); setWalletsByUser(null); setWalletsErrorByUser(null); setWalletsLoadingUser(null)
     if (isOk(result)) return { success: true }
     return { success: false, error: userFacingMessage(result.error) }
   }, [])

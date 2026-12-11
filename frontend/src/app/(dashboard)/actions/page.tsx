@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Check, ChevronRight, Copy } from 'lucide-react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -81,12 +82,19 @@ function statusBadge(status: string) {
 /** Fetch node templates and normalize them into palette-meta shape. */
 function useNodeTemplates() {
   const [templates, setTemplates] = useState<NodeTemplateMeta[]>([])
+  const latest = useRef(0)
+
+  useEffect(() => () => {
+    latest.current++
+  }, [])
 
   const reload = useCallback(async () => {
+    const seq = ++latest.current
     const res = await azoa.api.request<Array<{ id: string; name: string; nodeType: string; description?: string; defaultConfig?: string }>>(
       'GET',
       '/api/action/node-templates',
     )
+    if (seq !== latest.current) return
     if (isOk(res)) {
       setTemplates(
         res.value.map((t) => ({
@@ -100,9 +108,7 @@ function useNodeTemplates() {
     }
   }, [])
 
-  useEffect(() => {
-    reload()
-  }, [reload])
+  useEffect(() => scheduleEffect(reload), [reload])
 
   return { templates, reload }
 }
@@ -139,6 +145,11 @@ function ActionList() {
   const [actionLoading, setActionLoading] = useState(false)
   const [detailTab, setDetailTab] = useState<'dag' | 'runs' | 'actions' | 'raw'>('dag')
   const [copiedActionId, setCopiedActionId] = useState<string | null>(null)
+  const latestActions = useRef(0)
+
+  useEffect(() => () => {
+    latestActions.current++
+  }, [])
 
   const copyActionId = async (id: string) => {
     if (typeof navigator === 'undefined' || !navigator.clipboard) return
@@ -148,23 +159,26 @@ function ActionList() {
   }
 
   const loadActions = useCallback(async () => {
+    const seq = ++latestActions.current
     if (!userId) return
     setLoading(true)
     setListError(null)
     try {
       const result = await azoa.api.request<ActionDefinition[]>('GET', `/api/action/user/${userId}`)
+      if (seq !== latestActions.current) return
       if (isOk(result)) setActions(result.value)
       else setListError(result.error.message)
     } catch (e) {
+      if (seq !== latestActions.current) return
       setListError(e instanceof Error ? e.message : 'Unknown error')
     } finally {
-      setLoading(false)
+      if (seq === latestActions.current) setLoading(false)
     }
   }, [userId])
 
   // Load on mount so a just-created action is listed without a manual reload (QA L8).
   // Deferred one microtask: a one-shot read against the API, not state derived during the effect (react-hooks/set-state-in-effect).
-  useEffect(() => { void Promise.resolve().then(loadActions) }, [loadActions])
+  useEffect(() => (userId ? scheduleEffect(loadActions) : undefined), [userId, loadActions])
 
   const loadAction = async (id: string) => {
     const result = await azoa.api.request<ActionDefinition>('GET', `/api/action/${id}`)
@@ -527,19 +541,33 @@ function ActionTemplates() {
   const { templates: nodeTemplates } = useNodeTemplates()
   const [templates, setTemplates] = useState<ActionTemplate[]>([])
   const [selected, setSelected] = useState<unknown>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [mode, setMode] = useState<'list' | 'create'>('list')
+  const latest = useRef(0)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const result = await azoa.api.request<ActionTemplate[]>('GET', '/api/action/templates')
-    if (isOk(result)) setTemplates(result.value)
-    setLoading(false)
+  useEffect(() => () => {
+    latest.current++
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  const load = useCallback(async () => {
+    const seq = ++latest.current
+    setLoading(true)
+    setError(null)
+    try {
+      const result = await azoa.api.request<ActionTemplate[]>('GET', '/api/action/templates')
+      if (seq !== latest.current) return
+      if (isOk(result)) setTemplates(result.value)
+      else setError(result.error.message)
+    } catch (e) {
+      if (seq !== latest.current) return
+      setError(e instanceof Error ? e.message : 'Failed to load action templates.')
+    } finally {
+      if (seq === latest.current) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => scheduleEffect(load), [load])
 
   const loadDetail = async (id: string) => {
     const result = await azoa.api.request('GET', `/api/action/templates/${id}`)
@@ -564,7 +592,10 @@ function ActionTemplates() {
           <Button onClick={load} size="sm" variant="outline" disabled={loading}>
             {loading ? 'Loading...' : 'Reload'}
           </Button>
-          {templates.length > 0 ? (
+          {error ? <ErrorBanner message={error} onRetry={load} /> : null}
+          {loading && templates.length === 0 ? (
+            <LoadingSkeleton />
+          ) : templates.length > 0 ? (
             <div className="space-y-2">
               {templates.map((t) => (
                 <Card key={t.id} className="cursor-pointer hover:border-primary" onClick={() => loadDetail(t.id)}>
@@ -590,7 +621,7 @@ function ActionTemplates() {
               ))}
             </div>
           ) : (
-            !loading && <p className="text-sm text-muted-foreground">No templates yet. Create one.</p>
+            !loading && !error && <p className="text-sm text-muted-foreground">No templates yet. Create one.</p>
           )}
           {selected !== null && selected !== undefined && (
             <div className="mt-3">
@@ -689,19 +720,33 @@ function ActionTemplateCreator({ nodeTemplates, onCreated }: { nodeTemplates: No
 
 function NodeTemplates() {
   const [nodeTemplates, setNodeTemplates] = useState<Array<{ id: string; name: string; nodeType: string; version: string; description?: string; isPublic?: boolean; tags?: string[] }>>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [mode, setMode] = useState<'list' | 'create'>('list')
+  const latest = useRef(0)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const result = await azoa.api.request<typeof nodeTemplates>('GET', '/api/action/node-templates')
-    if (isOk(result)) setNodeTemplates(result.value)
-    setLoading(false)
+  useEffect(() => () => {
+    latest.current++
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  const load = useCallback(async () => {
+    const seq = ++latest.current
+    setLoading(true)
+    setError(null)
+    try {
+      const result = await azoa.api.request<typeof nodeTemplates>('GET', '/api/action/node-templates')
+      if (seq !== latest.current) return
+      if (isOk(result)) setNodeTemplates(result.value)
+      else setError(result.error.message)
+    } catch (e) {
+      if (seq !== latest.current) return
+      setError(e instanceof Error ? e.message : 'Failed to load node templates.')
+    } finally {
+      if (seq === latest.current) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => scheduleEffect(load), [load])
 
   return (
     <div className="space-y-3">
@@ -721,7 +766,10 @@ function NodeTemplates() {
           <Button onClick={load} size="sm" variant="outline" disabled={loading}>
             {loading ? 'Loading...' : 'Reload'}
           </Button>
-          {nodeTemplates.length > 0 ? (
+          {error ? <ErrorBanner message={error} onRetry={load} /> : null}
+          {loading && nodeTemplates.length === 0 ? (
+            <LoadingSkeleton />
+          ) : nodeTemplates.length > 0 ? (
             <div className="space-y-1">
               {nodeTemplates.map((nt) => (
                 <div key={nt.id} className="flex items-center justify-between rounded border p-2 text-sm">
@@ -740,7 +788,7 @@ function NodeTemplates() {
               ))}
             </div>
           ) : (
-            !loading && <p className="text-sm text-muted-foreground">No node templates yet. Create one to seed the builder palette.</p>
+            !loading && !error && <p className="text-sm text-muted-foreground">No node templates yet. Create one to seed the builder palette.</p>
           )}
         </div>
       )}
@@ -770,19 +818,24 @@ function StartPublicAction() {
   const [catalog, setCatalog] = useState<ActionDefinition[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState<string | null>(null)
+  const latestCatalog = useRef(0)
+
+  useEffect(() => () => {
+    latestCatalog.current++
+  }, [])
 
   const loadCatalog = useCallback(async () => {
+    const seq = ++latestCatalog.current
     setCatalogLoading(true)
     setCatalogError(null)
     const result = await azoa.api.listPublicActions()
+    if (seq !== latestCatalog.current) return
     if (isOk(result)) setCatalog(result.value as unknown as ActionDefinition[])
     else setCatalogError(result.error.message)
     setCatalogLoading(false)
   }, [])
 
-  useEffect(() => {
-    loadCatalog()
-  }, [loadCatalog])
+  useEffect(() => scheduleEffect(loadCatalog), [loadCatalog])
 
   const handleLoad = async () => {
     if (!actionId.trim()) return
@@ -1011,12 +1064,12 @@ export default function ActionsPage() {
       <div>
         {tab === 'templates-home' && userId && <WorkflowsHome userId={userId} onStartFromScratch={() => setTab('create')} />}
         {tab === 'actions' && createdNotice && <p role="status" className="text-sm">{createdNotice}</p>}
-        {tab === 'actions' && <ActionList key={refreshKey} />}
+        {tab === 'actions' && <ActionList key={`${userId ?? 'anonymous'}:${refreshKey}`} />}
         {tab === 'create' && <ActionBuilder key={userId ?? 'anonymous'} onCreated={onActionCreated} />}
-        {tab === 'start-public' && <StartPublicAction />}
+        {tab === 'start-public' && <StartPublicAction key={userId ?? 'anonymous'} />}
         {tab === 'my-requests' && <MyRequestsPanel />}
-        {tab === 'templates' && <ActionTemplates />}
-        {tab === 'node-templates' && <NodeTemplates />}
+        {tab === 'templates' && <ActionTemplates key={userId ?? 'anonymous'} />}
+        {tab === 'node-templates' && <NodeTemplates key={userId ?? 'anonymous'} />}
       </div>
     </div>
   )
