@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { operatorRequest } from '@/lib/operator-client'
+import { scheduleEffect } from '@/lib/async-effect'
 
 interface PublishPolicyView {
   requireOperatorApprovalForPublish: boolean
@@ -58,7 +59,7 @@ export default function ActionRecoveryPage() {
       setError(cause instanceof Error ? cause.message : 'Action recovery and publish approvals could not be loaded.')
     }
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   async function togglePublishPolicy() {
     if (!policy) return

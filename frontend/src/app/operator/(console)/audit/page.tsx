@@ -16,6 +16,7 @@ import {
 } from "@/components/operator/operator-ui";
 import { NodeAuditSection } from "@/components/operator/node-audit-section";
 import { operatorRequest } from "@/lib/operator-client";
+import { scheduleEffect } from "@/lib/async-effect";
 import type {
     CursorPage,
     KycControlAuditAction,
@@ -99,9 +100,10 @@ export default function OperatorAuditPage() {
         [],
     );
 
-    useEffect(() => {
-        void load(EMPTY_FILTERS);
-    }, [load]);
+    useEffect(
+        () => scheduleEffect(() => void load(EMPTY_FILTERS)),
+        [load],
+    );
 
     function applyFilters(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();

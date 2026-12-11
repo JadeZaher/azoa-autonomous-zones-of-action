@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ConsentGrantCommand, ConsentGrantView, ConsentGrantReceipt } from 'azoa-sdk'
 import { azoa } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -20,20 +21,41 @@ function readCommand(raw: string): ConsentGrantCommand {
   return value
 }
 
+function loadInitialConsentDraft(storageKey: string): {
+  pending: ConsentGrantCommand | null
+  error: string | null
+  ready: boolean
+} {
+  if (typeof window === 'undefined') {
+    return { pending: null, error: null, ready: false }
+  }
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    return { pending: raw ? readCommand(raw) : null, error: null, ready: true }
+  } catch (cause) {
+    return {
+      pending: null,
+      error: cause instanceof Error ? cause.message : 'Saved consent could not be read.',
+      ready: false,
+    }
+  }
+}
+
 export function ConsentGrantsPanel({ userId }: { userId: string }) {
   return <GrantEditor key={userId} userId={userId} />
 }
 
 function GrantEditor({ userId }: { userId: string }) {
   const storageKey = `azoa:consent-grant:${userId}`
+  const [initialDraft] = useState(() => loadInitialConsentDraft(storageKey))
   const [rows, setRows] = useState<ConsentGrantView[]>([])
-  const [pending, setPending] = useState<ConsentGrantCommand | null>(null)
+  const [pending, setPending] = useState<ConsentGrantCommand | null>(initialDraft.pending)
   const [tenantId, setTenantId] = useState('')
   const [scopes, setScopes] = useState('')
   const [expiresAt, setExpiresAt] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initialDraft.error)
   const [message, setMessage] = useState<string | null>(null)
-  const [ready, setReady] = useState(false)
+  const [ready] = useState(initialDraft.ready)
   const [busy, setBusy] = useState(false)
   const active = useRef(false)
   const lock = useRef(false)
@@ -53,14 +75,11 @@ function GrantEditor({ userId }: { userId: string }) {
 
   useEffect(() => {
     active.current = true
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (raw) setPending(readCommand(raw))
-      setReady(true)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved consent could not be read.') }
-    void load().catch(cause => { if (active.current) setError(cause instanceof Error ? cause.message : 'Consent could not be read.') })
-    return () => { active.current = false; invalidateGeneration() }
-  }, [storageKey, load, invalidateGeneration])
+    const cancel = scheduleEffect(() => {
+      void load().catch(cause => { if (active.current) setError(cause instanceof Error ? cause.message : 'Consent could not be read.') })
+    })
+    return () => { active.current = false; cancel(); invalidateGeneration() }
+  }, [load, invalidateGeneration])
 
   async function run(work: () => Promise<void>) {
     if (lock.current) return

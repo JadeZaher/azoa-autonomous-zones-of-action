@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +13,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { useAzoa } from '@/lib/azoa-context'
+import { scheduleEffect } from '@/lib/async-effect'
 
 interface BrowserWalletConnectDialogProps {
   open: boolean
@@ -45,21 +46,18 @@ export function BrowserWalletConnectDialog({ open, onOpenChange, defaultChain, a
   // Sync chainType when allowedChains/defaultChain changes or dialog reopens
   useEffect(() => {
     if (!open) return
-    const initial = defaultChain ?? visibleChains[0]?.value ?? 'Algorand'
-    const isValid = visibleChains.some(c => c.value === chainType)
-    if (!isValid && visibleChains.length > 0) {
-      setChainType(visibleChains[0].value)
-    } else {
-      setChainType(initial)
-    }
-    setMode('auto')
-    setManualAddress('')
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return scheduleEffect(() => {
+      const chains = allowedChains ? CHAINS.filter(c => allowedChains.includes(c.value)) : CHAINS
+      const initial = defaultChain ?? chains[0]?.value ?? 'Algorand'
+      setChainType(curr => (chains.some(c => c.value === curr) ? initial : (chains[0]?.value ?? initial)))
+      setMode('auto')
+      setManualAddress('')
+    })
   }, [open, defaultChain, allowedChains])
 
   const walletAvailable = browserWalletAvailable(chainType)
 
-  const handleAutoConnect = useCallback(async () => {
+  const handleAutoConnect = async () => {
     setLoading(true)
     const connResult = await connectBrowserWallet(chainType)
     setLoading(false)
@@ -88,9 +86,9 @@ export function BrowserWalletConnectDialog({ open, onOpenChange, defaultChain, a
     } else {
       toast.error(saveResult.error ?? 'Failed to save wallet')
     }
-  }, [chainType, label, isDefault, connectBrowserWallet, connectExternalWallet, onOpenChange])
+  }
 
-  const handleManualConnect = useCallback(async () => {
+  const handleManualConnect = async () => {
     if (!manualAddress.trim()) {
       toast.error('Please enter a wallet address')
       return
@@ -113,7 +111,7 @@ export function BrowserWalletConnectDialog({ open, onOpenChange, defaultChain, a
     } else {
       toast.error(saveResult.error ?? 'Failed to save wallet')
     }
-  }, [chainType, manualAddress, label, isDefault, connectExternalWallet, onOpenChange])
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

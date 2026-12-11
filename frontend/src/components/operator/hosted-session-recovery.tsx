@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { operatorRequest } from '@/lib/operator-client'
+import { scheduleEffect } from '@/lib/async-effect'
 import { FlatCard, OperatorError, StatusPill, formatOperatorDate } from '@/components/operator/operator-ui'
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -24,7 +25,7 @@ export function HostedSessionRecovery() {
     try { setRows(await operatorRequest<HostedSessionRecoveryView[]>('hosted-sessions/reconciliation?limit=50')) }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Hosted recovery could not be loaded.') }
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   async function recover(row: HostedSessionRecoveryView, action: 'refresh' | 'reconcile') {
     setBusy(true)

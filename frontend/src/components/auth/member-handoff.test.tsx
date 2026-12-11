@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pageNavigation } from '@/lib/page-navigation'
@@ -91,5 +92,16 @@ describe('MemberHandoff claim navigation', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('The account could not be confirmed')
     expect(replaceSpy).not.toHaveBeenCalled()
+  })
+
+  it('preserves the consumed fragment across React StrictMode double-effect cleanup before microtask flush', async () => {
+    render(
+      <StrictMode>
+        <MemberHandoff claim />
+      </StrictMode>,
+    )
+
+    await waitFor(() => expect(mockState.previewMemberHandoff).toHaveBeenCalledWith(requestId, 'claim-secret-tok'))
+    expect(window.location.hash).toBe('')
   })
 })
