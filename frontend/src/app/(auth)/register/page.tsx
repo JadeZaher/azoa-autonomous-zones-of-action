@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { OAuthProviderButtons } from '@/lib/oauth-buttons'
 import { RegistrationForm } from '@/components/auth/registration-form'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { RegistrationMode } from 'azoa-sdk'
 
 function RegisterContent() {
@@ -15,14 +16,19 @@ function RegisterContent() {
   const [policyChecked, setPolicyChecked] = useState(false)
   useEffect(() => {
     let active = true
-    const value = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('invite')
-    if (value) setInviteToken(value)
-    void azoa.api.getRegistrationPolicy().then((result) => {
-      if (!active) return
-      if (isOk(result)) setMode(result.value.mode)
-      setPolicyChecked(true)
+    const cancel = scheduleEffect(() => {
+      const value = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('invite')
+      if (value) setInviteToken(value)
+      void azoa.api.getRegistrationPolicy().then((result) => {
+        if (!active) return
+        if (isOk(result)) setMode(result.value.mode)
+        setPolicyChecked(true)
+      })
     })
-    return () => { active = false }
+    return () => {
+      active = false
+      cancel()
+    }
   }, [])
   const [invitationRequired, setInvitationRequired] = useState(false)
 

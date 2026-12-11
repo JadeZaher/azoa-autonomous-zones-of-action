@@ -8,6 +8,7 @@ import { AuthShell, ErrorNotice } from '@/components/oidc/AuthShell'
 import { DeviceList } from '@/components/oidc/DeviceList'
 import { EnrolDevicePanel } from '@/components/oidc/EnrolDevicePanel'
 import { oidcApi, type DeviceEventView, type DeviceView } from '@/components/oidc/oidcApi'
+import { scheduleEffect } from '@/lib/async-effect'
 
 export default function DevicesPage() {
   const { isAuthenticated, loading } = useAzoaAuth()
@@ -25,7 +26,7 @@ export default function DevicesPage() {
   useEffect(() => {
     if (loading) return
     if (!isAuthenticated) { router.replace('/login?returnTo=/account/devices'); return }
-    void refresh()
+    return scheduleEffect(() => void refresh())
   }, [loading, isAuthenticated, router, refresh])
 
   return (

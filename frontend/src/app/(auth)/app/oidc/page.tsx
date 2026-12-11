@@ -1,17 +1,20 @@
 'use client'
 
 // Android App Link fallback: the mobile app's OIDC redirect. The query carries an authorization code — read once, never logged or stored.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { buttonVariants } from '@/components/ui/button'
+import { scheduleEffect } from '@/lib/async-effect'
 
 export default function AppOidcFallbackPage() {
   const [deepLink, setDeepLink] = useState<string | null>(null)
+  const queryRef = useRef<string | null>(null)
 
   useEffect(() => {
-    const query = window.location.search
+    queryRef.current ??= window.location.search
+    const query = queryRef.current
     // Drop the code from the address bar and history before anything else can read it.
-    window.history.replaceState({}, '', window.location.pathname)
-    setDeepLink(`azoa-auth://oidc${query}`)
+    if (window.location.search) window.history.replaceState({}, '', window.location.pathname)
+    return scheduleEffect(() => setDeepLink(`azoa-auth://oidc${query}`))
   }, [])
 
   return (

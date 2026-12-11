@@ -342,7 +342,7 @@ function NotificationChannelsEditor() {
                   <Label htmlFor="azoa-pref-email" className="font-medium text-xs cursor-pointer">
                     Email notifications
                   </Label>
-                  <div className="text-[11px] text-muted-foreground">Account handoffs, recovery, and node notices</div>
+                  <div className="text-[11px] text-muted-foreground">Account handoffs, recovery, and platform notices</div>
                 </div>
                 <Switch
                   id="azoa-pref-email"

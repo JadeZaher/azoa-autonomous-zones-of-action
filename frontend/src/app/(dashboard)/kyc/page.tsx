@@ -17,6 +17,7 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { ErrorBanner } from "@/components/shared/error-banner";
+import { scheduleEffect } from "@/lib/async-effect";
 import { humanizeReadiness } from "@/lib/kyc-provider-state";
 import {
     getTenantKycProviders,
@@ -67,9 +68,7 @@ export default function TenantKycPage() {
         }
     }, []);
 
-    useEffect(() => {
-        void load();
-    }, [load]);
+    useEffect(() => scheduleEffect(() => void load()), [load]);
 
     const changed = Boolean(
         selection &&

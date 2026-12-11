@@ -8,6 +8,7 @@ import { emailProofDeferred } from '@/lib/email-proof-gate'
 import { pageNavigation } from '@/lib/page-navigation'
 import { hasBrowserApiOrigin, reloadForRuntimeConfig } from '@/lib/runtime-config'
 import { registerAzoaWebMcpTools } from '@/lib/webmcp'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
 
@@ -32,7 +33,7 @@ export default function DashboardLayout({
     if (loading || isAuthenticated) return
     if (!hasBrowserApiOrigin()) {
       // No API origin, so "signed out" is unproven: reload this URL once for the config, else say AZOA is unreachable.
-      if (!reloadForRuntimeConfig()) setUnreachable(true)
+      if (!reloadForRuntimeConfig()) return scheduleEffect(() => setUnreachable(true))
       return
     }
     pageNavigation.replace(`/login?returnTo=${encodeURIComponent(`${pathname}${window.location.search}`)}`)

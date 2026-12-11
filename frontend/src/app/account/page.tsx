@@ -8,6 +8,7 @@ import { AuthShell, ErrorNotice } from '@/components/oidc/AuthShell'
 import { MembershipRow } from '@/components/oidc/MembershipRow'
 import { ConnectorList } from '@/components/oidc/ConnectorList'
 import { oidcApi, type MembershipView } from '@/components/oidc/oidcApi'
+import { scheduleEffect } from '@/lib/async-effect'
 
 export default function AccountPage() {
   const { isAuthenticated, loading } = useAzoaAuth()
@@ -23,7 +24,7 @@ export default function AccountPage() {
   useEffect(() => {
     if (loading) return
     if (!isAuthenticated) { router.replace('/login?returnTo=/account'); return }
-    void refresh()
+    return scheduleEffect(() => void refresh())
   }, [loading, isAuthenticated, router, refresh])
 
   return (

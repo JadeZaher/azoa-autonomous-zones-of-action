@@ -39,14 +39,11 @@ export default function SettingsPage() {
   useEffect(() => {
     return scheduleEffect(() => {
       setWebMcpActive(isWebMcpSupported())
+      if (typeof window !== 'undefined') {
+        setToken(localStorage.getItem('azoa_token') ?? localStorage.getItem('token'))
+        setProviderName(localStorage.getItem(PROVIDER_KEY) ?? '')
+      }
     })
-  }, [])
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setToken(localStorage.getItem('azoa_token') ?? localStorage.getItem('token'))
-      setProviderName(localStorage.getItem(PROVIDER_KEY) ?? '')
-    }
   }, [])
 
   const handleSaveProvider = () => {

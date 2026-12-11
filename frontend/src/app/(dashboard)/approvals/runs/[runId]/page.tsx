@@ -8,6 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { ErrorNotice } from '@/components/oidc/AuthShell'
 import { oidcApi, type MemberRunView, type MemberStopView } from '@/components/oidc/oidcApi'
 import { useBackoffPolling, type PollOutcome } from '@/components/oidc/useBackoffPolling'
+import { scheduleEffect } from '@/lib/async-effect'
 
 /**
  * A step an AI assistant cannot do. Everything shown first is written by AZOA from the step's frozen input; names chosen by
@@ -37,7 +38,7 @@ export default function MemberRunPage() {
     return { stop: result.status === 401 || result.status === 404 }
   }, [runId])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   const step = run?.waitingForYou[0]
   // A failed read clears the "waiting on your authenticator" state it could no longer vouch for.
