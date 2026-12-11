@@ -109,7 +109,7 @@ public sealed class CredentialSeamHarness : IAsyncLifetime
 
     private static HttpClient Client(string? ns)
     {
-        var http = new HttpClient { BaseAddress = new Uri(CommerceSurrealFixture.Endpoint), Timeout = TimeSpan.FromSeconds(20) };
+        var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { BaseAddress = new Uri(CommerceSurrealFixture.Endpoint), Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String("root:root"u8));
         if (ns is not null) http.DefaultRequestHeaders.Add("Surreal-NS", ns);
         return http;

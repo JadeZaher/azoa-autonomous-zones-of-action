@@ -181,7 +181,7 @@ public sealed class KycScreeningSequenceMigrationTests : IAsyncLifetime
     // Whole files go through /sql exactly as the deploy tool sends them (multi-statement, LET/FOR/transactions).
     private async Task<string> RunScriptAsync(string surql)
     {
-        using var client = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var client = SurrealTestDefaults.CreateHttpClient();
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}")));
         client.DefaultRequestHeaders.Add("Surreal-NS", _namespace);

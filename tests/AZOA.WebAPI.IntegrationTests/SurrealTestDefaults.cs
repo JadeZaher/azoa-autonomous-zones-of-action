@@ -28,4 +28,24 @@ internal static class SurrealTestDefaults
     public const string InContainerEndpoint = "http://localhost:8000";
     public const string User     = "root";
     public const string Password = "root";
+
+    /// <summary>
+    /// Creates an <see cref="HttpClient"/> that bypasses ambient HTTP proxy environment variables so
+    /// local/container SurrealDB probes and DDL calls do not get intercepted by workstation/sandbox proxies.
+    /// </summary>
+    public static HttpClient CreateHttpClient(TimeSpan? timeout = null, bool setBaseAddress = true)
+    {
+        var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true);
+        if (setBaseAddress)
+        {
+            client.BaseAddress = new Uri(Endpoint);
+        }
+
+        if (timeout is { } value)
+        {
+            client.Timeout = value;
+        }
+
+        return client;
+    }
 }

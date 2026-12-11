@@ -50,7 +50,7 @@ public sealed class SurrealBlockchainOperationStoreTests : IAsyncLifetime
             Password  = SurrealTestDefaults.Password
         };
 
-        _httpClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        _httpClient = SurrealTestDefaults.CreateHttpClient();
         _connection = new SurrealDbNetConnection(options);
         var executor = new DefaultSurrealExecutor(_connection);
         _store = new SurrealBlockchainOperationStore(executor);
@@ -315,7 +315,7 @@ public sealed class SurrealBlockchainOperationStoreTests : IAsyncLifetime
     {
         try
         {
-            using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var probe = SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
             var r = await probe.GetAsync($"{SurrealTestDefaults.Endpoint}/health");
             return r.IsSuccessStatusCode;
         }

@@ -337,7 +337,7 @@ public sealed class G3_InjectionSuiteTest : IntegrationTestBase
     {
         try
         {
-            using var countClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+            using var countClient = SurrealTestDefaults.CreateHttpClient();
             var credentials = Convert.ToBase64String(
                 System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
             countClient.DefaultRequestHeaders.Authorization =

@@ -12,7 +12,10 @@ namespace AZOA.WebAPI.IntegrationTests.MemberApprovals;
 /// </summary>
 public sealed class SchemaJob(string endpoint, string ns, string db) : ISurrealConnection
 {
-    private readonly HttpClient _http = new() { BaseAddress = new Uri(endpoint) };
+    private readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true)
+    {
+        BaseAddress = new Uri(endpoint)
+    };
 
     /// <summary>Applies every file in <paramref name="migrationsDir"/> not yet in the ledger; returns how many were applied.</summary>
     public async Task<int> UpAsync(string migrationsDir, CancellationToken ct = default)

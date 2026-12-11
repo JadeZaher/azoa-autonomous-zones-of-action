@@ -39,10 +39,8 @@ namespace AZOA.WebAPI.IntegrationTests;
 /// </summary>
 public abstract class IntegrationTestBase : IClassFixture<AZOATestWebApplicationFactory>, IAsyncLifetime
 {
-    private static readonly HttpClient SurrealHealthClient = new()
-    {
-        Timeout = TimeSpan.FromSeconds(2)
-    };
+    private static readonly HttpClient SurrealHealthClient =
+        SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
 
     protected readonly AZOATestWebApplicationFactory Factory;
     protected readonly HttpClient Client;
@@ -72,7 +70,7 @@ public abstract class IntegrationTestBase : IClassFixture<AZOATestWebApplication
         {
             if (_surrealDirectClient is not null) return _surrealDirectClient;
 
-            _surrealDirectClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+            _surrealDirectClient = SurrealTestDefaults.CreateHttpClient();
             var credentials = Convert.ToBase64String(
                 System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
             _surrealDirectClient.DefaultRequestHeaders.Authorization =
@@ -214,7 +212,7 @@ public abstract class IntegrationTestBase : IClassFixture<AZOATestWebApplication
     private async Task ExecuteRootSqlAsync(string sql)
     {
         if (!await IsSurrealDbAvailableAsync()) return;
-        using var client = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var client = SurrealTestDefaults.CreateHttpClient();
         var credentials = Convert.ToBase64String(
             System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
         client.DefaultRequestHeaders.Authorization =
@@ -232,7 +230,7 @@ public abstract class IntegrationTestBase : IClassFixture<AZOATestWebApplication
     private async Task ExecuteScopedSqlAsync(string sql)
     {
         if (!await IsSurrealDbAvailableAsync()) return;
-        using var client = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var client = SurrealTestDefaults.CreateHttpClient();
         var credentials = Convert.ToBase64String(
             System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
         client.DefaultRequestHeaders.Authorization =

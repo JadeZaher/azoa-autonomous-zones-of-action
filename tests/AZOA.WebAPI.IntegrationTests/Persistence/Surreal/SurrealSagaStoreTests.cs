@@ -817,7 +817,7 @@ public sealed class SurrealSagaStoreTests : IAsyncLifetime
     {
         try
         {
-            using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            using var probe = SurrealTestDefaults.CreateHttpClient(TimeSpan.FromSeconds(2), setBaseAddress: false);
             var r = await probe.GetAsync($"{SurrealTestDefaults.Endpoint}/health");
             return r.IsSuccessStatusCode;
         }
@@ -831,7 +831,7 @@ public sealed class SurrealSagaStoreTests : IAsyncLifetime
     /// </summary>
     private async Task BootstrapSchemaAsync()
     {
-        using var ddlClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var ddlClient = SurrealTestDefaults.CreateHttpClient();
         var credentials = Convert.ToBase64String(
             System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
         ddlClient.DefaultRequestHeaders.Authorization =
@@ -847,7 +847,7 @@ public sealed class SurrealSagaStoreTests : IAsyncLifetime
         // BEFORE the scoped table DDL below. DEFINE NAMESPACE runs at ROOT;
         // DEFINE DATABASE runs scoped to the namespace (NS header only — the DB
         // does not exist yet, so a DB header would fault).
-        using (var nsClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) })
+        using (var nsClient = SurrealTestDefaults.CreateHttpClient())
         {
             nsClient.DefaultRequestHeaders.Authorization =
                 new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credentials);
@@ -895,7 +895,7 @@ public sealed class SurrealSagaStoreTests : IAsyncLifetime
 
     private async Task DropNamespaceAsync()
     {
-        using var dropClient = new HttpClient { BaseAddress = new Uri(SurrealTestDefaults.Endpoint) };
+        using var dropClient = SurrealTestDefaults.CreateHttpClient();
         var credentials = Convert.ToBase64String(
             System.Text.Encoding.UTF8.GetBytes($"{SurrealTestDefaults.User}:{SurrealTestDefaults.Password}"));
         dropClient.DefaultRequestHeaders.Authorization =

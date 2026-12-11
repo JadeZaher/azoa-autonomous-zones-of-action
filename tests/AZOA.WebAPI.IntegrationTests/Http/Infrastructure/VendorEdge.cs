@@ -59,7 +59,7 @@ public sealed class VendorEdge
     }
 
     /// <summary>The real network sits behind it only for declared passthrough authorities.</summary>
-    private sealed class EdgeHandler(VendorEdge edge) : DelegatingHandler(new HttpClientHandler())
+    private sealed class EdgeHandler(VendorEdge edge) : DelegatingHandler(new SocketsHttpHandler { UseProxy = false })
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
             => edge.IsPassthrough(request.RequestUri!) ? base.SendAsync(request, ct) : edge.RespondAsync(request, ct);
