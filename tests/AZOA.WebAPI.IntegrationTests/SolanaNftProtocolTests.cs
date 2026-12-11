@@ -85,7 +85,7 @@ public sealed class SolanaNftProtocolTests
 
     private sealed class LocalSolanaRail : IDisposable
     {
-        private readonly HttpClient _rpc = new() { BaseAddress = new Uri(Environment.GetEnvironmentVariable("AZOA_SOLANA_VALIDATOR_URL") ?? "http://127.0.0.1:18899"), Timeout = TimeSpan.FromSeconds(30) };
+        private readonly HttpClient _rpc = new(new SocketsHttpHandler { UseProxy = false }, disposeHandler: true) { BaseAddress = new Uri(Environment.GetEnvironmentVariable("AZOA_SOLANA_VALIDATOR_URL") ?? "http://127.0.0.1:18899"), Timeout = TimeSpan.FromSeconds(30) };
         internal Account Actor { get; } = new(); internal Account Holder { get; } = new();
         internal Account Platform { get; } = new(); internal Account Treasury { get; } = new();
         internal SigningContext ActorContext { get; } = SigningContext.ForUser(Guid.NewGuid(), Guid.NewGuid()).ForChain("Solana");

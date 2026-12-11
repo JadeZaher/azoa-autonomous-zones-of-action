@@ -31,7 +31,6 @@ public sealed class SurrealBlockchainOperationStoreTests : IAsyncLifetime
     private readonly string _testNamespace = $"test{Guid.NewGuid():N}";
     private SurrealBlockchainOperationStore _store = null!;
     private ISurrealConnection _connection = null!;
-    private HttpClient _httpClient = null!;
     private bool _surrealAvailable;
 
     // ── IAsyncLifetime ────────────────────────────────────────────────────────
@@ -50,7 +49,6 @@ public sealed class SurrealBlockchainOperationStoreTests : IAsyncLifetime
             Password  = SurrealTestDefaults.Password
         };
 
-        _httpClient = SurrealTestDefaults.CreateHttpClient();
         _connection = new SurrealDbNetConnection(options);
         var executor = new DefaultSurrealExecutor(_connection);
         _store = new SurrealBlockchainOperationStore(executor);
@@ -74,7 +72,6 @@ public sealed class SurrealBlockchainOperationStoreTests : IAsyncLifetime
         finally
         {
             _connection?.Dispose();
-            _httpClient?.Dispose();
         }
     }
 
