@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { HoldMandateView, HoldRecoveryCommand, HoldMandateResolution } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -19,16 +19,47 @@ export function HoldMandatePanel({ scope }: { scope: string }) {
   return <ScopedHoldMandatePanel key={scope} scope={scope} />
 }
 
+function readInitialMandates(key: string): { saved: SavedMandateRequest[]; ready: boolean; error: string | null } {
+  if (typeof window === 'undefined') return { saved: [], ready: false, error: null }
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as SavedMandateRequest[]
+    if (!Array.isArray(stored) || stored.some(value => !value?.mandateId || !value.request?.requestId)) {
+      throw new Error('Saved release requests are invalid. Preserve browser storage for recovery.')
+    }
+    return { saved: stored, ready: true, error: null }
+  } catch (failure) {
+    return { saved: [], ready: false, error: failure instanceof Error ? failure.message : 'Recovery storage is unavailable.' }
+  }
+}
+
+function applyMandateDiscovery(
+  result: Awaited<ReturnType<typeof azoa.api.listHoldReleaseMandates>>,
+  alive: MutableRefObject<boolean>,
+  setRows: Dispatch<SetStateAction<HoldMandateView[]>>,
+  setError: Dispatch<SetStateAction<string | null>>,
+  setNextOffset: Dispatch<SetStateAction<number | null>>,
+) {
+  if (!alive.current) return
+  if (!isOk(result)) { setError(result.error.message); return }
+  setRows(current => {
+    let next = current
+    for (const row of result.value.items) next = [row, ...next.filter(value => value.id !== row.id)]
+    return next
+  })
+  setNextOffset(result.value.nextOffset ?? null)
+}
+
 function ScopedHoldMandatePanel({ scope }: { scope: string }) {
   const key = `azoa.holdMandates.v1.${scope}`
+  const [initial] = useState(() => readInitialMandates(key))
+  const ready = initial.ready
   const [rows, setRows] = useState<HoldMandateView[]>([])
-  const [saved, setSaved] = useState<SavedMandateRequest[]>([])
-  const journal = useRef<SavedMandateRequest[]>([])
-  const [ready, setReady] = useState(false)
+  const [saved, setSaved] = useState<SavedMandateRequest[]>(initial.saved)
+  const journal = useRef<SavedMandateRequest[]>(initial.saved)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initial.error)
   const [nextOffset, setNextOffset] = useState<number | null>(null)
-  const alive = useRef(false)
+  const alive = useRef(true)
   const locked = useRef(false)
 
   function merge(row: HoldMandateView) {
@@ -44,24 +75,17 @@ function ScopedHoldMandatePanel({ scope }: { scope: string }) {
     persist(journal.current.filter(value => value.request.requestId !== pending.request.requestId))
   }
   async function discover(offset = 0) {
-    const result = await azoa.api.listHoldReleaseMandates(offset, 25)
-    if (!alive.current) return
-    if (!isOk(result)) { setError(result.error.message); return }
-    for (const row of result.value.items) merge(row)
-    setNextOffset(result.value.nextOffset ?? null)
+    applyMandateDiscovery(await azoa.api.listHoldReleaseMandates(offset, 25), alive, setRows, setError, setNextOffset)
   }
   useEffect(() => {
     alive.current = true
-    try {
-      const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as SavedMandateRequest[]
-      if (!Array.isArray(stored) || stored.some(value => !value.mandateId || !value.request?.requestId)) throw new Error('Saved release requests are invalid. Preserve browser storage for recovery.')
-      journal.current = stored; setSaved(stored); setReady(true)
-      void discover().catch(failure => { if (alive.current) setError(String(failure)) })
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Recovery storage is unavailable.') }
+    if (ready) {
+      void azoa.api.listHoldReleaseMandates(0, 25)
+        .then(result => applyMandateDiscovery(result, alive, setRows, setError, setNextOffset))
+        .catch(failure => { if (alive.current) setError(String(failure)) })
+    }
     return () => { alive.current = false }
-    // Scope changes remount this component, including its asynchronous response guards.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [ready])
 
   async function run(work: () => Promise<void>) {
     if (!ready || locked.current) return
@@ -102,8 +126,8 @@ function ScopedHoldMandatePanel({ scope }: { scope: string }) {
     <Button disabled={!ready || busy} onClick={() => void run(() => discover())}>Refresh release mandates</Button>
     {saved.map(request => <div key={request.request.requestId} className="rounded border p-3 space-y-2">
       <p className="text-sm break-all">Saved {request.kind}: {request.mandateId}</p>
-      <Button disabled={busy} onClick={() => void run(() => send(request))}>Retry saved {request.kind}</Button>{' '}
-      <Button disabled={busy} variant="outline" onClick={() => void run(() => reconcile(request))}>Reconcile saved {request.kind}</Button>
+      <Button disabled={!ready || busy} onClick={() => void run(() => send(request))}>Retry saved {request.kind}</Button>{' '}
+      <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => reconcile(request))}>Reconcile saved {request.kind}</Button>
     </div>)}
     {rows.map(row => <article key={row.id} className="rounded border p-4 space-y-2">
       <p className="font-medium">{row.terms.quantityBaseUnits} base units of {row.terms.asset.assetId} - {row.status}</p>
@@ -112,11 +136,11 @@ function ScopedHoldMandatePanel({ scope }: { scope: string }) {
       <p className="text-xs break-all">Mandate {row.id}. Liability {row.terms.holdRecordId}</p>
       {row.detail && <p>{row.detail}</p>}
       {row.status === 'Active' && <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} variant="outline" onClick={() => void run(() => create(row, 'MandateReauthorize'))}>{actionLabels.MandateReauthorize}</Button>
-        <Button disabled={busy} variant="destructive" onClick={() => void run(() => create(row, 'MandateRevoke'))}>{actionLabels.MandateRevoke}</Button>
+        <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => create(row, 'MandateReauthorize'))}>{actionLabels.MandateReauthorize}</Button>
+        <Button disabled={!ready || busy} variant="destructive" onClick={() => void run(() => create(row, 'MandateRevoke'))}>{actionLabels.MandateRevoke}</Button>
       </div>}
     </article>)}
-    {nextOffset !== null && <Button disabled={busy} onClick={() => void run(() => discover(nextOffset))}>Load more release mandates</Button>}
+    {nextOffset !== null && <Button disabled={!ready || busy} onClick={() => void run(() => discover(nextOffset))}>Load more release mandates</Button>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </section>
 }

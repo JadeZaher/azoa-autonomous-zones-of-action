@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { CheckCircle2, ExternalLink, ShieldAlert } from 'lucide-react'
 import {
   createHttpCommercialTransport,
@@ -162,9 +163,7 @@ export function RideAlongView({ linkIdFromPath }: { linkIdFromPath?: string }) {
     }
   }, [linkIdFromPath, transport])
 
-  useEffect(() => {
-    void verifyAndLoad()
-  }, [verifyAndLoad])
+  useEffect(() => scheduleEffect(verifyAndLoad), [verifyAndLoad])
 
   const verifiedLink = verification?.link ?? null
   const scope = (verifiedLink?.scope ?? (typeof window !== 'undefined' ? parseSignedRideAlongParams(window.location.search).scope : null) ?? 'kyc') as AccessLinkScope

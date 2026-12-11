@@ -42,17 +42,51 @@ function BudgetFields({ title, value, onChange }: { title: string; value: WttCha
   )
 }
 
+function readSavedTransfer(userId: string | null): SavedTransfer | null {
+  if (typeof window === 'undefined' || !userId) return null
+  const key = storageKey(userId)
+  const raw = localStorage.getItem(key)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedTransfer> | null
+    if (
+      parsed &&
+      typeof parsed.requestKey === 'string' && parsed.requestKey &&
+      typeof parsed.offerId === 'string' && parsed.offerId &&
+      typeof parsed.offerHash === 'string' && parsed.offerHash &&
+      typeof parsed.operationId === 'string' && parsed.operationId
+    ) {
+      return {
+        requestKey: parsed.requestKey,
+        offerId: parsed.offerId,
+        offerHash: parsed.offerHash,
+        operationId: parsed.operationId,
+      }
+    }
+    localStorage.removeItem(key)
+    return null
+  } catch {
+    localStorage.removeItem(key)
+    return null
+  }
+}
+
 /** Wormhole Token Transfer journey; states, costs and every transaction come from the server receipt. */
 export function WttTransferPanel() {
   const { userId } = useAzoaAuth()
+  return <ScopedWttTransferPanel key={userId ?? 'anon'} userId={userId} />
+}
+
+function ScopedWttTransferPanel({ userId }: { userId: string | null }) {
   const { wallets } = useWallets(userId)
+  const [initialSaved] = useState<SavedTransfer | null>(() => readSavedTransfer(userId))
   const [form, setForm] = useState({ sourceChain: 'Algorand', sourceNetwork: 'Testnet', sourceWallet: '', tokenAddress: '', nativeAsset: false,
     amount: '', targetChain: 'Solana', targetNetwork: 'Testnet', targetWallet: '', recipient: '', unwrapNative: false })
   const [sourceBudget, setSourceBudget] = useState<WttChainBudget>(emptyBudget)
   const [targetBudget, setTargetBudget] = useState<WttChainBudget>(emptyBudget)
   const [offer, setOffer] = useState<WttOfferView | null>(null)
   const [accept, setAccept] = useState(false)
-  const [saved, setSaved] = useState<SavedTransfer | null>(null)
+  const [saved, setSaved] = useState<SavedTransfer | null>(initialSaved)
   const [operation, setOperation] = useState<WttOperationView | null>(null)
   const [participant, setParticipant] = useState<WttParticipantSigningView | null>(null)
   const [exposureConsent, setExposureConsent] = useState(false)
@@ -64,34 +98,40 @@ export function WttTransferPanel() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const generation = useRef(0)
+  const alive = useRef(true)
 
   const persist = useCallback((value: SavedTransfer | null) => {
     if (!userId) return
     if (value) localStorage.setItem(storageKey(userId), JSON.stringify(value))
     else localStorage.removeItem(storageKey(userId))
-    setSaved(value)
+    if (alive.current) setSaved(value)
   }, [userId])
 
   useEffect(() => {
-    if (!userId) return
-    const raw = localStorage.getItem(storageKey(userId))
-    if (!raw) return
-    try {
-      const restored = JSON.parse(raw) as SavedTransfer
-      setSaved(restored)
-      void azoa.api.findWttByRequestKey(restored.requestKey).then((result) => { if (isOk(result)) setOperation(result.value) })
-    } catch { localStorage.removeItem(storageKey(userId)) }
-  }, [userId])
+    alive.current = true
+    if (initialSaved) {
+      void azoa.api.findWttByRequestKey(initialSaved.requestKey)
+        .then((result) => {
+          if (alive.current && isOk(result)) setOperation(result.value)
+        })
+        .catch(() => {
+          /* Saved transfer recovery controls remain available if initial lookup fails. */
+        })
+    }
+    return () => { alive.current = false }
+  }, [initialSaved])
 
   const run = useCallback(async <T,>(work: () => Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>, apply: (value: T) => void) => {
     const mine = generation.current
     setBusy(true); setError(null)
     try {
       const result = await work()
-      if (mine !== generation.current) return
+      if (!alive.current || mine !== generation.current) return
       if (result.ok) apply(result.value)
       else setError(result.error.message)
-    } finally { setBusy(false) }
+    } finally {
+      if (alive.current) setBusy(false)
+    }
   }, [])
 
   const update = (patch: Partial<typeof form>) => { generation.current += 1; setOffer(null); setAccept(false); setForm({ ...form, ...patch }) }

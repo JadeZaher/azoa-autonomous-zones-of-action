@@ -6,8 +6,9 @@ const api = vi.hoisted(() => ({
   findWttByRequestKey: vi.fn(), startWtt: vi.fn(), cancelWtt: vi.fn(), refreshWtt: vi.fn(), continueWtt: vi.fn(),
   exposeWttParticipant: vi.fn(), acceptWttParticipantSignature: vi.fn(),
 }))
+const auth = vi.hoisted(() => ({ userId: 'user-1' as string | null }))
 vi.mock('@/lib/azoa', () => ({ azoa: { api }, isOk: (result: { ok: boolean }) => result.ok }))
-vi.mock('@/lib/azoa-auth', () => ({ useAzoaAuth: () => ({ userId: 'user-1' }) }))
+vi.mock('@/lib/azoa-auth', () => ({ useAzoaAuth: () => ({ userId: auth.userId }) }))
 vi.mock('@/lib/azoa-hooks', () => ({ useWallets: () => ({ wallets: [] }) }))
 
 const saved = { requestKey: 'saved-key', offerId: 'offer', offerHash: 'h'.repeat(64), operationId: 'o'.repeat(64) }
@@ -18,7 +19,7 @@ const operation = (patch: Record<string, unknown>) => ({
   currentStageId: 's'.repeat(64), proofVerified: true, nextAction: 'AwaitFinality', transferSequence: '42', settlement: null, ...patch,
 })
 
-beforeEach(() => { localStorage.clear(); vi.clearAllMocks() })
+beforeEach(() => { auth.userId = 'user-1'; localStorage.clear(); vi.clearAllMocks() })
 
 it('replays the identical saved start after a lost response and can fence it by request key', async () => {
   localStorage.setItem('azoa:wtt-transfer:user-1', JSON.stringify(saved))
@@ -51,4 +52,20 @@ it('shows a submitted redemption as pending until a refresh returns finalized se
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   expect(await screen.findByText('Settled')).toBeInTheDocument()
   expect(screen.getByText('Redemption transaction')).toBeInTheDocument()
+})
+
+it('clears prior user saved transfer and operation state when authenticated user changes', async () => {
+  localStorage.setItem('azoa:wtt-transfer:user-1', JSON.stringify(saved))
+  api.findWttByRequestKey.mockResolvedValue({ ok: true, value: operation({}) })
+  const view = render(<WttTransferPanel />)
+  expect(await screen.findByText('TargetSubmitted')).toBeInTheDocument()
+
+  auth.userId = 'user-2'
+  view.rerender(<WttTransferPanel />)
+  expect(screen.queryByText('TargetSubmitted')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry saved start' })).not.toBeInTheDocument()
+
+  auth.userId = null
+  view.rerender(<WttTransferPanel />)
+  expect(screen.queryByText('TargetSubmitted')).not.toBeInTheDocument()
 })

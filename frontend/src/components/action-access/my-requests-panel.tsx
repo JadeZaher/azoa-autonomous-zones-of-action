@@ -1,10 +1,12 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Button } from '@/components/ui/button'
 import { ErrorBanner } from '@/components/shared/error-banner'
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton'
 import { azoa, isOk } from '@/lib/azoa'
+import { useLatestRequest } from '@/lib/azoa-hooks'
 import type { ActionAccessRequest } from 'azoa-sdk'
 import { AccessStatusBadge } from './access-badge'
 
@@ -18,35 +20,44 @@ export function MyRequestsPanel() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   const load = useCallback(async () => {
+    const seq = request.begin()
     setLoading(true)
     setError(null)
-    const res = await azoa.api.listMyAccessRequests()
-    if (isOk(res)) {
-      setRequests(
-        [...res.value].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
-      )
-    } else {
-      setError(res.error.message)
+    try {
+      const res = await azoa.api.listMyAccessRequests()
+      if (!request.isCurrent(seq)) return
+      if (isOk(res)) {
+        setRequests(
+          [...res.value].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
+        )
+      } else {
+        setError(res.error.message)
+      }
+    } finally {
+      if (request.isCurrent(seq)) setLoading(false)
     }
-    setLoading(false)
-  }, [])
+  }, [request])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  useEffect(() => scheduleEffect(load), [load])
 
   const withdraw = async (req: ActionAccessRequest) => {
+    const seq = request.begin()
     setBusyId(req.id)
     setError(null)
-    const res = await azoa.api.withdrawAccessRequest(req.id)
-    if (isOk(res)) {
-      setRequests((rs) => rs.map((r) => (r.id === req.id ? res.value : r)))
-    } else {
-      setError(res.error.message)
+    try {
+      const res = await azoa.api.withdrawAccessRequest(req.id)
+      if (!request.isCurrent(seq)) return
+      if (isOk(res)) {
+        setRequests((rs) => rs.map((r) => (r.id === req.id ? res.value : r)))
+      } else {
+        setError(res.error.message)
+      }
+    } finally {
+      if (request.isMounted()) setBusyId(null)
     }
-    setBusyId(null)
   }
 
   return (
@@ -89,7 +100,7 @@ export function MyRequestsPanel() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busyId === r.id}
+                  disabled={loading || busyId === r.id}
                   onClick={() => withdraw(r)}
                 >
                   {busyId === r.id ? 'Withdrawing…' : 'Withdraw'}
