@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { isNftStageCostsChanged, type NftLifecycleView, type NftStageAcceptance } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,13 +31,25 @@ export function NftLifecyclePanel({ value, onChange }: {
   value: NftLifecycleView | null; onChange: (value: NftLifecycleView) => void
 }) {
   const { userId } = useAzoaAuth()
+  return (
+    <ScopedNftLifecyclePanel
+      key={`${userId ?? ''}:${value?.operationId ?? ''}`}
+      userId={userId}
+      value={value}
+      onChange={onChange}
+    />
+  )
+}
+
+function ScopedNftLifecyclePanel({ userId, value, onChange }: {
+  userId: string | null; value: NftLifecycleView | null; onChange: (value: NftLifecycleView) => void
+}) {
   const generation = useNftRequestScope(`${userId}:${value?.operationId ?? ''}`)
   const [reference, setReference] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** Continuing was refused with NFT_STAGE_COSTS_CHANGED: the payer must accept a new quote (the view cannot show this). */
   const [stageCostsChanged, setStageCostsChanged] = useState(false)
-  useEffect(() => { setReference(''); setBusy(false); setError(null); setStageCostsChanged(false) }, [userId, value?.operationId])
   const run = async (action: 'refresh' | 'accept' | 'cancel' | 'renew' | 'reaccept') => {
     const id = value?.operationId ?? reference.trim()
     if (!id) return

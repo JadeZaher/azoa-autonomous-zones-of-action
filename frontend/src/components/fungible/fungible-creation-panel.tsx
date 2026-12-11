@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { FungibleAttachmentView, FungibleCreationView, FungibleMintParams } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -61,19 +62,22 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
 
   useEffect(() => {
     alive.current = true
-    try {
-      const value = localStorage.getItem(storageKey)
-      if (value) {
-        const decoded = JSON.parse(value) as Journal
-        if (!Array.isArray(decoded.requests) || !Array.isArray(decoded.commands)) throw new Error('Saved creation journal is invalid; preserve it before repairing browser storage.')
-        journal.current = decoded
-        setSaved(decoded.requests)
-        setCommands(decoded.commands)
-      }
-      setReady(true)
-      void discover()
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Browser recovery storage is unavailable.') }
-    return () => { alive.current = false }
+    const cancelRestore = scheduleEffect(() => {
+      if (!alive.current) return
+      try {
+        const value = localStorage.getItem(storageKey)
+        if (value) {
+          const decoded = JSON.parse(value) as Journal
+          if (!Array.isArray(decoded.requests) || !Array.isArray(decoded.commands)) throw new Error('Saved creation journal is invalid; preserve it before repairing browser storage.')
+          journal.current = decoded
+          setSaved(decoded.requests)
+          setCommands(decoded.commands)
+        }
+        setReady(true)
+        void discover()
+      } catch (failure) { setError(failure instanceof Error ? failure.message : 'Browser recovery storage is unavailable.') }
+    })
+    return () => { cancelRestore(); alive.current = false }
     // The parent keys this component by authenticated actor, so requests cannot cross accounts.
   }, [storageKey])
 

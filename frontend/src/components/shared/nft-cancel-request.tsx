@@ -1,18 +1,26 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { NftLifecycleView, NftOperation } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
 import { useNftRequestScope } from './use-nft-request-scope'
 
-export function NftCancelRequest({ operation, requestKey, storageKey, onCancelled }: {
-  operation: NftOperation; requestKey: string; storageKey: string; onCancelled: (value: NftLifecycleView) => void
-}) {
+type NftCancelRequestProps = {
+  operation: NftOperation
+  requestKey: string
+  storageKey: string
+  onCancelled: (value: NftLifecycleView) => void
+}
+
+export function NftCancelRequest(props: NftCancelRequestProps) {
+  return <ScopedNftCancelRequest key={`${props.storageKey}:${props.requestKey}`} {...props} />
+}
+
+function ScopedNftCancelRequest({ operation, requestKey, storageKey, onCancelled }: NftCancelRequestProps) {
   const generation = useNftRequestScope(`${storageKey}:${requestKey}`)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => { setBusy(false); setError(null) }, [storageKey, requestKey])
   const cancel = async () => {
     const current = generation.current
     setBusy(true); setError(null)

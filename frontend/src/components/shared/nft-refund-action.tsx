@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { NftFeeQuote, NftLifecycleView, NftFeeAuthorization } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { useAzoaAuth } from '@/lib/azoa-auth'
@@ -11,15 +12,20 @@ import { NftFeeReview } from './nft-fee-review'
 
 export function NftRefundAction({ value, onChange }: { value: NftLifecycleView; onChange: (value: NftLifecycleView) => void }) {
   const { userId } = useAzoaAuth()
+  return <ScopedNftRefundAction key={`${userId ?? ''}:${value.operationId}`} userId={userId} value={value} onChange={onChange} />
+}
+
+function ScopedNftRefundAction({ userId, value, onChange }: { userId: string | null; value: NftLifecycleView; onChange: (value: NftLifecycleView) => void }) {
   const generation = useNftRequestScope(`${userId}:${value.operationId}`)
   const [requestKey, setRequestKey] = useState<string | null>(null)
   const storageKey = `azoa:nft-refund:${userId}:${value.operationId}`
   const [quote, setQuote] = useState<NftFeeQuote | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => { setQuote(null); setBusy(false); setError(null); setRequestKey(null)
+  useEffect(() => scheduleEffect(() => {
     const saved = localStorage.getItem(storageKey)
-    if (saved) { try { const parsed = JSON.parse(saved); if (typeof parsed.key === 'string') setRequestKey(parsed.key) } catch { setError('The saved return request needs reconciliation.') } } }, [userId, value.operationId, storageKey])
+    if (saved) { try { const parsed = JSON.parse(saved); if (typeof parsed.key === 'string') setRequestKey(parsed.key) } catch { setError('The saved return request needs reconciliation.') } }
+  }), [storageKey])
   if (value.operation !== 'Transfer' || value.state !== 'Completed' || value.actorUserId !== userId || !value.feeQuote) return null
   const requestReturn = async () => {
     const current = generation.current

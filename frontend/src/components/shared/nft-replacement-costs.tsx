@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { NftLifecycleView, NftProtocolCostOffer, NftReplacementCostAcceptance, NftStageAcceptance } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -29,19 +30,22 @@ function ScopedCosts({ actor, value, onChange }: {
   const canQuote = value.needsReplacementCosts === true && (!saved?.acceptance || settled)
   useEffect(() => {
     alive.current = true
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (raw) {
-        const restored = JSON.parse(raw) as Saved
-        if (restored.offer?.quote.lifecycleId !== value.operationId || restored.offer.quote.actorUserId !== actor
-          || restored.stage.generation !== restored.offer.quote.preparationGeneration
-          || (restored.acceptance && restored.acceptance.stage.requestId !== restored.stage.requestId))
-          throw new Error('Saved replacement costs do not match this operation.')
-        setSaved(restored)
-      }
-      setReady(true)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved cost request could not be restored.') }
-    return () => { alive.current = false }
+    const cancelRestore = scheduleEffect(() => {
+      if (!alive.current) return
+      try {
+        const raw = localStorage.getItem(storageKey)
+        if (raw) {
+          const restored = JSON.parse(raw) as Saved
+          if (restored.offer?.quote.lifecycleId !== value.operationId || restored.offer.quote.actorUserId !== actor
+            || restored.stage.generation !== restored.offer.quote.preparationGeneration
+            || (restored.acceptance && restored.acceptance.stage.requestId !== restored.stage.requestId))
+            throw new Error('Saved replacement costs do not match this operation.')
+          setSaved(restored)
+        }
+        setReady(true)
+      } catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved cost request could not be restored.') }
+    })
+    return () => { cancelRestore(); alive.current = false }
   }, [actor, storageKey, value.operationId])
 
   const perform = async (kind: 'quote' | 'accept' | 'reconcile' | 'retire') => {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { DeploymentArtifactView, DeploymentGenerateRequest, DeploymentReceipt, DeploymentStartRequest, NativeArtifact, NativeOperationIntent } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { useAzoa } from '@/lib/azoa-context'
@@ -53,12 +54,15 @@ function DeploymentEditor({ userId, bundleId }: { userId: string; bundleId: stri
   const storageKey = `azoa:deployment:${userId}:${bundleId}`
   useEffect(() => {
     alive.current = true
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (raw) { const parsed = JSON.parse(raw) as SavedRequest; if (!parsed.key || !parsed.request?.artifactId) throw new Error('Saved request is malformed.'); setSaved(parsed) }
-      setReady(true)
-    } catch { setError('The saved deployment request could not be read. Preserve it and reconcile server operations before starting another request.') }
-    return () => { alive.current = false }
+    const cancelRestore = scheduleEffect(() => {
+      if (!alive.current) return
+      try {
+        const raw = localStorage.getItem(storageKey)
+        if (raw) { const parsed = JSON.parse(raw) as SavedRequest; if (!parsed.key || !parsed.request?.artifactId) throw new Error('Saved request is malformed.'); setSaved(parsed) }
+        setReady(true)
+      } catch { setError('The saved deployment request could not be read. Preserve it and reconcile server operations before starting another request.') }
+    })
+    return () => { cancelRestore(); alive.current = false }
   }, [storageKey])
   const run = async (work: () => Promise<void>) => {
     setBusy(true); setError(null)
