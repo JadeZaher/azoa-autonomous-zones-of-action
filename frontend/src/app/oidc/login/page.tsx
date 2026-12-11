@@ -22,15 +22,16 @@ export default function OidcLoginPage() {
   const [firstTime, setFirstTime] = useState(false)
 
   const ready = state.phase === 'ready' ? state : null
-  const prompt = ready?.request.prompt ?? []
-  const forceFresh = prompt.includes('login')
+  const prompt = ready?.request.prompt
+  const forceFresh = prompt?.includes('login') ?? false
+  const hasCreatePrompt = prompt?.includes('create') ?? false
   const reusable = Boolean(ready) && !loading && isAuthenticated && !forceFresh
 
   useEffect(() => {
     if (!ready || loading) return
-    if (prompt.includes('create')) router.replace(requestHref('/oidc/create', ready.requestId))
+    if (hasCreatePrompt) router.replace(requestHref('/oidc/create', ready.requestId))
     else if (reusable) router.replace(requestHref('/oidc/consent', ready.requestId))
-  }, [ready, loading, reusable, prompt, router])
+  }, [ready, loading, hasCreatePrompt, reusable, router])
 
   useEffect(() => {
     if (!ready || loading || !isAuthenticated) return

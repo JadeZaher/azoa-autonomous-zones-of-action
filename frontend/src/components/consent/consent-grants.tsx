@@ -47,6 +47,10 @@ function GrantEditor({ userId }: { userId: string }) {
     setRows(result.value)
   }, [])
 
+  const invalidateGeneration = useCallback(() => {
+    generation.current += 1
+  }, [])
+
   useEffect(() => {
     active.current = true
     try {
@@ -55,8 +59,8 @@ function GrantEditor({ userId }: { userId: string }) {
       setReady(true)
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved consent could not be read.') }
     void load().catch(cause => { if (active.current) setError(cause instanceof Error ? cause.message : 'Consent could not be read.') })
-    return () => { active.current = false; ++generation.current }
-  }, [storageKey, load])
+    return () => { active.current = false; invalidateGeneration() }
+  }, [storageKey, load, invalidateGeneration])
 
   async function run(work: () => Promise<void>) {
     if (lock.current) return

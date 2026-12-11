@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { azoa, isOk, safeUnwrap } from './azoa'
 import type { BalanceInfo, HolonResult, PortfolioSummary, ChainBalance } from './azoa'
 import { useNetwork } from './network-context'
@@ -8,11 +8,11 @@ import { useNetwork } from './network-context'
 // Request-token guard: a response applies only if it is the newest request and the hook is still mounted.
 function useLatestRequest() {
   const latest = useRef(0)
-  const begin = () => ++latest.current
-  const isCurrent = (token: number) => token === latest.current
+  const begin = useCallback(() => ++latest.current, [])
+  const isCurrent = useCallback((token: number) => token === latest.current, [])
   // Bumping the counter on unmount invalidates in-flight requests.
   useEffect(() => () => { latest.current++ }, [])
-  return { begin, isCurrent }
+  return useMemo(() => ({ begin, isCurrent }), [begin, isCurrent])
 }
 
 // ─── useBalance ───
@@ -37,11 +37,11 @@ export function useBalance(chain: string, address: string | null, tokenId?: stri
       setError(result.error.message)
     }
     setLoading(false)
-    // `networkKey` is a dep so balances refetch on switch AND once the
-    // backend RPC config lands (endpoints may change under the same network).
-  }, [chain, address, tokenId, networkKey])
+  }, [chain, address, tokenId, request])
 
-  useEffect(() => { refresh() }, [refresh])
+  // `networkKey` is a dep so balances refetch on switch AND once the
+  // backend RPC config lands (endpoints may change under the same network).
+  useEffect(() => { refresh() }, [refresh, networkKey])
 
   return { balance, loading, error, refresh }
 }
@@ -68,9 +68,9 @@ export function usePortfolio(userId: string | null) {
       setError(result.error.message)
     }
     setLoading(false)
-  }, [userId, networkKey])
+  }, [userId, request])
 
-  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { refresh() }, [refresh, networkKey])
 
   return { portfolio, loading, error, refresh }
 }
@@ -88,6 +88,8 @@ export function useHolons(filters?: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const request = useLatestRequest()
+  const { name, userId, chainId, assetType, isActive } = filters ?? {}
+  const hasFilters = filters !== undefined
 
   const refresh = useCallback(async () => {
     const token = request.begin()
@@ -95,10 +97,17 @@ export function useHolons(filters?: {
     setError(null)
 
     const builder = azoa.holons
-    if (filters) builder.where(filters)
+    if (hasFilters) {
+      builder.where({
+        ...(name !== undefined ? { name } : {}),
+        ...(userId !== undefined ? { userId } : {}),
+        ...(chainId !== undefined ? { chainId } : {}),
+        ...(assetType !== undefined ? { assetType } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+      })
+    }
 
     const result = await builder.execute()
-    if (!request.isCurrent(token)) return
     if (!request.isCurrent(token)) return
     if (isOk(result)) {
       setHolons(result.value)
@@ -106,7 +115,7 @@ export function useHolons(filters?: {
       setError(result.error.message)
     }
     setLoading(false)
-  }, [filters?.name, filters?.userId, filters?.chainId, filters?.assetType, filters?.isActive])
+  }, [hasFilters, name, userId, chainId, assetType, isActive, request])
 
   useEffect(() => { refresh() }, [refresh])
 
@@ -162,7 +171,7 @@ export function useWallets(userId: string | null) {
       setError(result.error.message)
     }
     setLoading(false)
-  }, [userId])
+  }, [userId, request])
 
   useEffect(() => { refresh() }, [refresh])
 

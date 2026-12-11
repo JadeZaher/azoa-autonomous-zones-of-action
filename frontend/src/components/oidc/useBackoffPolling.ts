@@ -17,7 +17,9 @@ export interface PollOutcome { rateLimited?: boolean; retryAfterSeconds?: number
  */
 export function useBackoffPolling(enabled: boolean, poll: () => Promise<PollOutcome | void>) {
   const latestPoll = useRef(poll)
-  latestPoll.current = poll
+  useEffect(() => {
+    latestPoll.current = poll
+  }, [poll])
 
   useEffect(() => {
     if (!enabled) return
