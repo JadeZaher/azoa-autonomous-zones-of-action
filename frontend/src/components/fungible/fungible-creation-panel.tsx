@@ -70,7 +70,6 @@ export function FungibleCreationPanel({ actorId }: { actorId: string }) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Browser recovery storage is unavailable.') }
     return () => { alive.current = false }
     // The parent keys this component by authenticated actor, so requests cannot cross accounts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey])
 
   async function run(work: () => Promise<void>) {

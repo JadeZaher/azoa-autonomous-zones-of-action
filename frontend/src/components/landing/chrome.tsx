@@ -237,7 +237,6 @@ export function LandingHead() {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: LANDING_STYLES }} />
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link

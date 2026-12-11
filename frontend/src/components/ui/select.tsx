@@ -26,6 +26,7 @@ type SelectContextValue = {
   registerLabel: (value: string, label: React.ReactNode) => void
   labels: Record<string, React.ReactNode>
   triggerId: string
+  listboxId: string
 }
 
 const SelectContext = React.createContext<SelectContextValue | null>(null)
@@ -69,6 +70,7 @@ function Select({
   )
   const containerRef = React.useRef<HTMLDivElement>(null)
   const triggerId = React.useId()
+  const listboxId = `${triggerId}-listbox`
 
   const select = React.useCallback(
     (next: string) => {
@@ -123,8 +125,9 @@ function Select({
       registerLabel,
       labels,
       triggerId,
+      listboxId,
     }),
-    [value, open, disabled, handleOpen, select, registerLabel, labels, triggerId]
+    [value, open, disabled, handleOpen, select, registerLabel, labels, triggerId, listboxId]
   )
 
   return (
@@ -197,7 +200,7 @@ function SelectTrigger({
   children,
   ...props
 }: React.ComponentProps<"button"> & { size?: "sm" | "default" }) {
-  const { open, setOpen, disabled, triggerId } = useSelectContext(
+  const { open, setOpen, disabled, triggerId, listboxId } = useSelectContext(
     "SelectTrigger"
   )
 
@@ -207,6 +210,7 @@ function SelectTrigger({
       id={triggerId}
       role="combobox"
       aria-haspopup="listbox"
+      aria-controls={listboxId}
       aria-expanded={open}
       data-slot="select-trigger"
       data-size={size}
@@ -255,10 +259,11 @@ function SelectContent({
   alignItemWithTrigger: _alignItemWithTrigger,
   ...props
 }: SelectContentProps) {
-  const { open } = useSelectContext("SelectContent")
+  const { open, listboxId } = useSelectContext("SelectContent")
 
   return (
     <div
+      id={listboxId}
       data-slot="select-content"
       data-state={open ? "open" : "closed"}
       role="listbox"
