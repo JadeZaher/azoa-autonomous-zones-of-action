@@ -129,7 +129,7 @@ export default function MemberRunPage() {
             <div className="flex items-start gap-3 text-sm">
               <Checkbox id="also-allow" checked={alsoAllow} disabled={busy} onCheckedChange={value => setAlsoAllow(value === true)} />
               <label htmlFor="also-allow" className="leading-5">
-                Don't ask again for this exact step with these exact values (this workflow version, this assistant, 30 days)
+                Don&apos;t ask again for this exact step with these exact values (this workflow version, this assistant, 30 days)
               </label>
             </div>
           )}

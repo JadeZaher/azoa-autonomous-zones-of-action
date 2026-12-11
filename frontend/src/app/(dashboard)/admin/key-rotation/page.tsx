@@ -144,7 +144,7 @@ export default function KeyRotationPage() {
       <div>
         <h1 className="text-lg font-semibold tracking-tight">Key Rotation</h1>
         <p className="text-sm text-muted-foreground">
-          Re-wrap every wallet's ciphertext under a new master encryption key
+          Re-wrap every wallet&apos;s ciphertext under a new master encryption key
         </p>
       </div>
 
@@ -155,7 +155,7 @@ export default function KeyRotationPage() {
             <CardTitle className="text-sm text-destructive">Dangerous operator action</CardTitle>
           </div>
           <CardDescription>
-            This re-wraps <strong>every</strong> wallet's wrapping key in the system under the encryption key you
+            This re-wraps <strong>every</strong> wallet&apos;s wrapping key in the system under the encryption key you
             provide below. It is a heavy, whole-database batch operation that touches live production key
             material. It is idempotent and rolls back automatically on failure, but it should only be run during
             a planned maintenance window, and only by someone who has already staged the new encryption key
@@ -220,7 +220,7 @@ export default function KeyRotationPage() {
               <ShieldAlert className="h-4 w-4" /> Confirm key rotation
             </DialogTitle>
             <DialogDescription>
-              This will immediately re-wrap every wallet's ciphertext in the database. To proceed, type{' '}
+              This will immediately re-wrap every wallet&apos;s ciphertext in the database. To proceed, type{' '}
               <strong className="font-mono">{CONFIRM_PHRASE}</strong> below.
             </DialogDescription>
           </DialogHeader>

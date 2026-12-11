@@ -175,7 +175,7 @@ export default function PlatformGenesisPage() {
           <Button variant="outline" disabled={busy} onClick={() => void run(reconcileCommand)}>Reconcile saved command with server</Button>
           {saved.command.kind === 'accept-quote' && operation.state === 'AwaitingConsent' && <Button variant="outline" disabled={busy} onClick={() => void run(quote)}>Replace unaccepted quote</Button>}</> : <>
           {operation.state === 'AwaitingConsent' && <>
-            <Button variant="outline" disabled={busy} onClick={() => void run(() => command('continue'))}>Renew this operation's operator authority</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void run(() => command('continue'))}>Renew this operation&apos;s operator authority</Button>
             <Button variant="outline" disabled={busy} onClick={() => void run(quote)}>Request cost quote</Button>
             {operation.quote && <Button disabled={busy} onClick={() => void run(() => command('accept-quote'))}>Accept exact displayed costs</Button>}
           </>}
@@ -183,7 +183,7 @@ export default function PlatformGenesisPage() {
           {operation.state === 'FailedNoEffect' && <Button disabled={busy} onClick={() => void run(() => command('replace'))}>Authorize replacement with a new quote</Button>}
         </>}
       </div>
-      <p className="text-sm">To pause, withhold continuation. There is no permanent genesis cancellation: already-authorized bytes may still settle. Observing does not request new signatures or faucet funding. Fund the original reserve's displayed fees and minimum balance explicitly.</p>
+      <p className="text-sm">To pause, withhold continuation. There is no permanent genesis cancellation: already-authorized bytes may still settle. Observing does not request new signatures or faucet funding. Fund the original reserve&apos;s displayed fees and minimum balance explicitly.</p>
     </section>}
   </main>
 }
