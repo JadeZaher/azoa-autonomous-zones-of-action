@@ -237,6 +237,20 @@ public sealed class WebPushDeliveryTests
         (await store.ListPushSubscriptionsAsync(userId, CancellationToken.None)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("https://fcm.googleapis.com/fcm/send/abc", true)]
+    [InlineData("https://updates.push.services.mozilla.com/wpush/v2/abc", true)]
+    [InlineData("https://web.push.apple.com/abc", true)]
+    [InlineData("https://us-east-1.push.apple.com/abc", true)]
+    [InlineData("https://par02p.notify.windows.com/w/?token=abc", true)]
+    [InlineData("https://push.example.com/fcm/send/abc", false)]
+    [InlineData("https://fcm.googleapis.com.evil.example/abc", false)]
+    [InlineData("https://evilpush.apple.com.example/abc", false)]
+    [InlineData("https://push.apple.com/abc", false)]
+    [InlineData("http://fcm.googleapis.com/fcm/send/abc", false)]
+    public void Push_endpoint_host_must_be_a_real_web_push_service(string endpoint, bool allowed)
+        => NotificationChannelsController.IsKnownPushServiceHost(endpoint).Should().Be(allowed);
+
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         public int CallCount { get; private set; }

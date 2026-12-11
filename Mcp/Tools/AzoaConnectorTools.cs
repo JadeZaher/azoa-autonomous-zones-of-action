@@ -195,7 +195,7 @@ public sealed class AzoaConnectorTools
         if (res.IsError || res.Result is null) return Refuse("Could not load workflow runs.", res.Message);
 
         var filtered = res.Result
-            .Where(r => r.UserId == caller.UserId && r.ActingTenantId is null && (actionId is null || r.ActionId == actionId.Value))
+            .Where(r => OnThisConnection(r, caller) && r.ActingTenantId is null && (actionId is null || r.ActionId == actionId.Value))
             .OrderByDescending(r => r.StartedAt)
             .Take(capped)
             .Select(r => new

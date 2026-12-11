@@ -95,6 +95,18 @@ public sealed class NotificationChannelsController(
         return Ok(new { preferences = ToPreferenceDto(saved) });
     }
 
+    private static readonly string[] PushServiceExactHosts = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"];
+    private static readonly string[] PushServiceHostSuffixes = [".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
+
+    /// <summary>Real Web Push services only (FCM, Mozilla, Apple, WNS); mirrors NEOS engagement_providers.validate_push_shape.</summary>
+    internal static bool IsKnownPushServiceHost(string endpoint)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
+        var host = uri.IdnHost.ToLowerInvariant();
+        return PushServiceExactHosts.Contains(host)
+            || PushServiceHostSuffixes.Any(suffix => host.EndsWith(suffix, StringComparison.Ordinal) && host != suffix[1..]);
+    }
+
     [HttpPost("push-subscriptions")]
     [EnableRateLimiting("financial")]
     public async Task<IActionResult> RegisterPushSubscription(
@@ -110,6 +122,9 @@ public sealed class NotificationChannelsController(
         var endpoint = request.Endpoint.Trim();
         if (!ssrfGuard.IsAllowed(endpoint, out var ssrfReason))
             return BadRequest(new { error = $"Invalid push endpoint: {ssrfReason}" });
+
+        if (!IsKnownPushServiceHost(endpoint))
+            return BadRequest(new { error = "Invalid push endpoint: host is not a supported Web Push service." });
 
         if (!WebPushOptions.TryDecodeBase64Url(request.P256dh, out var p256dhBytes) ||
             p256dhBytes.Length != 65 || p256dhBytes[0] != 0x04)
