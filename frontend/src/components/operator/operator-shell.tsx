@@ -28,6 +28,7 @@ import {
 import { BrandMark } from "@/components/brand-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { scheduleEffect } from "@/lib/async-effect";
 import { OPERATOR_REQUEST_HEADER } from "@/lib/operator-contracts";
 
 const OPERATOR_LINKS = [
@@ -92,9 +93,7 @@ export function OperatorShell({ children }: { children: React.ReactNode }) {
         }
     }, [router]);
 
-    useEffect(() => {
-        void checkAccess();
-    }, [checkAccess]);
+    useEffect(() => scheduleEffect(() => void checkAccess()), [checkAccess]);
 
     useEffect(() => {
         const returnTo = encodeURIComponent(pathname);

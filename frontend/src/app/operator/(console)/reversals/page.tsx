@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isRecentOperatorLoginRequired, type FiatReversalView } from 'azoa-sdk'
 import { isOk } from '@/lib/azoa'
 import { operatorResult } from '@/lib/operator-result'
+import { scheduleEffect } from '@/lib/async-effect'
 import { toast } from 'sonner'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -80,7 +81,7 @@ function StatusBadge({ status }: { status: string }) {
 export default function FiatReversalsConsolePage() {
   const [rows, setRows] = useState<FiatReversalView[] | null>(null)
   const [limit, setLimit] = useState('100')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -105,7 +106,7 @@ export default function FiatReversalsConsolePage() {
     setLoading(false)
   }, [limit])
 
-  useEffect(() => { fetchOpen() }, [fetchOpen])
+  useEffect(() => scheduleEffect(() => void fetchOpen()), [fetchOpen])
 
   /** Settles a reversal parked on an ambiguous move: the node re-reads the move on chain, then re-queues the unwind. */
   const resolveParked = useCallback(async (row: FiatReversalView) => {

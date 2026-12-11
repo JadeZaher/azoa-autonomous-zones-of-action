@@ -15,6 +15,7 @@ import {
     formatOperatorDate,
 } from "@/components/operator/operator-ui";
 import { operatorRequest } from "@/lib/operator-client";
+import { scheduleEffect } from "@/lib/async-effect";
 import type {
     OperatorFiatEvent,
     OperatorOnRampLot,
@@ -65,9 +66,7 @@ export default function OperatorMoneyPage() {
         }
     }, []);
 
-    useEffect(() => {
-        void load();
-    }, [load]);
+    useEffect(() => scheduleEffect(() => void load()), [load]);
 
     async function recover(path: string, body: unknown) {
         setActing(true);

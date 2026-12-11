@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isOk } from '@/lib/azoa'
 import { operatorResult } from '@/lib/operator-result'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { SagaStepView, WorkflowReconciliationSweep } from 'azoa-sdk'
 import { toast } from 'sonner'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -126,7 +127,7 @@ export default function ParkedRunsConsolePage() {
   const [steps, setSteps] = useState<SagaStepView[]>([])
   const [limit, setLimit] = useState('200')
   const [hardStuckMinutes, setHardStuckMinutes] = useState(String(DEFAULT_HARD_STUCK_MINUTES))
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [sweeping, setSweeping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sweep, setSweep] = useState<WorkflowReconciliationSweep | null>(null)
@@ -154,7 +155,7 @@ export default function ParkedRunsConsolePage() {
     return parkedRuns
   }, [limit])
 
-  useEffect(() => { fetchParked() }, [fetchParked])
+  useEffect(() => scheduleEffect(() => void fetchParked()), [fetchParked])
 
   const thresholdMinutes = useMemo(() => {
     const parsed = Number(hardStuckMinutes)

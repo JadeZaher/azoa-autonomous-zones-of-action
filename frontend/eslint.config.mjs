@@ -11,5 +11,5 @@ export default defineConfig([
       'react/no-unescaped-entities': 'warn',
     },
   },
-  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts']),
+  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'src/test/msw/public/mockServiceWorker.js']),
 ])

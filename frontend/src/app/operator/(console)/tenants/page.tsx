@@ -27,6 +27,7 @@ import {
 } from '@/components/operator/operator-ui'
 import { isProviderReady, humanizeReadiness } from '@/lib/kyc-provider-state'
 import { operatorRequest, OperatorRequestError } from '@/lib/operator-client'
+import { scheduleEffect } from '@/lib/async-effect'
 import type {
   CursorPage,
   KycProviderProfileResponse,
@@ -67,7 +68,7 @@ export default function OperatorTenantsPage() {
     }
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   const eligibleProviders = useMemo(() => providers.filter(isProviderReady), [providers])
 

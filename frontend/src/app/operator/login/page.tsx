@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OPERATOR_REQUEST_HEADER } from "@/lib/operator-contracts";
+import { scheduleEffect } from "@/lib/async-effect";
 
 export default function OperatorLoginPage() {
     const router = useRouter();
@@ -26,16 +27,18 @@ export default function OperatorLoginPage() {
     const [stepUp, setStepUp] = useState(false);
 
     useEffect(() => {
-        const params = new URLSearchParams(window.location.search);
-        const requested = params.get("returnTo");
-        if (
-            requested?.startsWith("/operator") &&
-            !requested.startsWith("//") &&
-            !requested.includes("\\")
-        ) {
-            setReturnTo(requested);
-        }
-        setStepUp(params.get("reason") === "step-up");
+        return scheduleEffect(() => {
+            const params = new URLSearchParams(window.location.search);
+            const requested = params.get("returnTo");
+            if (
+                requested?.startsWith("/operator") &&
+                !requested.startsWith("//") &&
+                !requested.includes("\\")
+            ) {
+                setReturnTo(requested);
+            }
+            setStepUp(params.get("reason") === "step-up");
+        });
     }, []);
 
     async function submit(event: FormEvent<HTMLFormElement>) {

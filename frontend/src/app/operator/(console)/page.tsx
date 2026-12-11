@@ -16,6 +16,7 @@ import {
   formatOperatorDate,
 } from '@/components/operator/operator-ui'
 import { operatorRequest, OperatorRequestError } from '@/lib/operator-client'
+import { scheduleEffect } from '@/lib/async-effect'
 import { OPERATOR_REQUEST_HEADER } from '@/lib/operator-contracts'
 import type { NodeOperatorOverviewResponse } from '@/lib/operator-contracts'
 
@@ -40,7 +41,7 @@ export default function OperatorOverviewPage() {
     }
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   async function revokeAllSessions() {
     setRevokingAll(true)

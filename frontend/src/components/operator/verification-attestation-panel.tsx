@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { OperatorError, StatusPill, formatOperatorDate } from '@/components/operator/operator-ui'
 import { operatorRequest, OperatorRequestError } from '@/lib/operator-client'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { OperatorAttestationView } from '@/lib/operator-contracts'
 
 type AttestationKind = 'kyc' | 'kyb'
@@ -28,7 +29,7 @@ export function VerificationAttestationPanel({ kind, subjectId, label }: { kind:
     }
   }, [base])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   async function submit(path: string) {
     setBusy(true)

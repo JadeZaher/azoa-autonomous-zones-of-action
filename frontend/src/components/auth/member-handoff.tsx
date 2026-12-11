@@ -8,13 +8,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { MemberLink } from '@/components/auth/member-link'
+import { scheduleEffect } from '@/lib/async-effect'
 import { pageNavigation } from '@/lib/page-navigation'
 
 type Invitation = NonNullable<ReturnType<typeof takeHandoffFragment>>
 
 /** Hosted member account and permission steps; see AGENTS.md. */
 export function MemberHandoff({ claim }: { claim: boolean }) {
-  const captured = useRef(false)
+  const handoffRef = useRef<{ captured: boolean; value: Invitation | null }>({ captured: false, value: null })
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [descriptor, setDescriptor] = useState<MemberHandoffDescriptor | null>(null)
   const [password, setPassword] = useState('')
@@ -34,20 +35,31 @@ export function MemberHandoff({ claim }: { claim: boolean }) {
   }, [invitationExpiry])
 
   useEffect(() => {
-    if (captured.current) return
-    captured.current = true
-    const value = takeHandoffFragment()
-    setInvitation(value)
-    if (!value) { setError('Open your invitation again, or ask for a fresh link.'); return }
-    setMemberId(value.targetUserId)
-    void (async () => {
-      await azoa.session.restore()
-      const result = claim
-        ? await azoa.api.previewMemberHandoff(value.requestId, value.token)
-        : await azoa.api.readMemberHandoff(value.requestId)
-      if (result.ok) setDescriptor(result.value)
-      else setError(claim ? 'This invitation expired or was replaced. If you already chose a password, sign in below.' : 'Sign in to review this request.')
-    })().catch(() => setError('This request could not be read. Retry using your invitation.'))
+    if (!handoffRef.current.captured) {
+      handoffRef.current = { captured: true, value: takeHandoffFragment() }
+    }
+    const value = handoffRef.current.value
+    let active = true
+    const cancel = scheduleEffect(() => {
+      setInvitation(value)
+      if (!value) { setError('Open your invitation again, or ask for a fresh link.'); return }
+      setMemberId(value.targetUserId)
+      void (async () => {
+        await azoa.session.restore()
+        const result = claim
+          ? await azoa.api.previewMemberHandoff(value.requestId, value.token)
+          : await azoa.api.readMemberHandoff(value.requestId)
+        if (!active) return
+        if (result.ok) setDescriptor(result.value)
+        else setError(claim ? 'This invitation expired or was replaced. If you already chose a password, sign in below.' : 'Sign in to review this request.')
+      })().catch(() => {
+        if (active) setError('This request could not be read. Retry using your invitation.')
+      })
+    })
+    return () => {
+      active = false
+      cancel()
+    }
   }, [claim])
 
   async function submit(event: FormEvent) {

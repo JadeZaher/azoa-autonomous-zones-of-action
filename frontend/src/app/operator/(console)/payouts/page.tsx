@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isRecentOperatorLoginRequired, type FiatPayoutResolution, type FiatPayoutView, type PayoutAccountSetupResolution } from 'azoa-sdk'
 import { isOk } from '@/lib/azoa'
 import { operatorResult } from '@/lib/operator-result'
+import { scheduleEffect } from '@/lib/async-effect'
 import { toast } from 'sonner'
 import { describePayoutResolution } from '@/lib/operator-honesty'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -87,7 +88,7 @@ function nextStepLabel(status: string): string | null {
 export default function FiatPayoutsConsolePage() {
   const [rows, setRows] = useState<FiatPayoutView[] | null>(null)
   const [limit, setLimit] = useState('100')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -114,7 +115,7 @@ export default function FiatPayoutsConsolePage() {
     setLoading(false)
   }, [limit])
 
-  useEffect(() => { fetchBoard() }, [fetchBoard])
+  useEffect(() => scheduleEffect(() => void fetchBoard()), [fetchBoard])
 
   /** Audited exit for a parked or reversed cash-out; the node honours it only when re-read Stripe/chain evidence agrees. */
   const resolve = useCallback(async (row: FiatPayoutView, resolution: FiatPayoutResolution) => {

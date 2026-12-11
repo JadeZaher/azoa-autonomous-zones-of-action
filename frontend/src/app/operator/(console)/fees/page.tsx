@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { FlatCard, OperatorError, OperatorLoading, OperatorPageHeader, formatOperatorDate } from '@/components/operator/operator-ui'
 import { useOperatorMutation, useOperatorResource } from '@/lib/use-operator-resource'
+import { scheduleEffect } from '@/lib/async-effect'
 
 const OPERATIONS = ['mint', 'transfer', 'swap', 'actionComplete', 'federationPublish'] as const
 type Operation = (typeof OPERATIONS)[number]
@@ -25,7 +26,11 @@ export default function OperatorFeesPage() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  useEffect(() => { if (schedule.data) setDraft(toDraft(schedule.data)) }, [schedule.data])
+  useEffect(() => {
+    if (!schedule.data) return
+    const next = toDraft(schedule.data)
+    return scheduleEffect(() => setDraft(next))
+  }, [schedule.data])
 
   const valid = draft !== null && OPERATIONS.every(op => /^\d{1,20}$/.test(draft[op].flatBaseUnits)
     && /^\d{1,5}$/.test(draft[op].bps) && Number(draft[op].bps) <= 10_000)
