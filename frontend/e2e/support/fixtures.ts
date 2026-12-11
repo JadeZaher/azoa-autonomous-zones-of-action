@@ -16,7 +16,6 @@ interface JourneyFixtures {
  */
 export const test = base.extend<JourneyFixtures>({
   // Playwright reads fixture dependencies from the destructuring pattern, so it must stay `{}`.
-  // eslint-disable-next-line no-empty-pattern
   environment: async ({}, provide) => {
     await provide(loadE2eEnvironment())
   },
