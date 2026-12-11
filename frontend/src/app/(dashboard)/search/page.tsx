@@ -29,6 +29,21 @@ const ENTITY_TYPES = [
   { label: 'Action Graph Bundle', value: 'ActionGraphBundle', flag: 16 },
 ] as const
 
+const ENTITY_TYPE_FLAGS: Record<string, number> = {
+  User: 1,
+  Holon: 2,
+  Wallet: 4,
+  BlockchainOperation: 8,
+  ActionGraphBundle: 16,
+}
+
+function buildEntityTypes(selectedTypes: Set<string>): number | undefined {
+  if (selectedTypes.size === 0) return undefined
+  let flags = 0
+  Array.from(selectedTypes).forEach((t) => { flags |= ENTITY_TYPE_FLAGS[t] ?? 0 })
+  return flags
+}
+
 const SORT_FIELDS = ['CreatedDate', 'Name']
 const PAGE_SIZES = [10, 20, 50]
 
@@ -91,17 +106,6 @@ export default function SearchPage() {
     })
   }
 
-  // .NET SearchableEntityType is a flags enum: User=1, Holon=2, Wallet=4, BlockchainOperation=8, ActionGraphBundle=16, All=31
-  const entityTypeFlags: Record<string, number> = {
-    User: 1, Holon: 2, Wallet: 4, BlockchainOperation: 8, ActionGraphBundle: 16,
-  }
-  const buildEntityTypes = (): number | undefined => {
-    if (selectedTypes.size === 0) return undefined
-    let flags = 0
-    Array.from(selectedTypes).forEach((t) => { flags |= entityTypeFlags[t] ?? 0 })
-    return flags
-  }
-
   const doSearch = useCallback(
     async (targetPage = 1) => {
       setLoading(true)
@@ -109,7 +113,7 @@ export default function SearchPage() {
       try {
         const res = await azoa.api.search({
           query,
-          entityTypes: buildEntityTypes(),
+          entityTypes: buildEntityTypes(selectedTypes),
           chainId: chainId || undefined,
           assetType: assetType || undefined,
           userId: userId || undefined,

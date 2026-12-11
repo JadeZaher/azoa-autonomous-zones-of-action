@@ -78,7 +78,7 @@ export default function DocumentsPage() {
         baseUrl: readInitialApiUrl(),
         getToken: () => azoa.session.token,
       }),
-    [userId],
+    [],
   )
 
   const loadAll = useCallback(async () => {

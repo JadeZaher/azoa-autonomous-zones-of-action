@@ -20,6 +20,7 @@ import {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
   type ReactNode,
 } from 'react'
 import { azoa, isOk } from './azoa'
@@ -55,6 +56,7 @@ export { NetworkContext }
 
 export function NetworkProvider({ children }: { children: ReactNode }) {
   const [network, setNetworkState] = useState<NetworkEnv>(() => readInitialNetwork())
+  const initialNetworkRef = useRef(network)
   // Bumped when backend endpoint config is applied so hooks refetch.
   const [revision, setRevision] = useState(0)
 
@@ -85,7 +87,7 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
       if (
         !hasPersistedNetwork() &&
         isNetworkEnv(backendDefault) &&
-        backendDefault !== network
+        backendDefault !== initialNetworkRef.current
       ) {
         azoa.setNetwork(backendDefault)
         setNetworkState(backendDefault)

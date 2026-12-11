@@ -71,10 +71,13 @@ function EventList({ userId, operatorTenantId, family = 'action' }: PanelProps) 
     try { const raw = localStorage.getItem(storageKey); if (raw) setSaved(parseSaved(raw)); setReady(true) }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Saved retry could not be read.') }
   }, [storageKey])
+  const invalidateRead = useCallback(() => {
+    readGeneration.current += 1
+  }, [])
   useEffect(() => {
     void load()
-    return () => { ++readGeneration.current }
-  }, [load])
+    return () => { invalidateRead() }
+  }, [load, invalidateRead])
   async function run(work: () => Promise<void>) {
     if (lock.current) return
     lock.current = true; setBusy(true); setError(null); setMessage(null)
