@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { KycSessionStart, KycStatusSummary, KycSubmission } from 'azoa-sdk'
 import { Check, Copy, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ErrorBanner } from '@/components/shared/error-banner'
@@ -51,7 +52,7 @@ export default function VerifyIdentityPage() {
     }
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   async function begin() {
     setBusy(true)

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { OAuthProviderButtons } from "@/lib/oauth-buttons";
 import { safeReturnTo } from "@/lib/oauth";
 import { azoa, isOk } from "@/lib/azoa";
+import { scheduleEffect } from "@/lib/async-effect";
 import type { RegistrationMode } from "azoa-sdk";
 import { Mail, Lock, ArrowRight, Loader2 } from "lucide-react";
 
@@ -27,10 +28,12 @@ export default function LoginPage() {
     const [policyChecked, setPolicyChecked] = useState(false);
 
     useEffect(() => {
-        const params = new URLSearchParams(window.location.search);
-        const requested = safeReturnTo(params.get("returnTo") ?? params.get("next"));
-        if (requested) setReturnTo(requested);
-        setStepUp(params.get("reason") === "step-up");
+        return scheduleEffect(() => {
+            const params = new URLSearchParams(window.location.search);
+            const requested = safeReturnTo(params.get("returnTo") ?? params.get("next"));
+            if (requested) setReturnTo(requested);
+            setStepUp(params.get("reason") === "step-up");
+        });
     }, []);
 
     useEffect(() => {

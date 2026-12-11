@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ErrorNotice } from '@/components/oidc/AuthShell'
 import { oidcApi, type RunConfirmationView } from '@/components/oidc/oidcApi'
+import { scheduleEffect } from '@/lib/async-effect'
 
 /** Your yes before an AI assistant runs a workflow another member published: this run only, or always for this version and app. */
 export default function RunConfirmationPage() {
@@ -20,7 +21,7 @@ export default function RunConfirmationPage() {
     if (result.ok) { setView(result.value); setError(null) } else setError(result.status === 404 ? 'This request was not found.' : result.message)
   }, [confirmationId])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => scheduleEffect(() => void load()), [load])
 
   async function decide(confirm: boolean) {
     setBusy(true); setError(null)

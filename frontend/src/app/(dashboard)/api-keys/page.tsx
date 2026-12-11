@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import type { ApiKeyCreateResult, ApiKeyInfo, SelfIssuableApiKeyScopeInfo } from 'azoa-sdk'
 import { userFacingMessage } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -489,9 +490,7 @@ export default function ApiKeysPage() {
     setLoading(false)
   }, [])
 
-  useEffect(() => {
-    fetchKeys()
-  }, [fetchKeys])
+  useEffect(() => scheduleEffect(() => void fetchKeys()), [fetchKeys])
 
   const handleKeyCreated = (key: ApiKeyCreateResult) => {
     setNewKey(key)

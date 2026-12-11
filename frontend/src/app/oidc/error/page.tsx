@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { AuthShell } from '@/components/oidc/AuthShell'
+import { scheduleEffect } from '@/lib/async-effect'
 
 const COPY: Record<string, string> = {
   invalid_client: 'This site is not registered with AZOA, so sign-in was stopped.',
@@ -15,7 +16,7 @@ const FALLBACK = 'Sign-in could not continue. Return to the site and try again.'
 /** Fixed copy keyed by code; never echoes the query string and never links onward (the redirect target is untrusted). */
 export default function OidcErrorPage() {
   const [code, setCode] = useState<string | null>(null)
-  useEffect(() => { setCode(new URLSearchParams(window.location.search).get('code')) }, [])
+  useEffect(() => scheduleEffect(() => { setCode(new URLSearchParams(window.location.search).get('code')) }), [])
   const message = (code && Object.hasOwn(COPY, code) ? COPY[code] : undefined) ?? FALLBACK
   return (
     <AuthShell title="Sign-in stopped">

@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { useDebug } from '@/lib/debug-context'
 import { ChainBadge } from '@/components/shared/chain-badge'
@@ -396,12 +397,14 @@ export default function TestsPage() {
 
   // Load previous run from localStorage on mount
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) setPreviousRun(JSON.parse(raw) as SavedRun)
-    } catch {
-      // ignore
-    }
+    return scheduleEffect(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY)
+        if (raw) setPreviousRun(JSON.parse(raw) as SavedRun)
+      } catch {
+        // ignore
+      }
+    })
   }, [])
 
   const setResult = useCallback((name: string, update: Partial<TestResult>) => {

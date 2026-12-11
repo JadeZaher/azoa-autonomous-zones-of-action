@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { azoa, isOk } from '@/lib/azoa'
+import { scheduleEffect } from '@/lib/async-effect'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -71,7 +72,7 @@ function NftGallery() {
     setLoading(false)
   }, [])
 
-  useEffect(() => { fetchNfts() }, [fetchNfts])
+  useEffect(() => scheduleEffect(() => void fetchNfts()), [fetchNfts])
 
   if (loading) return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[...Array(3)].map((_, i) => <Card key={i} className="animate-pulse"><CardContent className="h-20 pt-6" /></Card>)}</div>
   if (error) return <ResultDisplay message={error} isError />
