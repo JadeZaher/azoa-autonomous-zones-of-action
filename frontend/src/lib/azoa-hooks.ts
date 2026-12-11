@@ -7,13 +7,22 @@ import type { BalanceInfo, HolonResult, PortfolioSummary, ChainBalance } from '.
 import { useNetwork } from './network-context'
 
 // Request-token guard: a response applies only if it is the newest request and the hook is still mounted.
-function useLatestRequest() {
+export function useLatestRequest() {
   const latest = useRef(0)
+  const mounted = useRef(true)
   const begin = useCallback(() => ++latest.current, [])
   const isCurrent = useCallback((token: number) => token === latest.current, [])
+  const isMounted = useCallback(() => mounted.current, [])
+  const unmount = useCallback(() => {
+    mounted.current = false
+    latest.current++
+  }, [])
   // Bumping the counter on unmount invalidates in-flight requests.
-  useEffect(() => () => { latest.current++ }, [])
-  return useMemo(() => ({ begin, isCurrent }), [begin, isCurrent])
+  useEffect(() => {
+    mounted.current = true
+    return unmount
+  }, [unmount])
+  return useMemo(() => ({ begin, isCurrent, isMounted }), [begin, isCurrent, isMounted])
 }
 
 // ─── useBalance ───

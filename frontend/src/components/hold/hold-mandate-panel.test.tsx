@@ -35,3 +35,11 @@ it('journals a revoke before HTTP, keeps it across reload after a lost response,
   expect(screen.queryByRole('button', { name: 'Revoke automatic release' })).not.toBeInTheDocument()
   expect(api.revokeHoldReleaseMandate).toHaveBeenCalledTimes(1)
 })
+
+it('fails closed when saved release storage is corrupt and skips discovery', () => {
+  localStorage.setItem('azoa.holdMandates.v1.corrupt', JSON.stringify([{ bad: true }]))
+  render(<HoldMandatePanel scope="corrupt" />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Saved release requests are invalid. Preserve browser storage for recovery.')
+  expect(screen.getByRole('button', { name: 'Refresh release mandates' })).toBeDisabled()
+  expect(api.listHoldReleaseMandates).not.toHaveBeenCalled()
+})

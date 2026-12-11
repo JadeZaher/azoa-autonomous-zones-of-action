@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { TestTag } from '@/components/shared/node-posture'
 import { AzoaMoneyProvider, AddFundsForm, BalanceSummary, CustodialAccountCard, WithdrawForm, type MoneySlots } from 'azoa-sdk/react'
 import { createDirectMoneyTransport, createKeyStore, MONEY_SCOPES, moneyRefusal } from 'azoa-sdk/money'
@@ -26,10 +27,10 @@ export function MemberMoneySurface({ kind, onRedirect }: { kind: 'funds' | 'cash
   const { userId } = useAzoaAuth()
   const [returnedIntent, setReturnedIntent] = useState<string | null>(null)
   const [origin, setOrigin] = useState('')
-  useEffect(() => {
+  useEffect(() => scheduleEffect(() => {
     setOrigin(window.location.origin)
     setReturnedIntent(new URLSearchParams(window.location.search).get('intent'))
-  }, [])
+  }), [])
   const state = useMemo(() => {
     if (!userId || !origin) return null
     try {

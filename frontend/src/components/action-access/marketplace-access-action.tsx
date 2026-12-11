@@ -1,9 +1,11 @@
 'use client'
 
 import { useState, useCallback, useEffect, type ReactNode } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { azoa, isOk } from '@/lib/azoa'
+import { useLatestRequest } from '@/lib/azoa-hooks'
 import type { ActionAccessRequest, ActionRunAccess } from 'azoa-sdk'
 import { RunAccessBadge, AccessStatusBadge } from './access-badge'
 
@@ -42,7 +44,7 @@ export function MarketplaceAccessAction({ action, userId, renderRunAction }: Pro
         <RunAccessBadge runAccess={action.runAccess} />
       </div>
       {gated ? (
-        <RequestToTake actionId={action.id} />
+        <RequestToTake key={action.id} actionId={action.id} />
       ) : (
         renderRunAction()
       )}
@@ -62,46 +64,60 @@ function RequestToTake({ actionId }: { actionId: string }) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   // Scope the caller's outbound requests to this action; keep the latest.
   const load = useCallback(async () => {
+    const seq = request.begin()
     setLoading(true)
-    const res = await azoa.api.listMyAccessRequests()
-    if (isOk(res)) {
-      const mine = res.value
-        .filter((r) => r.actionId === actionId)
-        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-      setExisting(mine[0] ?? null)
+    try {
+      const res = await azoa.api.listMyAccessRequests()
+      if (!request.isCurrent(seq)) return
+      if (isOk(res)) {
+        const mine = res.value
+          .filter((r) => r.actionId === actionId)
+          .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+        setExisting(mine[0] ?? null)
+      }
+    } finally {
+      if (request.isCurrent(seq)) setLoading(false)
     }
-    setLoading(false)
-  }, [actionId])
+  }, [actionId, request])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  useEffect(() => scheduleEffect(load), [load])
 
   const submitRequest = async () => {
+    const seq = request.begin()
     setBusy(true)
     setError(null)
-    const res = await azoa.api.requestActionAccess(actionId, message.trim() || undefined)
-    if (isOk(res)) {
-      setExisting(res.value)
-      setShowNote(false)
-      setMessage('')
-    } else {
-      setError(res.error.message)
+    try {
+      const res = await azoa.api.requestActionAccess(actionId, message.trim() || undefined)
+      if (!request.isCurrent(seq)) return
+      if (isOk(res)) {
+        setExisting(res.value)
+        setShowNote(false)
+        setMessage('')
+      } else {
+        setError(res.error.message)
+      }
+    } finally {
+      if (request.isMounted()) setBusy(false)
     }
-    setBusy(false)
   }
 
   const withdraw = async () => {
     if (!existing) return
+    const seq = request.begin()
     setBusy(true)
     setError(null)
-    const res = await azoa.api.withdrawAccessRequest(existing.id)
-    if (isOk(res)) setExisting(res.value)
-    else setError(res.error.message)
-    setBusy(false)
+    try {
+      const res = await azoa.api.withdrawAccessRequest(existing.id)
+      if (!request.isCurrent(seq)) return
+      if (isOk(res)) setExisting(res.value)
+      else setError(res.error.message)
+    } finally {
+      if (request.isMounted()) setBusy(false)
+    }
   }
 
   if (loading) {

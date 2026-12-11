@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ErrorBanner } from '@/components/shared/error-banner'
 import { X, UserPlus } from 'lucide-react'
 import { azoa, isOk } from '@/lib/azoa'
+import { useLatestRequest } from '@/lib/azoa-hooks'
 import type { ActionAccessRequest, ActionRunAccess } from 'azoa-sdk'
 
 interface Props {
@@ -139,7 +141,7 @@ export function OwnerAccessControls({ actionId, runAccess, invitedUserIds, onCha
           </div>
 
           <Separator />
-          <ApprovalQueue actionId={actionId} onDecided={onChanged} />
+          <ApprovalQueue key={actionId} actionId={actionId} onDecided={onChanged} />
         </>
       )}
 
@@ -155,32 +157,41 @@ function ApprovalQueue({ actionId, onDecided }: { actionId: string; onDecided: (
   const [error, setError] = useState<string | null>(null)
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
+  const request = useLatestRequest()
 
   const load = useCallback(async () => {
+    const seq = request.begin()
     setLoading(true)
     setError(null)
-    const res = await azoa.api.listAccessRequests(actionId, 'Pending')
-    if (isOk(res)) setRequests(res.value)
-    else setError(res.error.message)
-    setLoading(false)
-  }, [actionId])
+    try {
+      const res = await azoa.api.listAccessRequests(actionId, 'Pending')
+      if (!request.isCurrent(seq)) return false
+      if (isOk(res)) setRequests(res.value)
+      else setError(res.error.message)
+      return true
+    } finally {
+      if (request.isCurrent(seq)) setLoading(false)
+    }
+  }, [actionId, request])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  useEffect(() => scheduleEffect(load), [load])
 
   const decide = async (req: ActionAccessRequest, approve: boolean) => {
+    const seq = request.begin()
     setBusyId(req.id)
     setError(null)
-    const res = await azoa.api.decideAccessRequest(req.id, approve, reasons[req.id]?.trim() || undefined)
-    if (isOk(res)) {
-      // Approval appends the requester to the invite set — refresh both queue + action.
-      await load()
-      onDecided()
-    } else {
-      setError(res.error.message)
+    try {
+      const res = await azoa.api.decideAccessRequest(req.id, approve, reasons[req.id]?.trim() || undefined)
+      if (!request.isCurrent(seq)) return
+      if (isOk(res)) {
+        // Approval appends the requester to the invite set — refresh both queue + action.
+        if (await load()) onDecided()
+      } else {
+        setError(res.error.message)
+      }
+    } finally {
+      if (request.isMounted()) setBusyId(null)
     }
-    setBusyId(null)
   }
 
   return (

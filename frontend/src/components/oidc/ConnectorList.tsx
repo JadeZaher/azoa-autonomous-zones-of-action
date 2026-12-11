@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from './AuthShell'
 import { oidcApi, type ConnectorView, type PreauthorisationView } from './oidcApi'
@@ -34,7 +35,7 @@ export function ConnectorList() {
     if (result.ok) await refresh(); else setError(result.message)
   }
 
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => scheduleEffect(refresh), [refresh])
 
   async function withdraw(grantId: string, confirmationId: string) {
     setBusy(confirmationId); setError(null)

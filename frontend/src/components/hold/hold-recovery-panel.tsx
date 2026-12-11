@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { HoldCommandView, HoldConsentCommand, HoldRecoveryCommand, HoldOpeningAcceptance, HoldRequestResolution } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -19,16 +19,47 @@ export function HoldRecoveryPanel(
   return <ScopedHoldRecoveryPanel key={scope} actorId={actorId} scope={scope} />
 }
 
+function readInitialCommands(key: string): { saved: SavedCommand[]; ready: boolean; error: string | null } {
+  if (typeof window === 'undefined') return { saved: [], ready: false, error: null }
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as SavedCommand[]
+    if (!Array.isArray(stored) || stored.some(value => !value?.operationId || !value.request?.requestId)) {
+      throw new Error('Saved Hold requests are invalid. Preserve browser storage for recovery.')
+    }
+    return { saved: stored, ready: true, error: null }
+  } catch (failure) {
+    return { saved: [], ready: false, error: failure instanceof Error ? failure.message : 'Recovery storage is unavailable.' }
+  }
+}
+
+function applyCommandDiscovery(
+  result: Awaited<ReturnType<typeof azoa.api.listHoldCommands>>,
+  alive: MutableRefObject<boolean>,
+  setRows: Dispatch<SetStateAction<HoldCommandView[]>>,
+  setError: Dispatch<SetStateAction<string | null>>,
+  setNextOffset: Dispatch<SetStateAction<number | null>>,
+) {
+  if (!alive.current) return
+  if (!isOk(result)) { setError(result.error.message); return }
+  setRows(current => {
+    let next = current
+    for (const row of result.value.items) next = [row, ...next.filter(value => value.operationId !== row.operationId)]
+    return next
+  })
+  setNextOffset(result.value.nextOffset ?? null)
+}
+
 function ScopedHoldRecoveryPanel({ actorId, scope }: { actorId: string; scope: string }) {
   const key = `azoa.holdRecovery.v1.${scope}`
+  const [initial] = useState(() => readInitialCommands(key))
+  const ready = initial.ready
   const [rows, setRows] = useState<HoldCommandView[]>([])
-  const [saved, setSaved] = useState<SavedCommand[]>([])
-  const journal = useRef<SavedCommand[]>([])
-  const [ready, setReady] = useState(false)
+  const [saved, setSaved] = useState<SavedCommand[]>(initial.saved)
+  const journal = useRef<SavedCommand[]>(initial.saved)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initial.error)
   const [nextOffset, setNextOffset] = useState<number | null>(null)
-  const alive = useRef(false)
+  const alive = useRef(true)
   const locked = useRef(false)
 
   function merge(row: HoldCommandView) {
@@ -44,24 +75,17 @@ function ScopedHoldRecoveryPanel({ actorId, scope }: { actorId: string; scope: s
     persist(journal.current.filter(value => value.request.requestId !== command.request.requestId))
   }
   async function discover(offset = 0) {
-    const result = await azoa.api.listHoldCommands(offset, 25)
-    if (!alive.current) return
-    if (!isOk(result)) { setError(result.error.message); return }
-    for (const row of result.value.items) merge(row)
-    setNextOffset(result.value.nextOffset ?? null)
+    applyCommandDiscovery(await azoa.api.listHoldCommands(offset, 25), alive, setRows, setError, setNextOffset)
   }
   useEffect(() => {
     alive.current = true
-    try {
-      const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as SavedCommand[]
-      if (!Array.isArray(stored) || stored.some(value => !value.operationId || !value.request?.requestId)) throw new Error('Saved Hold requests are invalid. Preserve browser storage for recovery.')
-      journal.current = stored; setSaved(stored); setReady(true)
-      void discover().catch(failure => { if (alive.current) setError(String(failure)) })
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Recovery storage is unavailable.') }
+    if (ready) {
+      void azoa.api.listHoldCommands(0, 25)
+        .then(result => applyCommandDiscovery(result, alive, setRows, setError, setNextOffset))
+        .catch(failure => { if (alive.current) setError(String(failure)) })
+    }
     return () => { alive.current = false }
-    // Scope changes remount this component, including its asynchronous response guards.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [ready])
 
   async function run(work: () => Promise<void>) {
     if (!ready || locked.current) return
@@ -125,8 +149,8 @@ function ScopedHoldRecoveryPanel({ actorId, scope }: { actorId: string; scope: s
     <Button disabled={!ready || busy} onClick={() => void run(() => discover())}>Refresh Hold discovery</Button>
     {saved.map(command => <div key={command.request.requestId} className="rounded border p-3 space-y-2">
       <p className="text-sm break-all">Saved {command.kind}: {command.operationId}</p>
-      <Button disabled={busy} onClick={() => void run(() => send(command))}>Retry saved {command.kind}</Button>{' '}
-      <Button disabled={busy} variant="outline" onClick={() => void run(() => reconcile(command))}>Reconcile saved {command.kind}</Button>
+      <Button disabled={!ready || busy} onClick={() => void run(() => send(command))}>Retry saved {command.kind}</Button>{' '}
+      <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => reconcile(command))}>Reconcile saved {command.kind}</Button>
     </div>)}
     {rows.map(row => <article key={row.operationId} className="rounded border p-4 space-y-3">
       <p className="font-medium">{row.holdId}: {row.kind} - {row.state}</p>
@@ -144,28 +168,28 @@ function ScopedHoldRecoveryPanel({ actorId, scope }: { actorId: string; scope: s
         <p>Maximum native atomic units: network {row.mandateTerms.maximumCosts.networkFeeBaseUnits}, locked balance {row.mandateTerms.maximumCosts.lockedBalanceBaseUnits}, nonrefundable protocol cost {row.mandateTerms.maximumCosts.nonrefundableProtocolCostBaseUnits}. Payer {row.mandateTerms.maximumCosts.payerAddress}; refund destination {row.mandateTerms.maximumCosts.refundRecipientAddress}.</p>
       </div>}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} variant="outline" onClick={() => void run(async () => {
+        <Button disabled={!ready || busy} variant="outline" onClick={() => void run(async () => {
           const result = await azoa.api.refreshHoldCommand(row.operationId)
           if (!alive.current) return
           if (isOk(result)) { if (result.value.operationId !== row.operationId) throw new Error('Unexpected Hold identity.'); merge(result.value) }
           else setError(result.error.message)
         })}>Observe progress</Button>
         {row.state === 'AwaitingConsent' && row.mandateDraftHash && row.actorUserId === actorId && <>
-          <Button disabled={busy} onClick={() => void run(() => create(row, 'WorkflowOpeningAccept'))}>Accept opening and release limits</Button>
-          <Button disabled={busy} variant="outline" onClick={() => void run(() => create(row, 'WorkflowOpeningReplace'))}>Review fresh opening costs</Button>
-          <Button disabled={busy} variant="outline" onClick={() => void run(() => create(row, 'WorkflowOpeningWithdraw'))}>Withdraw unaccepted opening</Button>
+          <Button disabled={!ready || busy} onClick={() => void run(() => create(row, 'WorkflowOpeningAccept'))}>Accept opening and release limits</Button>
+          <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => create(row, 'WorkflowOpeningReplace'))}>Review fresh opening costs</Button>
+          <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => create(row, 'WorkflowOpeningWithdraw'))}>Withdraw unaccepted opening</Button>
         </>}
         {row.costQuote && !row.mandateDraftHash && !['Completed', 'Cancelled', 'Submitted'].includes(row.state) && <>
-          {row.actorUserId === actorId && <Button disabled={busy} onClick={() => void run(() => create(row, 'Transfer'))}>Authorize these transfer costs</Button>}
-          {row.beneficiaryUserId === actorId && !row.costQuote.recipientReady && row.acceptanceState !== 'Confirmed' && <Button disabled={busy} onClick={() => void run(() => create(row, 'Acceptance'))}>Authorize recipient acceptance</Button>}
+          {row.actorUserId === actorId && <Button disabled={!ready || busy} onClick={() => void run(() => create(row, 'Transfer'))}>Authorize these transfer costs</Button>}
+          {row.beneficiaryUserId === actorId && !row.costQuote.recipientReady && row.acceptanceState !== 'Confirmed' && <Button disabled={!ready || busy} onClick={() => void run(() => create(row, 'Acceptance'))}>Authorize recipient acceptance</Button>}
           {row.actorUserId === actorId && <>
-            <Button disabled={busy} variant="outline" onClick={() => void run(() => create(row, 'Replace'))}>Review replacement costs</Button>
-            <Button disabled={busy} variant="outline" onClick={() => void run(() => create(row, 'Cancel'))}>Cancel if no value moved</Button>
+            <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => create(row, 'Replace'))}>Review replacement costs</Button>
+            <Button disabled={!ready || busy} variant="outline" onClick={() => void run(() => create(row, 'Cancel'))}>Cancel if no value moved</Button>
           </>}
         </>}
       </div>
     </article>)}
-    {nextOffset !== null && <Button disabled={busy} onClick={() => void run(() => discover(nextOffset))}>Load more Hold commands</Button>}
+    {nextOffset !== null && <Button disabled={!ready || busy} onClick={() => void run(() => discover(nextOffset))}>Load more Hold commands</Button>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </section>
 }

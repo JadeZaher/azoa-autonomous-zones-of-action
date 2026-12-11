@@ -37,3 +37,11 @@ it('ignores late discovery after changing authenticated scope', async () => {
   expect(screen.queryByText('work: Open - AwaitingConsent')).not.toBeInTheDocument()
   expect(localStorage.getItem('azoa.holdRecovery.v1.new')).toBeNull()
 })
+
+it('fails closed when saved recovery storage is corrupt and skips discovery', () => {
+  localStorage.setItem('azoa.holdRecovery.v1.corrupt', JSON.stringify([{ bad: true }]))
+  render(<HoldRecoveryPanel actorId="actor" scope="corrupt" />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Saved Hold requests are invalid. Preserve browser storage for recovery.')
+  expect(screen.getByRole('button', { name: 'Refresh Hold discovery' })).toBeDisabled()
+  expect(api.listHoldCommands).not.toHaveBeenCalled()
+})

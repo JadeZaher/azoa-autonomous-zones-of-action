@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import { oidcApi, type AuthorizeRequestPublic } from './oidcApi'
 
 export type OidcRequestState =
@@ -14,7 +15,7 @@ export function useOidcRequest(): OidcRequestState {
   const [state, setState] = useState<OidcRequestState>({ phase: 'loading' })
   useEffect(() => {
     const requestId = new URLSearchParams(window.location.search).get('request')
-    if (!requestId) { setState({ phase: 'missing' }); return }
+    if (!requestId) return scheduleEffect(() => setState({ phase: 'missing' }))
     let live = true
     void oidcApi.readRequest(requestId).then(result => {
       if (!live) return
