@@ -1,0 +1,42 @@
+[
+  {
+    "store": "INotificationChannelStore",
+    "method": "GetPreferencesAsync",
+    "tenantCheck": "keyed: SurrealQuery<UserNotificationPreference>.Key(userKey) where userId comes exclusively from authenticated FirstPartyLogin subject claim (NotificationChannelsController.Get / UpdatePreferences), validated mcp_access sub claim with McpClaims.ScopeRead (AzoaConnectorTools.GetNotificationChannels), or server-side delivery fanout (MemberNotificationFanoutService)."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "UpsertPreferencesAsync",
+    "tenantCheck": "caller-checked: NotificationChannelsController.UpdatePreferences sets preferences.Id and preferences.UserId strictly to userId from AzoaClaims.TryGetSubjectId(User), and store UpdateOnly filters .Where(row => row.UserId == preferences.UserId)."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "ListPushSubscriptionsAsync",
+    "tenantCheck": "query-scoped: SurrealQuery<PushSubscriptionRecord>.Where(row => row.UserId == userKey) where userId comes from FirstPartyLogin AzoaClaims.TryGetSubjectId (NotificationChannelsController.Get), validated mcp_access sub claim with McpClaims.ScopeRead (AzoaConnectorTools.GetNotificationChannels, omitting endpoints and keys), or server-side MemberNotificationFanoutService."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "UpsertPushSubscriptionAsync",
+    "tenantCheck": "keyed: deterministic subscriptionId is the first 32 hex chars ([..32]) of SHA-256(userKey|endpoint); NotificationChannelsController.RegisterPushSubscription supplies userId from AzoaClaims.TryGetSubjectId, existing-row update verifies existing.UserId == userKey and filters .Where(row => row.UserId == userKey), and cap pruning deletes only within the caller's own subscriptions."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "DeletePushSubscriptionAsync",
+    "tenantCheck": "query-scoped: SurrealWriter.DeleteOnly<PushSubscriptionRecord>(subscriptionId.Trim()).Where(row => row.UserId == userKey) with userId supplied by NotificationChannelsController.DeletePushSubscription or UnsubscribeByEndpoint from AzoaClaims.TryGetSubjectId."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "DeleteExpiredSubscriptionAsync",
+    "tenantCheck": "query-scoped: SurrealWriter.DeleteOnly<PushSubscriptionRecord>(subscriptionId.Trim()).Where(row => row.UserId == userId) called only by MemberNotificationFanoutService for 404/410 endpoint expiration/eviction or invalid subscription key material scoped to the owning userId."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "MarkPushSuccessAsync",
+    "tenantCheck": "query-scoped: SurrealWriter.UpdateOnly<PushSubscriptionRecord>(subscriptionId).Where(row => row.UserId == userId) called only by MemberNotificationFanoutService for the owning subscription's userId."
+  },
+  {
+    "store": "INotificationChannelStore",
+    "method": "MarkPushFailureAsync",
+    "tenantCheck": "query-scoped: verifies existing.UserId == userId in SurrealNotificationChannelStore before applying SurrealWriter.UpdateOnly<PushSubscriptionRecord>(subscriptionId).Where(row => row.UserId == userId); called only by MemberNotificationFanoutService."
+  }
+]

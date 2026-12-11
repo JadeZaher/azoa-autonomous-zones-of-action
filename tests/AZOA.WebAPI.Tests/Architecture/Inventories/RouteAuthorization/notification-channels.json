@@ -1,0 +1,57 @@
+[
+  {
+    "route": "PATCH /api/notification-channels/preferences",
+    "controller": "NotificationChannelsController",
+    "action": "UpdatePreferences",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin session only (caller identity taken strictly from AzoaClaims.TryGetSubjectId, never request body); validates quiet hours 0..23 UTC and updates only the caller's own UserNotificationPreference row.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/notification-channels/push-subscriptions",
+    "controller": "NotificationChannelsController",
+    "action": "RegisterPushSubscription",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin session only + financial rate limiter; caller identity from AzoaClaims.TryGetSubjectId; validates push endpoint via WebhookSsrfGuard, 65-byte uncompressed P-256 p256dh key, and 16-byte auth secret; enforces 20-subscription cap per user.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "DELETE /api/notification-channels/push-subscriptions/{subscriptionId}",
+    "controller": "NotificationChannelsController",
+    "action": "DeletePushSubscription",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin session only; caller identity from AzoaClaims.TryGetSubjectId; store delete filters by both subscriptionId and row.UserId == caller userId.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/notification-channels/push-subscriptions/unsubscribe",
+    "controller": "NotificationChannelsController",
+    "action": "UnsubscribeByEndpoint",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin session only; caller identity from AzoaClaims.TryGetSubjectId; recomputes deterministic subscriptionId from caller userId + endpoint and deletes only the caller's own row.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  },
+  {
+    "route": "POST /api/notification-channels/push-subscriptions/test",
+    "controller": "NotificationChannelsController",
+    "action": "SendTestPush",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "FirstPartyLogin session only + financial rate limiter; caller identity from AzoaClaims.TryGetSubjectId; dispatches test Web Push solely to the caller's own registered subscriptions.",
+    "policies": [
+      "FirstPartyLogin"
+    ]
+  }
+]
