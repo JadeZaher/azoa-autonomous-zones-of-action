@@ -27,8 +27,8 @@ namespace AZOA.WebAPI.IntegrationTests.McpConnector;
 /// </summary>
 public sealed class McpConnectorFlowTests : IntegrationTestBase, IDisposable
 {
-    private static readonly string[] ToolNames = ["whoami", "list_templates", "validate_workflow", "preview_workflow", "read_run", "publish_workflow", "run_workflow", "send_signal"];
-    private static readonly string[] ReadTools = ["whoami", "list_templates", "validate_workflow", "preview_workflow", "read_run"];
+    private static readonly string[] ToolNames = ["whoami", "list_templates", "validate_workflow", "preview_workflow", "read_run", "list_my_workflows", "list_my_runs", "get_notification_channels", "publish_workflow", "run_workflow", "send_signal"];
+    private static readonly string[] ReadTools = ["whoami", "list_templates", "validate_workflow", "preview_workflow", "read_run", "list_my_workflows", "list_my_runs", "get_notification_channels"];
     private static readonly string[] LegacyTools = ["action_reachability", "action_catalog", "action_author", "holon_traverse", "nft_ownership_graph", "user_scoped_query", "vector_search"];
 
     private readonly McpConnectorHost _host;

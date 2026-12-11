@@ -1132,6 +1132,7 @@ builder.Services.AddSingleton<AZOA.WebAPI.Services.Auth.IUserLoginTokenIssuer,
 // OIDC provider + step-up approvals: independent of, and ordered before, the KYC gate / fiat chain below (AGENTS.md "Program.cs registration order").
 AZOA.WebAPI.Services.Oidc.OidcRegistration.AddOidcProvider(builder.Services, builder.Configuration);
 AZOA.WebAPI.Services.StepUp.StepUpRegistration.AddStepUpApprovals(builder.Services, builder.Configuration);
+AZOA.WebAPI.Services.Notifications.NotificationChannelRegistration.AddNotificationChannels(builder.Services, builder.Configuration);
 // tenant-consent-delegation: the live grant store (the seam's source of truth),
 // the immutable audit trail (AC10), and the webhook outbox + registration (AC7).
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IConsentGrantStore,
