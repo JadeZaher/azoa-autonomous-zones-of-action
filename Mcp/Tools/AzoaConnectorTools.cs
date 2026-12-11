@@ -3,12 +3,15 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AZOA.WebAPI.Interfaces.Managers;
+using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Actions;
 using AZOA.WebAPI.Models.Oidc;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Services.Actions;
+using AZOA.WebAPI.Services.Auth;
 using AZOA.WebAPI.Services.DeveloperAccess;
 using AZOA.WebAPI.Services.McpConnector;
+using AZOA.WebAPI.Services.Notifications;
 using AZOA.WebAPI.Services.OperatorAttestation;
 using AZOA.WebAPI.Services.Signing;
 using Microsoft.Extensions.Options;
@@ -18,7 +21,7 @@ using ModelContextProtocol.Server;
 namespace AZOA.WebAPI.Mcp.Tools;
 
 /// <summary>
-/// The connector's eight tools: five reads, three confirmed writes. Every handler acts in-process as the member named by the
+/// The connector's tools: eight reads and three confirmed writes. Every handler acts in-process as the member named by the
 /// validated <c>mcp_access</c> principal; no token is ever forwarded. See Mcp/AGENTS.md §tools.
 /// </summary>
 [McpServerToolType]
@@ -134,6 +137,117 @@ public sealed class AzoaConnectorTools
         if (!includeSteps) return Ok(new { run = Project(run.Result), waitingForMember = waiting });
         var state = await manager.GetExecutionStateAsync(runId, caller.UserId);
         return Ok(new { run = Project(run.Result), waitingForMember = waiting, untrusted_server_text = new { steps = Steps(state.Result) } });
+    }
+
+    [McpServerTool(Name = "list_my_workflows", Title = "List your workflows", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Lists your workflow definitions (drafts and published) with ids, status, and node counts.")]
+    public static Task<CallToolResult> ListMyWorkflows(RequestContext<CallToolRequestParams> context,
+        [Description("Maximum items to return (1-50, default 20).")] int limit = 20,
+        CancellationToken ct = default)
+        => ListMyWorkflowsCoreAsync(Caller(context), Services(context).GetRequiredService<IActionStore>(), limit, ct);
+
+    internal static async Task<CallToolResult> ListMyWorkflowsCoreAsync(
+        McpCaller caller,
+        IActionStore store,
+        int limit,
+        CancellationToken ct)
+    {
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var capped = Math.Clamp(limit, 1, 50);
+        var res = await store.GetActionsByUserAsync(caller.UserId, ct);
+        if (res.IsError || res.Result is null) return Refuse("Could not load workflows.", res.Message);
+
+        var items = res.Result
+            .OrderByDescending(w => w.CreatedDate)
+            .Take(capped)
+            .Select(w => new
+            {
+                actionId = w.Id,
+                status = w.Status.ToString(),
+                isPublic = w.IsPublic,
+                publishedVersionHash = w.PublishedVersionHash,
+                nodeCount = w.Nodes.Count,
+                createdDate = w.CreatedDate,
+                untrusted_server_text = new { name = w.Name, description = w.Description },
+            })
+            .ToList();
+        return Ok(new { count = items.Count, workflows = items });
+    }
+
+    [McpServerTool(Name = "list_my_runs", Title = "List your workflow runs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Lists your recent personal workflow runs, newest first, optionally filtered to one actionId.")]
+    public static Task<CallToolResult> ListMyRuns(RequestContext<CallToolRequestParams> context,
+        [Description("Optional workflow filter.")] Guid? actionId = null,
+        [Description("Maximum items to return (1-50, default 20).")] int limit = 20,
+        CancellationToken ct = default)
+        => ListMyRunsCoreAsync(Caller(context), Services(context).GetRequiredService<IActionRunStore>(), actionId, limit, ct);
+
+    internal static async Task<CallToolResult> ListMyRunsCoreAsync(
+        McpCaller caller,
+        IActionRunStore store,
+        Guid? actionId,
+        int limit,
+        CancellationToken ct)
+    {
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var capped = Math.Clamp(limit, 1, 50);
+        var res = await store.GetByUserIdAsync(caller.UserId, ct);
+        if (res.IsError || res.Result is null) return Refuse("Could not load workflow runs.", res.Message);
+
+        var filtered = res.Result
+            .Where(r => r.UserId == caller.UserId && r.ActingTenantId is null && (actionId is null || r.ActionId == actionId.Value))
+            .OrderByDescending(r => r.StartedAt)
+            .Take(capped)
+            .Select(r => new
+            {
+                run = Project(r),
+                untrusted_server_text = string.IsNullOrWhiteSpace(r.FailReason) ? null : new { failReason = Clip(r.FailReason, 500) },
+            })
+            .ToList();
+        return Ok(new { count = filtered.Count, runs = filtered });
+    }
+
+    [McpServerTool(Name = "get_notification_channels", Title = "Notification channels posture", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Your AZOA notification preferences (email/push opt-ins and UTC quiet hours) plus channel availability; omits push endpoints and keys.")]
+    public static Task<CallToolResult> GetNotificationChannels(RequestContext<CallToolRequestParams> context, CancellationToken ct = default)
+    {
+        var services = Services(context);
+        return GetNotificationChannelsCoreAsync(
+            Caller(context),
+            services.GetRequiredService<INotificationChannelStore>(),
+            services.GetRequiredService<IOutboundEmailSender>(),
+            services.GetRequiredService<WebPushOptions>(),
+            ct);
+    }
+
+    internal static async Task<CallToolResult> GetNotificationChannelsCoreAsync(
+        McpCaller caller,
+        INotificationChannelStore store,
+        IOutboundEmailSender emailSender,
+        WebPushOptions webPushOptions,
+        CancellationToken ct)
+    {
+        if (caller.Missing(McpClaims.ScopeRead) is { } refused) return refused;
+        var prefs = await store.GetPreferencesAsync(caller.UserId, ct);
+        var subs = await store.ListPushSubscriptionsAsync(caller.UserId, ct);
+
+        return Ok(new
+        {
+            emailConfigured = emailSender.SendsMail,
+            emailProvider = emailSender.ProviderName,
+            webPushConfigured = webPushOptions.IsConfigured,
+            registeredPushDeviceCount = subs.Count,
+            preferences = new
+            {
+                emailEnabled = prefs.EmailEnabled,
+                webPushEnabled = prefs.WebPushEnabled,
+                securityAlertsEmail = prefs.SecurityAlertsEmail,
+                workflowUpdatesPush = prefs.WorkflowUpdatesPush,
+                quietHoursStartUtc = prefs.QuietHoursStartUtc,
+                quietHoursEndUtc = prefs.QuietHoursEndUtc,
+                updatedAt = prefs.UpdatedAt,
+            },
+        });
     }
 
     /// <summary>A run started under this caller's member and grant; anything else is invisible to the connector.</summary>

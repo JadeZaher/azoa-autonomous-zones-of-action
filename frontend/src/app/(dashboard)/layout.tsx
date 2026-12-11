@@ -7,6 +7,7 @@ import { azoa, isOk } from '@/lib/azoa'
 import { emailProofDeferred } from '@/lib/email-proof-gate'
 import { pageNavigation } from '@/lib/page-navigation'
 import { hasBrowserApiOrigin, reloadForRuntimeConfig } from '@/lib/runtime-config'
+import { registerAzoaWebMcpTools } from '@/lib/webmcp'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
 
@@ -15,11 +16,16 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode
 }) {
-  const { isAuthenticated, loading } = useAzoaAuth()
+  const { isAuthenticated, loading, userId } = useAzoaAuth()
   const router = useRouter()
   const pathname = usePathname()
 
   const [unreachable, setUnreachable] = useState(false)
+
+  useEffect(() => {
+    if (loading || !isAuthenticated || !userId) return
+    return registerAzoaWebMcpTools(userId)
+  }, [loading, isAuthenticated, userId])
 
   // A FULL navigation, so the sign-in page is served with its own runtime config instead of inheriting this document's.
   useEffect(() => {

@@ -55,7 +55,8 @@ public sealed class StepUpDeviceService(
     TimeProvider clock,
     AZOA.WebAPI.Services.Auth.OutboundMailService? mail = null,
     SurrealForge.Client.Query.ISurrealExecutor? auditLog = null,
-    DeviceApprovalDelay? approvalDelay = null) : IStepUpDeviceService
+    DeviceApprovalDelay? approvalDelay = null,
+    AZOA.WebAPI.Services.Notifications.IMemberNotificationFanoutService? pushFanout = null) : IStepUpDeviceService
 {
     /// <summary>
     /// Tells the member, by email, that a device was added to or is being removed from their account, and records the event and
@@ -77,6 +78,14 @@ public sealed class StepUpDeviceService(
             {
                 Id = Guid.NewGuid().ToString("N"), UserId = userId, DeviceId = deviceId, Event = auditEvent, Notification = outcome, OccurredAt = clock.GetUtcNow(),
             }), ct)).EnsureAllOk();
+        if (pushFanout is not null && Guid.TryParseExact(userId, "N", out var pushUserId))
+        {
+            await pushFanout.SendPushAlertAsync(
+                pushUserId,
+                AZOA.WebAPI.Services.Notifications.NotificationAlertCategory.Security,
+                new AZOA.WebAPI.Services.Notifications.WebPushNotificationPayload(subject, text, "/settings"),
+                ct);
+        }
     }
 
     /// <inheritdoc/>

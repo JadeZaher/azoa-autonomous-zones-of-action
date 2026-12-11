@@ -12,7 +12,10 @@ import { azoa } from '@/lib/azoa'
 import { WebhookRegistrationPanel } from '@/components/webhooks/webhook-registration'
 import { WebhookEventsPanel } from '@/components/webhooks/webhook-events'
 import { ConsentGrantsPanel } from '@/components/consent/consent-grants'
+import { NotificationChannelsPanel } from '@/components/settings/notification-channels-panel'
 import { JsonViewer } from '@/components/shared/json-viewer'
+import { scheduleEffect } from '@/lib/async-effect'
+import { AZOA_WEBMCP_TOOL_NAMES, isWebMcpSupported } from '@/lib/webmcp'
 
 const PROVIDER_KEY = 'azoa_provider_name'
 
@@ -29,6 +32,15 @@ export default function SettingsPage() {
   const [token, setToken] = useState<string | null>(null)
   const [providerName, setProviderName] = useState('')
   const [saved, setSaved] = useState(false)
+  const [webMcpActive, setWebMcpActive] = useState(false)
+  const [mcpCopied, setMcpCopied] = useState<string | null>(null)
+  const [mcpCopyError, setMcpCopyError] = useState<string | null>(null)
+
+  useEffect(() => {
+    return scheduleEffect(() => {
+      setWebMcpActive(isWebMcpSupported())
+    })
+  }, [])
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -49,6 +61,21 @@ export default function SettingsPage() {
     setLogoutEverywhereError(null)
     const result = await logoutEverywhere()
     if (!result.success) setLogoutEverywhereError(result.error ?? 'Failed to log out of all devices')
+  }
+
+  const handleCopyMcpUrl = async (url: string) => {
+    setMcpCopyError(null)
+    setMcpCopied(null)
+    if (!navigator.clipboard?.writeText) {
+      setMcpCopyError('Clipboard unavailable; select and copy the MCP URL manually.')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(url)
+      setMcpCopied('MCP URL copied')
+    } catch {
+      setMcpCopyError('Browser denied clipboard access; copy the URL manually.')
+    }
   }
 
   const chainNames = azoa.wallet.chains
@@ -82,10 +109,61 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {isAuthenticated && userId && <NotificationChannelsPanel userId={userId} />}
       {isAuthenticated && userId && <WebhookRegistrationPanel userId={userId} />}
       {isAuthenticated && userId && <ConsentGrantsPanel userId={userId} />}
       {isAuthenticated && userId && <WebhookEventsPanel userId={userId} />}
       {isAuthenticated && userId && <WebhookEventsPanel userId={userId} family="consent" />}
+
+      {isAuthenticated && (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm">AI Agents (MCP &amp; Browser WebMCP)</CardTitle>
+                <CardDescription>Connect external MCP clients via OAuth or inspect live sessions in compatible browsers</CardDescription>
+              </div>
+              <Badge variant={webMcpActive ? 'default' : 'secondary'} className="text-[10px]">
+                {webMcpActive ? 'WebMCP active' : 'WebMCP unavailable'}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium">Streamable HTTP MCP endpoint</p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs break-all">
+                  {`${apiBaseUrl.replace(/\/+$/, '')}/mcp`}
+                </code>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => void handleCopyMcpUrl(`${apiBaseUrl.replace(/\/+$/, '')}/mcp`)}
+                >
+                  Copy
+                </Button>
+              </div>
+              {mcpCopied && <p role="status" className="text-xs text-muted-foreground">{mcpCopied}</p>}
+              {mcpCopyError && <p role="alert" className="text-xs text-destructive">{mcpCopyError}</p>}
+            </div>
+            <Separator />
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium">Read-only Browser WebMCP tools</p>
+              <ul className="flex flex-wrap gap-2">
+                {AZOA_WEBMCP_TOOL_NAMES.map((toolName) => (
+                  <li key={toolName}>
+                    <code className="inline-block rounded border border-border bg-muted/50 px-2 py-1 text-xs">
+                      {toolName}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {showOperatorDebug && (
         <>

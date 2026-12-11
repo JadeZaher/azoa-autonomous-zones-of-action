@@ -26,7 +26,7 @@ The reverse rule is in `Program.cs` `OnTokenValidated`: an `mcp_access` principa
 
 ## §tools
 
-`Tools/AzoaConnectorTools.cs`, eight tools with DevKit parity (`devkit/plugin/server/lib/tools.mjs`), each calling managers
+`Tools/AzoaConnectorTools.cs`, eleven tools with DevKit parity (`devkit/plugin/server/lib/tools.mjs`) plus read-only discovery & channel status (`list_my_workflows`, `list_my_runs`, `get_notification_channels`), each calling stores/managers
 in-process as the member (`McpCaller.From(context.User)`); no token is forwarded anywhere.
 
 | Tool | Scope | Hint | Calls |

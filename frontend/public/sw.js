@@ -34,6 +34,13 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim())
 })
 
+function sanitizePushText(value, maxLength, fallback) {
+  if (typeof value !== 'string') return fallback
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  if (!cleaned) return fallback
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1)}…` : cleaned
+}
+
 self.addEventListener('push', (event) => {
   let payload = {}
   try {
@@ -41,13 +48,14 @@ self.addEventListener('push', (event) => {
   } catch {
     // Generic notification preview below avoids leaking malformed payloads.
   }
+  const title = sanitizePushText(payload?.title, 80, 'AZOA update')
   const options = {
-    body: 'You have a new update in AZOA.',
+    body: sanitizePushText(payload?.body, 160, 'You have a new update in AZOA.'),
     icon: '/favicons/azoa-favicon-192.png',
     badge: '/favicons/azoa-favicon-48.png',
     data: { url: safeNotificationPath(payload?.url) },
   }
-  event.waitUntil(self.registration.showNotification('AZOA update', options))
+  event.waitUntil(self.registration.showNotification(title, options))
 })
 
 self.addEventListener('notificationclick', (event) => {
