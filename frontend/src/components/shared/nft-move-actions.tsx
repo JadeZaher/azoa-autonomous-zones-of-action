@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNftRequestScope } from './use-nft-request-scope'
 import { NftCancelRequest } from './nft-cancel-request'
 import { NftFeeReview } from './nft-fee-review'
@@ -11,33 +11,67 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-export function NftMoveActions({ nftId, chainType, transferable, onStarted }: {
+type SavedMoveDraft = {
+  kind: 'transfer' | 'burn'
+  key: string
+  recipient: string
+  operationId?: string
+  feeAuthorization?: NftFeeAuthorization
+}
+
+function readInitialMoveState(storageKey: string): {
+  saved: SavedMoveDraft | null
+  corrupt: boolean
+  error: string | null
+} {
+  if (typeof window === 'undefined') {
+    return { saved: null, corrupt: false, error: null }
+  }
+  const stored = localStorage.getItem(storageKey)
+  if (!stored) {
+    return { saved: null, corrupt: false, error: null }
+  }
+  try {
+    const saved = JSON.parse(stored)
+    if (!['transfer', 'burn'].includes(saved.kind) || typeof saved.key !== 'string' || typeof saved.recipient !== 'string') {
+      throw new Error('Invalid request')
+    }
+    return { saved: saved as SavedMoveDraft, corrupt: false, error: null }
+  } catch {
+    return { saved: null, corrupt: true, error: 'The saved request needs reconciliation before another request.' }
+  }
+}
+
+export function NftMoveActions(props: {
   nftId: string; chainType: string; transferable: boolean; onStarted: (value: NftLifecycleView) => void
 }) {
   const { userId } = useAzoaAuth()
+  return (
+    <ScopedNftMoveActions
+      key={`${userId ?? ''}:${props.nftId}:${props.chainType}`}
+      userId={userId}
+      {...props}
+    />
+  )
+}
+
+function ScopedNftMoveActions({ userId, nftId, chainType, transferable, onStarted }: {
+  userId: string | null; nftId: string; chainType: string; transferable: boolean; onStarted: (value: NftLifecycleView) => void
+}) {
+  const storageKey = `azoa:nft-move:${userId}:${nftId}`
   const generation = useNftRequestScope(`${userId}:${nftId}:${chainType}`)
-  const [recipient, setRecipient] = useState('')
+  const [initial] = useState(() => readInitialMoveState(storageKey))
+  const [recipient, setRecipient] = useState(initial.saved?.recipient ?? '')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [locked, setLocked] = useState(false)
-  const [savedRequest, setSavedRequest] = useState<{ key: string; kind: 'burn' | 'transfer' } | null>(null)
-  const request = useRef<{ kind: 'transfer' | 'burn'; key: string; recipient: string; operationId?: string; feeAuthorization?: NftFeeAuthorization } | null>(null)
-  const [corrupt, setCorrupt] = useState(false)
+  const [error, setError] = useState<string | null>(initial.error)
+  const [locked, setLocked] = useState(initial.saved !== null)
+  const [savedRequest, setSavedRequest] = useState<{ key: string; kind: 'burn' | 'transfer' } | null>(initial.saved)
+  const request = useRef<SavedMoveDraft | null>(null)
+  const corrupt = initial.corrupt
   const [feeQuote, setFeeQuote] = useState<NftFeeQuote | null>(null)
-  useEffect(() => {
-    request.current = null; setSavedRequest(null); setLocked(false); setRecipient(''); setCorrupt(false); setError(null); setFeeQuote(null); setBusy(false)
-    const stored = localStorage.getItem(`azoa:nft-move:${userId}:${nftId}`)
-    if (!stored) return
-    try {
-      const saved = JSON.parse(stored)
-      if (!['transfer', 'burn'].includes(saved.kind) || typeof saved.key !== 'string' || typeof saved.recipient !== 'string') throw new Error('Invalid request')
-      request.current = saved; setSavedRequest(saved); setRecipient(saved.recipient); setLocked(true)
-    } catch { setCorrupt(true); setError('The saved request needs reconciliation before another request.') }
-  }, [userId, nftId, chainType])
   const send = async (kind: 'transfer' | 'burn') => {
     if (!userId || corrupt) return
     const current = generation.current
-    const storageKey = `azoa:nft-move:${userId}:${nftId}`
     if (!request.current) {
       const existing = localStorage.getItem(storageKey)
       if (existing) {
@@ -76,7 +110,7 @@ export function NftMoveActions({ nftId, chainType, transferable, onStarted }: {
       <Button disabled={busy || corrupt || !userId || (!locked && !recipient.trim())} onClick={() => send('transfer')}>{locked ? 'Retry transfer' : feeQuote?.operation === 'Transfer' ? 'Authorize fee and transfer' : 'Review transfer fee'}</Button></>}
     <Button variant="destructive" disabled={busy || corrupt || !userId} onClick={() => send('burn')}>{locked ? 'Retry burn' : feeQuote?.operation === 'Burn' ? 'Authorize fee and burn' : 'Review burn fee'}</Button>
     <p className="text-xs text-muted-foreground">Transfers and burns remain pending until confirmed. Some chains require recipient acceptance or creator destruction.</p>
-    {locked && savedRequest && <NftCancelRequest operation={savedRequest.kind === 'burn' ? 'Burn' : 'Transfer'} requestKey={savedRequest.key} storageKey={`azoa:nft-move:${userId}:${nftId}`} onCancelled={value => { request.current = null; setSavedRequest(null); setLocked(false); setFeeQuote(null); setError(null); onStarted(value) }} />}
+    {locked && savedRequest && <NftCancelRequest operation={savedRequest.kind === 'burn' ? 'Burn' : 'Transfer'} requestKey={savedRequest.key} storageKey={storageKey} onCancelled={value => { request.current = null; setSavedRequest(null); setLocked(false); setFeeQuote(null); setError(null); onStarted(value) }} />}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>
 }

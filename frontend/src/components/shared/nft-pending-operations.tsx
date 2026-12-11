@@ -8,11 +8,15 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 export function NftPendingOperations({ userId, onSelect }: { userId: string; onSelect: (value: NftLifecycleView) => void }) {
+  return <ScopedNftPendingOperations key={userId} userId={userId} onSelect={onSelect} />
+}
+
+function ScopedNftPendingOperations({ userId, onSelect }: { userId: string; onSelect: (value: NftLifecycleView) => void }) {
   const generation = useNftRequestScope(userId)
-  const [owner, setOwner] = useState(userId)
+  const [owner] = useState(userId)
   const [items, setItems] = useState<NftLifecycleView[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async (after?: string) => {
     const current = generation.current
@@ -21,13 +25,26 @@ export function NftPendingOperations({ userId, onSelect }: { userId: string; onS
       const result = await azoa.api.listNftLifecycles(after)
       if (generation.current !== current) return
       if (isOk(result)) {
-        setOwner(userId)
         setItems(previous => after ? [...previous.filter(item => !result.value.items.some(next => next.operationId === item.operationId)), ...result.value.items] : result.value.items)
         setCursor(result.value.nextCursor)
       } else setError(result.error.message)
     } finally { if (generation.current === current) setBusy(false) }
-  }, [generation, userId])
-  useEffect(() => { setItems([]); setCursor(null); setOwner(userId); void load() }, [load, userId])
+  }, [generation])
+  useEffect(() => {
+    let active = true
+    const current = generation.current
+    void azoa.api.listNftLifecycles().then((result) => {
+      if (!active || generation.current !== current) return
+      if (isOk(result)) {
+        setItems(result.value.items)
+        setCursor(result.value.nextCursor)
+      } else {
+        setError(result.error.message)
+      }
+      setBusy(false)
+    })
+    return () => { active = false }
+  }, [generation])
   return <Card>
     <CardHeader><CardTitle className="text-sm">Pending operations for you</CardTitle></CardHeader>
     <CardContent className="space-y-3">

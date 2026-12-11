@@ -20,41 +20,70 @@ function recoveryInputField(input: unknown, camel: string, pascal: string): unkn
   return fields[camel] ?? fields[pascal]
 }
 
+function readInitialRecoveryState(storageKey: string, defaultMode: DeploymentRecoveryMode): {
+  mode: DeploymentRecoveryMode
+  saved: SavedRecovery | null
+  error: string | null
+  ready: boolean
+} {
+  if (typeof window === 'undefined') {
+    return { mode: defaultMode, saved: null, error: null, ready: false }
+  }
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) {
+      return { mode: defaultMode, saved: null, error: null, ready: true }
+    }
+    const value = JSON.parse(raw) as SavedRecovery
+    if (!value.request || !['original', 'linked'].includes(value.kind)) throw new Error('Invalid saved recovery')
+    let mode = defaultMode
+    if (value.kind === 'original') {
+      mode = recoveryMode(value.request.mode)
+    } else {
+      const input = value.request.quote?.intent?.input
+      mode = recoveryMode(recoveryInputField(input, 'mode', 'Mode'))
+      if (typeof recoveryInputField(input, 'payerAddress', 'PayerAddress') !== 'string') throw new Error('Missing saved recovery payer')
+      recoveryInputField(input, 'predecessor', 'Predecessor')
+      if (!value.request.quote.intent.quote || !value.request.quote.intent.budget) throw new Error('Missing saved recovery costs')
+    }
+    return { mode, saved: value, error: null, ready: true }
+  } catch {
+    return {
+      mode: defaultMode,
+      saved: null,
+      error: 'Saved recovery cannot be read. Preserve it and recover the original operation before authorizing another request.',
+      ready: false,
+    }
+  }
+}
+
 export function DeploymentRecovery({ userId, receipt, onReceipt }: { userId: string; receipt: DeploymentReceipt; onReceipt: (value: DeploymentReceipt) => void }) {
+  return <ScopedDeploymentRecovery key={`${userId}:${receipt.operationId}`} userId={userId} receipt={receipt} onReceipt={onReceipt} />
+}
+
+function ScopedDeploymentRecovery({ userId, receipt, onReceipt }: { userId: string; receipt: DeploymentReceipt; onReceipt: (value: DeploymentReceipt) => void }) {
   const { wallets } = useAzoa()
-  const [mode, setMode] = useState<DeploymentRecoveryMode>(receipt.resourceEffect?.kind === 'Deployed' || receipt.resourceEffect?.kind === 'Upgraded' ? 'FinalizeAuthority' : 'AbortCleanup')
+  const storageKey = `azoa:deployment-recovery:${userId}:${receipt.operationId}`
+  const defaultMode: DeploymentRecoveryMode =
+    receipt.resourceEffect?.kind === 'Deployed' || receipt.resourceEffect?.kind === 'Upgraded'
+      ? 'FinalizeAuthority'
+      : 'AbortCleanup'
+  const [initial] = useState(() => readInitialRecoveryState(storageKey, defaultMode))
+  const [mode, setMode] = useState<DeploymentRecoveryMode>(initial.mode)
   const [payer, setPayer] = useState('')
   const [maximumFee, setMaximumFee] = useState('')
   const [quoted, setQuoted] = useState<{ key: string; quote: DeploymentRecoveryQuote } | null>(null)
-  const [saved, setSaved] = useState<SavedRecovery | null>(null)
-  const [acknowledged, setAcknowledged] = useState(false)
-  const [ready, setReady] = useState(false)
+  const [saved, setSaved] = useState<SavedRecovery | null>(initial.saved)
+  const [acknowledged, setAcknowledged] = useState(initial.saved !== null)
+  const ready = initial.ready
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initial.error)
   const [ancestry, setAncestry] = useState<DeploymentRecoveryAncestry | null>(null)
   const alive = useRef(true)
-  const storageKey = `azoa:deployment-recovery:${userId}:${receipt.operationId}`
   useEffect(() => {
     alive.current = true
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (raw) {
-        const value = JSON.parse(raw) as SavedRecovery
-        if (!value.request || !['original', 'linked'].includes(value.kind)) throw new Error('Invalid saved recovery')
-        if (value.kind === 'original') setMode(recoveryMode(value.request.mode))
-        else {
-          const input = value.request.quote?.intent?.input
-          setMode(recoveryMode(recoveryInputField(input, 'mode', 'Mode')))
-          if (typeof recoveryInputField(input, 'payerAddress', 'PayerAddress') !== 'string') throw new Error('Missing saved recovery payer')
-          recoveryInputField(input, 'predecessor', 'Predecessor')
-          if (!value.request.quote.intent.quote || !value.request.quote.intent.budget) throw new Error('Missing saved recovery costs')
-        }
-        setSaved(value); setAcknowledged(true)
-      }
-      setReady(true)
-    } catch { setError('Saved recovery cannot be read. Preserve it and recover the original operation before authorizing another request.') }
     return () => { alive.current = false }
-  }, [storageKey])
+  }, [])
 
   const inspectAncestry = async () => {
     if (busy) return

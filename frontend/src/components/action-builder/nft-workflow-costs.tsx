@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { scheduleEffect } from '@/lib/async-effect'
 import type { NftLifecycleView, NftWorkflowCostAcceptance, NftWorkflowCostDisclosure } from 'azoa-sdk'
 import { azoa, isOk } from '@/lib/azoa'
 import { Button } from '@/components/ui/button'
@@ -25,17 +26,20 @@ function ScopedNftWorkflowCosts({ scope, executionId }: { scope: string; executi
   const inFlight = useRef(false)
   useEffect(() => {
     alive.current = true
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (raw) {
-        const value = JSON.parse(raw) as Saved
-        if (value.disclosure.executionId !== executionId || !value.disclosure.offer?.authorization
-          || (value.acceptance && value.acceptance.executionId !== executionId)) throw new Error('Saved cost request does not match this execution.')
-        setSaved(value)
-      }
-      setReady(true)
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to restore saved cost request.') }
-    return () => { alive.current = false }
+    const cancelRestore = scheduleEffect(() => {
+      if (!alive.current) return
+      try {
+        const raw = localStorage.getItem(storageKey)
+        if (raw) {
+          const value = JSON.parse(raw) as Saved
+          if (value.disclosure.executionId !== executionId || !value.disclosure.offer?.authorization
+            || (value.acceptance && value.acceptance.executionId !== executionId)) throw new Error('Saved cost request does not match this execution.')
+          setSaved(value)
+        }
+        setReady(true)
+      } catch (e) { setError(e instanceof Error ? e.message : 'Unable to restore saved cost request.') }
+    })
+    return () => { cancelRestore(); alive.current = false }
   }, [storageKey, executionId])
 
   const perform = async (kind: 'quote' | 'accept' | 'reconcile' | 'retire') => {
