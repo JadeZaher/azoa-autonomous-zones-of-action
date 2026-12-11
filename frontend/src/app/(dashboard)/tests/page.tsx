@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { azoa, isOk } from '@/lib/azoa'
 import { useAzoaAuth } from '@/lib/azoa-auth'
 import { useDebug } from '@/lib/debug-context'
@@ -386,13 +386,9 @@ export default function TestsPage() {
   useAzoaAuth() // ensure we're in auth context; dashboard layout handles redirect
   const { debug } = useDebug()
 
-  const holonIdRef = useRef<string | null>(null)
-  const walletIdRef = useRef<string | null>(null)
-  const nftIdRef = useRef<string | null>(null)
-
-  const tests = buildTestCases(holonIdRef, walletIdRef, nftIdRef)
-
-  const [results, setResults] = useState<TestResult[]>(() => initResults(tests))
+  const [results, setResults] = useState<TestResult[]>(() =>
+    initResults(buildTestCases({ current: null }, { current: null }, { current: null })),
+  )
   const [running, setRunning] = useState(false)
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<Category | 'all'>('all')
@@ -418,12 +414,14 @@ export default function TestsPage() {
     async (categoryFilter?: Category) => {
       setRunning(true)
 
-      // Reset refs
-      holonIdRef.current = null
-      walletIdRef.current = null
-      nftIdRef.current = null
+      // Run-local ID boxes shared across dependent tests without render-phase refs
+      const holonIdRef = { current: null as string | null }
+      const walletIdRef = { current: null as string | null }
+      const nftIdRef = { current: null as string | null }
 
-      const toRun = tests.filter((t) => !categoryFilter || t.category === categoryFilter)
+      const toRun = buildTestCases(holonIdRef, walletIdRef, nftIdRef).filter(
+        (t) => !categoryFilter || t.category === categoryFilter,
+      )
 
       // Reset statuses
       setResults((prev) =>
@@ -457,7 +455,7 @@ export default function TestsPage() {
 
       setRunning(false)
     },
-    [tests, setResult],
+    [setResult],
   )
 
   // Save results to localStorage when a full run finishes

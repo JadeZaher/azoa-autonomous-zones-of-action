@@ -18,9 +18,9 @@ function DeploymentOperationsSession({ userId, selected, onSelect, onTerminal }:
   const [error, setError] = useState<string | null>(null)
   const alive = useRef(true)
   const selection = useRef({ userId, operationId: selected?.operationId })
-  if (selection.current.userId !== userId || selection.current.operationId !== selected?.operationId)
+  useEffect(() => {
     selection.current = { userId, operationId: selected?.operationId }
-  const renderedSelection = selection.current
+  }, [userId, selected?.operationId])
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const load = useCallback(async (after?: string) => {
     setBusy(true); setError(null)
@@ -68,7 +68,7 @@ function DeploymentOperationsSession({ userId, selected, onSelect, onTerminal }:
       <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => act('refresh')}>Refresh receipt</Button>{!selected.recovery?.replacedByOperationId && !['Confirmed', 'Failed', 'Cancelled', 'AbortedClean', 'FailedClean', 'RecoveryQuoteRequired'].includes(selected.state) && <><Button disabled={busy} onClick={() => act('continue')}>Authorize / continue next stage</Button><Button variant="outline" disabled={busy} onClick={() => act('cancel')}>Cancel if no effect completed</Button></>}</div>
       {selected.authorization?.kind === 'Deploy' && ['DeployProgram', 'UpgradeProgram'].includes(selected.authorization.quote.disclosure?.effect ?? '')
         && !['Confirmed', 'Cancelled', 'AbortedClean', 'FailedClean'].includes(selected.state)
-        && <DeploymentRecovery key={`${userId}:${selected.operationId}`} userId={userId} receipt={selected} onReceipt={value => { if (selection.current === renderedSelection) onSelect(value) }} />}
+        && <DeploymentRecovery key={`${userId}:${selected.operationId}`} userId={userId} receipt={selected} onReceipt={value => { if (alive.current && selection.current.userId === userId && selection.current.operationId === selected.operationId) onSelect(value) }} />}
       {selected.state === 'Confirmed' && selected.target.kind === 'PlatformRuntime' && <RuntimeInvocation key={`${userId}:${selected.operationId}`} userId={userId} receipt={selected} />}
     </div>}
     {error && <p role="alert" className="text-destructive">{error}</p>}
