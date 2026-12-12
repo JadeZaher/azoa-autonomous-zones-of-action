@@ -91,3 +91,16 @@ it('refuses to accept a fresh quote over the fee caps and shows the numbers', as
   await screen.findByText(/network fee 10001 \(cap 10000\).*minimum balance 100000/)
   expect(request.mock.calls.map(call => call[0])).toEqual([`platform-token/creation/${id}/refresh`, `platform-token/creation/${id}/quote`])
 })
+
+it.each([
+  ['payer', { payerAddress: 'someone-else' }],
+  ['currency', { currency: 'USDC' }],
+  ['non-numeric fee', { networkFeeBaseUnits: '0x10' }],
+])('refuses a fresh quote with a changed %s without accepting', async (_name, change) => {
+  await openAwaitingConsent()
+  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
+  request.mockResolvedValueOnce({ ...view, version: 6, quote: { ...quoteOf('e'.repeat(64), '1000', '100000'), ...change } })
+  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
+  await screen.findByRole('alert')
+  expect(request.mock.calls.some(call => String(call[0]).endsWith('/accept-quote'))).toBe(false)
+})

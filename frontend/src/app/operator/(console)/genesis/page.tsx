@@ -127,9 +127,12 @@ export default function PlatformGenesisPage() {
     setOperation(fresh)
     const offered = fresh.quote
     if (fresh.state !== 'AwaitingConsent' || !offered?.quoteId) throw new Error('The node did not return a quote awaiting consent.')
-    let fee: bigint, minimumBalance: bigint
-    try { fee = BigInt(offered.networkFeeBaseUnits); minimumBalance = BigInt(offered.minimumBalanceBaseUnits) }
-    catch { throw new Error('The quote fees were unreadable, so nothing was accepted.') }
+    if (offered.currency !== 'ALGO' || offered.decimals !== 6 || fresh.network !== operation.network || fresh.chainType !== operation.chainType
+      || offered.payerAddress !== (operation.quote?.payerAddress ?? operation.walletAddress))
+      throw new Error('Refused: the fresh quote changed the currency, network, chain or payer. Nothing was accepted.')
+    if (!/^\d+$/.test(String(offered.networkFeeBaseUnits)) || !/^\d+$/.test(String(offered.minimumBalanceBaseUnits)))
+      throw new Error('The quote fees were unreadable, so nothing was accepted.')
+    const fee = BigInt(offered.networkFeeBaseUnits), minimumBalance = BigInt(offered.minimumBalanceBaseUnits)
     if (fee > MAX_NETWORK_FEE_BASE_UNITS || minimumBalance > MAX_MINIMUM_BALANCE_BASE_UNITS)
       throw new Error(`Refused: network fee ${fee} (cap ${MAX_NETWORK_FEE_BASE_UNITS}) or minimum balance ${minimumBalance} (cap ${MAX_MINIMUM_BALANCE_BASE_UNITS}) exceeds your limit. Nothing was accepted.`)
     const accept: SavedCommand = { id: fresh.operationId, kind: 'accept-quote', body: { version: fresh.version, quoteId: offered.quoteId } }
