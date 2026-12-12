@@ -240,7 +240,7 @@ public partial class OffRampTests
     public async Task By_default_units_with_no_matured_lot_behind_them_are_refused_with_a_distinct_code()
     {
         // Held 50000 units, none of them from the person's own on-ramp lots (received by transfer).
-        var harness = new Harness { Holding = "50000", AllowUnbackedUnits = false };
+        var harness = new Harness { Holding = "50000", UseShippedUnbackedDefault = true };
 
         var result = await harness.RequestAsync(amountMinorUnits: 500);
 
@@ -264,6 +264,24 @@ public partial class OffRampTests
         within.IsError.Should().BeFalse();
         beyond.Code.Should().Be(OffRampService.UnbackedUnitsCode);
         harness.Lots.Rows.Single().ConsumedBaseUnits.Should().Be("50000");
+    }
+
+    [Fact]
+    public async Task A_concurrent_cash_out_that_drains_the_lots_after_the_early_check_cannot_ride_through_lot_less()
+    {
+        // Request B passes the early check (lot matured, 50000 unspent), then a concurrent request draws the lot
+        // before B's own draw (3rd lot read: availability, price cap, draw). B must not succeed with no lot behind it.
+        var harness = new Harness { Holding = "50000", UseShippedUnbackedDefault = true };
+        harness.Lots.Seed(Lot("lot-matured", "50000", windowEnds: Now.AddDays(-1)));
+        harness.Lots.BeforeListCall = (3, () => harness.Lots.Seed(
+            Lot("lot-matured", "50000", windowEnds: Now.AddDays(-1), consumed: "50000")));
+
+        var result = await harness.RequestAsync(amountMinorUnits: 500);
+
+        result.IsError.Should().BeTrue();
+        result.Code.Should().Be(OffRampService.UnbackedUnitsCode);
+        harness.Payouts.Rows.Single().Status.Should().Be(FiatPayoutStatuses.Refused);
+        harness.SagasStarted.Should().Be(0);
     }
 
     [Fact]
@@ -717,6 +735,9 @@ public partial class OffRampTests
         /// </summary>
         public bool AllowUnbackedUnits { get; init; } = true;
 
+        /// <summary>Leaves the option untouched so the shipped default (false) governs the flow.</summary>
+        public bool UseShippedUnbackedDefault { get; init; }
+
         public bool ValueGateAllows { get; init; } = true;
 
         public bool AccountReady { get; init; } = true;
@@ -959,7 +980,7 @@ public partial class OffRampTests
             {
                 Enabled = true,
                 RequestVoidEnabled = RequestVoidEnabled,
-                AllowUnbackedUnitCashOut = AllowUnbackedUnits,
+                AllowUnbackedUnitCashOut = UseShippedUnbackedDefault ? new OffRampOptions().AllowUnbackedUnitCashOut : AllowUnbackedUnits,
                 OnboardingReturnUrl = "https://app.example/payouts/done",
                 OnboardingRefreshUrl = "https://app.example/payouts/retry",
             };
@@ -1262,6 +1283,11 @@ public partial class OffRampTests
 
         public void Seed(OnRampLot lot) => _rows[lot.Id] = lot;
 
+        /// <summary>Runs before the Nth list call (1-based), simulating a concurrent request landing between reads.</summary>
+        public (int CallNumber, Action Action)? BeforeListCall { get; set; }
+
+        private int _listCalls;
+
         public Task<AZOAResult<OnRampLotClaim>> ClaimAsync(
             OnRampLot candidate, CancellationToken ct = default)
         {
@@ -1297,13 +1323,20 @@ public partial class OffRampTests
 
         public Task<AZOAResult<IReadOnlyList<OnRampLot>>> ListIssuedForUserAsync(
             Guid userId, CancellationToken ct = default)
-            => Task.FromResult(AZOAResult<IReadOnlyList<OnRampLot>>.Success(
+            => Task.FromResult(ListIssuedCore(userId));
+
+        private AZOAResult<IReadOnlyList<OnRampLot>> ListIssuedCore(Guid userId)
+        {
+            if (BeforeListCall is { } hook && ++_listCalls == hook.CallNumber)
+                hook.Action();
+            return AZOAResult<IReadOnlyList<OnRampLot>>.Success(
                 _rows.Values
                     .Where(row => SurrealForge.Client.SurrealLink.FromLink(row.SubjectUserId) == userId.ToString("N")
                                   && row.Status == OnRampLotStatuses.Issued)
                     .OrderBy(row => row.IssuedAt)
                     .Select(Clone)
-                    .ToList()));
+                    .ToList());
+        }
 
         public Task<AZOAResult<IReadOnlyList<OnRampLot>>> ListNeedingOperatorAsync(
             int limit, CancellationToken ct = default)

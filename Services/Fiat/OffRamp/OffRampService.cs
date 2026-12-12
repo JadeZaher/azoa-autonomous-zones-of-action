@@ -437,6 +437,14 @@ public sealed partial class OffRampService : IOffRamp
         if (consumed.IsError)
             return await RefuseAsync(row, "Your available balance could not be reserved. Nothing was sent.", ct);
 
+        // GL-8 TOCTOU: the early check above read the lots BEFORE this draw. A concurrent cash-out may have
+        // drawn them since, leaving this plan short; the unbacked remainder must not ride through lot-less.
+        if (!_options.AllowUnbackedUnitCashOut && consumed.Result!.AgedBaseUnits < quantity)
+        {
+            await ReleaseLotsAsync(request.SubjectUserId, consumed.Result.Receipt, ct);
+            return await RefuseAsync(row, UnbackedUnitsMessage, ct, UnbackedUnitsCode);
+        }
+
         row.WriteConsumedLots(consumed.Result!.Receipt);
         row.AgedQuantityBaseUnits = OffRampAging.Format(consumed.Result.AgedBaseUnits);
         row.UpdatedAt = _clock.GetUtcNow();

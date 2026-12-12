@@ -498,6 +498,11 @@ arrive lot-less), so the conservative rule applies to both. `RequestAsync` refus
 `Fiat:OffRamp:AllowUnbackedUnitCashOut` (default **false**) restores the old behaviour, accepting the residual
 risk that transferred-in units skip the chargeback hold. Consequence: a seller paid in units by transfer cannot
 cash those out until D-10 lands or the operator opts in. **D-10 remains the real fix** and removes this rule.
+The check runs twice: early against availability, and again after the lot draw (`AgedBaseUnits < quantity` →
+release the draw, refuse) because concurrent cash-outs can drain the lots between the two reads. Known limit:
+`MaturedLotBaseUnits` is the lots' unspent remainder, not capped by current on-chain holdings, so a member who
+moved lot-bought units away can still cash out up to the remainder; low risk, since those lots are past their
+chargeback window. There is no per-member rolling/daily cash-out limit, only the per-request min/max.
 
 **D-10 (owner, 2026-10-17) — provenance follows the units: DEFERRED until after live QA.** The decided target
 replaces rule 3's node-wide floor for platform-moved units with per-unit provenance (scope + sold price inherited
