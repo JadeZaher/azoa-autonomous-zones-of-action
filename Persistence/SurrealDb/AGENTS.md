@@ -243,3 +243,7 @@ record id equals the `wallet` row id that carries the encrypted key. Design: `Se
 ## §ownership
 
 POCO→lane ownership for W2 is round-4 plan §4.8; every one of the 131 tables matches one glob there.
+
+## §dead-columns
+
+`UserNotificationPreference.SecurityAlertsEmail` / `user_notification_preferences.security_alerts_email` are dead: no API, UI or MCP surface reads or writes them (security emails always send). Kept only because the generated schema file is immutable once shipped (§shipped-files). TODO: drop with a baseline + `REMOVE FIELD` migration when the next change to that table ships.

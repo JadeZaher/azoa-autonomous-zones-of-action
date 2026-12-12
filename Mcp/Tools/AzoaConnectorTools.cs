@@ -241,7 +241,6 @@ public sealed class AzoaConnectorTools
             {
                 emailEnabled = prefs.EmailEnabled,
                 webPushEnabled = prefs.WebPushEnabled,
-                securityAlertsEmail = prefs.SecurityAlertsEmail,
                 workflowUpdatesPush = prefs.WorkflowUpdatesPush,
                 quietHoursStartUtc = prefs.QuietHoursStartUtc,
                 quietHoursEndUtc = prefs.QuietHoursEndUtc,

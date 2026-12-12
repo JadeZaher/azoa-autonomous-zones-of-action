@@ -8,6 +8,7 @@ import { emailProofDeferred } from '@/lib/email-proof-gate'
 import { pageNavigation } from '@/lib/page-navigation'
 import { hasBrowserApiOrigin, reloadForRuntimeConfig } from '@/lib/runtime-config'
 import { registerAzoaWebMcpTools } from '@/lib/webmcp'
+import { useWebMcpEnabled } from '@/lib/webmcp-preference'
 import { scheduleEffect } from '@/lib/async-effect'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
@@ -22,10 +23,24 @@ export default function DashboardLayout({
   const pathname = usePathname()
 
   const [unreachable, setUnreachable] = useState(false)
+  const [webMcpEnabled] = useWebMcpEnabled(userId)
+  // The user whose email proof has resolved as not awaited; tools never register before that.
+  const [emailProofClearedFor, setEmailProofClearedFor] = useState<string | null>(null)
+
+  // Browser WebMCP tools are per-user opt-in (Settings), default off.
+  useEffect(() => {
+    if (loading || !isAuthenticated || !userId || !webMcpEnabled || emailProofClearedFor !== userId) return
+    return registerAzoaWebMcpTools(userId)
+  }, [loading, isAuthenticated, userId, webMcpEnabled, emailProofClearedFor])
 
   useEffect(() => {
-    if (loading || !isAuthenticated || !userId) return
-    return registerAzoaWebMcpTools(userId)
+    if (loading) return
+    if (!isAuthenticated || !userId) return scheduleEffect(() => setEmailProofClearedFor(null))
+    let cancelled = false
+    void azoa.api.getKycStatusSummary().then((result) => {
+      if (!cancelled && isOk(result) && !result.value.awaitingEmailProof) setEmailProofClearedFor(userId)
+    })
+    return () => { cancelled = true }
   }, [loading, isAuthenticated, userId])
 
   // A FULL navigation, so the sign-in page is served with its own runtime config instead of inheriting this document's.

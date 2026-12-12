@@ -5,7 +5,6 @@ import { azoa } from './azoa'
 export interface NotificationPreferencesDto {
   emailEnabled: boolean
   webPushEnabled: boolean
-  securityAlertsEmail: boolean
   workflowUpdatesPush: boolean
   quietHoursStartUtc: number | null
   quietHoursEndUtc: number | null
@@ -34,7 +33,6 @@ export interface NotificationChannelsState {
 export interface UpdateNotificationPreferencesPayload {
   emailEnabled?: boolean
   webPushEnabled?: boolean
-  securityAlertsEmail?: boolean
   workflowUpdatesPush?: boolean
   quietHoursStartUtc?: number | null
   quietHoursEndUtc?: number | null

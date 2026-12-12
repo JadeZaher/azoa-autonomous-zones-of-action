@@ -26,7 +26,6 @@ public sealed class SurrealNotificationChannelStore(ISurrealExecutor executor, T
             UserId = userKey,
             EmailEnabled = true,
             WebPushEnabled = true,
-            SecurityAlertsEmail = true,
             WorkflowUpdatesPush = true,
             QuietHoursStartUtc = null,
             QuietHoursEndUtc = null,
@@ -53,7 +52,6 @@ public sealed class SurrealNotificationChannelStore(ISurrealExecutor executor, T
             .Where(row => row.UserId == preferences.UserId)
             .Set(row => row.EmailEnabled, preferences.EmailEnabled)
             .Set(row => row.WebPushEnabled, preferences.WebPushEnabled)
-            .Set(row => row.SecurityAlertsEmail, preferences.SecurityAlertsEmail)
             .Set(row => row.WorkflowUpdatesPush, preferences.WorkflowUpdatesPush)
             .Set(row => row.UpdatedAt, now);
 

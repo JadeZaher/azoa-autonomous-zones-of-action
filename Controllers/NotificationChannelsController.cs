@@ -85,7 +85,6 @@ public sealed class NotificationChannelsController(
             UserId = userId.ToString("N"),
             EmailEnabled = request.EmailEnabled ?? existing.EmailEnabled,
             WebPushEnabled = request.WebPushEnabled ?? existing.WebPushEnabled,
-            SecurityAlertsEmail = request.SecurityAlertsEmail ?? existing.SecurityAlertsEmail,
             WorkflowUpdatesPush = request.WorkflowUpdatesPush ?? existing.WorkflowUpdatesPush,
             QuietHoursStartUtc = nextStart,
             QuietHoursEndUtc = nextEnd,
@@ -202,7 +201,6 @@ public sealed class NotificationChannelsController(
     private static NotificationPreferencesDto ToPreferenceDto(UserNotificationPreference p) => new(
         p.EmailEnabled,
         p.WebPushEnabled,
-        p.SecurityAlertsEmail,
         p.WorkflowUpdatesPush,
         p.QuietHoursStartUtc,
         p.QuietHoursEndUtc,
@@ -226,7 +224,6 @@ public sealed class NotificationChannelsController(
 public sealed record UpdateNotificationPreferencesRequest(
     bool? EmailEnabled = null,
     bool? WebPushEnabled = null,
-    bool? SecurityAlertsEmail = null,
     bool? WorkflowUpdatesPush = null,
     int? QuietHoursStartUtc = null,
     int? QuietHoursEndUtc = null,
@@ -243,7 +240,6 @@ public sealed record UnsubscribePushSubscriptionRequest(
 public sealed record NotificationPreferencesDto(
     bool EmailEnabled,
     bool WebPushEnabled,
-    bool SecurityAlertsEmail,
     bool WorkflowUpdatesPush,
     int? QuietHoursStartUtc,
     int? QuietHoursEndUtc,
