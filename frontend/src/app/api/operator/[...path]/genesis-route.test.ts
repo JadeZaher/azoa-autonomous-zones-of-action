@@ -28,3 +28,12 @@ it('permits only exact recovery verbs and safe expected versions', async () => {
   const read = new NextRequest(`https://console.example/api/operator/platform-token/creation/${id}?actor=forged`)
   expect((await GET(read, { params: Promise.resolve({ path: ['platform-token', 'creation', id] }) })).status).toBe(404)
 })
+it('routes a real SHA-256 genesis operation id (64 hex) to quote acceptance and reads, but not 33..63 hex', async () => {
+  const id = '95435590fff19b494fc267ebbf83aba4e0d320a29de9a4c28199b1e8d07a4a92'
+  const body = { version: 1, quoteId: 'b'.repeat(64) }
+  expect((await send(['platform-token', 'creation', id, 'accept-quote'], body)).status).toBe(200)
+  expect(bridge.upstream).toHaveBeenCalledWith(`platform-token/creation/${id}/accept-quote`, 'operator-cookie', { method: 'POST', body })
+  const read = new NextRequest(`https://console.example/api/operator/platform-token/creation/${id}`)
+  expect((await GET(read, { params: Promise.resolve({ path: ['platform-token', 'creation', id] }) })).status).toBe(200)
+  expect((await send(['platform-token', 'creation', id.slice(0, 40), 'accept-quote'], body)).status).toBe(404)
+})

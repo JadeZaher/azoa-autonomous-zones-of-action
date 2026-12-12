@@ -11,7 +11,7 @@ import { isFungibleCommandSuperseded } from '@/lib/fungible-command-recovery'
 type SavedCommand = { id: string; kind: 'continue' | 'replace' | 'accept-quote'; body: { requestId?: string; version: number; quoteId?: string } }
 type Journal = { definition?: PlatformGenesisRequest; operationId?: string; command?: SavedCommand }
 
-const OPERATION_ID = /^[0-9a-f]{32}$/i
+const OPERATION_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/i
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const QUOTE_ID = /^[0-9a-f]{64}$/
 const COMMAND_KINDS: readonly SavedCommand['kind'][] = ['continue', 'replace', 'accept-quote']
@@ -97,7 +97,7 @@ export default function PlatformGenesisPage() {
   }
 
   async function observe(id = operation?.operationId ?? lookup) {
-    if (!/^[0-9a-f]{32}$/i.test(id)) throw new Error('Enter the original operation ID.')
+    if (!OPERATION_ID.test(id)) throw new Error('Enter the original operation ID.')
     const result = await operatorRequest<FungibleCreationView>(`platform-token/creation/${id}/refresh`, { method: 'POST', body: {} })
     if (!alive.current) return
     setOperation(result); persist({ ...journal.current, operationId: result.operationId })
