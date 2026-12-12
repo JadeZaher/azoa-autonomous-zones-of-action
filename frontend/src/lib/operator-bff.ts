@@ -328,7 +328,7 @@ export async function operatorUpstreamFetch(
     init?: { method?: "GET" | "PUT" | "POST" | "PATCH" | "DELETE"; body?: Record<string, unknown> },
 ): Promise<Response> {
     const platformGenesis = path === "platform-token" || path === "platform-token/genesis"
-        || /^platform-token\/creation\/[0-9a-f]{32}(?:\/(?:quote|accept-quote|continue|replace|refresh))?$/i.test(path);
+        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|continue|replace|refresh))?$/i.test(path);
     // Round-4 console routes arrive as an exact upstream `/api/...` path from `operator-routes.ts`.
     const upstreamPath = path.startsWith("/api/") ? path : `/api/${platformGenesis ? "admin" : "operator"}/${path}`;
     return fetch(new URL(upstreamPath, resolveInternalApiUrl()), {
