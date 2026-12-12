@@ -22,7 +22,10 @@ public static class NotificationChannelRegistration
         services.AddScoped<INotificationChannelStore, SurrealNotificationChannelStore>();
         services.AddScoped<IMemberNotificationFanoutService, MemberNotificationFanoutService>();
         services.AddScoped<IMoneyMailChannel, OutboundMailMoneyChannel>();
+        services.AddSingleton<IMoneyNotificationQueue>(_ => new MoneyNotificationQueue());
         services.AddScoped<IMoneyEventNotifier, MoneyEventNotifier>();
+        services.AddScoped<MoneyNotificationDelivery>();
+        services.AddHostedService<MoneyNotificationDispatcher>();
         return services;
     }
 }

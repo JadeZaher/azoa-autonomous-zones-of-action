@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 
+using System.Threading.Channels;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models;
@@ -39,56 +40,117 @@ public sealed class OutboundMailMoneyChannel(OutboundMailService mail, IUserStor
     }
 }
 
+/// <summary>Bounded hand-off between the money path and the sender; a full queue drops (never blocks).</summary>
+public interface IMoneyNotificationQueue
+{
+    bool TryEnqueue(MoneyNotification notification);
+    ChannelReader<MoneyNotification> Reader { get; }
+}
+
+public sealed class MoneyNotificationQueue(int capacity = MoneyNotificationQueue.DefaultCapacity) : IMoneyNotificationQueue
+{
+    public const int DefaultCapacity = 256;
+    private readonly Channel<MoneyNotification> _channel = Channel.CreateBounded<MoneyNotification>(
+        new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
+
+    public bool TryEnqueue(MoneyNotification notification) => _channel.Writer.TryWrite(notification);
+    public ChannelReader<MoneyNotification> Reader => _channel.Reader;
+}
+
 /// <summary>
-/// At-most-once Web Push + email per event key, honouring the member's channel preferences. Failures are logged and
-/// swallowed: the money has already moved and a notification must never undo or fail it.
+/// Request-path half: claims the dedupe key (one fast write) and enqueues. Never sends, never throws, never blocks.
+/// A won claim whose message is then lost (full queue, crash) is logged at Error: at-most-once by design.
 /// </summary>
 public sealed class MoneyEventNotifier(
+    IIdempotencyStore dedupe,
+    IMoneyNotificationQueue queue,
+    ILogger<MoneyEventNotifier> logger) : IMoneyEventNotifier
+{
+    public const string OperationType = "money-notification";
+    public static string ClaimKey(string eventKey) => $"money-notify:{eventKey}";
+
+    public async Task NotifyAsync(MoneyNotification notification, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!(await dedupe.TryClaimAsync(ClaimKey(notification.EventKey), OperationType, ct)).Won) return;
+            if (!queue.TryEnqueue(notification))
+                logger.LogError("Money notification {EventKey} was LOST: the send queue is full.", notification.EventKey);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Money notification {EventKey} was not queued.", notification.EventKey);
+        }
+    }
+}
+
+/// <summary>
+/// Sender half (scoped per message): Web Push per member preferences, then email. Each channel is guarded alone; a
+/// push skipped for quiet hours or preference is dropped, not deferred, and does not stop the email.
+/// </summary>
+public sealed class MoneyNotificationDelivery(
     IIdempotencyStore dedupe,
     IMemberNotificationFanoutService push,
     INotificationChannelStore preferences,
     IMoneyMailChannel mail,
-    ILogger<MoneyEventNotifier> logger) : IMoneyEventNotifier
+    ILogger<MoneyNotificationDelivery> logger)
 {
-    public const string OperationType = "money-notification";
-    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(10);
-
-    public async Task NotifyAsync(MoneyNotification notification, CancellationToken ct = default)
+    public async Task DeliverAsync(MoneyNotification notification, CancellationToken ct)
     {
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        bounded.CancelAfter(Budget);
+        string pushOutcome = "failed", emailOutcome = "skipped";
         try
         {
-            var key = $"money-notify:{notification.EventKey}";
-            // Claim first: a replayed webhook or a rerun reconcile loses the claim and sends nothing.
-            if (!(await dedupe.TryClaimAsync(key, OperationType, bounded.Token)).Won) return;
-
-            await Guarded(notification, "push", () => push.SendPushAlertAsync(
-                notification.UserId, NotificationAlertCategory.Money,
-                new WebPushNotificationPayload(notification.Title, notification.Body, notification.Url), bounded.Token));
-
-            await Guarded(notification, "email", async () =>
-            {
-                if (!mail.SendsMail) return;
-                var prefs = await preferences.GetPreferencesAsync(notification.UserId, bounded.Token);
-                if (prefs.EmailEnabled)
-                    await mail.TrySendAsync(notification.UserId, notification.Kind, notification.Title, notification.Body, bounded.Token);
-            });
-
-            await dedupe.CompleteAsync(key, "sent", bounded.Token);
+            var result = await push.SendPushAlertAsync(notification.UserId, NotificationAlertCategory.Money,
+                new WebPushNotificationPayload(notification.Title, notification.Body, notification.Url), ct);
+            pushOutcome = result.Sent > 0 ? "sent" : result.SkippedDisabledOrQuiet ? "skipped" : "none";
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "Money notification {EventKey} was not delivered.", notification.EventKey);
+            logger.LogError(exception, "Money notification {EventKey} push was lost.", notification.EventKey);
         }
+        try
+        {
+            if (mail.SendsMail && (await preferences.GetPreferencesAsync(notification.UserId, ct)).EmailEnabled)
+                emailOutcome = await mail.TrySendAsync(notification.UserId, notification.Kind, notification.Title, notification.Body, ct)
+                    ? "sent" : "not_sent";
+        }
+        catch (Exception exception)
+        {
+            emailOutcome = "failed";
+            logger.LogError(exception, "Money notification {EventKey} email was lost.", notification.EventKey);
+        }
+        try { await dedupe.CompleteAsync(MoneyEventNotifier.ClaimKey(notification.EventKey), $"push={pushOutcome};email={emailOutcome}", ct); }
+        catch (Exception exception) { logger.LogWarning(exception, "Money notification {EventKey} outcome was not recorded.", notification.EventKey); }
     }
+}
 
-    private async Task Guarded(MoneyNotification notification, string channel, Func<Task> send)
+/// <summary>Drains the queue on its own token (not the request's) with a 10 s budget per message.</summary>
+public sealed class MoneyNotificationDispatcher(
+    IMoneyNotificationQueue queue,
+    IServiceScopeFactory scopes,
+    ILogger<MoneyNotificationDispatcher> logger) : BackgroundService
+{
+    public static readonly TimeSpan SendBudget = TimeSpan.FromSeconds(10);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try { await send(); }
-        catch (Exception exception)
+        try
         {
-            logger.LogWarning(exception, "Money notification {EventKey} failed on {Channel}.", notification.EventKey, channel);
+            await foreach (var notification in queue.Reader.ReadAllAsync(stoppingToken))
+            {
+                using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                budget.CancelAfter(SendBudget);
+                try
+                {
+                    using var scope = scopes.CreateScope();
+                    await scope.ServiceProvider.GetRequiredService<MoneyNotificationDelivery>().DeliverAsync(notification, budget.Token);
+                }
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(exception, "Money notification {EventKey} was lost.", notification.EventKey);
+                }
+            }
         }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 }
