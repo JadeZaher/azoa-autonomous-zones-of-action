@@ -33,11 +33,16 @@ public sealed record OffRampConsumptionPlan(
 /// </param>
 /// <param name="CommittedBaseUnits">Units already promised to a cash-out that has not finished.</param>
 /// <param name="NextUnlockAt">When the oldest locked lot matures, or null when nothing is locked.</param>
+/// <param name="MaturedLotBaseUnits">
+/// GL-8: unspent units of this person's own MATURED on-ramp lots — the only units the node can
+/// prove were bought by them with money that is past its chargeback window.
+/// </param>
 public sealed record CashOutAvailability(
     BigInteger HoldingBaseUnits,
     BigInteger LockedBaseUnits,
     BigInteger CommittedBaseUnits,
-    DateTimeOffset? NextUnlockAt)
+    DateTimeOffset? NextUnlockAt,
+    BigInteger MaturedLotBaseUnits = default)
 {
     /// <summary>What may leave today. Never negative: a shortfall is zero cashable, not a debt.</summary>
     public BigInteger CashableBaseUnits
@@ -111,6 +116,21 @@ public static class OffRampAging
         }
 
         return locked;
+    }
+
+    /// <summary>Unspent units of lots whose reversal window has closed: the provably backed units.</summary>
+    public static BigInteger MaturedBaseUnits(IEnumerable<OnRampLot> issuedLots, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(issuedLots);
+
+        var matured = BigInteger.Zero;
+        foreach (var lot in issuedLots)
+        {
+            if (IsMature(lot, now))
+                matured += Remaining(lot);
+        }
+
+        return matured;
     }
 
     /// <summary>When the oldest still-locked lot matures, or null when nothing is locked.</summary>

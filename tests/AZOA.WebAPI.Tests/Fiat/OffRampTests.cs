@@ -234,6 +234,49 @@ public partial class OffRampTests
         harness.Payouts.Rows.Single().ReadConsumedLots().Should().BeEmpty();
     }
 
+    // ── GL-8 stopgap: units received by transfer must not skip the chargeback hold ──
+
+    [Fact]
+    public async Task By_default_units_with_no_matured_lot_behind_them_are_refused_with_a_distinct_code()
+    {
+        // Held 50000 units, none of them from the person's own on-ramp lots (received by transfer).
+        var harness = new Harness { Holding = "50000", AllowUnbackedUnits = false };
+
+        var result = await harness.RequestAsync(amountMinorUnits: 500);
+
+        result.IsError.Should().BeTrue();
+        result.Code.Should().Be(OffRampService.UnbackedUnitsCode);
+        result.Message.Should().Be(OffRampService.UnbackedUnitsMessage);
+        harness.Payouts.Rows.Single().Status.Should().Be(FiatPayoutStatuses.Refused);
+        harness.SagasStarted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task By_default_only_the_matured_lot_part_of_a_larger_holding_may_leave()
+    {
+        // 50000 bought by card and past its window, plus 50000 received by transfer.
+        var harness = new Harness { Holding = "100000", AllowUnbackedUnits = false };
+        harness.Lots.Seed(Lot("lot-matured", "50000", windowEnds: Now.AddDays(-1)));
+
+        var within = await harness.RequestAsync(amountMinorUnits: 500, requestKey: "within");
+        var beyond = await harness.RequestAsync(amountMinorUnits: 500, requestKey: "beyond");
+
+        within.IsError.Should().BeFalse();
+        beyond.Code.Should().Be(OffRampService.UnbackedUnitsCode);
+        harness.Lots.Rows.Single().ConsumedBaseUnits.Should().Be("50000");
+    }
+
+    [Fact]
+    public async Task The_quote_does_not_promise_units_the_cash_out_would_refuse()
+    {
+        var harness = new Harness { Holding = "100000", AllowUnbackedUnits = false };
+        harness.Lots.Seed(Lot("lot-matured", "50000", windowEnds: Now.AddDays(-1)));
+
+        var quote = await harness.Service.GetQuoteAsync(SubjectUserId);
+
+        quote.Result!.CashableMinorUnits.Should().Be(500);
+    }
+
     [Fact]
     public async Task More_than_the_balance_is_refused_and_leaves_a_durable_row_saying_why()
     {
@@ -668,6 +711,12 @@ public partial class OffRampTests
 
         public string Holding { get; init; } = "100000";
 
+        /// <summary>
+        /// Legacy fixtures hold lot-less units; they opt in. The PRODUCTION default is false (GL-8), which the
+        /// tests under "GL-8" exercise with this set to false.
+        /// </summary>
+        public bool AllowUnbackedUnits { get; init; } = true;
+
         public bool ValueGateAllows { get; init; } = true;
 
         public bool AccountReady { get; init; } = true;
@@ -910,6 +959,7 @@ public partial class OffRampTests
             {
                 Enabled = true,
                 RequestVoidEnabled = RequestVoidEnabled,
+                AllowUnbackedUnitCashOut = AllowUnbackedUnits,
                 OnboardingReturnUrl = "https://app.example/payouts/done",
                 OnboardingRefreshUrl = "https://app.example/payouts/retry",
             };

@@ -489,6 +489,16 @@ the floor read is an unindexed scan of lots created in the window per node-funde
 (add an `issued_at` index if the lot table grows); a person can still route units through a transfer to defeat
 the source-aged chargeback hold (pre-existing, separate from pricing).
 
+**GL-8 stopgap (go-live, 2026-12) — only units of the person's own matured on-ramp lots may be cashed out.**
+The node has no signal that separates earned sale proceeds from a card purchase moved by raw transfer (both
+arrive lot-less), so the conservative rule applies to both. `RequestAsync` refuses (`UNBACKED_UNITS`,
+`OffRampService.UnbackedUnitsMessage`, row `Refused`, nothing moved) any quantity above
+`CashOutAvailability.MaturedLotBaseUnits` (unspent units of matured lots in the active environment/network), and
+`GetQuoteAsync` caps `cashableMinorUnits` to the same figure so the UI never promises more. Operator switch
+`Fiat:OffRamp:AllowUnbackedUnitCashOut` (default **false**) restores the old behaviour, accepting the residual
+risk that transferred-in units skip the chargeback hold. Consequence: a seller paid in units by transfer cannot
+cash those out until D-10 lands or the operator opts in. **D-10 remains the real fix** and removes this rule.
+
 **D-10 (owner, 2026-10-17) — provenance follows the units: DEFERRED until after live QA.** The decided target
 replaces rule 3's node-wide floor for platform-moved units with per-unit provenance (scope + sold price inherited
 on every platform transfer, lowest-priced lots first; chain-balance reconciliation before any provenance-dependent

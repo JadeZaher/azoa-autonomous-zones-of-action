@@ -127,6 +127,15 @@ The BOOT guard touches no store for a disabled rail or a `test` environment, so 
 dev node still boots against an empty database. The per-checkout probe (below) is
 different: it runs in both environments.
 
+### Degraded boot (GL-7) and the network guard (GL-6)
+
+A **stale/retired/future-dated price** or an **exhausted partition** no longer stops the node: boot logs
+`Critical` ("booted DEGRADED") and continues, because the per-checkout probe below already refuses every card
+(`RAIL_UNAVAILABLE`) until the operator re-registers the price or re-declares the partition. Everything
+**never configured** (blank/undeclared partition, no price ever registered, no platform unit/reserve row,
+unreadable stores, on-ramp unregistered) still refuses to boot. `FiatRailStartup.Validate` additionally refuses
+`Fiat:Environment=live` unless `Blockchain:DefaultNetwork` resolves to `Mainnet`.
+
 ### Where it is enforced
 
 The same probe — `FiatCreditCapabilityProbe.ProbeAsync` — also runs **at the

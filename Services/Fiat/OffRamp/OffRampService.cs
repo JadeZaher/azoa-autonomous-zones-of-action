@@ -256,7 +256,10 @@ public sealed partial class OffRampService : IOffRamp
             return AZOAResult<CashOutQuote>.FailureWithCode(
                 availability.Message, FiatPayoutErrors.PayoutBusyCode);
 
-        var cashable = OffRampAging.QuoteMinorUnits(available.CashableBaseUnits, context.UnitsPerMinorUnit);
+        var cashableUnits = _options.AllowUnbackedUnitCashOut
+            ? available.CashableBaseUnits
+            : BigInteger.Min(available.CashableBaseUnits, available.MaturedLotBaseUnits);
+        var cashable = OffRampAging.QuoteMinorUnits(cashableUnits, context.UnitsPerMinorUnit);
         var onHold = OffRampAging.QuoteMinorUnits(available.LockedBaseUnits, context.UnitsPerMinorUnit);
 
         return AZOAResult<CashOutQuote>.Success(
@@ -409,6 +412,11 @@ public sealed partial class OffRampService : IOffRamp
                 : "That is more than you have available to cash out.";
             return await RefuseAsync(row, reason, ct);
         }
+
+        // GL-8 stopgap (D-10 is the real fix): units received by transfer carry no lot, so they would skip
+        // the chargeback hold. Only units of the person's own matured on-ramp lots may leave.
+        if (!_options.AllowUnbackedUnitCashOut && quantity > available.MaturedLotBaseUnits)
+            return await RefuseAsync(row, UnbackedUnitsMessage, ct, UnbackedUnitsCode);
 
         // Owner decision (c): units bought at a tenant's price never leave node-funded above that price.
         if (context.FundingTenantId is null
@@ -1049,7 +1057,8 @@ public sealed partial class OffRampService : IOffRamp
                 OffRampAging.ParseBaseUnits(holdingRead.Result),
                 OffRampAging.LockedBaseUnits(matchingLots, now),
                 committed,
-                OffRampAging.NextUnlockAt(matchingLots, now)),
+                OffRampAging.NextUnlockAt(matchingLots, now),
+                OffRampAging.MaturedBaseUnits(matchingLots, now)),
             "Success");
     }
 

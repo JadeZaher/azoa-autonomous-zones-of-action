@@ -2091,7 +2091,9 @@ AZOA.WebAPI.Providers.Fiat.FiatRailStartup.Validate(
         descriptor.ServiceType == typeof(AZOA.WebAPI.Services.Fiat.IFiatSettlementHandler)
         || descriptor.ImplementationType is not null
             && typeof(AZOA.WebAPI.Services.Fiat.IFiatSettlementHandler)
-                .IsAssignableFrom(descriptor.ImplementationType)));
+                .IsAssignableFrom(descriptor.ImplementationType)),
+    blockchainNetwork: AZOA.WebAPI.Providers.Blockchain.Base.ChainNetworkResolution
+        .FromConfiguration(builder.Configuration));
 
 var app = builder.Build();
 
