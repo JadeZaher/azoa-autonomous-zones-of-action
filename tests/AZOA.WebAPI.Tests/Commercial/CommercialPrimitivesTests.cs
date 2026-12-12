@@ -79,6 +79,7 @@ public sealed class CommercialPrimitivesTests
             ["Tenant:ClaimInvites:StubDeliveryAcknowledged"] = "true",
             ["Tenant:ClaimInvites:HostedBaseUrl"] = hostedBaseUrl,
             ["Tenant:ClaimInvites:AllowedReturnOrigins:0"] = hostedBaseUrl,
+            ["Tenant:ClaimInvites:AllowedReturnOrigins:1"] = "https://app.azoa.example",
             ["Kyc:Provider"] = "identomat",
             ["Kyc:Identomat:CompanyKey"] = liveIdentomatCredentials ? "live-company-key" : "",
             ["Kyc:Identomat:ConfigId"] = liveIdentomatCredentials ? "live-config-id" : "",
@@ -855,5 +856,29 @@ public sealed class CommercialPrimitivesTests
         Assert.False(fresh.IsError);
         Assert.Equal("inv_42", fresh.Result!.TargetResourceId);
         Assert.Equal(link.ReturnUrl, fresh.Result.ReturnUrl);
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/steal")]
+    [InlineData("https://app.azoa.example.evil.example/done")]
+    [InlineData("http://app.azoa.example/done")]
+    [InlineData("https://app.azoa.example:8443/done")]
+    public void AccessLink_Mint_DropsReturnUrlOutsideAllowedOrigins_AndStatelessVerifyRejectsInjectedOne(string offListUrl)
+    {
+        var service = CreateService(out _, out _, out _);
+        var link = service.MintAccessLink(
+            Guid.NewGuid(),
+            new MintAccessLinkRequest("sub-open", AccessLinkScopes.InvoicePay, TargetResourceId: "inv_1", ReturnUrl: offListUrl)).Result!;
+
+        var query = HttpUtility.ParseQueryString(new Uri(link.SignedUrl).Query);
+        Assert.Null(link.ReturnUrl);
+        Assert.Null(query["returnUrl"]);
+        Assert.DoesNotContain("evil", link.SignedUrl, StringComparison.Ordinal);
+
+        // A forged returnUrl on the stateless path resolves to null, so the signature no longer matches.
+        var forged = CreateService(out _, out _, out _).VerifyAccessLink(
+            link.LinkId, query["scope"]!, query["sub"]!, long.Parse(query["exp"]!), query["sig"]!, query["res"], offListUrl);
+        Assert.True(forged.IsError || forged.Result?.ReturnUrl is null);
+        Assert.Null(forged.Result?.ReturnUrl);
     }
 }

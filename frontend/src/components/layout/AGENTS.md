@@ -2,7 +2,7 @@
 
 ## Audience
 
-Every navigation group declares an audience. Individual items may narrow it; filtering happens before group labels and separators render. The ordinary account profile currently provides no trustworthy per-user operator permission for this sidebar. `NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE=true` is therefore only a console-instance display opt-in (OI-84), never authorization. An unset or blank flag hides operator-only entries. Server policies remain authoritative.
+Every navigation group declares an audience. Individual items may narrow it; filtering happens before group labels and separators render. Operator-audience entries (the Admin group) need BOTH the console-instance opt-in `NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE=true` (OI-84) AND a ready member whose `dappRole` is `dapp:manager`, the role the admin APIs and the settings page already key on. An unset flag, a loading member or an ordinary role hides them (GL-11 NEW-1). Server policies remain authoritative.
 
 ## Accessible navigation
 

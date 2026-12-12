@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { safeReturnUrl } from '@/components/auth/member-handoff'
+import type { ContextType } from 'react'
+import { AzoaContext } from '@/lib/azoa-context'
 import { Sidebar } from '@/components/layout/sidebar'
 import { RideAlongView } from '@/components/money/ride-along-view'
 import DocumentsPage from '@/app/(dashboard)/documents/page'
@@ -71,11 +73,25 @@ describe('Sidebar commercial navigation & audience gating', () => {
     expect(screen.queryByRole('link', { name: 'Tests' })).toBeNull()
   })
 
-  it('shows operator navigation when NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE=true', () => {
+  const asMember = (dappRole: string) =>
+    ({ member: { status: 'ready', dappRole, ownerTenantId: null, isTenantAdministrator: false } }) as unknown as ContextType<typeof AzoaContext>
+
+  it('shows operator navigation only to an admin-role member on an opted-in console', () => {
     process.env.NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE = 'true'
-    render(<Sidebar />)
+    render(<AzoaContext.Provider value={asMember('dapp:manager')}><Sidebar /></AzoaContext.Provider>)
     expect(screen.getByRole('link', { name: 'Key Rotation' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Tests' })).toBeTruthy()
+  })
+
+  it('hides the Admin group from ordinary and still-loading members even on an opted-in console', () => {
+    process.env.NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE = 'true'
+    const { unmount } = render(<AzoaContext.Provider value={asMember('dapp:user')}><Sidebar /></AzoaContext.Provider>)
+    expect(screen.queryByRole('link', { name: 'Key Rotation' })).toBeNull()
+    expect(screen.queryByText('Admin')).toBeNull()
+    unmount()
+    const loading = { member: { status: 'loading' } } as unknown as ContextType<typeof AzoaContext>
+    render(<AzoaContext.Provider value={loading}><Sidebar /></AzoaContext.Provider>)
+    expect(screen.queryByRole('link', { name: 'Key Rotation' })).toBeNull()
   })
 })
 

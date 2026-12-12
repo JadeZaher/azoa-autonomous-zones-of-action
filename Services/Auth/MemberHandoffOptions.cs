@@ -37,6 +37,12 @@ public sealed class MemberHandoffOptions
             && AllowedReturnOrigins.Any(origin => Uri.TryCreate(origin, UriKind.Absolute, out var allowed)
                 && string.Equals(allowed.GetLeftPart(UriPartial.Authority), uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>True when the URL's scheme, host and port match an entry of <see cref="AllowedReturnOrigins"/>; an empty list allows nothing.</summary>
+    public bool AllowsReturnOrigin(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri) && string.IsNullOrEmpty(uri.UserInfo)
+            && AllowedReturnOrigins.Any(origin => Uri.TryCreate(origin, UriKind.Absolute, out var allowed)
+                && string.Equals(allowed.GetLeftPart(UriPartial.Authority), uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase));
+
     private static bool SafeOrigin(string value, bool local)
         => Uri.TryCreate(value, UriKind.Absolute, out var uri) && string.IsNullOrEmpty(uri.UserInfo)
             && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && uri.AbsolutePath == "/"
