@@ -357,7 +357,7 @@ async function proxy(
       withdrawing ? path.replace(/\/withdraw$/, '') : path,
       token,
       { method: withdrawing ? 'DELETE' : method, body: body ?? undefined },
-    ))
+    ), { forwardClientErrorMessage: path === 'platform-token' || path.startsWith('platform-token/') })
   } catch {
     return NextResponse.json({ message: 'The node operator service is unavailable.' }, { status: 503, headers: NO_STORE_HEADERS })
   }
