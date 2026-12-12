@@ -555,6 +555,41 @@ public class ReversalTests
             .Should().Be(new BigInteger(40000), "the cash-out rule may still pay out what was never refunded");
     }
 
+    // GL-13 / lane-B clawback crash-path MUST-FIX: a crash between "reserve the take-back" and "send it"
+    // leaves a reserved-but-unsent step. Both fixtures start from exactly that persisted state.
+
+    [Fact]
+    public async Task A_crash_after_reserving_a_clawback_finishes_that_take_back_and_never_also_takes_the_balance()
+    {
+        // The payer still holds plenty, so a rung 1 that ignored the reservation would claw a second time.
+        var harness = new Harness { Holding = (BigInteger.Parse(IssuedBaseUnits) * 2).ToString() };
+        harness.Provenance.Claims.Add(DirectBuy());
+        await harness.ApplyRefundAsync();
+        harness.CommittedRecoveries.Add(new ExchangePurchaseRecoveryResult(
+            "clawback-0", "direct-buy", "1000", IssuedBaseUnits, string.Empty, null, Clawback: true));
+
+        await harness.Compensation.RecoverAsync(harness.Reversals.Single().Id);
+
+        harness.ClawedBack.Should().ContainSingle().Which.Amount.Should().Be(new BigInteger(1000));
+        harness.Reversals.Single().RecoveredQuantityBaseUnits.Should().Be(IssuedBaseUnits);
+    }
+
+    [Fact]
+    public async Task A_reserved_clawback_larger_than_what_is_still_attributable_is_never_sent()
+    {
+        var harness = new Harness { Holding = "0" };
+        harness.Provenance.Claims.Add(DirectBuy());
+        harness.Charge = Charge(amountRefunded: 300L);
+        await harness.ApplyRefundAsync();
+        harness.CommittedRecoveries.Add(new ExchangePurchaseRecoveryResult(
+            "clawback-0", "direct-buy", "1000", IssuedBaseUnits, string.Empty, null, Clawback: true));
+
+        await harness.Compensation.RecoverAsync(harness.Reversals.Single().Id);
+
+        harness.VerifyNoClawback();
+        harness.Reversals.Single().Status.Should().NotBe(FiatReversalStatuses.Recovered);
+    }
+
     private static ReversedPurchaseClaim DirectBuy() => new(ReversedPurchaseKind.IssuedAsset, ChainType,
         SourceQuantityBaseUnits: BigInteger.Parse(IssuedBaseUnits), AssetId: "2002",
         AssetQuantityBaseUnits: new BigInteger(1000), HolderAddress: HolderAddress, SourceId: "direct-buy");

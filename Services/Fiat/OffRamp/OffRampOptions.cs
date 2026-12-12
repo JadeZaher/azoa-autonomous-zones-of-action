@@ -25,6 +25,13 @@ public sealed class OffRampOptions
     /// </summary>
     public bool Enabled { get; set; }
 
+    /// <summary>
+    /// GL-8 stopgap (D-10 is the real fix). When false (default) a cash-out may only draw units backed by the
+    /// person's own matured on-ramp lots: units that arrived by transfer escape the chargeback hold, because the
+    /// node cannot tell earned proceeds from a laundered card purchase. Setting it true accepts that residual risk.
+    /// </summary>
+    public bool AllowUnbackedUnitCashOut { get; set; }
+
     /// <summary>Operator attestation that every serving node uses the shared claim/void admission fence.</summary>
     public bool RequestVoidEnabled { get; set; }
 

@@ -12,6 +12,14 @@ public sealed partial class OffRampService
     /// <summary>Typed refusal code: the pricing tenant's payout balance does not cover this cash-out.</summary>
     public const string TenantPayoutBalanceInsufficientCode = "TENANT_PAYOUT_BALANCE_INSUFFICIENT";
 
+    /// <summary>GL-8: the amount exceeds what the person's own matured on-ramp lots back.</summary>
+    public const string UnbackedUnitsCode = "UNBACKED_UNITS";
+
+    /// <summary>Message paired with <see cref="UnbackedUnitsCode"/>; nothing moved.</summary>
+    public const string UnbackedUnitsMessage =
+        "Only balance you bought with a card, after its hold has ended, can be cashed out right now. "
+        + "Balance received from other people can't be cashed out yet. Nothing was sent.";
+
     /// <summary>Message paired with <see cref="TenantPayoutBalanceInsufficientCode"/>; nothing moved.</summary>
     public const string TenantPayoutBalanceInsufficientMessage =
         "This cash-out is priced by an organisation whose payout balance does not cover it right now. Nothing was sent.";

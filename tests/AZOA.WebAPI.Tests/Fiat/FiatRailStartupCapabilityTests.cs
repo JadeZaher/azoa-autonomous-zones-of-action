@@ -23,6 +23,7 @@ using AZOA.WebAPI.Services.Fiat.OnRamp;
 using AZOA.WebAPI.Services.Reserve;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 
@@ -87,8 +88,9 @@ public class FiatRailStartupCapabilityTests
     }
 
     [Fact]
-    public async Task A_declared_but_exhausted_partition_refuses_to_boot()
+    public async Task A_declared_but_exhausted_partition_boots_degraded_and_logs_critical()
     {
+        var logs = new CapturingLogs();
         // Declared 1000, issued 1000: the reserve refuses the next draw exactly as it would for an
         // undeclared partition, so presence alone is not the capability.
         var services = BuildProvider(
@@ -100,12 +102,14 @@ public class FiatRailStartupCapabilityTests
                     Held: BigInteger.Zero,
                     Returned: BigInteger.Zero),
             },
-            new[] { ActivePrice() });
+            new[] { ActivePrice() },
+            loggerFactory: logs.Factory);
 
         var act = () => FiatRailStartup.GuardLiveCapabilityAsync(services, LiveOptions(), Now);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>())
-            .WithMessage("*no units left to draw*");
+        // GL-7: an exhausted partition is an operator chore; the per-checkout probe keeps refusing cards.
+        await act.Should().NotThrowAsync();
+        logs.Critical.Should().ContainSingle().Which.Should().Contain("no units left to draw");
     }
 
     [Fact]
@@ -180,20 +184,21 @@ public class FiatRailStartupCapabilityTests
     }
 
     [Fact]
-    public async Task A_retired_price_is_not_a_price_this_node_can_sell_at()
+    public async Task A_retired_price_boots_degraded_and_logs_critical()
     {
+        var logs = new CapturingLogs();
         var services = BuildProvider(
             DeclaredOnRamp(),
-            new[] { ActivePrice() with { Status = PriceScheduleStatuses.Retired } });
+            new[] { ActivePrice() with { Status = PriceScheduleStatuses.Retired } }, loggerFactory: logs.Factory);
 
         var act = () => FiatRailStartup.GuardLiveCapabilityAsync(services, LiveOptions(), Now);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>())
-            .WithMessage("*no current price is registered*");
+        await act.Should().NotThrowAsync();
+        logs.Critical.Should().ContainSingle().Which.Should().Contain("no current price is registered");
     }
 
     [Fact]
-    public async Task A_price_older_than_the_on_ramp_will_apply_refuses_to_boot()
+    public async Task A_stale_price_boots_degraded_and_logs_critical()
     {
         // The settlement handler parks a payment priced by a declaration older than
         // PriceScheduleLimits.MaxDeclarationAge. A boot guard that accepted one would pass a node
@@ -203,28 +208,30 @@ public class FiatRailStartupCapabilityTests
             DeclaredAt = Now - PriceScheduleLimits.MaxDeclarationAge - TimeSpan.FromDays(1),
         };
 
-        var services = BuildProvider(DeclaredOnRamp(), new[] { stale });
+        var logs = new CapturingLogs();
+        var services = BuildProvider(DeclaredOnRamp(), new[] { stale }, loggerFactory: logs.Factory);
 
         var act = () => FiatRailStartup.GuardLiveCapabilityAsync(services, LiveOptions(), Now);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>())
-            .WithMessage("*no current price is registered*");
+        await act.Should().NotThrowAsync();
+        logs.Critical.Should().ContainSingle().Which.Should().Contain("no current price is registered");
     }
 
     [Fact]
-    public async Task A_price_dated_after_the_payment_it_would_price_refuses_to_boot()
+    public async Task A_future_dated_price_boots_degraded_and_logs_critical()
     {
         var future = ActivePrice() with
         {
             DeclaredAt = Now + PriceScheduleLimits.FutureDeclarationTolerance + TimeSpan.FromMinutes(1),
         };
 
-        var services = BuildProvider(DeclaredOnRamp(), new[] { future });
+        var logs = new CapturingLogs();
+        var services = BuildProvider(DeclaredOnRamp(), new[] { future }, loggerFactory: logs.Factory);
 
         var act = () => FiatRailStartup.GuardLiveCapabilityAsync(services, LiveOptions(), Now);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>())
-            .WithMessage("*no current price is registered*");
+        await act.Should().NotThrowAsync();
+        logs.Critical.Should().ContainSingle().Which.Should().Contain("no current price is registered");
     }
 
     [Fact]
@@ -401,7 +408,8 @@ public class FiatRailStartupCapabilityTests
         AZOAResult<PlatformReserveLedger>? ledgerResult = null,
         AZOAResult<PlatformTokenState>? tokenStateResult = null,
         Mock<IPlatformReserve>? reserve = null,
-        Mock<ITenantPriceScheduleStore>? schedulesMock = null)
+        Mock<ITenantPriceScheduleStore>? schedulesMock = null,
+        ILoggerFactory? loggerFactory = null)
     {
         var genesis = new Mock<IPlatformTokenGenesis>();
         genesis
@@ -429,6 +437,9 @@ public class FiatRailStartupCapabilityTests
             services.AddSingleton(new OnRampOptions { ReservePartition = configuredPartition });
         }
 
+        if (loggerFactory is not null)
+            services.AddSingleton(loggerFactory);
+
         services.AddScoped(_ => genesis.Object);
         services.AddScoped(_ => reserveMock.Object);
         services.AddScoped(_ => priceMock.Object);
@@ -437,5 +448,34 @@ public class FiatRailStartupCapabilityTests
         {
             ValidateScopes = validateScopes,
         });
+    }
+
+    /// <summary>Records every Critical log line so a test can assert the operator was told.</summary>
+    private sealed class CapturingLogs : ILoggerProvider
+    {
+        public List<string> Critical { get; } = new();
+
+        public ILoggerFactory Factory => LoggerFactory.Create(builder => builder.AddProvider(this));
+
+        public ILogger CreateLogger(string categoryName) => new Capture(Critical);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Capture(List<string> sink) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                if (logLevel == LogLevel.Critical)
+                    sink.Add(formatter(state, exception));
+            }
+        }
     }
 }

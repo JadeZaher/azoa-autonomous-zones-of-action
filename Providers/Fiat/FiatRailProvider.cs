@@ -1269,8 +1269,16 @@ public static class FiatRailStartup
     /// declared on-ramp partition and no registered price credits nothing, which is why the live
     /// environment additionally has to pass <see cref="GuardLiveCapabilityAsync"/>.</para>
     /// </param>
+    /// <param name="blockchainNetwork">
+    /// The resolved <c>Blockchain:DefaultNetwork</c>. GL-6: real cards are never charged against
+    /// anything but Mainnet, because the units a cleared payment credits would be devnet/testnet
+    /// units with no value. Required (no default) so a caller cannot forget it and fail open.
+    /// </param>
     public static void Validate(
-        FiatOptions options, bool simulatedBlockchainMode, bool settlementHandlerRegistered)
+        FiatOptions options,
+        bool simulatedBlockchainMode,
+        bool settlementHandlerRegistered,
+        ChainNetwork blockchainNetwork)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -1349,6 +1357,12 @@ public static class FiatRailStartup
                 + "charged and the funds credited against simulated settlement. Set Blockchain:Mode=Live "
                 + "or move the rail back to the test environment.");
 
+        if (blockchainNetwork != ChainNetwork.Mainnet)
+            throw new InvalidOperationException(
+                $"Fiat:Environment is \"live\" while Blockchain:DefaultNetwork is \"{blockchainNetwork}\". "
+                + "Real cards would be charged and the funds credited as non-Mainnet units that hold no "
+                + "value. Set Blockchain:DefaultNetwork=Mainnet or move the rail back to the test environment.");
+
         if (!settlementHandlerRegistered)
             throw new InvalidOperationException(
                 "Fiat:Environment is \"live\" but no IFiatSettlementHandler is registered, so a cleared "
@@ -1396,6 +1410,19 @@ public static class FiatRailStartup
         if (capability.CanCredit)
             return;
 
+        // GL-7: a stale/retired price or an exhausted partition is an operator chore, not a reason
+        // to take the whole node (login, trading, cash-out) down. Boot degraded: the per-checkout
+        // probe (BeginCheckoutAsync) refuses every card until it is fixed, so nobody is charged.
+        // Never-configured state (no partition, no price ever, unresolvable stores) still refuses.
+        if (capability.IsDegradable)
+        {
+            (services.GetService<ILoggerFactory>()?.CreateLogger("AZOA.WebAPI.Providers.Fiat.FiatRailStartup"))
+                ?.LogCritical(
+                    "Fiat live rail booted DEGRADED: card checkout is refused until fixed. {Detail}. {OperatorAction}.",
+                    capability.Detail, capability.OperatorAction);
+            return;
+        }
+
         throw new InvalidOperationException(
             "Fiat:Environment is \"live\" but this node cannot credit a cleared card payment: "
             + capability.Detail + ". " + capability.OperatorAction
@@ -1410,14 +1437,20 @@ public static class FiatRailStartup
 /// <param name="CanCredit">True only when every fact the on-ramp needs is present.</param>
 /// <param name="Detail">Operator-facing reason; never surfaced to a payer.</param>
 /// <param name="OperatorAction">The one thing that would fix it.</param>
-public sealed record FiatCreditCapability(bool CanCredit, string Detail, string OperatorAction)
+/// <param name="IsDegradable">
+/// True when the node may boot without this capability because the per-checkout probe keeps
+/// refusing cards (stale/retired price, exhausted partition). False for never-configured state.
+/// </param>
+public sealed record FiatCreditCapability(
+    bool CanCredit, string Detail, string OperatorAction, bool IsDegradable = false)
 {
     /// <summary>The node can credit a cleared payment.</summary>
     public static FiatCreditCapability Able() => new(true, string.Empty, string.Empty);
 
     /// <summary>The node cannot credit a cleared payment, for the stated reason.</summary>
-    public static FiatCreditCapability Unable(string detail, string operatorAction) =>
-        new(false, detail, operatorAction);
+    public static FiatCreditCapability Unable(
+        string detail, string operatorAction, bool degradable = false) =>
+        new(false, detail, operatorAction, degradable);
 }
 
 /// <summary>
@@ -1534,7 +1567,8 @@ public static class FiatCreditCapabilityProbe
         {
             return FiatCreditCapability.Unable(
                 $"the '{partitionName}' partition on {asset} has no units left to draw",
-                "re-declare it larger with POST /api/admin/platform-token/partitions");
+                "re-declare it larger with POST /api/admin/platform-token/partitions",
+                degradable: true);
         }
 
         // The price question is asked at the granularity the caller actually has. At boot there is
@@ -1568,12 +1602,16 @@ public static class FiatCreditCapabilityProbe
         }
 
         var priced = registered.Result?.Any(schedule => IsUsable(schedule, asOf)) ?? false;
+        // Some price WAS registered but none is usable now (stale/retired/future): degradable.
+        // No price ever registered: not.
+        var everRegistered = registered.Result?.Count > 0;
         return priced
             ? FiatCreditCapability.Able()
             : FiatCreditCapability.Unable(
                 $"no current price is registered for {asset}, so a cleared payment has nothing to "
                 + "convert money into units with",
-                "register one with POST /api/operator/fiat/price-schedule");
+                "register one with POST /api/operator/fiat/price-schedule",
+                degradable: everRegistered);
     }
 
     /// <summary>

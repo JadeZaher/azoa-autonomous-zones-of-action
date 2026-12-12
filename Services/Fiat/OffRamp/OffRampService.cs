@@ -256,7 +256,10 @@ public sealed partial class OffRampService : IOffRamp
             return AZOAResult<CashOutQuote>.FailureWithCode(
                 availability.Message, FiatPayoutErrors.PayoutBusyCode);
 
-        var cashable = OffRampAging.QuoteMinorUnits(available.CashableBaseUnits, context.UnitsPerMinorUnit);
+        var cashableUnits = _options.AllowUnbackedUnitCashOut
+            ? available.CashableBaseUnits
+            : BigInteger.Min(available.CashableBaseUnits, available.MaturedLotBaseUnits);
+        var cashable = OffRampAging.QuoteMinorUnits(cashableUnits, context.UnitsPerMinorUnit);
         var onHold = OffRampAging.QuoteMinorUnits(available.LockedBaseUnits, context.UnitsPerMinorUnit);
 
         return AZOAResult<CashOutQuote>.Success(
@@ -410,6 +413,11 @@ public sealed partial class OffRampService : IOffRamp
             return await RefuseAsync(row, reason, ct);
         }
 
+        // GL-8 stopgap (D-10 is the real fix): units received by transfer carry no lot, so they would skip
+        // the chargeback hold. Only units of the person's own matured on-ramp lots may leave.
+        if (!_options.AllowUnbackedUnitCashOut && quantity > available.MaturedLotBaseUnits)
+            return await RefuseAsync(row, UnbackedUnitsMessage, ct, UnbackedUnitsCode);
+
         // Owner decision (c): units bought at a tenant's price never leave node-funded above that price.
         if (context.FundingTenantId is null
             && await ExceedsSoldPriceAsync(request.SubjectUserId, quantity, context, ct) is { } capRefusal)
@@ -428,6 +436,14 @@ public sealed partial class OffRampService : IOffRamp
         var consumed = await ConsumeLotsAsync(request.SubjectUserId, quantity, ct);
         if (consumed.IsError)
             return await RefuseAsync(row, "Your available balance could not be reserved. Nothing was sent.", ct);
+
+        // GL-8 TOCTOU: the early check above read the lots BEFORE this draw. A concurrent cash-out may have
+        // drawn them since, leaving this plan short; the unbacked remainder must not ride through lot-less.
+        if (!_options.AllowUnbackedUnitCashOut && consumed.Result!.AgedBaseUnits < quantity)
+        {
+            await ReleaseLotsAsync(request.SubjectUserId, consumed.Result.Receipt, ct);
+            return await RefuseAsync(row, UnbackedUnitsMessage, ct, UnbackedUnitsCode);
+        }
 
         row.WriteConsumedLots(consumed.Result!.Receipt);
         row.AgedQuantityBaseUnits = OffRampAging.Format(consumed.Result.AgedBaseUnits);
@@ -1049,7 +1065,8 @@ public sealed partial class OffRampService : IOffRamp
                 OffRampAging.ParseBaseUnits(holdingRead.Result),
                 OffRampAging.LockedBaseUnits(matchingLots, now),
                 committed,
-                OffRampAging.NextUnlockAt(matchingLots, now)),
+                OffRampAging.NextUnlockAt(matchingLots, now),
+                OffRampAging.MaturedBaseUnits(matchingLots, now)),
             "Success");
     }
 

@@ -304,7 +304,7 @@ public class RailTests
     public void A_disabled_rail_boots_without_any_secret()
     {
         var act = () => FiatRailStartup.Validate(
-            new FiatOptions { Enabled = false }, simulatedBlockchainMode: false, settlementHandlerRegistered: false);
+            new FiatOptions { Enabled = false }, simulatedBlockchainMode: false, settlementHandlerRegistered: false, blockchainNetwork: ChainNetwork.Mainnet);
 
         act.Should().NotThrow();
     }
@@ -314,9 +314,35 @@ public class RailTests
     {
         var act = () => FiatRailStartup.Validate(
             new FiatOptions { Enabled = false, Environment = "livee" },
-            simulatedBlockchainMode: false, settlementHandlerRegistered: false);
+            simulatedBlockchainMode: false, settlementHandlerRegistered: false, blockchainNetwork: ChainNetwork.Mainnet);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*Fiat:Environment*");
+    }
+
+    [Theory]
+    [InlineData(ChainNetwork.Devnet)]
+    [InlineData(ChainNetwork.Testnet)]
+    public void The_live_environment_refuses_to_boot_on_a_non_mainnet_chain(ChainNetwork network)
+    {
+        var act = () => FiatRailStartup.Validate(
+            EnabledOptions(RailEnvironmentNames.Live),
+            simulatedBlockchainMode: false,
+            settlementHandlerRegistered: true,
+            blockchainNetwork: network);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Blockchain:DefaultNetwork*");
+    }
+
+    [Fact]
+    public void The_test_environment_still_boots_on_devnet()
+    {
+        var act = () => FiatRailStartup.Validate(
+            EnabledOptions(RailEnvironmentNames.Test),
+            simulatedBlockchainMode: false,
+            settlementHandlerRegistered: true,
+            blockchainNetwork: ChainNetwork.Devnet);
+
+        act.Should().NotThrow();
     }
 
     [Fact]
@@ -326,7 +352,7 @@ public class RailTests
         options.Test.WebhookSecret = string.Empty;
 
         var act = () => FiatRailStartup.Validate(
-            options, simulatedBlockchainMode: false, settlementHandlerRegistered: true);
+            options, simulatedBlockchainMode: false, settlementHandlerRegistered: true, blockchainNetwork: ChainNetwork.Mainnet);
 
         // Without it every notification fails verification: charged, never credited.
         act.Should().Throw<InvalidOperationException>().WithMessage("*WebhookSecret*");
@@ -339,7 +365,7 @@ public class RailTests
         options.Checkout.AllowedReturnOrigins.Clear();
 
         var act = () => FiatRailStartup.Validate(
-            options, simulatedBlockchainMode: false, settlementHandlerRegistered: true);
+            options, simulatedBlockchainMode: false, settlementHandlerRegistered: true, blockchainNetwork: ChainNetwork.Mainnet);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*AllowedReturnOrigins*");
     }
@@ -350,7 +376,7 @@ public class RailTests
         var act = () => FiatRailStartup.Validate(
             EnabledOptions(RailEnvironmentNames.Live),
             simulatedBlockchainMode: false,
-            settlementHandlerRegistered: false);
+            settlementHandlerRegistered: false, blockchainNetwork: ChainNetwork.Mainnet);
 
         // This is the guard that stops the whole "the settlement handler ships next" failure
         // mode: a real card cannot be charged while no IFiatSettlementHandler exists.
@@ -363,7 +389,7 @@ public class RailTests
         var act = () => FiatRailStartup.Validate(
             EnabledOptions(RailEnvironmentNames.Live),
             simulatedBlockchainMode: true,
-            settlementHandlerRegistered: true);
+            settlementHandlerRegistered: true, blockchainNetwork: ChainNetwork.Mainnet);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*Simulated*");
     }
@@ -374,7 +400,7 @@ public class RailTests
         var act = () => FiatRailStartup.Validate(
             EnabledOptions(RailEnvironmentNames.Live),
             simulatedBlockchainMode: false,
-            settlementHandlerRegistered: true);
+            settlementHandlerRegistered: true, blockchainNetwork: ChainNetwork.Mainnet);
 
         act.Should().NotThrow();
     }
