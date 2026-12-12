@@ -43,8 +43,7 @@ import {
   ReceiptText,
   ChevronDown,
 } from 'lucide-react'
-import { useContext, useEffect, useState } from 'react'
-import { storedSessionIsNodeOperator } from '@/lib/node-operator-session'
+import { useContext, useState } from 'react'
 import { AzoaContext } from '@/lib/azoa-context'
 import { DebugSwitcher } from '@/components/debug-switcher'
 
@@ -65,12 +64,12 @@ interface NavGroup {
   items: NavItem[]
 }
 
-/** Role the admin APIs (DappRoleAssignment) admit; node operators (the "Operator" policy) are the other admitted audience. */
+/** Role the admin APIs (DappRoleAssignment) admit; display only. Node operators use /operator/* directly (their JWT is an HttpOnly cookie). */
 const ADMIN_DAPP_ROLE = 'dapp:manager'
 
 interface NavViewer {
   isTenantAdministrator: boolean
-  /** Node-operator session OR a ready member holding the admin role; loading members see no admin entries. */
+  /** A ready member holding the admin role; loading members see no admin entries. */
   canUseAdminPages: boolean
 }
 
@@ -178,11 +177,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   const member = useContext(AzoaContext)?.member
   const isTenantAdministrator = member?.status === 'ready' && member.isTenantAdministrator
-  const [isNodeOperator, setIsNodeOperator] = useState(false)
-  useEffect(() => setIsNodeOperator(storedSessionIsNodeOperator()), [])
   const viewer: NavViewer = {
     isTenantAdministrator,
-    canUseAdminPages: isNodeOperator || (member?.status === 'ready' && member.dappRole === ADMIN_DAPP_ROLE),
+    canUseAdminPages: member?.status === 'ready' && member.dappRole === ADMIN_DAPP_ROLE,
   }
 
   // Resolve visible items per group first so a group hidden in full (every item's

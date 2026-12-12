@@ -64,10 +64,9 @@ describe('Sidebar commercial navigation & audience gating', () => {
   afterEach(() => {
     cleanup()
     delete process.env.NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE
-    localStorage.clear()
   })
 
-  it('shows Documents & invoices to all members and hides Admin/Tests unless operator console is enabled', () => {
+  it('shows Documents & invoices to all members and hides Admin/Tests from members without the admin role', () => {
     render(<Sidebar />)
     expect(screen.getByRole('link', { name: 'Documents & invoices' }).getAttribute('href')).toBe('/documents')
     expect(screen.queryByRole('link', { name: 'Key Rotation' })).toBeNull()
@@ -77,21 +76,13 @@ describe('Sidebar commercial navigation & audience gating', () => {
   const asMember = (dappRole: string) =>
     ({ member: { status: 'ready', dappRole, ownerTenantId: null, isTenantAdministrator: false } }) as unknown as ContextType<typeof AzoaContext>
 
-  const jwt = (claims: object) => `h.${btoa(JSON.stringify(claims)).replace(/=+$/, '')}.s`
-
   it('shows operator navigation to an admin-role member', () => {
     render(<AzoaContext.Provider value={asMember('dapp:manager')}><Sidebar /></AzoaContext.Provider>)
     expect(screen.getByRole('link', { name: 'Key Rotation' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Tests' })).toBeTruthy()
   })
 
-  it('shows operator navigation to a node-operator session even without the manager role', async () => {
-    localStorage.setItem('azoa_token', jwt({ token_use: 'node_operator', scope: 'operator:admin node:govern' }))
-    render(<AzoaContext.Provider value={asMember('dapp:user')}><Sidebar /></AzoaContext.Provider>)
-    expect(await screen.findByRole('link', { name: 'Key Rotation' })).toBeTruthy()
-  })
-
-  it('hides the Admin group from ordinary and still-loading members even on an opted-in console', () => {
+  it('hides the Admin group from ordinary and still-loading members even when the console flag is set', () => {
     process.env.NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE = 'true'
     const { unmount } = render(<AzoaContext.Provider value={asMember('dapp:user')}><Sidebar /></AzoaContext.Provider>)
     expect(screen.queryByRole('link', { name: 'Key Rotation' })).toBeNull()
