@@ -85,7 +85,7 @@ type: runbook
   workflows and callback drill, SurrealDB 8020 governance gate, Stripe live drill, custody/chain cutover,
   Railway Wait-for-CI). Also: contract drift with ArdaNova (see report), allocation contract section 6 is
   stale versus D47, and the publish-approval policy toggle is in-memory (resets to config on restart).
-- **Open decision (needs owner).** Access-link `returnUrl` is format-validated only (`AccessLinkMintingService.TryValidateOptionalReturnUrl`), so any logged-in user can mint a signed redirect to any site. The frontend origin (`/documents`) can differ from `HostedBaseUrl` (node origin), so no existing setting fits; decide an allow-list (cf. `Fiat:Checkout:AllowedReturnOrigins`) before launch.
+- **Access-link `returnUrl` allow-list (GL-11).** `AccessLinkMintingService` keeps a returnUrl only when its origin is in `Tenant:ClaimInvites:AllowedReturnOrigins` (`MemberHandoffOptions.AllowsReturnOrigin`); otherwise it is dropped (link minted with no redirect). Add the frontend `/documents` origin to that list.
 - **Verification honesty.** The SurrealDB-backed CAS paths were reviewed, not executed: no SurrealDB was
   available locally (port 8020 gate in `OPERATOR-TASKS.md` section 3).
 
