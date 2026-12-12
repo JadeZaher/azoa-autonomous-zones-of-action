@@ -2,7 +2,7 @@
 
 ## Audience
 
-Every navigation group declares an audience. Individual items may narrow it; filtering happens before group labels and separators render. Operator-audience entries (the Admin group) need BOTH the console-instance opt-in `NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE=true` (OI-84) AND a ready member whose `dappRole` is `dapp:manager`, the role the admin APIs and the settings page already key on. An unset flag, a loading member or an ordinary role hides them (GL-11 NEW-1). Server policies remain authoritative.
+Every navigation group declares an audience. Individual items may narrow it; filtering happens before group labels and separators render. Operator-audience entries (the Admin group) show to a node-operator session (stored JWT with `token_use=node_operator` and `operator:admin`, mirroring the server's `Operator` policy) OR a ready member whose `dappRole` is `dapp:manager` (the admin APIs' role). `NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE` alone no longer shows them; a loading or ordinary member sees none (GL-11 NEW-1). Display only: server policies stay authoritative. Server policies remain authoritative.
 
 ## Accessible navigation
 

@@ -31,11 +31,10 @@ public sealed class MemberHandoffOptions
     }
 
     public bool AllowsReturn(string? value)
-        => Uri.TryCreate(value, UriKind.Absolute, out var uri) && string.IsNullOrEmpty(uri.UserInfo)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri)
             && string.IsNullOrEmpty(uri.Fragment) && uri.AbsolutePath == "/portfolio/withdraw"
             && string.IsNullOrEmpty(uri.Query)
-            && AllowedReturnOrigins.Any(origin => Uri.TryCreate(origin, UriKind.Absolute, out var allowed)
-                && string.Equals(allowed.GetLeftPart(UriPartial.Authority), uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase));
+            && AllowsReturnOrigin(value);
 
     /// <summary>True when the URL's scheme, host and port match an entry of <see cref="AllowedReturnOrigins"/>; an empty list allows nothing.</summary>
     public bool AllowsReturnOrigin(string? value)
