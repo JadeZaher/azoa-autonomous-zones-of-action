@@ -6,6 +6,8 @@ public enum NotificationAlertCategory
 {
     Security,
     Workflow,
+    /// <summary>Funds applied, payout paid/failed, refund or dispute clawback. Needs web push on; honours quiet hours.</summary>
+    Money,
     Test,
 }
 

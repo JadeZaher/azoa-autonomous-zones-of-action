@@ -34,8 +34,8 @@ public sealed class MemberNotificationFanoutService(
                 if (!prefs.WebPushEnabled)
                     return new NotificationFanoutResult(0, 0, 0, SkippedDisabledOrQuiet: true);
 
-                if (category == NotificationAlertCategory.Workflow &&
-                    (!prefs.WorkflowUpdatesPush ||
+                if ((category == NotificationAlertCategory.Workflow || category == NotificationAlertCategory.Money) &&
+                    ((category == NotificationAlertCategory.Workflow && !prefs.WorkflowUpdatesPush) ||
                      QuietHoursEvaluator.IsWithinQuietHours(prefs.QuietHoursStartUtc, prefs.QuietHoursEndUtc, clock.GetUtcNow())))
                 {
                     return new NotificationFanoutResult(0, 0, 0, SkippedDisabledOrQuiet: true);

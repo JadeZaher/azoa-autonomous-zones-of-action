@@ -66,7 +66,10 @@ public static class ReversalRegistration
                 .Get<ReversalOptions>()
             ?? new ReversalOptions());
 
-        services.AddScoped<IFiatReversalLedger, SurrealFiatReversalLedger>();
+        services.AddScoped<SurrealFiatReversalLedger>();
+        services.AddScoped<IFiatReversalLedger>(provider => provider.GetService<AZOA.WebAPI.Services.Notifications.IMoneyEventNotifier>() is { } notifier
+            ? new AZOA.WebAPI.Services.Fiat.NotifyingFiatReversalLedger(provider.GetRequiredService<SurrealFiatReversalLedger>(), notifier)
+            : provider.GetRequiredService<SurrealFiatReversalLedger>());
         services.AddScoped<IOnRampLotLookup, SurrealOnRampLotLookup>();
         services.AddSingleton<IReversalFactSource, StripeReversalFactSource>();
 

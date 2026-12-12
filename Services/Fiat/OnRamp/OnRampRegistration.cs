@@ -57,7 +57,10 @@ public static class OnRampRegistration
             ?? new OnRampOptions());
 
         services.AddScoped<ITenantPriceScheduleStore, SurrealTenantPriceScheduleStore>();
-        services.AddScoped<IOnRampLotLedger, SurrealOnRampLotLedger>();
+        services.AddScoped<SurrealOnRampLotLedger>();
+        services.AddScoped<IOnRampLotLedger>(provider => provider.GetService<AZOA.WebAPI.Services.Notifications.IMoneyEventNotifier>() is { } notifier
+            ? new AZOA.WebAPI.Services.Fiat.NotifyingOnRampLotLedger(provider.GetRequiredService<SurrealOnRampLotLedger>(), notifier)
+            : provider.GetRequiredService<SurrealOnRampLotLedger>());
 
         // Registered as BOTH so the webhook controller's IEnumerable<IFiatEventHandler> picks it
         // up and the boot guard's IFiatSettlementHandler probe can see it. Two AddScoped calls

@@ -81,7 +81,10 @@ public static class OffRampRegistration
             ?? new OffRampOptions());
 
         services.AddSingleton<IStripeConnectGateway, StripeConnectGateway>();
-        services.AddScoped<IFiatPayoutLedger, SurrealFiatPayoutLedger>();
+        services.AddScoped<SurrealFiatPayoutLedger>();
+        services.AddScoped<IFiatPayoutLedger>(provider => provider.GetService<AZOA.WebAPI.Services.Notifications.IMoneyEventNotifier>() is { } notifier
+            ? new AZOA.WebAPI.Services.Fiat.NotifyingFiatPayoutLedger(provider.GetRequiredService<SurrealFiatPayoutLedger>(), notifier)
+            : provider.GetRequiredService<SurrealFiatPayoutLedger>());
         services.AddScoped<IPayoutAccountService, PayoutAccountService>();
         services.AddScoped<IOffRamp, OffRampService>();
 
