@@ -4,7 +4,8 @@ import { GET, POST } from './route'
 const bridge = vi.hoisted(() => ({ upstream: vi.fn(), origin: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'operator-cookie' }) }) }))
 vi.mock('@/lib/operator-bff', () => ({ OPERATOR_COOKIE_NAME: 'operator', operatorUpstreamFetch: bridge.upstream,
-  requireSameOriginMutation: bridge.origin, readSmallJson: (request: Request) => request.json(), sanitizedOperatorResponse: (response: Response) => response }))
+  requireSameOriginMutation: bridge.origin, readSmallJson: (request: Request) => request.json(), sanitizedOperatorResponse: (response: Response) => response,
+  isPlatformGenesisPath: () => true }))
 const definition = { chainType: 'Algorand', name: 'Arda', unitName: 'ARDA', total: '18446744073709551615', decimals: 2, expectedNetwork: 'Devnet', confirmIrreversible: true }
 const send = (path: string[], body: unknown) => POST(new NextRequest('https://console.example/api/operator/' + path.join('/'),
   { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), { params: Promise.resolve({ path }) })

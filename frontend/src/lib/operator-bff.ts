@@ -327,8 +327,7 @@ export async function operatorUpstreamFetch(
     token: string,
     init?: { method?: "GET" | "PUT" | "POST" | "PATCH" | "DELETE"; body?: Record<string, unknown> },
 ): Promise<Response> {
-    const platformGenesis = path === "platform-token" || path === "platform-token/genesis"
-        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|continue|replace|refresh))?$/i.test(path);
+    const platformGenesis = isPlatformGenesisPath(path);
     // Round-4 console routes arrive as an exact upstream `/api/...` path from `operator-routes.ts`.
     const upstreamPath = path.startsWith("/api/") ? path : `/api/${platformGenesis ? "admin" : "operator"}/${path}`;
     return fetch(new URL(upstreamPath, resolveInternalApiUrl()), {
@@ -345,6 +344,14 @@ export async function operatorUpstreamFetch(
     });
 }
 
+/** The platform-token genesis routes (served from `/api/admin`); the only routes whose 4xx upstream message is forwarded. */
+export function isPlatformGenesisPath(path: string): boolean {
+    return path === "platform-token" || path === "platform-token/genesis"
+        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|continue|replace|refresh))?$/i.test(path);
+}
+
+const FORWARDABLE_CLIENT_ERRORS = new Set([400, 404, 409, 422]);
+
 /** Upstream refusal codes the console may see, each with fixed copy: upstream text itself is never forwarded. */
 const FORWARDED_UPSTREAM_CODES: Record<string, string> = {
     ETHEREUM_RECOVERY_UNAVAILABLE:
@@ -355,11 +362,19 @@ const FORWARDED_UPSTREAM_CODES: Record<string, string> = {
 
 export async function sanitizedOperatorResponse(
     response: Response,
-    options?: { bare?: boolean },
+    options?: { bare?: boolean; forwardClientErrorMessage?: boolean },
 ): Promise<NextResponse> {
     if (!response.ok) {
         const upstreamEnvelope = await readUpstreamEnvelope<unknown>(response.clone());
         const upstreamCode = upstreamEnvelope?.code;
+        // Operator-only genesis diagnostics: surface the (trimmed, bounded) upstream refusal reason instead of the generic sentence.
+        if (options?.forwardClientErrorMessage && FORWARDABLE_CLIENT_ERRORS.has(response.status)
+            && typeof upstreamEnvelope?.message === "string" && upstreamEnvelope.message.trim()) {
+            return NextResponse.json(
+                { message: upstreamEnvelope.message.trim().slice(0, 300) },
+                { status: response.status, headers: NO_STORE_HEADERS },
+            );
+        }
         // The one refusal whose fixed server sentence names what the caller lacks (invite escalation); bounded, never other upstream text.
         if (upstreamCode === "ESCALATION_REFUSED" && response.status === 403 && typeof upstreamEnvelope?.message === "string" && upstreamEnvelope.message.trim()) {
             return NextResponse.json(

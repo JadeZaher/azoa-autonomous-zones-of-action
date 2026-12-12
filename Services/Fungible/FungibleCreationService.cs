@@ -20,7 +20,7 @@ namespace AZOA.WebAPI.Services.Fungible;
 /// <inheritdoc/>
 public sealed class FungibleCreationService(IFungibleCreationStore store, IBlockchainProviderFactory providers,
     IValueAccessService valueAccess, INodeGovernanceGuard governance, ISurrealExecutor executor,
-    SigningAdmissionAuthorityFactory signingAuthority) : IFungibleCreationService
+    SigningAdmissionAuthorityFactory signingAuthority, ILogger<FungibleCreationService>? logger = null) : IFungibleCreationService
 {
     /// <inheritdoc/>
     public async Task<AZOAResult<FungibleCreationView>> ReplaceAsync(string id, FungibleContinuationRequest request,
@@ -120,8 +120,18 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
             : SameAdmission(row, command) ? Result(row) : AZOAResult<FungibleCreationView>.Failure("Creation request key belongs to a different intent.");
     }
 
+    /// <summary>Logs a refused creation step (operation id + the already-sanitized failure message; never keys).</summary>
+    private AZOAResult<FungibleCreationView> LogFailure(string operation, string id, AZOAResult<FungibleCreationView> result)
+    {
+        if (result.IsError) logger?.LogWarning("Fungible creation {Operation} refused for {OperationId}: {Reason}", operation, id, result.Message);
+        return result;
+    }
+
     /// <inheritdoc/>
     public async Task<AZOAResult<FungibleCreationView>> OfferQuoteAsync(string id, Guid actor, Guid? tenant, CancellationToken ct = default)
+        => LogFailure("OfferQuote", id, await OfferQuoteCoreAsync(id, actor, tenant, ct));
+
+    private async Task<AZOAResult<FungibleCreationView>> OfferQuoteCoreAsync(string id, Guid actor, Guid? tenant, CancellationToken ct)
     {
         var row = await store.GetAsync(id, ct);
         if (!Matches(row, actor, tenant)) return AZOAResult<FungibleCreationView>.Failure("Creation operation was not found.");
@@ -143,6 +153,9 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
 
     /// <inheritdoc/>
     public async Task<AZOAResult<FungibleCreationView>> AcceptQuoteAsync(string id, Guid actor, Guid? tenant, long version, string quoteId, CancellationToken ct = default)
+        => LogFailure("AcceptQuote", id, await AcceptQuoteCoreAsync(id, actor, tenant, version, quoteId, ct));
+
+    private async Task<AZOAResult<FungibleCreationView>> AcceptQuoteCoreAsync(string id, Guid actor, Guid? tenant, long version, string quoteId, CancellationToken ct)
     {
         var row = await store.GetAsync(id, ct);
         if (!Matches(row, actor, tenant)) return AZOAResult<FungibleCreationView>.Failure("Creation operation was not found.");
@@ -162,6 +175,10 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
     /// <inheritdoc/>
     public async Task<AZOAResult<FungibleCreationView>> ContinueAsync(string id, Guid actor, Guid? tenant, CancellationToken ct = default,
         SigningCredentialWitness? credential = null, FungibleContinuationRequest? authorization = null)
+        => LogFailure("Continue", id, await ContinueCoreAsync(id, actor, tenant, ct, credential, authorization));
+
+    private async Task<AZOAResult<FungibleCreationView>> ContinueCoreAsync(string id, Guid actor, Guid? tenant, CancellationToken ct,
+        SigningCredentialWitness? credential, FungibleContinuationRequest? authorization)
     {
         var row = await store.GetAsync(id, ct);
         if (!Matches(row, actor, tenant)) return AZOAResult<FungibleCreationView>.Failure("Creation operation was not found.");

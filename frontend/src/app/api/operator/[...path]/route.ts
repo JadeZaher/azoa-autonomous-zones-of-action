@@ -6,6 +6,7 @@ import {
   readSmallJson,
   requireSameOriginMutation,
   sanitizedOperatorResponse,
+  isPlatformGenesisPath,
 } from '@/lib/operator-bff'
 import { KYC_PROVIDER_DISPLAY_NAME_MAX_LENGTH } from '@/lib/operator-contracts'
 import { resolveConsoleRoute } from '@/lib/operator-routes'
@@ -357,7 +358,7 @@ async function proxy(
       withdrawing ? path.replace(/\/withdraw$/, '') : path,
       token,
       { method: withdrawing ? 'DELETE' : method, body: body ?? undefined },
-    ))
+    ), { forwardClientErrorMessage: isPlatformGenesisPath(path) })
   } catch {
     return NextResponse.json({ message: 'The node operator service is unavailable.' }, { status: 503, headers: NO_STORE_HEADERS })
   }

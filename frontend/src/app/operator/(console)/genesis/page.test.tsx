@@ -54,3 +54,53 @@ it('ignores a malformed command in the URL instead of replaying it', async () =>
   await screen.findByRole('button', { name: 'Request cost quote' })
   expect(screen.queryByRole('button', { name: /Replay saved/ })).not.toBeInTheDocument()
 })
+
+const quoteOf = (quoteId: string, networkFeeBaseUnits: string, minimumBalanceBaseUnits: string) =>
+  ({ quoteId, networkFeeBaseUnits, minimumBalanceBaseUnits, currency: 'ALGO', decimals: 6, payerAddress: 'reserve', expiresAt: 'soon' })
+
+async function openAwaitingConsent() {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
+  request.mockResolvedValueOnce(view)
+  render(<PlatformGenesisPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+  await screen.findByRole('button', { name: 'Get fresh quote and accept' })
+}
+
+it('one click quotes then accepts exactly the fresh quote, gated by the fee checkbox, and never continues', async () => {
+  const fresh = { ...view, version: 6, quote: quoteOf('c'.repeat(64), '1000', '100000') }
+  await openAwaitingConsent()
+  const button = screen.getByRole('button', { name: 'Get fresh quote and accept' })
+  expect(button).toBeDisabled()
+  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
+  request.mockResolvedValueOnce(fresh).mockResolvedValueOnce({ ...fresh, state: 'Admitted', version: 7 })
+  fireEvent.click(button)
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+  expect(request.mock.calls.slice(1).map(call => [call[0], call[1].body])).toEqual([
+    [`platform-token/creation/${id}/quote`, {}],
+    [`platform-token/creation/${id}/accept-quote`, { version: 6, quoteId: 'c'.repeat(64) }],
+  ])
+  await waitFor(() => expect(urlParams().get('command')).toBeNull())
+  expect(request.mock.calls.some(call => String(call[0]).endsWith('/continue'))).toBe(false)
+})
+
+it('refuses to accept a fresh quote over the fee caps and shows the numbers', async () => {
+  await openAwaitingConsent()
+  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
+  request.mockResolvedValueOnce({ ...view, version: 6, quote: quoteOf('d'.repeat(64), '10001', '100000') })
+  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
+  await screen.findByText(/network fee 10001 \(cap 10000\).*minimum balance 100000/)
+  expect(request.mock.calls.map(call => call[0])).toEqual([`platform-token/creation/${id}/refresh`, `platform-token/creation/${id}/quote`])
+})
+
+it.each([
+  ['payer', { payerAddress: 'someone-else' }],
+  ['currency', { currency: 'USDC' }],
+  ['non-numeric fee', { networkFeeBaseUnits: '0x10' }],
+])('refuses a fresh quote with a changed %s without accepting', async (_name, change) => {
+  await openAwaitingConsent()
+  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
+  request.mockResolvedValueOnce({ ...view, version: 6, quote: { ...quoteOf('e'.repeat(64), '1000', '100000'), ...change } })
+  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
+  await screen.findByRole('alert')
+  expect(request.mock.calls.some(call => String(call[0]).endsWith('/accept-quote'))).toBe(false)
+})

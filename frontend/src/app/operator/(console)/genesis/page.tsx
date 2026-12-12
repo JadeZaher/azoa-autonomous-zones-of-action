@@ -14,6 +14,9 @@ type Journal = { definition?: PlatformGenesisRequest; operationId?: string; comm
 const OPERATION_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/i
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const QUOTE_ID = /^[0-9a-f]{64}$/
+/** Client-side ceilings for the one-click path: 0.01 ALGO network fee, 0.1 ALGO minimum balance (microalgos). */
+const MAX_NETWORK_FEE_BASE_UNITS = 10_000n
+const MAX_MINIMUM_BALANCE_BASE_UNITS = 100_000n
 const COMMAND_KINDS: readonly SavedCommand['kind'][] = ['continue', 'replace', 'accept-quote']
 
 /** Resume state lives in the page URL (no browser storage on operator pages): the operation and any unacknowledged command. */
@@ -57,6 +60,7 @@ export default function PlatformGenesisPage() {
   const [draft, setDraft] = useState({ chainType: 'Algorand', name: 'Arda', unitName: 'ARDA', total: '2000000000', decimals: '2', expectedNetwork: 'Devnet' })
   const [confirmed, setConfirmed] = useState(false)
   const [lookup, setLookup] = useState('')
+  const [feeConsent, setFeeConsent] = useState(false)
 
   function persist(next: Journal) {
     writeJournalToUrl(next)
@@ -113,6 +117,29 @@ export default function PlatformGenesisPage() {
         persist({ ...journal.current, command: undefined })
       setOperation(result)
     }
+  }
+
+  /** One click: fresh quote, fee-cap check on the returned numbers, then accept that exact version+quoteId. Never continues (signing). */
+  async function freshQuoteAndAccept() {
+    if (!operation || !feeConsent) return
+    const fresh = await operatorRequest<FungibleCreationView>(`platform-token/creation/${operation.operationId}/quote`, { method: 'POST', body: {} })
+    if (!alive.current) return
+    setOperation(fresh)
+    const offered = fresh.quote
+    if (fresh.state !== 'AwaitingConsent' || !offered?.quoteId) throw new Error('The node did not return a quote awaiting consent.')
+    if (offered.currency !== 'ALGO' || offered.decimals !== 6 || fresh.network !== operation.network || fresh.chainType !== operation.chainType
+      || offered.payerAddress !== (operation.quote?.payerAddress ?? operation.walletAddress))
+      throw new Error('Refused: the fresh quote changed the currency, network, chain or payer. Nothing was accepted.')
+    if (!/^\d+$/.test(String(offered.networkFeeBaseUnits)) || !/^\d+$/.test(String(offered.minimumBalanceBaseUnits)))
+      throw new Error('The quote fees were unreadable, so nothing was accepted.')
+    const fee = BigInt(offered.networkFeeBaseUnits), minimumBalance = BigInt(offered.minimumBalanceBaseUnits)
+    if (fee > MAX_NETWORK_FEE_BASE_UNITS || minimumBalance > MAX_MINIMUM_BALANCE_BASE_UNITS)
+      throw new Error(`Refused: network fee ${fee} (cap ${MAX_NETWORK_FEE_BASE_UNITS}) or minimum balance ${minimumBalance} (cap ${MAX_MINIMUM_BALANCE_BASE_UNITS}) exceeds your limit. Nothing was accepted.`)
+    const accept: SavedCommand = { id: fresh.operationId, kind: 'accept-quote', body: { version: fresh.version, quoteId: offered.quoteId } }
+    persist({ ...journal.current, command: accept })
+    const accepted = await operatorRequest<FungibleCreationView>(`platform-token/creation/${accept.id}/accept-quote`, { method: 'POST', body: accept.body })
+    if (!alive.current) return
+    persist({ ...journal.current, command: undefined }); setOperation(accepted)
   }
 
   async function command(kind: SavedCommand['kind']) {
@@ -178,6 +205,8 @@ export default function PlatformGenesisPage() {
             <Button variant="outline" disabled={busy} onClick={() => void run(() => command('continue'))}>Renew this operation&apos;s operator authority</Button>
             <Button variant="outline" disabled={busy} onClick={() => void run(quote)}>Request cost quote</Button>
             {operation.quote && <Button disabled={busy} onClick={() => void run(() => command('accept-quote'))}>Accept exact displayed costs</Button>}
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={feeConsent} onChange={event => setFeeConsent(event.target.checked)} />I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance</label>
+            <Button disabled={busy || !feeConsent} onClick={() => void run(freshQuoteAndAccept)}>Get fresh quote and accept</Button>
           </>}
           {['Admitted', 'Preparing', 'Prepared'].includes(operation.state) && <Button disabled={busy} onClick={() => void run(() => command('continue'))}>Authorize and continue genesis</Button>}
           {operation.state === 'FailedNoEffect' && <Button disabled={busy} onClick={() => void run(() => command('replace'))}>Authorize replacement with a new quote</Button>}
