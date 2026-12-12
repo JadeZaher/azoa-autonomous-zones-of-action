@@ -32,7 +32,7 @@ export const AZOA_WEBMCP_TOOL_NAMES = [
 export function getBrowserModelContext(): BrowserModelContext | null {
   if (typeof navigator === 'undefined') return null
   const candidate = (navigator as Navigator & { modelContext?: BrowserModelContext }).modelContext
-  return candidate && typeof candidate.registerTool === 'function' ? candidate : null
+  return candidate && typeof candidate.registerTool === 'function' && typeof candidate.unregisterTool === 'function' ? candidate : null
 }
 
 export function isWebMcpSupported(): boolean {

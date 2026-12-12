@@ -153,7 +153,7 @@ export default function SettingsPage() {
             <Separator />
             <div className="flex min-h-11 items-center justify-between gap-4">
               <Label htmlFor="azoa-webmcp-enabled" className="cursor-pointer text-xs font-medium">Enable Browser WebMCP tools</Label>
-              <Switch id="azoa-webmcp-enabled" checked={webMcpEnabled} onCheckedChange={setWebMcpEnabled} />
+              <Switch id="azoa-webmcp-enabled" checked={webMcpEnabled} disabled={!webMcpSupported} onCheckedChange={setWebMcpEnabled} />
             </div>
             <div className="space-y-1.5">
               <p className="text-xs font-medium">Read-only Browser WebMCP tools</p>
