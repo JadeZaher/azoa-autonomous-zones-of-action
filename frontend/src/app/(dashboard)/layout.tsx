@@ -34,7 +34,8 @@ export default function DashboardLayout({
   }, [loading, isAuthenticated, userId, webMcpEnabled, emailProofClearedFor])
 
   useEffect(() => {
-    if (loading || !isAuthenticated || !userId) return
+    if (loading) return
+    if (!isAuthenticated || !userId) return scheduleEffect(() => setEmailProofClearedFor(null))
     let cancelled = false
     void azoa.api.getKycStatusSummary().then((result) => {
       if (!cancelled && isOk(result) && !result.value.awaitingEmailProof) setEmailProofClearedFor(userId)
