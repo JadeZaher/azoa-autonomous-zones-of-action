@@ -21,6 +21,8 @@ public static class NotificationChannelRegistration
         services.AddScoped<IWebPushDeliveryService, WebPushDeliveryService>();
         services.AddScoped<INotificationChannelStore, SurrealNotificationChannelStore>();
         services.AddScoped<IMemberNotificationFanoutService, MemberNotificationFanoutService>();
+        services.AddScoped<IMoneyMailChannel, OutboundMailMoneyChannel>();
+        services.AddScoped<IMoneyEventNotifier, MoneyEventNotifier>();
         return services;
     }
 }
