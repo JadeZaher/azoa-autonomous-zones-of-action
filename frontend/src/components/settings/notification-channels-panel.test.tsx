@@ -33,7 +33,6 @@ describe('NotificationChannelsPanel', () => {
       preferences: {
         emailEnabled: true,
         webPushEnabled: true,
-        securityAlertsEmail: true,
         workflowUpdatesPush: true,
         quietHoursStartUtc: null as number | null,
         quietHoursEndUtc: null as number | null,

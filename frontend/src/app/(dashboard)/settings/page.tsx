@@ -16,6 +16,9 @@ import { NotificationChannelsPanel } from '@/components/settings/notification-ch
 import { JsonViewer } from '@/components/shared/json-viewer'
 import { scheduleEffect } from '@/lib/async-effect'
 import { AZOA_WEBMCP_TOOL_NAMES, isWebMcpSupported } from '@/lib/webmcp'
+import { useWebMcpEnabled } from '@/lib/webmcp-preference'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 
 const PROVIDER_KEY = 'azoa_provider_name'
 
@@ -32,13 +35,15 @@ export default function SettingsPage() {
   const [token, setToken] = useState<string | null>(null)
   const [providerName, setProviderName] = useState('')
   const [saved, setSaved] = useState(false)
-  const [webMcpActive, setWebMcpActive] = useState(false)
+  const [webMcpSupported, setWebMcpSupported] = useState(false)
+  const [webMcpEnabled, setWebMcpEnabled] = useWebMcpEnabled(userId)
+  const webMcpActive = webMcpSupported && webMcpEnabled
   const [mcpCopied, setMcpCopied] = useState<string | null>(null)
   const [mcpCopyError, setMcpCopyError] = useState<string | null>(null)
 
   useEffect(() => {
     return scheduleEffect(() => {
-      setWebMcpActive(isWebMcpSupported())
+      setWebMcpSupported(isWebMcpSupported())
       if (typeof window !== 'undefined') {
         setToken(localStorage.getItem('azoa_token') ?? localStorage.getItem('token'))
         setProviderName(localStorage.getItem(PROVIDER_KEY) ?? '')
@@ -121,7 +126,7 @@ export default function SettingsPage() {
                 <CardDescription>Connect external MCP clients via OAuth or inspect live sessions in compatible browsers</CardDescription>
               </div>
               <Badge variant={webMcpActive ? 'default' : 'secondary'} className="text-[10px]">
-                {webMcpActive ? 'WebMCP active' : 'WebMCP unavailable'}
+                {webMcpActive ? 'WebMCP active' : webMcpSupported ? 'WebMCP off' : 'WebMCP unavailable'}
               </Badge>
             </div>
           </CardHeader>
@@ -146,6 +151,10 @@ export default function SettingsPage() {
               {mcpCopyError && <p role="alert" className="text-xs text-destructive">{mcpCopyError}</p>}
             </div>
             <Separator />
+            <div className="flex min-h-11 items-center justify-between gap-4">
+              <Label htmlFor="azoa-webmcp-enabled" className="cursor-pointer text-xs font-medium">Enable Browser WebMCP tools</Label>
+              <Switch id="azoa-webmcp-enabled" checked={webMcpEnabled} onCheckedChange={setWebMcpEnabled} />
+            </div>
             <div className="space-y-1.5">
               <p className="text-xs font-medium">Read-only Browser WebMCP tools</p>
               <ul className="flex flex-wrap gap-2">

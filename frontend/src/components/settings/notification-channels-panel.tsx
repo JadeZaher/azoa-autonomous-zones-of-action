@@ -122,7 +122,7 @@ function NotificationChannelsEditor() {
   }, [load])
 
   const handleTogglePref = async (
-    field: 'emailEnabled' | 'webPushEnabled' | 'securityAlertsEmail' | 'workflowUpdatesPush',
+    field: 'emailEnabled' | 'webPushEnabled' | 'workflowUpdatesPush',
     checked: boolean,
   ) => {
     if (!state) return
@@ -349,21 +349,6 @@ function NotificationChannelsEditor() {
                   checked={state.preferences.emailEnabled}
                   disabled={busy}
                   onCheckedChange={(checked) => void handleTogglePref('emailEnabled', checked)}
-                />
-              </div>
-
-              <div className="flex min-h-11 items-center justify-between gap-4 py-1">
-                <div>
-                  <Label htmlFor="azoa-pref-security-email" className="font-medium text-xs cursor-pointer">
-                    Security alerts by email
-                  </Label>
-                  <div className="text-[11px] text-muted-foreground">Step-up device changes and signing notices</div>
-                </div>
-                <Switch
-                  id="azoa-pref-security-email"
-                  checked={state.preferences.securityAlertsEmail}
-                  disabled={busy}
-                  onCheckedChange={(checked) => void handleTogglePref('securityAlertsEmail', checked)}
                 />
               </div>
 
