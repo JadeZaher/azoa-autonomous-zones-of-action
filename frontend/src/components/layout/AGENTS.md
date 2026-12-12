@@ -2,7 +2,7 @@
 
 ## Audience
 
-Every navigation group declares an audience. Individual items may narrow it; filtering happens before group labels and separators render. The ordinary account profile currently provides no trustworthy per-user operator permission for this sidebar. `NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE=true` is therefore only a console-instance display opt-in (OI-84), never authorization. An unset or blank flag hides operator-only entries. Server policies remain authoritative.
+Every navigation group declares an audience. Individual items may narrow it; filtering happens before group labels and separators render. Operator-audience entries (the Admin group) show only to a ready member whose `dappRole` is `dapp:manager` (the admin APIs' role). `NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE` no longer shows them, and a loading or ordinary member sees none (GL-11 NEW-1). Node operators hold their JWT in an HttpOnly cookie scoped to `/api/operator` (see `app/operator/AGENTS.md`), so the member sidebar cannot see it; they reach `/operator/*` directly. Display only: server policies stay authoritative. Server policies remain authoritative.
 
 ## Accessible navigation
 

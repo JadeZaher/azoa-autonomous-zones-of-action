@@ -75,6 +75,10 @@ public sealed class AccessLinkMintingService
                 "returnUrl must be a valid HTTP or HTTPS URL.", AzoaErrorCodes.InvalidRequest);
         }
 
+        // Open-redirect fence: a well-formed returnUrl off the allow-list is dropped, never signed or echoed.
+        if (!_handoffOptions.AllowsReturnOrigin(validatedReturnUrl))
+            validatedReturnUrl = null;
+
         var externalSubject = request.ExternalSubject.Trim();
         var targetResourceId = NormalizeTargetResourceId(request.TargetResourceId);
 
@@ -223,7 +227,9 @@ public sealed class AccessLinkMintingService
         else
         {
             resolvedTargetResourceId = NormalizeTargetResourceId(targetResourceId);
-            resolvedReturnUrl = TryValidateOptionalReturnUrl(returnUrl, out var parsedReturnUrl) ? parsedReturnUrl : null;
+            resolvedReturnUrl = TryValidateOptionalReturnUrl(returnUrl, out var parsedReturnUrl) && _handoffOptions.AllowsReturnOrigin(parsedReturnUrl)
+                ? parsedReturnUrl
+                : null;
         }
 
         var expected = ComputeSignature(

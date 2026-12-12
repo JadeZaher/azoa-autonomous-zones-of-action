@@ -70,7 +70,8 @@ public sealed class CommercialPrimitivesTests
     private static IConfiguration BuildConfiguration(
         string hostedBaseUrl = "https://node.azoa.example",
         bool liveIdentomatCredentials = false,
-        string? jwtKey = "unit-test-hmac-signing-key-material-0123456789")
+        string? jwtKey = "unit-test-hmac-signing-key-material-0123456789",
+        string? extraAllowedReturnOrigin = null)
     {
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
@@ -79,6 +80,8 @@ public sealed class CommercialPrimitivesTests
             ["Tenant:ClaimInvites:StubDeliveryAcknowledged"] = "true",
             ["Tenant:ClaimInvites:HostedBaseUrl"] = hostedBaseUrl,
             ["Tenant:ClaimInvites:AllowedReturnOrigins:0"] = hostedBaseUrl,
+            ["Tenant:ClaimInvites:AllowedReturnOrigins:1"] = "https://app.azoa.example",
+            ["Tenant:ClaimInvites:AllowedReturnOrigins:2"] = extraAllowedReturnOrigin,
             ["Kyc:Provider"] = "identomat",
             ["Kyc:Identomat:CompanyKey"] = liveIdentomatCredentials ? "live-company-key" : "",
             ["Kyc:Identomat:ConfigId"] = liveIdentomatCredentials ? "live-config-id" : "",
@@ -109,13 +112,14 @@ public sealed class CommercialPrimitivesTests
         bool liveIdentomatCredentials = false,
         string hostedBaseUrl = "https://node.azoa.example",
         string? jwtKey = "unit-test-hmac-signing-key-material-0123456789",
-        IKycManager? kycManager = null)
+        IKycManager? kycManager = null,
+        string? extraAllowedReturnOrigin = null)
     {
         clock = new MutableTimeProvider(new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
         deferralLogger = new CapturingLogger<ProviderDeferralLedger>();
         var kycSettings = Options.Create(BuildKycSettings(liveIdentomatCredentials));
         ledger = new ProviderDeferralLedger(kycSettings, deferralLogger, clock);
-        var config = BuildConfiguration(hostedBaseUrl, liveIdentomatCredentials, jwtKey);
+        var config = BuildConfiguration(hostedBaseUrl, liveIdentomatCredentials, jwtKey, extraAllowedReturnOrigin);
         var handoffOptions = MemberHandoffOptions.FromConfiguration(config);
         var accessLinks = new AccessLinkMintingService(config, ledger, handoffOptions, clock);
 
@@ -854,6 +858,49 @@ public sealed class CommercialPrimitivesTests
 
         Assert.False(fresh.IsError);
         Assert.Equal("inv_42", fresh.Result!.TargetResourceId);
+        Assert.NotNull(fresh.Result.ReturnUrl);
+        Assert.Equal(new Uri(returnUrl).AbsoluteUri, fresh.Result.ReturnUrl);
         Assert.Equal(link.ReturnUrl, fresh.Result.ReturnUrl);
+    }
+
+    [Fact]
+    public void AccessLink_StatelessVerify_RejectsTokenSignedWithReturnUrlOffThisNodesAllowList()
+    {
+        // A node that once allowed the origin (or a stolen signing key) signed a link carrying it.
+        var link = CreateService(out _, out _, out _, extraAllowedReturnOrigin: "https://evil.example").MintAccessLink(
+            Guid.NewGuid(),
+            new MintAccessLinkRequest("sub-x", AccessLinkScopes.InvoicePay, TargetResourceId: "inv_9", ReturnUrl: "https://evil.example/steal")).Result!;
+        var query = HttpUtility.ParseQueryString(new Uri(link.SignedUrl).Query);
+        Assert.Equal("https://evil.example/steal", query["returnUrl"]);
+
+        var verified = CreateService(out _, out _, out _).VerifyAccessLink(
+            link.LinkId, query["scope"]!, query["sub"]!, long.Parse(query["exp"]!), query["sig"]!, query["res"], query["returnUrl"]);
+
+        Assert.True(verified.IsError);
+        Assert.Null(verified.Result?.ReturnUrl);
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/steal")]
+    [InlineData("https://app.azoa.example.evil.example/done")]
+    [InlineData("http://app.azoa.example/done")]
+    [InlineData("https://app.azoa.example:8443/done")]
+    public void AccessLink_Mint_DropsReturnUrlOutsideAllowedOrigins_AndStatelessVerifyRejectsInjectedOne(string offListUrl)
+    {
+        var service = CreateService(out _, out _, out _);
+        var link = service.MintAccessLink(
+            Guid.NewGuid(),
+            new MintAccessLinkRequest("sub-open", AccessLinkScopes.InvoicePay, TargetResourceId: "inv_1", ReturnUrl: offListUrl)).Result!;
+
+        var query = HttpUtility.ParseQueryString(new Uri(link.SignedUrl).Query);
+        Assert.Null(link.ReturnUrl);
+        Assert.Null(query["returnUrl"]);
+        Assert.DoesNotContain("evil", link.SignedUrl, StringComparison.Ordinal);
+
+        // A forged returnUrl on the stateless path resolves to null, so the signature no longer matches.
+        var forged = CreateService(out _, out _, out _).VerifyAccessLink(
+            link.LinkId, query["scope"]!, query["sub"]!, long.Parse(query["exp"]!), query["sig"]!, query["res"], offListUrl);
+        Assert.True(forged.IsError || forged.Result?.ReturnUrl is null);
+        Assert.Null(forged.Result?.ReturnUrl);
     }
 }

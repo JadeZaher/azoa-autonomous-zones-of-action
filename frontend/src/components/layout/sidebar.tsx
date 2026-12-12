@@ -64,16 +64,20 @@ interface NavGroup {
   items: NavItem[]
 }
 
-/** Explicit console-instance opt-in, defaulting to hidden operator navigation. */
-function isOperatorConsole(): boolean {
-  return process.env.NEXT_PUBLIC_AZOA_OPERATOR_CONSOLE === 'true'
+/** Role the admin APIs (DappRoleAssignment) admit; display only. Node operators use /operator/* directly (their JWT is an HttpOnly cookie). */
+const ADMIN_DAPP_ROLE = 'dapp:manager'
+
+interface NavViewer {
+  isTenantAdministrator: boolean
+  /** A ready member holding the admin role; loading members see no admin entries. */
+  canUseAdminPages: boolean
 }
 
-/** Whether the current console instance may see a nav entry with this resolved audience. */
-function isNavAudienceVisible(audience: NavAudience, isTenantAdministrator: boolean): boolean {
+/** Whether this viewer may see a nav entry with this resolved audience. */
+function isNavAudienceVisible(audience: NavAudience, viewer: NavViewer): boolean {
   if (audience === 'all') return true
-  if (audience === 'tenant-admin') return isTenantAdministrator
-  return isOperatorConsole()
+  if (audience === 'tenant-admin') return viewer.isTenantAdministrator
+  return viewer.canUseAdminPages
 }
 
 const navGroups: NavGroup[] = [
@@ -173,17 +177,21 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   const member = useContext(AzoaContext)?.member
   const isTenantAdministrator = member?.status === 'ready' && member.isTenantAdministrator
+  const viewer: NavViewer = {
+    isTenantAdministrator,
+    canUseAdminPages: member?.status === 'ready' && member.dappRole === ADMIN_DAPP_ROLE,
+  }
 
   // Resolve visible items per group first so a group hidden in full (every item's
   // resolved audience denied) renders neither its label nor a trailing separator.
   const visibleGroups = navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => isNavAudienceVisible(item.audience ?? group.audience, isTenantAdministrator)),
+      items: group.items.filter((item) => isNavAudienceVisible(item.audience ?? group.audience, viewer)),
     }))
     .filter((group) => group.items.length > 0)
 
-  const visibleAdvanced = advancedNavItems.filter((item) => isNavAudienceVisible(item.audience ?? 'all', isTenantAdministrator))
+  const visibleAdvanced = advancedNavItems.filter((item) => isNavAudienceVisible(item.audience ?? 'all', viewer))
   const advancedOpen = visibleAdvanced.some((item) => item.href === pathname)
 
   return (
