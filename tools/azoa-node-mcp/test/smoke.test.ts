@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it } from "vitest";
+import manifest from "../../node-admin-tools/manifest.json";
 import { createHarness, type Harness } from "./harness.js";
 
 const BUILT = new URL("../dist/index.js", import.meta.url);
@@ -25,7 +26,7 @@ describe.skipIf(!existsSync(BUILT))("built server over stdio", () => {
     };
     try {
       expect((await ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {} })).result.serverInfo.name).toBe("azoa-node");
-      expect((await ask(2, "tools/list")).result.tools).toHaveLength(15);
+      expect((await ask(2, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)).toEqual(manifest.tools.map((tool) => tool.name));
       const whoami = await ask(3, "tools/call", { name: "whoami", arguments: {} });
       expect(JSON.parse(whoami.result.content[0].text)).toMatchObject({ username: "ai-operator", roles: ["operations", "custody-operator"] });
     } finally {

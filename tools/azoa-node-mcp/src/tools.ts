@@ -4,6 +4,7 @@ import type { ActivityEntry, ActivityLog } from "./activityLog.js";
 import { matchAllowedGet } from "./allowlist.js";
 import type { Config } from "./config.js";
 import { type Args, exactKeys, identifier, INVITABLE_ADMIN_ROLES, integer, oneOf, pickFields, queryString, reasonOf, requireConfirm, text, ToolRefusal, UUID_PATTERN, uuid } from "./input.js";
+import manifestDocument from "../../node-admin-tools/manifest.json";
 import { MONEY_READ_RESOURCES, MONEY_RECOVER_ACTIONS, type MoneyResource } from "./moneyRoutes.js";
 import { scrub } from "./scrub.js";
 import { NodeError, type NodeSession } from "./session.js";
@@ -31,18 +32,37 @@ interface Written {
 const written = (status: number, body: unknown, target: string): Written => ({ written: true, status, body, target });
 const isWritten = (value: unknown): value is Written => typeof value === "object" && value !== null && (value as Written).written === true;
 
-interface ToolDefinition {
+/** One entry of tools/node-admin-tools/manifest.json: the only source of a tool's name, description, schema, permission and class. */
+interface ManifestTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  /** Write tools require `reason` and are logged to the local activity log on every path. */
-  write: boolean;
+  class: "read" | "write" | "consequential" | "irreversible";
+  pickList: string[] | null;
+}
+
+const manifestTools: ManifestTool[] = manifestDocument.tools as ManifestTool[];
+
+function manifestEntry(name: string): ManifestTool {
+  const entry = manifestTools.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`Tool "${name}" is missing from tools/node-admin-tools/manifest.json.`);
+  return entry;
+}
+
+/** The response projection a manifest entry declares for a tool that returns picked fields. */
+function pickListOf(name: string): string[] {
+  const { pickList } = manifestEntry(name);
+  if (!pickList) throw new Error(`Tool "${name}" declares no pick-list in the manifest.`);
+  return pickList;
+}
+
+/** Handler side of a tool; everything declarative about it lives in the manifest. */
+interface ToolDefinition {
+  name: string;
   /** Action and target for the log line when the call fails before the handler names them. */
   describe?: (args: Args) => { action: string; target: string };
   handler: (args: Args, context: ToolContext) => Promise<unknown>;
 }
-
-const reasonProperty = { type: "string", description: "Why you are doing this (required; recorded in the local activity log)." };
 
 // Mapped node errors: the node's {code, message} stay verbatim, a hint is added beside them.
 const HINTS: Record<string, string> = {
@@ -62,7 +82,7 @@ function errorBody(error: unknown): { code: string; message: string; hint?: stri
   return { code: "INTERNAL_ERROR", message: error instanceof Error ? error.message : "Unexpected failure." };
 }
 
-const GENESIS_VIEW_FIELDS = ["operationId", "version", "state", "chainType", "network", "assetId", "transactionId", "detail", "quote", "walletAddress", "purpose"];
+const GENESIS_VIEW_FIELDS = pickListOf("platform_genesis_status");
 const BASE_UNITS_PATTERN = /^\d{1,20}$/;
 
 /** Digit-only base-unit amounts: the node parses them as exact integers, so anything else is refused here. */
@@ -78,23 +98,14 @@ function genesisVersion(args: Args): number {
   return version;
 }
 
-const confirmProperty = { type: "boolean", description: "Must be true. Ask the owner first." };
-const WALLET_FIELDS = ["id", "chain", "address", "label", "purpose", "status", "custodianAdminId", "createdAt"];
-const INVITATION_FIELDS = ["id", "kind", "email", "displayName", "nodeAdminRole", "verified", "status", "createdAt", "expiresAt", "acceptedAt"];
-const noArguments = { type: "object", properties: {}, additionalProperties: false };
-const idSchema = (extra: Record<string, unknown> = {}, required: string[] = [], confirm = false) => ({
-  type: "object",
-  properties: { id: { type: "string" }, ...extra, ...(confirm ? { confirm: confirmProperty } : {}), reason: reasonProperty },
-  required: ["id", ...required, ...(confirm ? ["confirm"] : []), "reason"],
-  additionalProperties: false,
-});
+const WALLET_FIELDS = pickListOf("custody_wallets_list");
+const INVITATION_FIELDS = pickListOf("invitations_list");
+const STATUS_FIELDS = pickListOf("custody_wallet_archive");
+const CREATED_INVITATION_FIELDS = pickListOf("invitation_create");
 
-const tools: ToolDefinition[] = [
+const handlers: ToolDefinition[] = [
   {
     name: "whoami",
-    description: "Show which node admin this server acts as: admin id, username, roles, permissions, node URL and session age.",
-    inputSchema: noArguments,
-    write: false,
     async handler(args, { session, config }) {
       exactKeys(args, []);
       const { data } = await session.request<Record<string, unknown>>("GET", "/api/node-admin/me");
@@ -113,9 +124,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "node_status",
-    description: "Node health, custody status and registration mode. Each section reports its own error if it cannot be read.",
-    inputSchema: noArguments,
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, []);
       const section = async (read: () => Promise<unknown>): Promise<unknown> => {
@@ -135,9 +143,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "custody_wallets_list",
-    description: "List the platform's system custodial wallets (custody.wallets.read).",
-    inputSchema: { type: "object", properties: { status: { type: "string", description: "Filter, e.g. active or archived." } }, additionalProperties: false },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["status"]);
       const status = identifier(args, "status", false);
@@ -147,14 +152,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "custody_wallet_create",
-    description: "Create a system custodial wallet. Answers CUSTODY_DISABLED where the node has no custody mode. No signing or spending is possible through this server.",
-    inputSchema: {
-      type: "object",
-      properties: { chain: { type: "string" }, label: { type: "string" }, purpose: { type: "string" }, reason: reasonProperty },
-      required: ["chain", "label", "reason"],
-      additionalProperties: false,
-    },
-    write: true,
     describe: (args) => ({ action: "custody.wallet.create", target: `chain:${String(args.chain)}` }),
     async handler(args, { session }) {
       exactKeys(args, ["chain", "label", "purpose", "reason"]);
@@ -166,9 +163,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "custody_wallet_update",
-    description: "Rename or re-describe a system custodial wallet.",
-    inputSchema: idSchema({ label: { type: "string" }, purpose: { type: "string" } }),
-    write: true,
     describe: (args) => ({ action: "custody.wallet.update", target: String(args.id) }),
     async handler(args, { session }) {
       exactKeys(args, ["id", "label", "purpose", "reason"]);
@@ -181,23 +175,17 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "custody_wallet_archive",
-    description: "Archive a system custodial wallet.",
-    inputSchema: idSchema({}, [], true),
-    write: true,
     describe: (args) => ({ action: "custody.wallet.archive", target: String(args.id) }),
     async handler(args, { session }) {
       exactKeys(args, ["id", "confirm", "reason"]);
       requireConfirm(args, "archiving a wallet");
       const id = uuid(args, "id");
       const response = await session.request("POST", `/api/operator/custody/wallets/${id}/archive`, { needsRecent: true });
-      return written(response.status, pickFields(response.data, ["id", "status"]), id);
+      return written(response.status, pickFields(response.data, STATUS_FIELDS), id);
     },
   },
   {
     name: "custody_wallet_transfer_custodian",
-    description: "Hand a system custodial wallet to another node admin.",
-    inputSchema: idSchema({ toAdminId: { type: "string" } }, ["toAdminId"], true),
-    write: true,
     describe: (args) => ({ action: "custody.wallet.transfer-custodian", target: String(args.id) }),
     async handler(args, { session }) {
       exactKeys(args, ["id", "toAdminId", "confirm", "reason"]);
@@ -210,9 +198,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "invitations_list",
-    description: "List platform invitations.",
-    inputSchema: { type: "object", properties: { status: { type: "string", enum: ["pending", "accepted", "revoked", "expired"] } }, additionalProperties: false },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["status"]);
       const status = oneOf(args, "status", ["pending", "accepted", "revoked", "expired"], false);
@@ -222,25 +207,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "invitation_create",
-    description:
-      "Create a platform invitation. SENSITIVE: the result contains the one-time inviteUrl, which is a credential. Show it only to the person who asked for it; never store or repeat it elsewhere. It is not written to the activity log.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        kind: { type: "string", enum: ["dapp-builder", "node-admin"] },
-        email: { type: "string" },
-        displayName: { type: "string" },
-        nodeAdminRole: { type: "string", description: "Built-in role for kind=node-admin (never node-owner)." },
-        verified: { type: "boolean", description: "Verified invitations need confirm: true." },
-        confirm: { type: "boolean", description: "Must be true for kind=node-admin or verified=true. Ask the owner first." },
-        expiresInHours: { type: "integer", minimum: 1, maximum: 720 },
-        note: { type: "string" },
-        reason: reasonProperty,
-      },
-      required: ["kind", "reason"],
-      additionalProperties: false,
-    },
-    write: true,
     describe: (args) => ({ action: "invitation.create", target: `kind:${String(args.kind)}` }),
     async handler(args, { session, config }) {
       exactKeys(args, ["kind", "email", "displayName", "nodeAdminRole", "verified", "confirm", "expiresInHours", "note", "reason"]);
@@ -266,37 +232,22 @@ const tools: ToolDefinition[] = [
       };
       const response = await session.request<{ id?: string }>("POST", "/api/operator/invitations", { body, needsRecent: true });
       // Only these fields leave the tool; inviteUrl is the one-time credential the caller asked for.
-      return written(response.status, pickFields(response.data, ["id", "kind", "inviteUrl", "expiresAt", "verified", "nodeAdminRole"]), String(response.data?.id ?? `kind:${kind}`));
+      return written(response.status, pickFields(response.data, CREATED_INVITATION_FIELDS), String(response.data?.id ?? `kind:${kind}`));
     },
   },
   {
     name: "invitation_revoke",
-    description: "Revoke a platform invitation.",
-    inputSchema: idSchema({}, [], true),
-    write: true,
     describe: (args) => ({ action: "invitation.revoke", target: String(args.id) }),
     async handler(args, { session }) {
       exactKeys(args, ["id", "confirm", "reason"]);
       requireConfirm(args, "revoking an invitation");
       const id = uuid(args, "id");
       const response = await session.request("POST", `/api/operator/invitations/${id}/revoke`, { needsRecent: true });
-      return written(response.status, pickFields(response.data, ["id", "status"]), id);
+      return written(response.status, pickFields(response.data, STATUS_FIELDS), id);
     },
   },
   {
     name: "money_read",
-    description: `Read money data (money.read; the node audits these reads). resource: ${Object.keys(MONEY_READ_RESOURCES).join(", ")}. Resources named *-accounts, *-intents, *-issued, *-by-tenant, *-floats and *-creation are lookups and need id (user, intent, tenant or record id).`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        resource: { type: "string", enum: Object.keys(MONEY_READ_RESOURCES) },
-        id: { type: "string" },
-        query: { type: "object", description: "Optional query parameters, e.g. {limit: 50}.", additionalProperties: { type: ["string", "number", "boolean"] } },
-      },
-      required: ["resource"],
-      additionalProperties: false,
-    },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["resource", "id", "query"]);
       const resource = oneOf(args, "resource", Object.keys(MONEY_READ_RESOURCES) as MoneyResource[])!;
@@ -310,23 +261,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "money_recover",
-    description:
-      "Operator recovery action on money flows (fiat-event-replay; payout-advance/return/recover/park/restart; on-ramp-resume/refund; treasury-resolve/close; dex-settle-review). Changes real value state: refused locally unless confirm is true and a reason is given. Audited by the node and in the local activity log.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: Object.keys(MONEY_RECOVER_ACTIONS) },
-        id: { type: "string", description: "Record id (event, payout, intent or swap operation)." },
-        treasury: { type: "object", description: "For treasury-resolve/close: {chain, tenantId, projectReference}." },
-        expectedVersion: { type: "integer", description: "For dex-settle-review: the operation's current version." },
-        providerRefundId: { type: "string", description: "Optional, on-ramp-refund." },
-        confirm: { type: "boolean", description: "Must be true." },
-        reason: reasonProperty,
-      },
-      required: ["action", "confirm", "reason"],
-      additionalProperties: false,
-    },
-    write: true,
     describe: (args) => ({ action: `money.${String(args.action)}`, target: String(args.id ?? "treasury") }),
     async handler(args, { session }) {
       exactKeys(args, ["action", "id", "treasury", "expectedVersion", "providerRefundId", "confirm", "reason"]);
@@ -359,9 +293,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "platform_genesis_status",
-    description: "Read one platform genesis creation operation (money.read): state, version, quote with fee/minimum balance/payer/expiry, asset and transaction ids. Read this for the exact version before platform_genesis_authorize_accept.",
-    inputSchema: { type: "object", properties: { id: { type: "string", description: "Genesis operation id (32 or 64 hex)." } }, required: ["id"], additionalProperties: false },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["id"]);
       const id = identifier(args, "id")!;
@@ -372,23 +303,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "platform_genesis_authorize_accept",
-    description:
-      "Platform genesis, one call: re-bind this session's fresh authority, get a fresh quote and accept it only if it is within your caps and payer. Never signs or broadcasts (platform_genesis_continue does that, separately). Refusals carry a code: STALE_OPERATOR_SESSION, QUOTE_OVER_CAP, PAYER_MISMATCH, VERSION_CHANGED. After VERSION_CHANGED, call platform_genesis_status for the current version and retry with a NEW requestId.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Genesis operation id." },
-        version: { type: "integer", minimum: 0, description: "Operation version from platform_genesis_status." },
-        maxNetworkFeeBaseUnits: { type: "string", description: "Digit-only cap, e.g. \"10000\" (0.01 ALGO)." },
-        maxMinimumBalanceBaseUnits: { type: "string", description: "Digit-only cap, e.g. \"100000\" (0.1 ALGO)." },
-        expectedPayerAddress: { type: "string", description: "The payer address from platform_genesis_status; the quote must name exactly this payer." },
-        requestId: { type: "string", description: "Optional UUID to make a retry idempotent; generated when omitted." },
-        reason: reasonProperty,
-      },
-      required: ["id", "version", "maxNetworkFeeBaseUnits", "maxMinimumBalanceBaseUnits", "expectedPayerAddress", "reason"],
-      additionalProperties: false,
-    },
-    write: true,
     describe: (args) => ({ action: "platform-genesis.authorize-accept", target: String(args.id) }),
     async handler(args, { session }) {
       exactKeys(args, ["id", "version", "maxNetworkFeeBaseUnits", "maxMinimumBalanceBaseUnits", "expectedPayerAddress", "requestId", "reason"]);
@@ -406,21 +320,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "platform_genesis_continue",
-    description:
-      "Platform genesis: authorize and CONTINUE the operation. On mainnet this signs and BROADCASTS the real, irreversible asset-creation transaction and spends real fees. Requires confirmIrreversible: true; run platform_genesis_authorize_accept first and ask the owner before calling.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Genesis operation id." },
-        version: { type: "integer", minimum: 0, description: "Operation version from platform_genesis_status." },
-        confirmIrreversible: { type: "boolean", description: "Must be true. Broadcasts on mainnet; cannot be undone." },
-        requestId: { type: "string", description: "Optional UUID to make a retry idempotent; generated when omitted." },
-        reason: reasonProperty,
-      },
-      required: ["id", "version", "confirmIrreversible", "reason"],
-      additionalProperties: false,
-    },
-    write: true,
     describe: (args) => ({ action: "platform-genesis.continue", target: String(args.id) }),
     async handler(args, { session }) {
       exactKeys(args, ["id", "version", "confirmIrreversible", "requestId", "reason"]);
@@ -433,9 +332,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "audit_tail",
-    description: "Most recent node-admin audit rows (audit.read), newest last. actionPrefix filters by action name.",
-    inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 200 }, actionPrefix: { type: "string" } }, additionalProperties: false },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["limit", "actionPrefix"]);
       const limit = integer(args, "limit", 1, 200) ?? 50;
@@ -450,9 +346,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "audit_verify",
-    description: "Ask the node to verify its audit hash chain, then recompute it locally when it is short enough. full=true re-walks from genesis (rate limited).",
-    inputSchema: { type: "object", properties: { full: { type: "boolean" } }, additionalProperties: false },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["full"]);
       const server = (
@@ -479,15 +372,6 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "api_get",
-    description:
-      "Generic READ of an operator/node-admin route. Allowed only for GET routes in the allow-list generated from the node's route-permission map; anything else is refused locally. There is no generic write tool.",
-    inputSchema: {
-      type: "object",
-      properties: { path: { type: "string", description: "Absolute path, e.g. /api/admin/fiat-payouts/abc." }, query: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] } } },
-      required: ["path"],
-      additionalProperties: false,
-    },
-    write: false,
     async handler(args, { session }) {
       exactKeys(args, ["path", "query"]);
       const path = text(args, "path", { required: true, max: 400 })!;
@@ -498,6 +382,21 @@ const tools: ToolDefinition[] = [
     },
   },
 ];
+
+interface Tool extends ToolDefinition {
+  description: string;
+  inputSchema: Record<string, unknown>;
+  /** Write tools require `reason` and are logged to the local activity log on every path. */
+  write: boolean;
+}
+
+// Handlers and manifest must list the same tools: a tool without a handler or without a manifest entry cannot load.
+const handlerNames = handlers.map((handler) => handler.name);
+const manifestNames = manifestTools.map((entry) => entry.name);
+if (handlerNames.length !== manifestNames.length || handlerNames.some((name) => !manifestNames.includes(name))) {
+  throw new Error(`tools.ts handlers (${handlerNames.join(", ")}) differ from the manifest tools (${manifestNames.join(", ")}).`);
+}
+const tools: Tool[] = manifestTools.map((entry) => ({ ...handlers.find((handler) => handler.name === entry.name)!, description: entry.description, inputSchema: entry.inputSchema, write: entry.class !== "read" }));
 
 export const toolList = tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 

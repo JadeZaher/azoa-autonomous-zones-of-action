@@ -1,0 +1,1233 @@
+{
+  "$schema": "./manifest.schema.json",
+  "manifestVersion": 1,
+  "generatedFrom": "Services/NodeAdmin/NodeAdminRoutePermissions.cs",
+  "neverGrantablePermissions": [
+    "keys.rotate",
+    "catalog.manage"
+  ],
+  "tools": [
+    {
+      "name": "whoami",
+      "description": "Show which node admin this server acts as: admin id, username, roles, permissions, node URL and session age.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permission": null,
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/node-admin/me",
+          "source": "node-admin-controller",
+          "permission": null,
+          "recent": false
+        }
+      ],
+      "responseShape": "composed",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "node_status",
+      "description": "Node health, custody status and registration mode. Each section reports its own error if it cannot be read.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permission": "custody.wallets.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/health",
+          "source": "public",
+          "permission": null,
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/operator/custody/status",
+          "source": "route-map",
+          "permission": "custody.wallets.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/registration/policy",
+          "source": "public",
+          "permission": null,
+          "recent": false
+        }
+      ],
+      "responseShape": "composed",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "custody_wallets_list",
+      "description": "List the platform's system custodial wallets (custody.wallets.read).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Filter, e.g. active or archived."
+          }
+        },
+        "additionalProperties": false
+      },
+      "permission": "custody.wallets.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/operator/custody/wallets",
+          "source": "route-map",
+          "permission": "custody.wallets.read",
+          "recent": false
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "chain",
+        "address",
+        "label",
+        "purpose",
+        "status",
+        "custodianAdminId",
+        "createdAt"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "custody_wallet_create",
+      "description": "Create a system custodial wallet. Answers CUSTODY_DISABLED where the node has no custody mode. No signing or spending is possible through this server.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "chain",
+          "label",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "custody.wallets.create",
+      "class": "write",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/operator/custody/wallets",
+          "source": "route-map",
+          "permission": "custody.wallets.create",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "chain",
+        "address",
+        "label",
+        "purpose",
+        "status",
+        "custodianAdminId",
+        "createdAt"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "custody_wallet_update",
+      "description": "Rename or re-describe a system custodial wallet.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "custody.wallets.manage",
+      "class": "write",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "PATCH",
+          "template": "/api/operator/custody/wallets/{id}",
+          "source": "route-map",
+          "permission": "custody.wallets.manage",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "chain",
+        "address",
+        "label",
+        "purpose",
+        "status",
+        "custodianAdminId",
+        "createdAt"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "custody_wallet_archive",
+      "description": "Archive a system custodial wallet.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true. Ask the owner first."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "confirm",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "custody.wallets.manage",
+      "class": "consequential",
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "custody wallet row revision",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/operator/custody/wallets/{id}/archive",
+          "source": "route-map",
+          "permission": "custody.wallets.manage",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "status"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "custody_wallet_transfer_custodian",
+      "description": "Hand a system custodial wallet to another node admin.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "toAdminId": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true. Ask the owner first."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "toAdminId",
+          "confirm",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "custody.wallets.manage",
+      "class": "consequential",
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "custody wallet row revision",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/operator/custody/wallets/{id}/transfer-custodian",
+          "source": "route-map",
+          "permission": "custody.wallets.manage",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "chain",
+        "address",
+        "label",
+        "purpose",
+        "status",
+        "custodianAdminId",
+        "createdAt"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "invitations_list",
+      "description": "List platform invitations.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "revoked",
+              "expired"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "permission": "invites.manage",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/operator/invitations",
+          "source": "route-map",
+          "permission": "invites.manage",
+          "recent": false
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "kind",
+        "email",
+        "displayName",
+        "nodeAdminRole",
+        "verified",
+        "status",
+        "createdAt",
+        "expiresAt",
+        "acceptedAt"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "invitation_create",
+      "description": "Create a platform invitation. SENSITIVE: the result contains the one-time inviteUrl, which is a credential. Show it only to the person who asked for it; never store or repeat it elsewhere. It is not written to the activity log.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "dapp-builder",
+              "node-admin"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "nodeAdminRole": {
+            "type": "string",
+            "description": "Built-in role for kind=node-admin (never node-owner)."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Verified invitations need confirm: true."
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true for kind=node-admin or verified=true. Ask the owner first."
+          },
+          "expiresInHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "note": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "invites.manage",
+      "extraPermissions": [
+        {
+          "when": {
+            "argument": "kind",
+            "equals": "node-admin"
+          },
+          "permission": "admins.manage"
+        }
+      ],
+      "class": "write",
+      "classOverrides": [
+        {
+          "when": {
+            "argument": "kind",
+            "equals": "node-admin"
+          },
+          "class": "consequential"
+        },
+        {
+          "when": {
+            "argument": "verified",
+            "equals": true
+          },
+          "class": "consequential"
+        }
+      ],
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "none (creates a row)",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/operator/invitations",
+          "source": "route-map",
+          "permission": "invites.manage",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "kind",
+        "inviteUrl",
+        "expiresAt",
+        "verified",
+        "nodeAdminRole"
+      ],
+      "sensitiveOutput": [
+        "inviteUrl"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "invitation_revoke",
+      "description": "Revoke a platform invitation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true. Ask the owner first."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "confirm",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "invites.manage",
+      "class": "consequential",
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "invitation row revision",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/operator/invitations/{id}/revoke",
+          "source": "route-map",
+          "permission": "invites.manage",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "id",
+        "status"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "money_read",
+      "description": "Read money data (money.read; the node audits these reads). resource: fiat-events, fiat-payouts, fiat-payout-accounts, fiat-reversals, fiat-reversal-accounts, on-ramp-lots, on-ramp-intents, on-ramp-issued, project-treasuries, project-treasuries-by-tenant, tenant-payout-floats, platform-token, platform-token-creation, platform-token-partitions, checkout-capabilities. Resources named *-accounts, *-intents, *-issued, *-by-tenant, *-floats and *-creation are lookups and need id (user, intent, tenant or record id).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "fiat-events",
+              "fiat-payouts",
+              "fiat-payout-accounts",
+              "fiat-reversals",
+              "fiat-reversal-accounts",
+              "on-ramp-lots",
+              "on-ramp-intents",
+              "on-ramp-issued",
+              "project-treasuries",
+              "project-treasuries-by-tenant",
+              "tenant-payout-floats",
+              "platform-token",
+              "platform-token-creation",
+              "platform-token-partitions",
+              "checkout-capabilities"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "query": {
+            "type": "object",
+            "description": "Optional query parameters, e.g. {limit: 50}.",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "money.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-events",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-payouts",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-payouts/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-payouts/accounts/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-reversals",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-reversals/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/fiat-reversals/accounts/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/on-ramp-lots",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/on-ramp-lots/intents/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/on-ramp-lots/accounts/{id}/issued",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/project-treasuries",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/project-treasuries/tenant/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/tenant-payout-floats/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/platform-token",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/platform-token/creation/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/admin/platform-token/partitions",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/operator/fiat/checkout-capabilities",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        }
+      ],
+      "responseShape": "passthrough",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "money_recover",
+      "description": "Operator recovery action on money flows (fiat-event-replay; payout-advance/return/recover/park/restart; on-ramp-resume/refund; treasury-resolve/close; dex-settle-review). Changes real value state: refused locally unless confirm is true and a reason is given. Audited by the node and in the local activity log.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "fiat-event-replay",
+              "payout-advance",
+              "payout-return",
+              "payout-recover",
+              "payout-park",
+              "payout-restart",
+              "on-ramp-resume",
+              "on-ramp-refund",
+              "treasury-resolve",
+              "treasury-close",
+              "dex-settle-review"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Record id (event, payout, intent or swap operation)."
+          },
+          "treasury": {
+            "type": "object",
+            "description": "For treasury-resolve/close: {chain, tenantId, projectReference}."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "description": "For dex-settle-review: the operation's current version."
+          },
+          "providerRefundId": {
+            "type": "string",
+            "description": "Optional, on-ramp-refund."
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "action",
+          "confirm",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "money.operate",
+      "class": "irreversible",
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "target record revision (event, payout, intent, treasury); dex-settle-review carries expectedVersion",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/admin/fiat-events/{id}/replay",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/fiat-payouts/{id}/advance",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/fiat-payouts/{id}/return",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/fiat-payouts/{id}/recover",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/fiat-payouts/{id}/park",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/fiat-payouts/{id}/restart",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/on-ramp-lots/intents/{id}/resume",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/on-ramp-lots/intents/{id}/refund",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/project-treasuries/resolve",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/admin/project-treasuries/close",
+          "source": "route-map",
+          "permission": "money.operate",
+          "recent": true
+        },
+        {
+          "method": "POST",
+          "template": "/api/operator/dex/operations/{id}/settle-review",
+          "source": "route-map",
+          "permission": "recovery.operate",
+          "recent": true
+        }
+      ],
+      "responseShape": "passthrough",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "platform_genesis_status",
+      "description": "Read one platform genesis creation operation (money.read): state, version, quote with fee/minimum balance/payer/expiry, asset and transaction ids. Read this for the exact version before platform_genesis_authorize_accept.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Genesis operation id (32 or 64 hex)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "money.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/admin/platform-token/creation/{id}",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "operationId",
+        "version",
+        "state",
+        "chainType",
+        "network",
+        "assetId",
+        "transactionId",
+        "detail",
+        "quote",
+        "walletAddress",
+        "purpose"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "platform_genesis_authorize_accept",
+      "description": "Platform genesis, one call: re-bind this session's fresh authority, get a fresh quote and accept it only if it is within your caps and payer. Never signs or broadcasts (platform_genesis_continue does that, separately). Refusals carry a code: STALE_OPERATOR_SESSION, QUOTE_OVER_CAP, PAYER_MISMATCH, VERSION_CHANGED. After VERSION_CHANGED, call platform_genesis_status for the current version and retry with a NEW requestId.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Genesis operation id."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Operation version from platform_genesis_status."
+          },
+          "maxNetworkFeeBaseUnits": {
+            "type": "string",
+            "description": "Digit-only cap, e.g. \"10000\" (0.01 ALGO)."
+          },
+          "maxMinimumBalanceBaseUnits": {
+            "type": "string",
+            "description": "Digit-only cap, e.g. \"100000\" (0.1 ALGO)."
+          },
+          "expectedPayerAddress": {
+            "type": "string",
+            "description": "The payer address from platform_genesis_status; the quote must name exactly this payer."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Optional UUID to make a retry idempotent; generated when omitted."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "maxNetworkFeeBaseUnits",
+          "maxMinimumBalanceBaseUnits",
+          "expectedPayerAddress",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "platform.genesis",
+      "class": "consequential",
+      "confirmArgument": null,
+      "remoteAddsConfirm": true,
+      "ticket": true,
+      "serverStateVersion": "genesis creation operation version (args.version)",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/admin/platform-token/creation/{id}/authorize-and-accept",
+          "source": "route-map",
+          "permission": "platform.genesis",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "operationId",
+        "version",
+        "state",
+        "chainType",
+        "network",
+        "assetId",
+        "transactionId",
+        "detail",
+        "quote",
+        "walletAddress",
+        "purpose"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "platform_genesis_continue",
+      "description": "Platform genesis: authorize and CONTINUE the operation. On mainnet this signs and BROADCASTS the real, irreversible asset-creation transaction and spends real fees. Requires confirmIrreversible: true; run platform_genesis_authorize_accept first and ask the owner before calling.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Genesis operation id."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Operation version from platform_genesis_status."
+          },
+          "confirmIrreversible": {
+            "type": "boolean",
+            "description": "Must be true. Broadcasts on mainnet; cannot be undone."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Optional UUID to make a retry idempotent; generated when omitted."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "confirmIrreversible",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "platform.genesis",
+      "class": "irreversible",
+      "confirmArgument": "confirmIrreversible",
+      "ticket": true,
+      "serverStateVersion": "genesis creation operation version (args.version)",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/admin/platform-token/creation/{id}/continue",
+          "source": "route-map",
+          "permission": "platform.genesis",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "operationId",
+        "version",
+        "state",
+        "chainType",
+        "network",
+        "assetId",
+        "transactionId",
+        "detail",
+        "quote",
+        "walletAddress",
+        "purpose"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "audit_tail",
+      "description": "Most recent node-admin audit rows (audit.read), newest last. actionPrefix filters by action name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "actionPrefix": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "permission": "audit.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/node-admin/audit",
+          "source": "node-admin-controller",
+          "permission": "audit.read",
+          "recent": false
+        }
+      ],
+      "responseShape": "composed",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "audit_verify",
+      "description": "Ask the node to verify its audit hash chain, then recompute it locally when it is short enough. full=true re-walks from genesis (rate limited).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "full": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "permission": "audit.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/node-admin/audit/verify",
+          "source": "node-admin-controller",
+          "permission": "audit.read",
+          "recent": false
+        },
+        {
+          "method": "GET",
+          "template": "/api/node-admin/audit",
+          "source": "node-admin-controller",
+          "permission": "audit.read",
+          "recent": false
+        }
+      ],
+      "responseShape": "composed",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "api_get",
+      "description": "Generic READ of an operator/node-admin route. Allowed only for GET routes in the allow-list generated from the node's route-permission map; anything else is refused locally. There is no generic write tool.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path, e.g. /api/admin/fiat-payouts/abc."
+          },
+          "query": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "permission": null,
+      "permissionFromRoute": true,
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [],
+      "routeSource": "tools/azoa-node-mcp/src/route-allowlist.json (GET entries)",
+      "deniedPathPatterns": [
+        "webhook-registration",
+        "^/?mcp$"
+      ],
+      "responseShape": "passthrough",
+      "pickList": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}
