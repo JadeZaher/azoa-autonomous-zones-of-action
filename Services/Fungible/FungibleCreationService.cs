@@ -136,19 +136,117 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
         var row = await store.GetAsync(id, ct);
         if (!Matches(row, actor, tenant)) return AZOAResult<FungibleCreationView>.Failure("Creation operation was not found.");
         if (row!.State != "AwaitingConsent") return Result(row);
+        var fresh = await FetchFreshQuoteAsync(row, ct);
+        if (fresh.IsError || fresh.Result is null) return AZOAResult<FungibleCreationView>.Failure(fresh.Message);
+        var saved = await store.SetQuoteAsync(row, JsonSerializer.Serialize(fresh.Result.Quote), false, fresh.Result.Policy, ct);
+        return saved is null ? AZOAResult<FungibleCreationView>.Failure("Creation request changed before the quote was saved.") : Result(saved);
+    }
+
+    private sealed record FreshQuote(FungibleCreationQuote Quote, long? Policy);
+
+    /// <summary>Asks the bound provider for a current quote for an operation still awaiting consent, without persisting it.</summary>
+    private async Task<AZOAResult<FreshQuote>> FetchFreshQuoteAsync(FungibleCreationOperation row, CancellationToken ct)
+    {
         var intent = JsonSerializer.Deserialize<FungibleCreationIntent>(row.IntentJson)!;
         var command = JsonSerializer.Deserialize<FungibleCreationCommand>(row.RequestJson)!;
         var policy = await NodeGovernancePolicyFence.ReadVersionAsync(executor, ct);
         var refusal = await CheckAuthorityAsync(intent, ct, command.GenesisAuthority is not null);
-        if (refusal is not null) return AZOAResult<FungibleCreationView>.Failure(refusal);
+        if (refusal is not null) return AZOAResult<FreshQuote>.Failure(refusal);
         var module = Module(intent);
-        if (module is null) return AZOAResult<FungibleCreationView>.Failure("This provider has no fungible creation capability.");
+        if (module is null) return AZOAResult<FreshQuote>.Failure("This provider has no fungible creation capability.");
         var quote = await module.QuoteFungibleCreationAsync(intent, ct);
-        if (quote.IsError || quote.Result is null) return AZOAResult<FungibleCreationView>.Failure(quote.Message);
+        if (quote.IsError || quote.Result is null) return AZOAResult<FreshQuote>.Failure(quote.Message);
         if (command.GenesisAuthority is { } purpose && quote.Result.ProtocolIdentity != purpose.ProtocolIdentity)
-            return AZOAResult<FungibleCreationView>.Failure("The genesis provider identity changed from the original admission.");
-        var saved = await store.SetQuoteAsync(row, JsonSerializer.Serialize(quote.Result), false, policy, ct);
-        return saved is null ? AZOAResult<FungibleCreationView>.Failure("Creation request changed before the quote was saved.") : Result(saved);
+            return AZOAResult<FreshQuote>.Failure("The genesis provider identity changed from the original admission.");
+        return AZOAResult<FreshQuote>.Success(new FreshQuote(quote.Result, policy));
+    }
+
+    /// <summary>Operator authority older than this is refused up front; the genesis fence itself throws at 10 minutes.</summary>
+    private static readonly TimeSpan OperatorSessionFreshness = TimeSpan.FromMinutes(9.5);
+
+    /// <inheritdoc/>
+    public async Task<AZOAResult<FungibleCreationView>> AuthorizeAndAcceptAsync(string id, Guid actor, Guid? tenant,
+        SigningCredentialWitness credential, FungibleAuthorizeAcceptRequest request, CancellationToken ct = default)
+        => LogFailure("AuthorizeAndAccept", id, await AuthorizeAndAcceptCoreAsync(id, actor, tenant, credential, request, ct));
+
+    private static AZOAResult<FungibleCreationView> Refuse(string code, string message)
+        => AZOAResult<FungibleCreationView>.FailureWithCode(message, code);
+
+    private async Task<AZOAResult<FungibleCreationView>> AuthorizeAndAcceptCoreAsync(string id, Guid actor, Guid? tenant,
+        SigningCredentialWitness credential, FungibleAuthorizeAcceptRequest request, CancellationToken ct)
+    {
+        var row = await store.GetAsync(id, ct);
+        if (!Matches(row, actor, tenant)) return AZOAResult<FungibleCreationView>.Failure("Creation operation was not found.");
+        if (credential.ActorUserId != actor || credential.TenantId != tenant || request.RequestId == Guid.Empty || request.Version < 0
+            || !BigInteger.TryParse(request.MaxNetworkFeeBaseUnits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var maxFee)
+            || !BigInteger.TryParse(request.MaxMinimumBalanceBaseUnits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var maxMinimumBalance)
+            || string.IsNullOrWhiteSpace(request.ExpectedPayerAddress))
+            return Refuse(FungibleAuthorizeAcceptCodes.InvalidRequest, "A request id, version, digit-only caps and the expected payer address are required.");
+        var command = JsonSerializer.Deserialize<FungibleCreationCommand>(row!.RequestJson)!;
+        var intent = JsonSerializer.Deserialize<FungibleCreationIntent>(row.IntentJson)!;
+
+        // Replay: an operation that already left AwaitingConsent is returned as-is when its accepted quote honours these bounds; nothing is written.
+        if (row.State != "AwaitingConsent")
+        {
+            if (intent.Quote is null) return Refuse(FungibleAuthorizeAcceptCodes.VersionChanged, "The operation moved on without an accepted quote.");
+            var bounds = CheckQuoteBounds(intent, intent.Quote, request.ExpectedPayerAddress, maxFee, maxMinimumBalance);
+            return bounds ?? Result(row);
+        }
+        if (row.Version != request.Version) return Refuse(FungibleAuthorizeAcceptCodes.VersionChanged, "The operation version changed; reload and retry.");
+
+        var age = DateTimeOffset.UtcNow - (credential.IssuedAt ?? DateTimeOffset.MinValue);
+        if (age > OperatorSessionFreshness || age < TimeSpan.FromMinutes(-1))
+            return Refuse(FungibleAuthorizeAcceptCodes.StaleOperatorSession, "Sign in again, then retry.");
+
+        // Bounds are verified on the fresh quote BEFORE anything is persisted, so a refusal leaves the operation untouched.
+        var fresh = await FetchFreshQuoteAsync(row, ct);
+        if (fresh.IsError || fresh.Result is null) return AZOAResult<FungibleCreationView>.Failure(fresh.Message);
+        var refusal = CheckQuoteBounds(intent, fresh.Result.Quote, request.ExpectedPayerAddress, maxFee, maxMinimumBalance);
+        if (refusal is not null) return refusal;
+
+        var bound = await BindCurrentAuthorityAsync(command, credential, ct);
+        if (bound.IsError || bound.Result is null) return AZOAResult<FungibleCreationView>.Failure(bound.Message);
+        var intentHash = FungibleCreationIdentity.IntentHash(intent);
+        var audit = new FungibleCreationAuthorization
+        {
+            Id = CanonicalJson.Hash(new { Domain = "fungible-authorize-accept-v1", id, actor, tenant, request.RequestId })[..32],
+            OperationId = id, ActorId = actor.ToString("N"), TenantId = tenant?.ToString("N"), ExpectedVersion = request.Version,
+            RequestHash = CanonicalJson.Hash(new { id, actor, tenant, request.Version, IntentHash = intentHash }),
+            IntentHash = intentHash, AuthorityJson = bound.Result,
+            PreparedHash = row.PreparedJson is null ? null : CanonicalJson.HashCanonical(row.PreparedJson), CreatedAt = DateTimeOffset.UtcNow,
+        };
+        var authorized = await store.AuthorizeAsync(row, audit, ct);
+        if (authorized is null) return Refuse(FungibleAuthorizeAcceptCodes.VersionChanged, "Current authority or the operation version changed.");
+        var offered = await store.SetQuoteAsync(authorized, JsonSerializer.Serialize(fresh.Result.Quote), false, fresh.Result.Policy, ct);
+        if (offered?.OfferedQuoteJson is null) return Refuse(FungibleAuthorizeAcceptCodes.VersionChanged, "The operation changed before the quote was saved.");
+        var accepted = await store.SetQuoteAsync(offered, offered.OfferedQuoteJson, true, fresh.Result.Policy, ct);
+        return accepted is null ? Refuse(FungibleAuthorizeAcceptCodes.VersionChanged, "The quote expired or the operation changed before acceptance.") : Result(accepted);
+    }
+
+    private AZOAResult<FungibleCreationView>? CheckQuoteBounds(FungibleCreationIntent intent, FungibleCreationQuote quote, string expectedPayer,
+        BigInteger maxFee, BigInteger maxMinimumBalance)
+    {
+        if (!string.Equals(quote.PayerAddress, expectedPayer, StringComparison.Ordinal))
+            return Refuse(FungibleAuthorizeAcceptCodes.PayerMismatch, "The quote payer is not the address shown to the operator.");
+        var (currency, decimals) = NativeCurrency(intent);
+        if (currency is not null && (quote.Currency != currency || quote.Decimals != decimals))
+            return Refuse(FungibleAuthorizeAcceptCodes.CurrencyMismatch, $"The quote is not denominated in {currency} with {decimals} decimals.");
+        if (!BigInteger.TryParse(quote.NetworkFeeBaseUnits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var fee)
+            || !BigInteger.TryParse(quote.MinimumBalanceBaseUnits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minimum)
+            || fee > maxFee || minimum > maxMinimumBalance)
+            return Refuse(FungibleAuthorizeAcceptCodes.QuoteOverCap, "The quote exceeds the network fee or minimum balance cap.");
+        return null;
+    }
+
+    private (string? Currency, int Decimals) NativeCurrency(FungibleCreationIntent intent)
+    {
+        try
+        {
+            if (providers.GetProvider(intent.ChainType, intent.Network).TryGetModule<INftTransactionModule>(out var native))
+                return (native.NativeCurrencyCode, native.NativeCurrencyDecimals);
+        }
+        catch (BlockchainProviderNotFoundException) { }
+        return intent.ChainType == "Algorand" ? ("ALGO", 6) : (null, 0);
     }
 
     /// <inheritdoc/>

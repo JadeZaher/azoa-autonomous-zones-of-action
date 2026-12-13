@@ -26,6 +26,10 @@ Every write tool requires `reason`, is logged to the JSONL activity log on every
 
 `src/scrub.ts` is a defence-in-depth redaction point for protocol output and log lines, NOT the primary control: the primary control is that no code path emits secrets. It holds the session token, the key material (base64, base64url and hex of the DER and of the raw seed), the TOTP seed and the passphrase. TOTP codes are never registered: they expire in 30 s, never appear in responses, and would blank unrelated 6-digit numbers. Tests assert on real output that the registered secrets do not appear and that a number equal to a used code survives. `credentialFiles.ts` refuses symlinked key/TOTP files and warns once when they are readable by others (mode bits on POSIX, `icacls` on Windows).
 
+## §genesis
+
+`platform_genesis_authorize_accept` mirrors `POST .../creation/{id}/authorize-and-accept` (GL-19): the node verifies caps and payer before persisting anything, so a refusal leaves the operation untouched. `platform_genesis_continue` is the only tool that can broadcast and is gated by `confirmIrreversible: true`, not `confirm`, so a generic "confirm" habit cannot trip it. Both need `platform.genesis` (Recent), already in the route map.
+
 ## Deferred
 
 No timeout on node HTTP calls (the CLI's client has none; add an AbortSignal there if a hung node becomes a problem). `payout-resolve`, `fiat-reversal-*` and the other recovery routes are not offered; add them to `moneyRoutes.ts` (the drift test will check them). Single factor on this account: see README.

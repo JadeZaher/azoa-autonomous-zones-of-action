@@ -213,6 +213,13 @@ export class FakeNode {
     }
     if (method === "GET" && path.startsWith("/api/admin/fiat-payouts")) return need("money.read") ? this.ok(response, { id: path.split("/").pop(), status: "Parked" }) : undefined;
     if (method === "POST" && /^\/api\/admin\/fiat-payouts\/[^/]+\/(return|advance)$/.test(path)) return need("money.operate") ? this.ok(response, { status: "Returned" }) : undefined;
+    if (method === "GET" && /^\/api\/admin\/platform-token\/creation\/[0-9a-f]{32,64}$/.test(path)) {
+      return need("money.read") ? this.ok(response, { operationId: path.split("/").pop(), version: 5, state: "AwaitingConsent", chainType: "Algorand", network: "Mainnet", walletAddress: "RESERVE", secretInternal: "x" }) : undefined;
+    }
+    if (method === "POST" && /^\/api\/admin\/platform-token\/creation\/[0-9a-f]{32,64}\/(authorize-and-accept|continue)$/.test(path)) {
+      if (!need("platform.genesis")) return;
+      return this.ok(response, { operationId: path.split("/")[5], version: 7, state: path.endsWith("continue") ? "Submitted" : "Admitted", chainType: "Algorand", network: "Mainnet", walletAddress: "RESERVE" }, 202);
+    }
     if (method === "GET" && path === "/api/node-admin/audit") {
       const afterSeq = Number(url.searchParams.get("afterSeq") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 100);

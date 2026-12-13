@@ -147,6 +147,7 @@ public static partial class NodeAdminRoutePermissions
         ["POST api/admin/platform-token/creation/{id}/refresh"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/quote"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/accept-quote"] = Recent(NodeAdminPermissions.PlatformGenesis),
+        ["POST api/admin/platform-token/creation/{id}/authorize-and-accept"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/continue"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/replace"] = Recent(NodeAdminPermissions.PlatformGenesis),
 

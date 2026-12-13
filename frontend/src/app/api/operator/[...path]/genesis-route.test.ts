@@ -38,3 +38,16 @@ it('routes a real SHA-256 genesis operation id (64 hex) to quote acceptance and 
   expect((await GET(read, { params: Promise.resolve({ path: ['platform-token', 'creation', id] }) })).status).toBe(200)
   expect((await send(['platform-token', 'creation', id.slice(0, 40), 'accept-quote'], body)).status).toBe(404)
 })
+it('forwards authorize-and-accept only with exact digit caps, a payer and a request id', async () => {
+  const id = 'a'.repeat(64)
+  const body = { version: 3, requestId: '11111111-1111-4111-8111-111111111111', maxNetworkFeeBaseUnits: '10000',
+    maxMinimumBalanceBaseUnits: '100000', expectedPayerAddress: 'RESERVEADDR' }
+  const path = ['platform-token', 'creation', id, 'authorize-and-accept']
+  expect((await send(path, { ...body, forged: 'x' })).status).toBe(200)
+  expect(bridge.upstream).toHaveBeenCalledWith(`platform-token/creation/${id}/authorize-and-accept`, 'operator-cookie', { method: 'POST', body })
+  bridge.upstream.mockClear()
+  for (const bad of [{ ...body, maxNetworkFeeBaseUnits: '1e4' }, { ...body, maxMinimumBalanceBaseUnits: 100000 },
+    { ...body, expectedPayerAddress: '' }, { ...body, requestId: 'nope' }, { version: 3 }])
+    expect((await send(path, bad)).status).toBe(400)
+  expect(bridge.upstream).not.toHaveBeenCalled()
+})

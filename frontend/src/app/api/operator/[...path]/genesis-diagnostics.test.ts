@@ -27,3 +27,13 @@ it('keeps every non-genesis route on the generic sentence', async () => {
   expect(response.status).toBe(400)
   expect(await response.json()).toEqual({ message: 'Check the information and try again.' })
 })
+
+it('forwards the stable authorize-and-accept refusal code and no unknown code', async () => {
+  const coded = (code: string) => new Response(JSON.stringify({ isError: true, code, message: 'Sign in again, then retry.', result: null }),
+    { status: 400, headers: { 'Content-Type': 'application/json' } })
+  const body = { version: 1, requestId: '11111111-1111-4111-8111-111111111111', maxNetworkFeeBaseUnits: '1', maxMinimumBalanceBaseUnits: '1', expectedPayerAddress: 'r' }
+  const path = ['platform-token', 'creation', id, 'authorize-and-accept']
+  bridge.upstream.mockResolvedValueOnce(coded('STALE_OPERATOR_SESSION')).mockResolvedValueOnce(coded('SOMETHING_ELSE'))
+  expect(await (await send(path, body)).json()).toEqual({ code: 'STALE_OPERATOR_SESSION', message: 'Sign in again, then retry.' })
+  expect(await (await send(path, body)).json()).toEqual({ message: 'Sign in again, then retry.' })
+})

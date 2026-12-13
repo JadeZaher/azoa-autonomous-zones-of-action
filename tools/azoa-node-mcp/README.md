@@ -45,6 +45,9 @@ Requires Node 24 or newer.
 | `invitation_revoke` | write | Revokes an invitation. |
 | `money_read` | read | `money.read` GET routes by resource (fiat events/payouts/reversals, on-ramp lots, treasuries, platform token). |
 | `money_recover` | write | Operator recovery actions. Refused locally unless `confirm: true` and a `reason`. |
+| `platform_genesis_status` | read | One platform genesis operation: state, version, quote, payer, ids (`money.read`). |
+| `platform_genesis_authorize_accept` | write | One call: fresh authority, fresh quote, accepted only within your fee/minimum-balance caps and payer. Never signs. Refusals: `STALE_OPERATOR_SESSION`, `QUOTE_OVER_CAP`, `PAYER_MISMATCH`, `VERSION_CHANGED`. |
+| `platform_genesis_continue` | write | Signs and **broadcasts** the genesis transaction (irreversible on mainnet). Refused locally without `confirmIrreversible: true`. |
 | `audit_tail` / `audit_verify` | read | Recent audit rows; server and local hash-chain verification. |
 | `api_get` | read | Generic GET, only for routes in `src/route-allowlist.json`. |
 

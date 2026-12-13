@@ -17,7 +17,7 @@ export const START_TIME = 1_800_007_205_000;
 
 export const ALL_PERMISSIONS = [
   "audit.read", "money.read", "money.operate", "recovery.operate", "invites.manage",
-  "custody.wallets.read", "custody.wallets.create", "custody.wallets.manage",
+  "custody.wallets.read", "custody.wallets.create", "custody.wallets.manage", "platform.genesis",
 ];
 
 export interface Harness {
