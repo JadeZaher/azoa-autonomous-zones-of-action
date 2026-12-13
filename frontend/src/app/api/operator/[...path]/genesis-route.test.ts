@@ -51,3 +51,15 @@ it('forwards authorize-and-accept only with exact digit caps, a payer and a requ
     expect((await send(path, bad)).status).toBe(400)
   expect(bridge.upstream).not.toHaveBeenCalled()
 })
+it('forwards discard only with a 20-500 character reason and an explicit confirmation, stripping extras', async () => {
+  const id = 'a'.repeat(64)
+  const body = { version: 1, reason: 'Wrong total claimed; owner chose 1000000000000000.', confirmDiscard: true }
+  const path = ['platform-token', 'creation', id, 'discard']
+  expect((await send(path, { ...body, forged: 'x' })).status).toBe(200)
+  expect(bridge.upstream).toHaveBeenCalledWith(`platform-token/creation/${id}/discard`, 'operator-cookie', { method: 'POST', body })
+  bridge.upstream.mockClear()
+  for (const bad of [{ ...body, reason: 'too short' }, { ...body, reason: 'x'.repeat(501) }, { ...body, confirmDiscard: false },
+    { version: 1, reason: body.reason }, { ...body, version: -1 }])
+    expect((await send(path, bad)).status).toBe(400)
+  expect(bridge.upstream).not.toHaveBeenCalled()
+})

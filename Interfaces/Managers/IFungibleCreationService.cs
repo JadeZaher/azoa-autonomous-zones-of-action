@@ -25,6 +25,9 @@ public interface IFungibleCreationService
     Task<IReadOnlyList<FungibleCreationView>> ListAsync(Guid actor, Guid? tenant, int offset, int limit, CancellationToken ct = default);
     Task<AZOAResult<FungibleCreationView>> CancelAsync(string id, FungibleContinuationRequest request,
         AZOA.WebAPI.Models.Signing.SigningCredentialWitness credential, CancellationToken ct = default);
+    /// <summary>Discards a platform genesis claim that never reached the chain so a corrected definition can be claimed; refuses with GENESIS_NOT_DISCARDABLE otherwise.</summary>
+    Task<AZOAResult<FungibleCreationView>> DiscardGenesisAsync(string id, FungibleGenesisDiscardRequest request,
+        AZOA.WebAPI.Models.Signing.SigningCredentialWitness credential, CancellationToken ct = default);
     Task<AZOAResult<FungibleCreationView>> ReplaceAsync(string id, FungibleContinuationRequest request,
         AZOA.WebAPI.Models.Signing.SigningCredentialWitness credential, CancellationToken ct = default);
     Task<AZOAResult<FungibleAttachmentView>> GetAttachmentAsync(string id, Guid actor, Guid? tenant, CancellationToken ct = default);

@@ -17,7 +17,7 @@ const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 
 const GET_PATHS = new Set(['overview', 'kyc/providers'])
 const GENESIS_READ_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})$/i
-const GENESIS_MUTATION_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})\/(quote|accept-quote|authorize-and-accept|continue|replace|refresh)$/i
+const GENESIS_MUTATION_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})\/(quote|accept-quote|authorize-and-accept|continue|replace|refresh|discard)$/i
 const PROVIDER_PATH = /^kyc\/providers\/[a-z0-9][a-z0-9_-]{0,63}$/
 const WEBHOOK_PATH = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/webhook-registration$/i
 const WEBHOOK_WITHDRAW_PATH = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/webhook-registration\/withdraw$/i
@@ -205,6 +205,10 @@ function sanitizeMutationBody(
         && maxNetworkFeeBaseUnits && /^\d+$/.test(maxNetworkFeeBaseUnits)
         && maxMinimumBalanceBaseUnits && /^\d+$/.test(maxMinimumBalanceBaseUnits) && expectedPayerAddress
         ? { version, requestId, maxNetworkFeeBaseUnits, maxMinimumBalanceBaseUnits, expectedPayerAddress } : null
+    }
+    if (path.endsWith('/discard')) {
+      const reason = stringField(body, 'reason', 500)
+      return reason && reason.length >= 20 && body.confirmDiscard === true ? { version, reason, confirmDiscard: true } : null
     }
     if (path.endsWith('/accept-quote')) {
       const quoteId = stringField(body, 'quoteId', 64)

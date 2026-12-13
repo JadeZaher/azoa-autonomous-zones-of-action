@@ -487,6 +487,8 @@ export interface FungibleCreationView {
   walletProvisioned: boolean;
   requestedHolonId?: string | null;
   purpose: 'Participant' | 'PlatformGenesis';
+  /** Frozen definition, present for platform genesis operations only. */
+  definition?: { name: string; unitName: string; decimals: number; totalBaseUnits: string } | null;
 }
 
 export interface PlatformGenesisRequest {

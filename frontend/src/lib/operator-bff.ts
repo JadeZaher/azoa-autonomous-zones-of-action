@@ -347,12 +347,12 @@ export async function operatorUpstreamFetch(
 /** The platform-token genesis routes (served from `/api/admin`); the only routes whose 4xx upstream message is forwarded. */
 export function isPlatformGenesisPath(path: string): boolean {
     return path === "platform-token" || path === "platform-token/genesis"
-        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|authorize-and-accept|continue|replace|refresh))?$/i.test(path);
+        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|authorize-and-accept|continue|replace|refresh|discard))?$/i.test(path);
 }
 
 const FORWARDABLE_CLIENT_ERRORS = new Set([400, 404, 409, 422]);
 
-/** Stable refusal codes of genesis `authorize-and-accept`; the page maps them to actions (sign in again, reload, ...). */
+/** Stable refusal codes of genesis `authorize-and-accept` and `discard`; the page maps them to actions (sign in again, reload, ...). */
 const GENESIS_AUTHORIZE_ACCEPT_CODES = new Set([
     "STALE_OPERATOR_SESSION",
     "QUOTE_OVER_CAP",
@@ -360,6 +360,7 @@ const GENESIS_AUTHORIZE_ACCEPT_CODES = new Set([
     "VERSION_CHANGED",
     "QUOTE_CURRENCY_MISMATCH",
     "INVALID_REQUEST",
+    "GENESIS_NOT_DISCARDABLE",
 ]);
 
 /** Upstream refusal codes the console may see, each with fixed copy: upstream text itself is never forwarded. */

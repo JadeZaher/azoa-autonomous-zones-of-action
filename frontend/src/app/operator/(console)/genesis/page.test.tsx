@@ -67,7 +67,7 @@ async function openAwaitingConsent() {
   await screen.findByRole('button', { name: 'Get fresh quote and accept' })
 }
 
-const caps = 'I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'
+const caps = /I accept a network fee up to 10000 and a minimum balance up to 100000/
 
 it('one click is a single authorize-and-accept call carrying the caps and payer, gated by the fee checkbox, and never continues', async () => {
   await openAwaitingConsent()
@@ -125,4 +125,41 @@ it('counts down the displayed quote expiry', async () => {
   render(<PlatformGenesisPage />)
   fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
   await screen.findByText(/2:0\d left/)
+})
+
+const genesisView = { ...view, purpose: 'PlatformGenesis', network: 'Mainnet',
+  definition: { name: 'Arda', unitName: 'ARDA', decimals: 2, totalBaseUnits: '2000000000' } }
+
+it('claim needs a typed-in total, a network and the total typed back; nothing is defaulted', async () => {
+  render(<PlatformGenesisPage />)
+  const claim = await screen.findByRole('button', { name: 'Claim definition and inspect costs' })
+  expect(screen.getByLabelText(/Total atomic units/)).toHaveValue('')
+  expect(screen.getByLabelText('expectedNetwork')).toHaveValue('')
+  fireEvent.click(screen.getByLabelText(/I understand supply/))
+  fireEvent.change(screen.getByLabelText(/Total atomic units/), { target: { value: '1000000000000000' } })
+  fireEvent.change(screen.getByLabelText('expectedNetwork'), { target: { value: 'Mainnet' } })
+  expect(claim).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Type the total again to confirm'), { target: { value: '1000000000000000' } })
+  expect(claim).toBeEnabled()
+  expect(screen.getByText(/1000000000000000 base units = 10,000,000,000,000 ARDA/)).toBeInTheDocument()
+})
+
+it('shows the frozen definition and discards an unsent claim: clears the URL journal and resets the form', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
+  request.mockResolvedValueOnce(genesisView)
+  render(<PlatformGenesisPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+  expect(await screen.findByText(/Total 2000000000 base units = 20,000,000 ARDA at 2 decimals/)).toBeInTheDocument()
+  const discard = screen.getByRole('button', { name: 'Discard this unsent claim' })
+  expect(discard).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Reason for discarding this claim'), { target: { value: 'Wrong total claimed; owner chose 1000000000000000.' } })
+  fireEvent.click(screen.getByLabelText(/Nothing was sent to the chain/))
+  request.mockResolvedValueOnce({ ...genesisView, state: 'Cancelled', version: 6 })
+  fireEvent.click(discard)
+  await waitFor(() => expect(urlParams().get('operation')).toBeNull())
+  expect(request.mock.calls[1][0]).toBe(`platform-token/creation/${id}/discard`)
+  expect(request.mock.calls[1][1].body).toEqual({ version: 5, reason: 'Wrong total claimed; owner chose 1000000000000000.', confirmDiscard: true })
+  expect(screen.getByLabelText(/Total atomic units/)).toHaveValue('')
+  expect(screen.getByLabelText('expectedNetwork')).toHaveValue('Mainnet')
+  expect(screen.queryByRole('button', { name: 'Discard this unsent claim' })).not.toBeInTheDocument()
 })

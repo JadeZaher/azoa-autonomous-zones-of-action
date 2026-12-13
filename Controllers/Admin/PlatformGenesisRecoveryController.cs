@@ -51,6 +51,16 @@ public sealed class PlatformGenesisRecoveryController(IFungibleCreationStore sto
         return Render(await lifecycle.ContinueAsync(id, actor, null, HttpContext.RequestAborted, captured.Result, request));
     }
 
+    /// <summary>Discards a genesis claim that never reached the chain so a corrected definition can be claimed; see Services/Fungible/AGENTS.md §genesis-discard.</summary>
+    [HttpPost("discard"), Authorize(Policy = "RecentNodeOperatorSession")]
+    public async Task<IActionResult> Discard(string id, [FromBody] FungibleGenesisDiscardRequest request)
+    {
+        if (await OwnsGenesisAsync(id) is null) return NotFound();
+        var captured = await credentials.CaptureCredentialAsync(User, HttpContext.RequestAborted);
+        if (captured.IsError || captured.Result is null) return BadRequest(captured);
+        return Render(await lifecycle.DiscardGenesisAsync(id, request, captured.Result, HttpContext.RequestAborted));
+    }
+
     [HttpPost("replace"), Authorize(Policy = "RecentNodeOperatorSession")]
     public async Task<IActionResult> Replace(string id, [FromBody] FungibleContinuationRequest request)
     {

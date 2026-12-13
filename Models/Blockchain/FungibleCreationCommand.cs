@@ -14,9 +14,13 @@ public sealed record FungibleCreationCommand(Guid ActorUserId, Guid? TenantId, s
     public Guid? ReserveTenantId() => TenantId ?? ReserveOwnerTenantId;
 }
 
+/// <summary>The frozen token definition of a platform genesis operation, in integer base units.</summary>
+public sealed record FungibleCreationDefinition(string Name, string UnitName, int Decimals, string TotalBaseUnits);
+
 public sealed record FungibleCreationView(string OperationId, long Version, string State, string ChainType,
     string Network, string? AssetId, string? TransactionId, string? Detail, FungibleCreationQuote? Quote,
-    Guid WalletId, string WalletAddress, bool WalletProvisioned, Guid? RequestedHolonId = null, string Purpose = "Participant")
+    Guid WalletId, string WalletAddress, bool WalletProvisioned, Guid? RequestedHolonId = null, string Purpose = "Participant",
+    FungibleCreationDefinition? Definition = null)
 {
     /// <summary>True on the Simulated chain.</summary>
     public bool Simulated => AZOA.WebAPI.Core.SimulatedChainLabel.IsChain(ChainType);
