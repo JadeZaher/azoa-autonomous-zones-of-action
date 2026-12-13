@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using AZOA.WebAPI.Core;
+using AZOA.WebAPI.Helpers;
 using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Models.Blockchain;
 using AZOA.WebAPI.Models.Requests;
@@ -46,6 +47,20 @@ public sealed class SimulatedFungibleCreationTests
         var quote = await module.QuoteFungibleCreationAsync(intent);
         quote.IsError.Should().BeFalse(quote.Message);
         return intent with { Quote = quote.Result };
+    }
+
+    [Fact]
+    public async Task SimulationIsDeterministicZeroCostAndEchoesExactAssetFields()
+    {
+        var module = Module(SimulatedFactory());
+        var keyed = Intent() with { ReplayKeyHex = FungibleCreationIdentity.GenesisReplayKeyHex("Simulated", ChainNetwork.Devnet, "platform") };
+        var preview = (await module.SimulateFungibleCreationAsync(keyed)).Result!;
+        preview.Should().BeEquivalentTo((await module.SimulateFungibleCreationAsync(keyed)).Result);
+        preview.WouldSucceed.Should().BeTrue();
+        preview.NetworkFeeBaseUnits.Should().Be("0");
+        preview.Asset.Should().BeEquivalentTo(new FungibleCreationAssetFields("Solar Commons Stake", "SOLR", "100000000000", 6, false,
+            keyed.ManagerAddress, keyed.ReserveAddress, keyed.FreezeAddress, keyed.ClawbackAddress, keyed.ReplayKeyHex));
+        (await module.SimulateFungibleCreationAsync(keyed with { ReplayKeyHex = "short" })).IsError.Should().BeTrue();
     }
 
     [Fact]

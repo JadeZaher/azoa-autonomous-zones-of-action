@@ -317,6 +317,44 @@ the W5.1 reserve exchange (`ReserveExchangeManager` → `ExchangeHoldSourceServi
   The first call therefore ends `Submitted` (SETTLEMENT_PENDING); the caller's retry or the reconciliation worker
   completes it. The submission set is in-process; after a restart observation is `Unknown` and the saved group is re-applied.
 
+## §genesis-replay-key
+
+Platform genesis must not mint twice. `FungibleCreationIntent.ReplayKeyHex` (64 lowercase hex = 32 bytes, optional) is a
+chain-neutral replay-window guard the caller derives with `FungibleCreationIdentity.GenesisReplayKeyHex(chain, network, platformTokenId)`
+= SHA-256(`azoa-genesis|<chain>|<network>|<platformTokenId>`). Per-network keying stops a discarded op and its replacement
+from both landing inside one network's window. **It is a bounded guard, not an exactly-once guarantee.**
+
+- **Algorand lease semantics.** The key becomes the transaction `Lease`. Algod rejects a second transaction with the same
+  sender+lease only until the first one's `LastValid` (FirstValid+1000, about 1000 rounds, roughly 47 minutes). After that the
+  lease is free and a replacement can land. Exactly-once therefore needs durable dedupe in the service lane: the fence row,
+  plus `FindFungibleCreationByReplayKeyAsync` (indexer scan of the creator's acfg transactions for a matching lease) and the
+  `IntentHash` note, run before any re-prepare.
+- **Overlap is non-terminal.** Submit throws `FungibleCreationLeaseInUseException` when algod answers "overlapping lease": the
+  original may still confirm, so wait out the window, then observe or look up by replay key. It is never a creation failure.
+- **Lookup verdicts.** `FindFungibleCreationByReplayKeyAsync(intent, priorLastValid)` returns `Confirmed` (asset id and tx id) on a
+  lease match. With no match it never trusts an empty page: `Absent` only when the indexer's `current-round` is past the prior
+  op's `LastValid` (it can no longer land); `Pending` while the indexer is at or before it (indexer lag); `NeedsOperator`
+  when no `priorLastValid` is supplied, the 20-page limit or a malformed continuation stops the scan, or algod or the indexer
+  fails (the failure text is in `EvidenceJson`; nothing is thrown). Treat `NeedsOperator` as never-absent.
+- **Legacy unleased ops.** An intent without a replay key (for example a pending mainnet op prepared before leases existed) is
+  matched by its `IntentHash` note instead, since the note already carries it.
+
+| Chain | Native primitive | Replay window | Status |
+|---|---|---|---|
+| Algorand | transaction `Lease` | until `LastValid` (about 1000 rounds) | implemented in `AlgorandProvider.Fungible.cs` and `AlgorandProvider.FungibleSimulation.cs` |
+| Solana | deterministic mint address from a PDA seed built from the key | permanent: the account can exist only once | not implemented; no `IFungibleCreationModule` yet |
+| Ethereum | CREATE2 salt derived from the key | permanent per deployer and init code; a nonce reservation only lasts until used | not implemented; no `IFungibleCreationModule` yet |
+| Simulated | none (preparation id is already deterministic) | n/a; lookup always reports `Absent` | key validated, otherwise ignored |
+
+`MaxNetworkFeeBaseUnits` (optional, base-unit text) is the neutral fee cap: a provider refuses to quote, prepare or simulate when
+its computed native fee exceeds it; Algorand genesis callers pass `"1000"` (micro-ALGO). Both fields serialize only when set, so
+existing intents keep their `IntentHash`.
+
+`SimulateFungibleCreationAsync` returns a `FungibleCreationPreview` (outcome, fee, provider-supplied reserved balance, validity
+position and approximate UTC, exact asset fields). Algorand posts a msgpack `SimulateRequest` with `allow-empty-signatures` to
+`/v2/transactions/simulate` and reads `txn-groups[0].failure-message`; transport and HTTP failures are returned in the preview, not
+thrown. Simulated always succeeds at zero cost.
+
 ## §simulated-fungible-creation
 
 `SimulatedBlockchainProvider` implements `IFungibleCreationModule` (`SimulatedBlockchainProvider.Fungible.cs`) so
