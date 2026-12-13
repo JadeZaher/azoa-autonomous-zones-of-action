@@ -1,4 +1,5 @@
 import { SEGMENT_CHARACTERS } from "./input.js";
+import manifestDocument from "../../node-admin-tools/manifest.json";
 import allowlistDocument from "./route-allowlist.json";
 
 export interface AllowedRoute {
@@ -12,13 +13,16 @@ interface Entry extends AllowedRoute {
   method: string;
 }
 
-// GET entries only: the generic tool is read-only by construction.
+const neverGrantable = new Set<string>(manifestDocument.neverGrantablePermissions);
+
+// GET entries only (the generic tool is read-only by construction), minus routes whose permission is never grantable.
 const getRoutes: AllowedRoute[] = (allowlistDocument.entries as Entry[])
-  .filter((entry) => entry.method === "GET")
+  .filter((entry) => entry.method === "GET" && !(entry.permission !== null && neverGrantable.has(entry.permission)))
   .map(({ template, permission, recent }) => ({ template, permission, recent }));
 
-/** Reads that can return secrets, and /mcp (the member-facing connector), are never offered through the generic tool. */
-const DENIED_PATTERNS: RegExp[] = [/webhook-registration/i, /^\/?mcp$/i];
+/** Path patterns api_get refuses: the manifest's api_get.deniedPathPatterns is the single source (secret reads, oidc, /mcp, node-admin administration). */
+const DENIED_PATTERNS: RegExp[] = (manifestDocument.tools.find((tool) => tool.name === "api_get")?.deniedPathPatterns ?? []).map((source) => new RegExp(source, "i"));
+if (DENIED_PATTERNS.length === 0) throw new Error("manifest api_get.deniedPathPatterns is missing.");
 
 const PLACEHOLDER_VALUE = new RegExp(`^[${SEGMENT_CHARACTERS}]+$`);
 

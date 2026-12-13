@@ -1,0 +1,345 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Node-admin tool manifest",
+  "type": "object",
+  "required": [
+    "manifestVersion",
+    "generatedFrom",
+    "neverGrantablePermissions",
+    "tools"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "manifestVersion": {
+      "const": 1
+    },
+    "generatedFrom": {
+      "type": "string"
+    },
+    "neverGrantablePermissions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/tool"
+      }
+    }
+  },
+  "definitions": {
+    "class": {
+      "enum": [
+        "read",
+        "write",
+        "consequential",
+        "irreversible"
+      ]
+    },
+    "condition": {
+      "type": "object",
+      "required": [
+        "argument"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "equals"
+          ]
+        },
+        {
+          "required": [
+            "present"
+          ]
+        }
+      ],
+      "properties": {
+        "argument": {
+          "type": "string"
+        },
+        "equals": {
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ]
+        },
+        "present": {
+          "const": true
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "required": [
+        "method",
+        "template",
+        "source",
+        "permission",
+        "recent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "template": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "source": {
+          "enum": [
+            "route-map",
+            "node-admin-controller",
+            "public"
+          ]
+        },
+        "permission": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recent": {
+          "type": "boolean"
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "inputSchema",
+        "permission",
+        "class",
+        "confirmArgument",
+        "ticket",
+        "serverStateVersion",
+        "routes",
+        "responseShape",
+        "pickList",
+        "annotations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "type",
+            "additionalProperties"
+          ],
+          "properties": {
+            "type": {
+              "const": "object"
+            },
+            "additionalProperties": {
+              "const": false
+            }
+          }
+        },
+        "permission": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Permission the effective scope must hold for the tool to be listed and called. Null only for whoami (self-introspection) and api_get (permission comes from the route)."
+        },
+        "permissionFromRoute": {
+          "const": true
+        },
+        "extraPermissions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "when",
+              "permission"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "when": {
+                "$ref": "#/definitions/condition"
+              },
+              "permission": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "class": {
+          "$ref": "#/definitions/class"
+        },
+        "classOverrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "when",
+              "class"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "when": {
+                "$ref": "#/definitions/condition"
+              },
+              "class": {
+                "$ref": "#/definitions/class"
+              }
+            }
+          }
+        },
+        "confirmArgument": {
+          "enum": [
+            "confirm",
+            "confirmIrreversible",
+            null
+          ]
+        },
+        "remoteAddsConfirm": {
+          "const": true
+        },
+        "ticket": {
+          "type": "boolean",
+          "description": "The remote endpoint requires a per-action approval ticket whenever the call is consequential or irreversible (including through classOverrides)."
+        },
+        "serverStateVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the ticket digest binds as server state: the target row revision, never a node-wide counter."
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/route"
+          }
+        },
+        "routeSource": {
+          "type": "string"
+        },
+        "deniedPathPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "responseShape": {
+          "enum": [
+            "picked",
+            "composed",
+            "passthrough"
+          ]
+        },
+        "pickList": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sensitiveOutput": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "required": [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "readOnlyHint": {
+              "type": "boolean"
+            },
+            "destructiveHint": {
+              "type": "boolean"
+            },
+            "idempotentHint": {
+              "type": "boolean"
+            },
+            "openWorldHint": {
+              "type": "boolean"
+            }
+          }
+        },
+        "extraChecks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "when",
+              "check",
+              "argument"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "when": {
+                "$ref": "#/definitions/condition"
+              },
+              "check": {
+                "enum": [
+                  "roleWithinEffectiveScope"
+                ]
+              },
+              "argument": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "pickListOverrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "when",
+              "pickList"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "when": {
+                "$ref": "#/definitions/condition"
+              },
+              "pickList": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

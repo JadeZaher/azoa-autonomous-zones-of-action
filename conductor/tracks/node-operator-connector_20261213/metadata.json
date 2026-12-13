@@ -1,0 +1,132 @@
+{
+  "track_id": "node-operator-connector_20261213",
+  "name": "Node operator connector (remote OAuth MCP for node admins)",
+  "status": "pending",
+  "created_at": "2026-12-13",
+  "updated_at": "2026-12-13",
+  "decisions": [
+    "D1 separate /mcp/node Streamable HTTP endpoint, own audience and scheme",
+    "D2 OAuth 2.1 + PKCE + DCR/CIMD on existing connector AS; distinct node_mcp_access token",
+    "D3 scopes node:<permission> 1:1; effective = granted AND live RBAC; NodeAdminCaller.Permissions = effective scope, null caller forbidden (F1)",
+    "D5 shared tool manifest consumed by stdio and remote",
+    "OD-1 settled by owner: mandatory authenticator TOTP on consent, approval and operator app sign-in; passkey primary (assumption)",
+    "OD-4 settled by owner: non-admin invite URLs returned; node-admin invites only behind per-action ticket AND invites.manage+admins.manage AND role within effective scope",
+    "keys.rotate and catalog.manage never grantable; kyc.read/users.read/money.read opt-in (F5)",
+    "Caps per admin, and per node for genesis (F6)",
+    "HR-1 scoped permissions, HR-2 E2E, HR-3 security gates are binding acceptance criteria",
+    "OD-2 settled by owner: per-action ticket",
+    "OD-3 settled by owner: 3 active grants/admin, rotating refresh 8h absolute / 1h idle",
+    "D4 per-action ticket in a dedicated node_action_ticket store; approval creates real node_admin_session; fences unmodified (F2, F4)",
+    "R2 (orchestrator): REJECT reuse of StepUpApprovalService - it is tenant/user/device/OIDC-shaped (StepUpApprovalService.cs:84-99, StepUpRecords.cs:101-111) and node admins have no tenant/user/device",
+    "R1 passkey recovery = reset only (dominance + ticket); target re-enrols via one-time link + TOTP; root resets, never enrols",
+    "R3 one session model: consent node_admin_session idle<=1h abs<=8h, revoked with grant; connector enforces 10-min recency itself",
+    "R4 serverStateVersion per tool (target row revision); R5 ticket id = rail RequestKey -> FungibleCreationIdentity.OperationId",
+    {
+      "date": "2026-12-13",
+      "by": "owner",
+      "assumptions_confirmed": "passkey primary + mandatory TOTP for named node-admins; legacy operator password login unchanged as break-glass, cannot consent"
+    }
+  ],
+  "open_owner_decisions": [],
+  "depends_on": [
+    "GL-19 merged #133 (6122bcf0)"
+  ],
+  "phases": {
+    "P0": "done (critic pass 3 READY)",
+    "P1": "pending",
+    "P2": "pending",
+    "P3": "pending",
+    "P4": "pending",
+    "P5": "pending"
+  },
+  "partitions": {
+    "computed_at_commit": "6122bcf0",
+    "confidence": "low",
+    "note": "hypothesis; re-verify owns with grep at lane start. Program.cs: A-auth only, adds the MapNodeOperatorConnector call at hand-off. McpConnectorHost.cs: A-auth owns, B-endpoint read-only/subclass. Core/Surreal/*Fence*: B-endpoint owns but the AC is zero diff. Services/StepUp/** no longer owned (reuse rejected).",
+    "lanes": {
+      "C-tools": {
+        "confidence": "medium",
+        "owns": [
+          "tools/node-admin-tools/**",
+          "tools/azoa-node-mcp/src/tools.ts",
+          "tools/azoa-node-mcp/scripts/**",
+          "tools/azoa-node-mcp/test/**",
+          "tools/dev-node/smoke/**",
+          ".github/workflows/node-connector-devnode-e2e.yml"
+        ]
+      },
+      "A-auth": {
+        "confidence": "low",
+        "owns": [
+          "Services/McpConnector/**",
+          "Controllers/McpConnector/**",
+          "Program.cs#auth",
+          "Program.cs#ratelimit",
+          "Persistence/SurrealDb/Migrations/**",
+          "frontend/src/app/operator/connectors/**",
+          "tests/AZOA.WebAPI.IntegrationTests/McpConnector/**",
+          "Controllers/Oidc/OidcProtocolControllers.cs",
+          "Services/NodeAdmin/**",
+          "Mcp/McpAccessAuthenticationHandler.cs",
+          "frontend/src/app/operator/login/**",
+          "frontend/src/app/operator/approvals/**",
+          "Services/NodeAdmin/ActionTickets/**",
+          "Controllers/NodeAdmin*Controller.cs",
+          "frontend/src/app/operator/connectors/consent/**",
+          "Models/StepUp/** (only if touched)"
+        ]
+      },
+      "B-endpoint": {
+        "confidence": "low",
+        "owns": [
+          "Mcp/NodeOperator/**",
+          "Mcp/McpServerSetup.cs",
+          "tests/AZOA.WebAPI.IntegrationTests/McpNodeConnector/**",
+          "tests/AZOA.WebAPI.Tests/McpNodeConnector/**",
+          "Services/PlatformInvitations/**",
+          "Core/Surreal/*Fence*",
+          "Controllers/Admin/PlatformTokenController.cs",
+          "Mcp/AGENTS.md",
+          "Services/McpConnector/AGENTS.md#node-grants",
+          "docs/connector/operator.md",
+          "docs/connector/security.md"
+        ]
+      }
+    },
+    "shared_contract": "plan.md section C"
+  },
+  "review_ledger": [
+    {
+      "phase": "P0",
+      "reviewer": "oh-my-claudecode:critic",
+      "date": "2026-12-13",
+      "verdict": "REVISE",
+      "note": "F1 effective-scope caller, F2 real session witness, F3 TOTP+passkey, F4 JCS digest/atomic consume/CSRF, F5 never-grantable + opt-in reads, F6 per-admin caps, F7 split E2E, F8 ownership, F9 cleanup; all folded"
+    },
+    {
+      "phase": "P0",
+      "reviewer": "oh-my-claudecode:critic (pass 2)",
+      "date": "2026-12-13",
+      "verdict": "REVISE",
+      "note": "R1-R7 folded: reset-only recovery, dedicated ticket store, one session model, per-tool state version, rail OperationId, break-glass assumption + per-surface budgets, ownership/stale text"
+    },
+    {
+      "phase": "P0",
+      "reviewer": "oh-my-claudecode:critic (pass 3)",
+      "date": "2026-12-13",
+      "verdict": "REVISE -> READY",
+      "note": "design closed; removed stale lockout/recovery clause, approval sessions revoked with grant (+AC), effective-scope caller wording"
+    },
+    {
+      "phase": "P1",
+      "reviewer": "security-review + independent reviewer",
+      "date": "2026-12-13",
+      "verdict": "REQUEST_CHANGES",
+      "note": "P1 security+independent review: REQUEST_CHANGES — api_get reached catalog.manage oidc/clients; OD-4 role⊆scope not encoded + node-admin inviteUrl in pick-list; no per-tool class pins. Mutation check passed. Fixes: api_get drops never-grantable routes and reads deny patterns from the manifest; invitation_create extraChecks roleWithinEffectiveScope + pickListOverrides; pinned min-class table; custody_wallet_update consequential when purpose present (orchestrator decision). Open for P3: whoami has no permission (decide always-listed vs scoped)."
+    }
+  ],
+  "assumptions": [
+    "Passkey (WebAuthn) is the primary browser factor; medium reversal cost; alternative password+TOTP",
+    "R6 legacy reserved-operator password login stays break-glass, unchanged, cannot grant consent (McpAuthorizeService.cs:142); separate TOTP failure budgets per surface"
+  ]
+}
