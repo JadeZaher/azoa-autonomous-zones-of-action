@@ -20,7 +20,7 @@ Each phase: writer lane -> separate reviewer -> `/security-review` (money/keys/a
 - [ ] (chain, network) lookups behind `HostedPlatforms:ChainScopedTokenLookup`: PlatformTokenGenesis :155/:227/:319/:349-351, ReserveFungibleTokenMinter.cs:26, SurrealPlatformTokenStore.cs:53, fake PlatformTokenGenesisTests.cs:542; remove const ChainType (:22); explicit `PlatformToken:Chain` default Algorand.
 - [ ] Parity assertion (flag off/on) in ArdaGenesis_IsIdempotent_AndResolvesSameAsa.
 - [ ] Double-apply + reconcile golden pass; update Persistence/SurrealDb/AGENTS.md index tables (:149, :188-191).
-- [ ] Written rollback (DEFINE INDEX restore) with guard: refuse if a second chain has a row on the same network.
+- [ ] Written rollback = new forward migration DEFINE INDEX ... UNIQUE; preflight script on prod copy proves no network has rows on two chains (else schema job fails, health Degraded).
 - [ ] Backup + run migration twice on prod copy; gate.
 
 ## P2 platform entity

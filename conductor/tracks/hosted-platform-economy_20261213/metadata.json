@@ -11,7 +11,7 @@
     "D4 platform entity separate from user; ArdaNova tenant backfilled as platform #1; dual-read until P7",
     "D5 chain-generic (Providers/Blockchain/AGENTS.md); federation-ready ids (node_id, platform_id); federation itself out of scope",
     "D6 P1 lookup change flag-gated (HostedPlatforms:ChainScopedTokenLookup) with flag off/on parity; ARDA chain explicit PlatformToken:Chain default Algorand",
-    "D7 P1 rollback = guarded DEFINE INDEX restore, valid only while no second-chain row shares a network",
+    "D7 P1 rollback = new forward migration restoring DEFINE INDEX UNIQUE, gated by a prod-copy preflight proving no network has rows on two chains",
     "D8 Node:Id UUID; unset omitted from responses; never fails startup in P0",
     "D9 platform_id maps to owner tenant Guid inside TenantAuthorityResolver; child credentials act only for the owner tenant",
     "D10 test-only chain consts (CreditableNodeEdge.cs:38) accepted",
@@ -109,10 +109,18 @@
       "date": "2026-12-13",
       "verdict": "REVISE",
       "note": "missed P1 network-only callers + flag/parity; schema drift/reconcile + AGENTS.md index tables; guarded rollback; explicit ARDA chain; P2 platform_id->tenant Guid authz + child creds + parity; isolation to P4/P5; OD blockers; Node:Id format/omit; partition paths; accepted test consts. All folded."
+    },
+    {
+      "phase": "P0 (track spec)",
+      "reviewer": "oh-my-claudecode:critic (pass 2)",
+      "date": "2026-12-13",
+      "verdict": "REVISE",
+      "note": "baseline overlay (not regenerated file) is what deploys; rollback = new forward migration + prod-copy preflight, duplicate -> schema job fail/Degraded; P2 child-credential cross-platform limit recorded; handler file named. All folded."
     }
   ],
   "assumptions": [
     "Flag names under HostedPlatforms:* / Federation:*; low reversal cost",
-    "platform_id format prefix + ULID; medium reversal cost (exported ids)"
+    "platform_id format prefix + ULID; medium reversal cost (exported ids)",
+    "Known limit P2: child credentials of tenant X act on all platforms X owns; per-platform scoping is a P3 candidate"
   ]
 }

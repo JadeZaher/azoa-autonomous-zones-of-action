@@ -77,21 +77,23 @@ Providers/Stores/Surreal/SurrealPlatformTokenStore.cs:53; test fake tests/AZOA.W
 `ArdaGenesis_IsIdempotent_AndResolvesSameAsa` asserts parity: flag off vs on resolve the same row id, asset id and state.
 - **Chain selection:** when several chains are configured, ARDA genesis chain is an explicit setting
   (`PlatformToken:Chain`) whose default is `Algorand`, i.e. today's behaviour; no inference from provider order.
-- **Schema drift:** the regenerated `Generated/Schemas/platform_token.surql` (without `platform_token_network`) is a
-  new shipped hash; the old bytes move to `CompatibilityBaselines/platform_token.surql`, and the migration
-  `REMOVE INDEX IF EXISTS platform_token_network ON platform_token` makes composed (baseline + migrations) and
-  generated reconcile to the same schema. Must pass the double-apply gate and default/composed reconcile golden
-  (Persistence/SurrealDb/AGENTS.md:40,49: second pass `applied 0 ... evolved 0`). Update the index tables in
+- **Schema drift:** the regenerated `Generated/Schemas/platform_token.surql` is never applied. What deploys, and what
+  the ledger records, is the baseline overlay (scripts/schema-ledger/lib.mjs:18-19; Observability/SchemaLedgerHealthCheck.cs:59):
+  the shipped bytes in `CompatibilityBaselines/platform_token.surql` plus migration `REMOVE INDEX IF EXISTS platform_token_network ON platform_token`.
+  That composed end state must match the regenerated model in composed reconcile; the double-apply gate (second pass
+  `applied 0 ... evolved 0`, Persistence/SurrealDb/AGENTS.md:40,49) is the proof. Update the index tables in
   Persistence/SurrealDb/AGENTS.md (:149, :188-191).
-- **Rollback (written):** a reverse migration `DEFINE INDEX platform_token_network ON platform_token FIELDS network UNIQUE`
-  plus flag off. Valid ONLY while no second chain has a platform_token row on the same network; the rollback script
-  checks this first and refuses otherwise. Once a second-chain row exists, P1 is one-way.
+- **Rollback (written):** shipped files are immutable, so the reverse is a NEW forward migration
+  `DEFINE INDEX platform_token_network ON platform_token FIELDS network UNIQUE`, plus flag off. Guard: a preflight
+  script, run against the prod copy before that migration ships, proving no network has rows on two chains. If a
+  duplicate exists, DEFINE INDEX UNIQUE fails the schema job and health turns Degraded
+  (Observability/SchemaLedgerHealthCheck.cs:44). Once a second-chain row exists, P1 is one-way.
 
 **P2 authz design.** `TenantAuthorityResolver.ResolveAsync/Resolve` (:13, :36) take `Guid subjectTenantId`; platform_id is
 prefix+ULID. Design: a `platform` row carries `owner_tenant_id` (Guid, the existing user row); the resolver maps
 platform_id -> owner tenant Guid and then runs the unchanged decision, so ArdaNova (platform #1 -> its current tenant)
 decides identically. `act_as_tenant` child credentials act under a platform only when their acting tenant equals the
-platform's owner tenant (no new claim in P2). `TenantRoleAuthorizationHandler` (Helpers/TenantAuthorityResolver.cs:78-86) resolves roles via the same mapping.
+platform's owner tenant (no new claim in P2). **Known limit:** in P2 any child credential of tenant X can act on every platform X owns (no per-platform scoping); per-platform credential scoping is a P3 candidate. `TenantRoleAuthorizationHandler` (Helpers/TenantAuthorityResolver.cs:78-86) resolves roles via the same mapping.
 Parity test: owner-key and child-credential decisions identical with `HostedPlatforms:Enabled` off and on.
 
 **P2 platform lifecycle (OD-1 decided by owner 2026-12-13: operator-approved).**
