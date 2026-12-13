@@ -41,6 +41,16 @@ public sealed partial class SimulatedBlockchainProvider : IFungibleCreationModul
     }
 
     /// <inheritdoc/>
+    public Task<AZOAResult<FungibleCreationPreview>> SimulateFungibleCreationAsync(FungibleCreationIntent intent, CancellationToken ct = default)
+    {
+        if (!ValidSimFungibleIntent(intent))
+            return Task.FromResult(AZOAResult<FungibleCreationPreview>.Failure("Valid simulated creation intent is required."));
+        return Task.FromResult(AZOAResult<FungibleCreationPreview>.Success(new FungibleCreationPreview(true, null, "0", "0", SimCurrency, 0,
+            "0", "0", null, new FungibleCreationAssetFields(intent.Name, intent.UnitName, intent.TotalBaseUnits, intent.Decimals, intent.DefaultFrozen,
+                intent.ManagerAddress, intent.ReserveAddress, intent.FreezeAddress, intent.ClawbackAddress, intent.ReplayKeyHex))));
+    }
+
+    /// <inheritdoc/>
     public Task<AZOAResult<PreparedFungibleCreation>> PrepareFungibleCreationAsync(FungibleCreationIntent intent, CancellationToken ct = default)
     {
         if (!ValidSimFungibleIntent(intent) || !ValidSimFungibleQuote(intent))
@@ -99,7 +109,8 @@ public sealed partial class SimulatedBlockchainProvider : IFungibleCreationModul
             && !string.IsNullOrWhiteSpace(intent.CreatorAddress)
             && UInt64Text.TryParse(intent.TotalBaseUnits, out var supply) && supply > 0
             && intent.Decimals is >= 0 and <= 19 && !string.IsNullOrWhiteSpace(intent.Name) && !string.IsNullOrWhiteSpace(intent.UnitName)
-            && intent.SigningContext.Scope == AzoaScopes.TokenCreateSign;
+            && intent.SigningContext.Scope == AzoaScopes.TokenCreateSign
+            && FungibleCreationIdentity.IsValidReplayKey(intent) && FungibleCreationIdentity.IsValidFeeCap(intent);
 
     private bool ValidSimFungibleQuote(FungibleCreationIntent intent)
         => FungibleCreationIdentity.IsValidQuote(intent) && intent.Quote is { } quote

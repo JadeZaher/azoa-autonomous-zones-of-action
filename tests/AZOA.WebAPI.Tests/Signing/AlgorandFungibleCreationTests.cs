@@ -4,6 +4,7 @@ using Algorand.Algod.Model.Transactions;
 using Algorand.Utils;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Helpers;
+using AZOA.WebAPI.Interfaces;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Models.Blockchain;
@@ -192,6 +193,66 @@ public sealed class AlgorandFungibleCreationTests
         (await f.Provider.ObserveFungibleCreationAsync(prepared)).Result!.Verdict.Should().Be("Confirmed");
     }
 
+    private static FungibleCreationIntent WithKey(FungibleCreationIntent intent, ChainNetwork network = ChainNetwork.Devnet, string? maxFee = "1000")
+        => intent with { ReplayKeyHex = FungibleCreationIdentity.GenesisReplayKeyHex("Algorand", network, "platform"), MaxNetworkFeeBaseUnits = maxFee };
+
+    private async Task<byte[]?> PreparedLease(Fixture f, FungibleCreationIntent keyed)
+    {
+        var quoted = keyed with { Quote = (await f.Provider.QuoteFungibleCreationAsync(keyed)).Result! };
+        var prepared = (await f.Provider.PrepareFungibleCreationAsync(quoted)).Result!;
+        return Encoder.DecodeFromMsgPack<SignedTransaction>(Convert.FromBase64String(prepared.SignedTransactionBase64)).Tx.Lease;
+    }
+
+    [Fact]
+    public async Task GenesisLeaseIsDeterministicPerNetworkAndAbsentWithoutReplayKey()
+    {
+        using var f = new Fixture();
+        var lease = await PreparedLease(f, WithKey(f.Intent()));
+        lease.Should().Equal(FungibleCreationIdentity.ReplayKeyBytes(WithKey(f.Intent())));
+        lease.Should().NotEqual(FungibleCreationIdentity.ReplayKeyBytes(WithKey(f.Intent(), ChainNetwork.Testnet)));
+        using var other = new Fixture();
+        (await PreparedLease(other, WithKey(other.Intent()))).Should().Equal(lease);
+        using var plain = new Fixture();
+        (await PreparedLease(plain, plain.Intent())).Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task FeeAboveCapRefusesBeforeCustodyAndMalformedKeyRefuses()
+    {
+        using var f = new Fixture();
+        (await f.Provider.QuoteFungibleCreationAsync(WithKey(f.Intent(), maxFee: "999"))).IsError.Should().BeTrue();
+        (await f.Provider.QuoteFungibleCreationAsync(WithKey(f.Intent()) with { ReplayKeyHex = "ABC" })).IsError.Should().BeTrue();
+        (await f.Provider.QuoteFungibleCreationAsync(WithKey(f.Intent()))).IsError.Should().BeFalse();
+        f.Signatures.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("overspend", false)]
+    public async Task SimulateReportsOutcomeAndPostsUnsignedMsgpackToAlgod(string? failure, bool succeeds)
+    {
+        using var f = new Fixture();
+        f.Rpc.SimulationFailure = failure;
+        var preview = (await ((IFungibleCreationModule)f.Provider).SimulateFungibleCreationAsync(WithKey(f.Intent()))).Result!;
+        preview.WouldSucceed.Should().Be(succeeds);
+        preview.FailureMessage.Should().Be(failure);
+        preview.NetworkFeeBaseUnits.Should().Be("1000");
+        preview.ReservedBalanceBaseUnits.Should().Be("100000");
+        preview.ValidFromPosition.Should().Be("100");
+        preview.ValidUntilPosition.Should().Be("1100");
+        preview.Asset.TotalBaseUnits.Should().Be("18446744073709551615");
+        byte[] Text(string value) => System.Text.Encoding.ASCII.GetBytes(value);
+        byte[] header = [0x82, 0xb6, .. Text("allow-empty-signatures"), 0xc3, 0xaa, .. Text("txn-groups"), 0x91, 0x81,
+            0xa4, .. Text("txns"), 0x91];
+        var body = f.Rpc.SimulateBody!;
+        body.Take(header.Length).Should().Equal(header);
+        var unsigned = Encoder.DecodeFromMsgPack<SignedTransaction>(body[header.Length..]);
+        unsigned.Sig.Should().BeNull();
+        unsigned.Tx.Lease.Should().Equal(FungibleCreationIdentity.ReplayKeyBytes(WithKey(f.Intent())));
+        f.Rpc.Submissions.Should().BeEmpty();
+        f.Signatures.Should().Be(0);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly AlgoAccount _account = new();
@@ -266,10 +327,18 @@ public sealed class AlgorandFungibleCreationTests
         public bool RealIndexerShape;
         public bool RejectAsInLedger;
         public readonly List<byte[]> Submissions = [];
+        public string? SimulationFailure;
+        public byte[]? SimulateBody;
         private AssetCreateTransaction? _confirmed;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post && path == "/v2/transactions/simulate")
+            {
+                SimulateBody = await request.Content!.ReadAsByteArrayAsync(ct);
+                return Reply(new Dictionary<string, object?> { ["version"] = 2, ["last-round"] = Round,
+                    ["txn-groups"] = new[] { new Dictionary<string, object?> { ["failure-message"] = SimulationFailure } } });
+            }
             if (request.Method == HttpMethod.Post)
             {
                 var wire = await request.Content!.ReadAsByteArrayAsync(ct);
