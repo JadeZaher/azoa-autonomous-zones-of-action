@@ -15,6 +15,8 @@ namespace AZOA.WebAPI.Providers.Blockchain.Algorand;
 
 public partial class AlgorandProvider : IFungibleCreationModule
 {
+    internal const string FungibleCreationReservedBalance = "100000";
+
     private sealed record FungiblePlan(string UnsignedBase64, string ProtocolIdentity);
 
     /// <inheritdoc/>
@@ -26,12 +28,12 @@ public partial class AlgorandProvider : IFungibleCreationModule
         var parameters = await ValidatedTransactionParametersAsync(ct);
         var tx = BuildFungibleTransaction(intent, parameters);
         tx.Fee = AvmFee(tx, parameters);
-        tx.Fee = AvmFee(tx, parameters);
+        tx.Fee = AvmFee(tx, parameters); // The fee is part of the encoded size it is priced on: the second pass settles it.
         if (FungibleCreationIdentity.ExceedsFeeCap(intent, tx.Fee!.Value))
             return AZOAResult<FungibleCreationQuote>.Failure("Network fee exceeds the creation fee cap.");
         var quote = new FungibleCreationQuote("", FungibleCreationIdentity.IntentHash(intent),
             "algorand:" + parameters.GenesisHashB64, tx.Fee!.Value.ToString(CultureInfo.InvariantCulture),
-            "100000", NativeCurrencyCode, NativeCurrencyDecimals, intent.CreatorAddress, DateTimeOffset.UtcNow.AddMinutes(10));
+            FungibleCreationReservedBalance, NativeCurrencyCode, NativeCurrencyDecimals, intent.CreatorAddress, DateTimeOffset.UtcNow.AddMinutes(10));
         return AZOAResult<FungibleCreationQuote>.Success(quote with { QuoteId = FungibleCreationIdentity.QuoteId(quote) });
     }
 
@@ -96,6 +98,8 @@ public partial class AlgorandProvider : IFungibleCreationModule
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-binary");
         using var response = await AlgodHttpClient.PostAsync("/v2/transactions", content, ct);
         if (await AlgodSubmission.IsAlreadyInLedgerAsync(response, ct)) return;
+        if (await AlgodSubmission.IsLeaseInUseAsync(response, ct))
+            throw new FungibleCreationLeaseInUseException("Algod holds an overlapping lease for this creation; wait for the lease window, then observe via the indexer.");
         response.EnsureSuccessStatusCode();
         using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (!result.RootElement.TryGetProperty("txId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != prepared.TransactionId)
@@ -157,7 +161,7 @@ public partial class AlgorandProvider : IFungibleCreationModule
     private bool ValidFungibleQuote(FungibleCreationIntent intent)
         => FungibleCreationIdentity.IsValidQuote(intent) && intent.Quote is { } quote
             && quote.Currency == NativeCurrencyCode && quote.Decimals == NativeCurrencyDecimals
-            && quote.MinimumBalanceBaseUnits == "100000" && UInt64Text.TryParse(quote.NetworkFeeBaseUnits, out var fee) && fee > 0;
+            && quote.MinimumBalanceBaseUnits == FungibleCreationReservedBalance && UInt64Text.TryParse(quote.NetworkFeeBaseUnits, out var fee) && fee > 0;
 
     private AssetCreateTransaction BuildFungibleTransaction(FungibleCreationIntent intent, AlgodSuggestedParams parameters)
     {
@@ -168,7 +172,7 @@ public partial class AlgorandProvider : IFungibleCreationModule
                 intent.DefaultFrozen, intent.ManagerAddress, intent.ReserveAddress, intent.FreezeAddress, intent.ClawbackAddress,
                 intent.Url, intent.MetadataHashBase64 is null ? null : Convert.FromBase64String(intent.MetadataHashBase64)),
             Note = Encoding.UTF8.GetBytes(FungibleCreationIdentity.IntentHash(intent)),
-            Lease = FungibleCreationIdentity.ReplayKeyBytes(intent), // Replay key -> Algorand lease; see Providers/Blockchain/AGENTS.md §genesis-replay-key
+            Lease = FungibleCreationIdentity.ReplayKeyBytes(intent), // Replay key -> Algorand lease; see Providers/Blockchain/AGENTS.md Â§genesis-replay-key
         };
         ApplySuggestedParams(tx, parameters);
         return tx;

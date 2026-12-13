@@ -51,6 +51,10 @@ public sealed partial class SimulatedBlockchainProvider : IFungibleCreationModul
     }
 
     /// <inheritdoc/>
+    public Task<AZOAResult<FungibleCreationObservation>> FindFungibleCreationByReplayKeyAsync(FungibleCreationIntent intent, CancellationToken ct = default)
+        => Task.FromResult(AZOAResult<FungibleCreationObservation>.Success(new("Absent", "", SimProtocolIdentity)));
+
+    /// <inheritdoc/>
     public Task<AZOAResult<PreparedFungibleCreation>> PrepareFungibleCreationAsync(FungibleCreationIntent intent, CancellationToken ct = default)
     {
         if (!ValidSimFungibleIntent(intent) || !ValidSimFungibleQuote(intent))

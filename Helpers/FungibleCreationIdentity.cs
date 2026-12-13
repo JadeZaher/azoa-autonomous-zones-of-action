@@ -14,7 +14,7 @@ public static class FungibleCreationIdentity
     public static string QuoteId(FungibleCreationQuote quote) => CanonicalJson.Hash(quote with { QuoteId = "" });
     public static string PreparationId(FungibleCreationIntent intent)
         => CanonicalJson.Hash(new { Domain = "fungible-create/1", intent.PreparationKey, intent.Generation, Hash = CanonicalJson.Hash(intent) });
-    /// <summary>Idempotency key: SHA-256 of the genesis scope, so a discarded op and its replacement cannot both land (see Providers/Blockchain/AGENTS.md §genesis-replay-key).</summary>
+    /// <summary>Replay-window guard key (SHA-256 of the genesis scope); bounded by the chain's window, not exactly-once (see Providers/Blockchain/AGENTS.md Â§genesis-replay-key).</summary>
     public static string GenesisReplayKeyHex(string chainType, ChainNetwork network, string platformTokenId)
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"azoa-genesis|{chainType}|{network}|{platformTokenId}")));
     /// <summary>The 32-byte replay key, or null when the intent carries none or it is not 64 lowercase hex characters.</summary>

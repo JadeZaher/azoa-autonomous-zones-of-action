@@ -12,6 +12,9 @@ public interface IFungibleCreationModule : IBlockchainProviderModule
     /// <summary>Dry-runs the creation against the chain without signing or sending; a refusal is reported in the preview, not thrown.</summary>
     Task<AZOAResult<FungibleCreationPreview>> SimulateFungibleCreationAsync(FungibleCreationIntent intent, CancellationToken ct = default);
 
+    /// <summary>Finds an already-confirmed creation by creator and replay key: Absent, Confirmed, or NeedsOperator when history is incomplete.</summary>
+    Task<AZOAResult<FungibleCreationObservation>> FindFungibleCreationByReplayKeyAsync(FungibleCreationIntent intent, CancellationToken ct = default);
+
     /// <summary>Prepares a durably accepted quote; the caller enforces expiry at admission, and recovery retains its original cost limits.</summary>
     Task<AZOAResult<PreparedFungibleCreation>> PrepareFungibleCreationAsync(FungibleCreationIntent intent, CancellationToken ct = default);
 

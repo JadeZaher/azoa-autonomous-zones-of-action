@@ -196,6 +196,51 @@ public sealed class AlgorandFungibleCreationTests
     private static FungibleCreationIntent WithKey(FungibleCreationIntent intent, ChainNetwork network = ChainNetwork.Devnet, string? maxFee = "1000")
         => intent with { ReplayKeyHex = FungibleCreationIdentity.GenesisReplayKeyHex("Algorand", network, "platform"), MaxNetworkFeeBaseUnits = maxFee };
 
+    [Fact]
+    public async Task OverlappingLeaseRejectionIsANonTerminalWaitThenObserveOutcome()
+    {
+        using var f = new Fixture();
+        var prepared = (await f.Provider.PrepareFungibleCreationAsync(await QuotedWithKey(f))).Result!;
+        f.Rpc.RejectAsLeaseInUse = true;
+        await FluentActions.Awaiting(() => f.Provider.SubmitFungibleCreationAsync(prepared)).Should().ThrowAsync<FungibleCreationLeaseInUseException>();
+        (await f.Provider.ObserveFungibleCreationAsync(prepared)).Result!.Verdict.Should().Be("Pending");
+    }
+
+    private static async Task<FungibleCreationIntent> QuotedWithKey(Fixture f)
+    {
+        var keyed = WithKey(f.Intent());
+        return keyed with { Quote = (await f.Provider.QuoteFungibleCreationAsync(keyed)).Result! };
+    }
+
+    [Fact]
+    public async Task ReplayKeyLookupFindsConfirmedCreationByCreatorAndLeaseOnly()
+    {
+        using var f = new Fixture();
+        var keyed = WithKey(f.Intent());
+        var lease = Convert.ToBase64String(FungibleCreationIdentity.ReplayKeyBytes(keyed)!);
+        f.Rpc.CreatorHistory =
+        [
+            new Dictionary<string, object> { ["id"] = "OTHER", ["lease"] = Convert.ToBase64String(new byte[32]), ["created-asset-index"] = 7 },
+            new Dictionary<string, object> { ["id"] = "MATCH", ["lease"] = lease, ["created-asset-index"] = 42, ["confirmed-round"] = 123 },
+        ];
+        var found = (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!;
+        (found.Verdict, found.TransactionId, found.AssetId, found.ConfirmedRound).Should().Be(("Confirmed", "MATCH", "42", "123"));
+        f.Rpc.CreatorHistory = [f.Rpc.CreatorHistory[0]];
+        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!.Verdict.Should().Be("Absent");
+        f.Rpc.HistoryContinuation = "more";
+        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!.Verdict.Should().Be("NeedsOperator");
+    }
+
+    [Fact]
+    public async Task SimulateReturnsAlgodHttpFailureInThePreviewWithoutThrowing()
+    {
+        using var f = new Fixture();
+        f.Rpc.SimulateServerError = true;
+        var preview = (await ((IFungibleCreationModule)f.Provider).SimulateFungibleCreationAsync(WithKey(f.Intent()))).Result!;
+        preview.WouldSucceed.Should().BeFalse();
+        preview.FailureMessage.Should().Contain("500");
+    }
+
     private async Task<byte[]?> PreparedLease(Fixture f, FungibleCreationIntent keyed)
     {
         var quoted = keyed with { Quote = (await f.Provider.QuoteFungibleCreationAsync(keyed)).Result! };
@@ -328,6 +373,10 @@ public sealed class AlgorandFungibleCreationTests
         public bool RejectAsInLedger;
         public readonly List<byte[]> Submissions = [];
         public string? SimulationFailure;
+        public bool SimulateServerError;
+        public bool RejectAsLeaseInUse;
+        public object[]? CreatorHistory;
+        public string? HistoryContinuation;
         public byte[]? SimulateBody;
         private AssetCreateTransaction? _confirmed;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -336,9 +385,15 @@ public sealed class AlgorandFungibleCreationTests
             if (request.Method == HttpMethod.Post && path == "/v2/transactions/simulate")
             {
                 SimulateBody = await request.Content!.ReadAsByteArrayAsync(ct);
+                if (SimulateServerError) return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("boom") };
                 return Reply(new Dictionary<string, object?> { ["version"] = 2, ["last-round"] = Round,
                     ["txn-groups"] = new[] { new Dictionary<string, object?> { ["failure-message"] = SimulationFailure } } });
             }
+            if (request.Method == HttpMethod.Post && RejectAsLeaseInUse)
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    { Content = new StringContent(JsonSerializer.Serialize(new { message = "TransactionPool.Remember: transaction overlapping lease AAAA, BBBB" })) };
+            if (request.Method == HttpMethod.Get && CreatorHistory is not null && request.RequestUri!.Query.Contains("address="))
+                return Reply(new Dictionary<string, object?> { ["current-round"] = Round, ["transactions"] = CreatorHistory, ["next-token"] = HistoryContinuation });
             if (request.Method == HttpMethod.Post)
             {
                 var wire = await request.Content!.ReadAsByteArrayAsync(ct);
