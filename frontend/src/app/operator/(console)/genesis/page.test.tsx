@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import PlatformGenesisPage from './page'
+import { OperatorRequestError } from '@/lib/operator-client'
 
 const request = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/operator-client', () => ({ operatorRequest: request }))
+vi.mock('@/lib/operator-client', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/operator-client')>()), operatorRequest: request }))
 const id = 'a'.repeat(32)
 const requestId = '11111111-1111-4111-8111-111111111111'
 const view = { operationId: id, version: 5, state: 'AwaitingConsent', chainType: 'Algorand', network: 'Devnet', walletAddress: 'reserve' }
@@ -66,41 +67,62 @@ async function openAwaitingConsent() {
   await screen.findByRole('button', { name: 'Get fresh quote and accept' })
 }
 
-it('one click quotes then accepts exactly the fresh quote, gated by the fee checkbox, and never continues', async () => {
-  const fresh = { ...view, version: 6, quote: quoteOf('c'.repeat(64), '1000', '100000') }
+const caps = 'I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'
+
+it('one click is a single authorize-and-accept call carrying the caps and payer, gated by the fee checkbox, and never continues', async () => {
   await openAwaitingConsent()
   const button = screen.getByRole('button', { name: 'Get fresh quote and accept' })
   expect(button).toBeDisabled()
-  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
-  request.mockResolvedValueOnce(fresh).mockResolvedValueOnce({ ...fresh, state: 'Admitted', version: 7 })
+  fireEvent.click(screen.getByLabelText(caps))
+  request.mockResolvedValueOnce({ ...view, state: 'Admitted', version: 8, quote: quoteOf('c'.repeat(64), '1000', '100000') })
   fireEvent.click(button)
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
-  expect(request.mock.calls.slice(1).map(call => [call[0], call[1].body])).toEqual([
-    [`platform-token/creation/${id}/quote`, {}],
-    [`platform-token/creation/${id}/accept-quote`, { version: 6, quoteId: 'c'.repeat(64) }],
-  ])
-  await waitFor(() => expect(urlParams().get('command')).toBeNull())
-  expect(request.mock.calls.some(call => String(call[0]).endsWith('/continue'))).toBe(false)
+  await screen.findByText(/Admitted/)
+  expect(request).toHaveBeenCalledTimes(2)
+  const [path, init] = request.mock.calls[1]
+  expect(path).toBe(`platform-token/creation/${id}/authorize-and-accept`)
+  expect(init.body).toEqual({ version: 5, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), maxNetworkFeeBaseUnits: '10000',
+    maxMinimumBalanceBaseUnits: '100000', expectedPayerAddress: 'reserve' })
 })
 
-it('refuses to accept a fresh quote over the fee caps and shows the numbers', async () => {
-  await openAwaitingConsent()
-  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
-  request.mockResolvedValueOnce({ ...view, version: 6, quote: quoteOf('d'.repeat(64), '10001', '100000') })
-  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
-  await screen.findByText(/network fee 10001 \(cap 10000\).*minimum balance 100000/)
-  expect(request.mock.calls.map(call => call[0])).toEqual([`platform-token/creation/${id}/refresh`, `platform-token/creation/${id}/quote`])
+it('drops a saved accept-quote the server has moved past instead of deadlocking the console', async () => {
+  const stale = 'f'.repeat(64)
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=accept-quote&version=4&quote=${stale}`)
+  request.mockResolvedValueOnce(view)
+  render(<PlatformGenesisPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+  await screen.findByRole('button', { name: 'Renew this operation\'s operator authority' })
+  expect(screen.queryByRole('button', { name: /Replay saved/ })).not.toBeInTheDocument()
+  expect(urlParams().get('command')).toBeNull()
 })
 
-it.each([
-  ['payer', { payerAddress: 'someone-else' }],
-  ['currency', { currency: 'USDC' }],
-  ['non-numeric fee', { networkFeeBaseUnits: '0x10' }],
-])('refuses a fresh quote with a changed %s without accepting', async (_name, change) => {
-  await openAwaitingConsent()
-  fireEvent.click(screen.getByLabelText('I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance'))
-  request.mockResolvedValueOnce({ ...view, version: 6, quote: { ...quoteOf('e'.repeat(64), '1000', '100000'), ...change } })
+it('lets the atomic button replace a saved accept-quote that is still at the current version', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=accept-quote&version=5&quote=${'f'.repeat(64)}`)
+  request.mockResolvedValueOnce(view).mockResolvedValueOnce({ ...view, state: 'Admitted', version: 8 })
+  render(<PlatformGenesisPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+  fireEvent.click(await screen.findByLabelText(caps))
   fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
-  await screen.findByRole('alert')
-  expect(request.mock.calls.some(call => String(call[0]).endsWith('/accept-quote'))).toBe(false)
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  expect(request.mock.calls[1][0]).toBe(`platform-token/creation/${id}/authorize-and-accept`)
+  expect(urlParams().get('command')).toBeNull()
+})
+
+it('maps a stale operator session to a sign-in link and shows server cap refusals as-is', async () => {
+  await openAwaitingConsent()
+  fireEvent.click(screen.getByLabelText(caps))
+  request.mockRejectedValueOnce(new OperatorRequestError('Sign in again, then retry.', 400, 'STALE_OPERATOR_SESSION'))
+  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
+  expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/operator/login')
+  request.mockRejectedValueOnce(new OperatorRequestError('The quote exceeds the network fee or minimum balance cap.', 400, 'QUOTE_OVER_CAP'))
+  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
+  await screen.findByText(/exceeds the network fee/)
+  expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+})
+
+it('counts down the displayed quote expiry', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
+  request.mockResolvedValueOnce({ ...view, quote: { ...quoteOf('c'.repeat(64), '1000', '100000'), expiresAt: new Date(Date.now() + 125_000).toISOString() } })
+  render(<PlatformGenesisPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+  await screen.findByText(/2:0\d left/)
 })

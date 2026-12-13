@@ -129,6 +129,12 @@
       "recent": false
     },
     {
+      "method": "GET",
+      "template": "api/operator/users/{userid}/verification-diagnosis",
+      "permission": "kyc.read",
+      "recent": false
+    },
+    {
       "method": "POST",
       "template": "api/operator/invitations",
       "permission": "invites.manage",
@@ -575,6 +581,12 @@
     {
       "method": "POST",
       "template": "api/admin/platform-token/creation/{id}/accept-quote",
+      "permission": "platform.genesis",
+      "recent": true
+    },
+    {
+      "method": "POST",
+      "template": "api/admin/platform-token/creation/{id}/authorize-and-accept",
       "permission": "platform.genesis",
       "recent": true
     },

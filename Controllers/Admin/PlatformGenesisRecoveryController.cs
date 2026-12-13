@@ -32,6 +32,16 @@ public sealed class PlatformGenesisRecoveryController(IFungibleCreationStore sto
         => await OwnsGenesisAsync(id) is { } actor
             ? Render(await lifecycle.AcceptQuoteAsync(id, actor, null, request.Version, request.QuoteId, HttpContext.RequestAborted)) : NotFound();
 
+    /// <summary>One-call consent: re-binds this fresh operator credential, offers a fresh quote and accepts it within the supplied caps. Never signs or broadcasts.</summary>
+    [HttpPost("authorize-and-accept"), Authorize(Policy = "RecentNodeOperatorSession")]
+    public async Task<IActionResult> AuthorizeAndAccept(string id, [FromBody] FungibleAuthorizeAcceptRequest request)
+    {
+        if (await OwnsGenesisAsync(id) is not { } actor) return NotFound();
+        var captured = await credentials.CaptureCredentialAsync(User, HttpContext.RequestAborted);
+        if (captured.IsError || captured.Result is null) return BadRequest(captured);
+        return Render(await lifecycle.AuthorizeAndAcceptAsync(id, actor, null, captured.Result, request, HttpContext.RequestAborted));
+    }
+
     [HttpPost("continue"), Authorize(Policy = "RecentNodeOperatorSession")]
     public async Task<IActionResult> Continue(string id, [FromBody] FungibleContinuationRequest request)
     {

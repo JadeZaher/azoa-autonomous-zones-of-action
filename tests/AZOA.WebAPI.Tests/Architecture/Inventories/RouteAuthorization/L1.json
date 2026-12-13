@@ -180,6 +180,18 @@
     ]
   },
   {
+    "route": "POST /api/admin/platform-token/creation/{id}/authorize-and-accept",
+    "controller": "PlatformGenesisRecoveryController",
+    "action": "AuthorizeAndAccept",
+    "class": "value-moving",
+    "scope": "token:create:sign (captured node-operator credential; accepted caps bound the genesis spend)",
+    "enforcement": "Operator policy (class) + RecentNodeOperatorSession; node-operator subject and an operator-owned genesis row (OwnsGenesisAsync: NodeOperatorIdentity, no acting tenant, row actor = operator, GenesisAuthority set); credential captured per request; version CAS, payer and fee caps verified before any write; never signs or broadcasts",
+    "policies": [
+      "Operator",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
     "route": "POST /api/admin/platform-token/creation/{id}/continue",
     "controller": "PlatformGenesisRecoveryController",
     "action": "Continue",

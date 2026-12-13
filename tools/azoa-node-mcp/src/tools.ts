@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { verifyChain, type AuditRow } from "../../azoa-node-cli/src/audit/chain.js";
 import type { ActivityEntry, ActivityLog } from "./activityLog.js";
 import { matchAllowedGet } from "./allowlist.js";
@@ -59,6 +60,22 @@ function errorBody(error: unknown): { code: string; message: string; hint?: stri
   }
   if (error instanceof ToolRefusal) return { code: "REFUSED_LOCALLY", message: error.message };
   return { code: "INTERNAL_ERROR", message: error instanceof Error ? error.message : "Unexpected failure." };
+}
+
+const GENESIS_VIEW_FIELDS = ["operationId", "version", "state", "chainType", "network", "assetId", "transactionId", "detail", "quote", "walletAddress", "purpose"];
+const BASE_UNITS_PATTERN = /^\d{1,20}$/;
+
+/** Digit-only base-unit amounts: the node parses them as exact integers, so anything else is refused here. */
+function baseUnits(args: Args, name: string): string {
+  const value = text(args, name, { required: true, max: 20 })!;
+  if (!BASE_UNITS_PATTERN.test(value)) throw new ToolRefusal(`${name} must be a digit-only integer string (base units).`);
+  return value;
+}
+
+function genesisVersion(args: Args): number {
+  const version = integer(args, "version", 0, Number.MAX_SAFE_INTEGER);
+  if (version === undefined) throw new ToolRefusal("version is required (read it from platform_genesis_status).");
+  return version;
 }
 
 const confirmProperty = { type: "boolean", description: "Must be true. Ask the owner first." };
@@ -338,6 +355,80 @@ const tools: ToolDefinition[] = [
       if (action === "on-ramp-refund" && args.providerRefundId !== undefined) body = { ...body, providerRefundId: text(args, "providerRefundId", { max: 200 }) };
       const response = await session.request(spec.method, path, { body, needsRecent: true });
       return written(response.status, response.data, target);
+    },
+  },
+  {
+    name: "platform_genesis_status",
+    description: "Read one platform genesis creation operation (money.read): state, version, quote with fee/minimum balance/payer/expiry, asset and transaction ids. Read this for the exact version before platform_genesis_authorize_accept.",
+    inputSchema: { type: "object", properties: { id: { type: "string", description: "Genesis operation id (32 or 64 hex)." } }, required: ["id"], additionalProperties: false },
+    write: false,
+    async handler(args, { session }) {
+      exactKeys(args, ["id"]);
+      const id = identifier(args, "id")!;
+      const path = `/api/admin/platform-token/creation/${id}`;
+      if (!matchAllowedGet(path)) throw new ToolRefusal("That is not an allowed genesis read route.");
+      return pickFields((await session.request("GET", path)).data, GENESIS_VIEW_FIELDS);
+    },
+  },
+  {
+    name: "platform_genesis_authorize_accept",
+    description:
+      "Platform genesis, one call: re-bind this session's fresh authority, get a fresh quote and accept it only if it is within your caps and payer. Never signs or broadcasts (platform_genesis_continue does that, separately). Refusals carry a code: STALE_OPERATOR_SESSION, QUOTE_OVER_CAP, PAYER_MISMATCH, VERSION_CHANGED. Safe to retry with the same requestId.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Genesis operation id." },
+        version: { type: "integer", minimum: 0, description: "Operation version from platform_genesis_status." },
+        maxNetworkFeeBaseUnits: { type: "string", description: "Digit-only cap, e.g. \"10000\" (0.01 ALGO)." },
+        maxMinimumBalanceBaseUnits: { type: "string", description: "Digit-only cap, e.g. \"100000\" (0.1 ALGO)." },
+        expectedPayerAddress: { type: "string", description: "The payer address from platform_genesis_status; the quote must name exactly this payer." },
+        requestId: { type: "string", description: "Optional UUID to make a retry idempotent; generated when omitted." },
+        reason: reasonProperty,
+      },
+      required: ["id", "version", "maxNetworkFeeBaseUnits", "maxMinimumBalanceBaseUnits", "expectedPayerAddress", "reason"],
+      additionalProperties: false,
+    },
+    write: true,
+    describe: (args) => ({ action: "platform-genesis.authorize-accept", target: String(args.id) }),
+    async handler(args, { session }) {
+      exactKeys(args, ["id", "version", "maxNetworkFeeBaseUnits", "maxMinimumBalanceBaseUnits", "expectedPayerAddress", "requestId", "reason"]);
+      const id = identifier(args, "id")!;
+      const body = {
+        version: genesisVersion(args),
+        requestId: args.requestId === undefined ? randomUUID() : uuid(args, "requestId"),
+        maxNetworkFeeBaseUnits: baseUnits(args, "maxNetworkFeeBaseUnits"),
+        maxMinimumBalanceBaseUnits: baseUnits(args, "maxMinimumBalanceBaseUnits"),
+        expectedPayerAddress: text(args, "expectedPayerAddress", { required: true, max: 128 }),
+      };
+      const response = await session.request("POST", `/api/admin/platform-token/creation/${id}/authorize-and-accept`, { body, needsRecent: true });
+      return written(response.status, pickFields(response.data, GENESIS_VIEW_FIELDS), id);
+    },
+  },
+  {
+    name: "platform_genesis_continue",
+    description:
+      "Platform genesis: authorize and CONTINUE the operation. On mainnet this signs and BROADCASTS the real, irreversible asset-creation transaction and spends real fees. Requires confirmIrreversible: true; run platform_genesis_authorize_accept first and ask the owner before calling.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Genesis operation id." },
+        version: { type: "integer", minimum: 0, description: "Operation version from platform_genesis_status." },
+        confirmIrreversible: { type: "boolean", description: "Must be true. Broadcasts on mainnet; cannot be undone." },
+        requestId: { type: "string", description: "Optional UUID to make a retry idempotent; generated when omitted." },
+        reason: reasonProperty,
+      },
+      required: ["id", "version", "confirmIrreversible", "reason"],
+      additionalProperties: false,
+    },
+    write: true,
+    describe: (args) => ({ action: "platform-genesis.continue", target: String(args.id) }),
+    async handler(args, { session }) {
+      exactKeys(args, ["id", "version", "confirmIrreversible", "requestId", "reason"]);
+      if (args.confirmIrreversible !== true) throw new ToolRefusal("Not done: continuing genesis broadcasts an irreversible transaction on mainnet and needs confirmIrreversible: true. Ask the owner first.");
+      const id = identifier(args, "id")!;
+      const body = { version: genesisVersion(args), requestId: args.requestId === undefined ? randomUUID() : uuid(args, "requestId") };
+      const response = await session.request("POST", `/api/admin/platform-token/creation/${id}/continue`, { body, needsRecent: true });
+      return written(response.status, pickFields(response.data, GENESIS_VIEW_FIELDS), id);
     },
   },
   {

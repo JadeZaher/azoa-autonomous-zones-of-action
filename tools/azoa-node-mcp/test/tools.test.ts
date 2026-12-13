@@ -121,7 +121,7 @@ describe("reads and invitations", () => {
     expect(reply.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
       "whoami", "node_status", "custody_wallets_list", "custody_wallet_create", "custody_wallet_update", "custody_wallet_archive",
       "custody_wallet_transfer_custodian", "invitations_list", "invitation_create", "invitation_revoke", "money_read", "money_recover",
-      "audit_tail", "audit_verify", "api_get",
+      "platform_genesis_status", "platform_genesis_authorize_accept", "platform_genesis_continue", "audit_tail", "audit_verify", "api_get",
     ]);
   });
 });
@@ -143,3 +143,43 @@ describe("secret hygiene", () => {
     for (const secret of secrets) expect(everything, "a secret leaked").not.toContain(secret);
   });
 });
+
+describe("platform genesis tools", () => {
+  const id = "a".repeat(64);
+  const accept = { id, version: 5, maxNetworkFeeBaseUnits: "10000", maxMinimumBalanceBaseUnits: "100000", expectedPayerAddress: "RESERVE", reason: "genesis go-live" };
+
+  it("reads status with picked fields, then authorizes and accepts in one logged call without broadcasting", async () => {
+    harness = await createHarness();
+    const status = await harness.call("platform_genesis_status", { id });
+    expect(status.json).toMatchObject({ version: 5, state: "AwaitingConsent", walletAddress: "RESERVE" });
+    expect(status.json.secretInternal).toBeUndefined();
+    const done = await harness.call("platform_genesis_authorize_accept", accept);
+    expect(done.isError).toBe(false);
+    const sent = harness.node.requests.at(-1)!;
+    expect(sent).toMatchObject({ method: "POST", path: `/api/admin/platform-token/creation/${id}/authorize-and-accept` });
+    expect(sent.body).toMatchObject({ version: 5, maxNetworkFeeBaseUnits: "10000", maxMinimumBalanceBaseUnits: "100000", expectedPayerAddress: "RESERVE" });
+    expect((sent.body as { requestId: string }).requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(harness.node.requests.some((request) => request.path.endsWith("/continue"))).toBe(false);
+    expect(harness.logLines().at(-1)).toMatchObject({ tool: "platform_genesis_authorize_accept", target: id, status: 202, outcome: "ok" });
+  });
+
+  it("refuses malformed caps locally before any HTTP call", async () => {
+    harness = await createHarness();
+    for (const bad of [{ maxNetworkFeeBaseUnits: "1e4" }, { maxMinimumBalanceBaseUnits: "-1" }, { expectedPayerAddress: "" }, { version: undefined }]) {
+      expect((await harness.call("platform_genesis_authorize_accept", { ...accept, ...bad })).json.error.code).toBe("REFUSED_LOCALLY");
+    }
+    expect(harness.node.requests).toHaveLength(0);
+  });
+
+  it("continue broadcasts, so it refuses without confirmIrreversible: true and sends nothing", async () => {
+    harness = await createHarness();
+    const refused = await harness.call("platform_genesis_continue", { id, version: 7, reason: "go" });
+    expect(refused.json.error.code).toBe("REFUSED_LOCALLY");
+    expect(refused.json.error.message).toMatch(/irreversible/);
+    expect(harness.node.requests).toHaveLength(0);
+    const done = await harness.call("platform_genesis_continue", { id, version: 7, confirmIrreversible: true, reason: "go" });
+    expect(done.isError).toBe(false);
+    expect(harness.node.requests.at(-1)).toMatchObject({ path: `/api/admin/platform-token/creation/${id}/continue` });
+  });
+});
+

@@ -13,6 +13,9 @@ public interface IFungibleCreationService
     Task<AZOAResult<FungibleCreationView>> OfferQuoteAsync(string id, Guid actor, Guid? tenant, CancellationToken ct = default);
     /// <summary>Accepts an exact displayed quote and version; signing remains a separate continuation.</summary>
     Task<AZOAResult<FungibleCreationView>> AcceptQuoteAsync(string id, Guid actor, Guid? tenant, long version, string quoteId, CancellationToken ct = default);
+    /// <summary>Re-binds fresh authority, offers a fresh quote and accepts that exact quote within the caps in one call; never signs or broadcasts.</summary>
+    Task<AZOAResult<FungibleCreationView>> AuthorizeAndAcceptAsync(string id, Guid actor, Guid? tenant,
+        AZOA.WebAPI.Models.Signing.SigningCredentialWitness credential, FungibleAuthorizeAcceptRequest request, CancellationToken ct = default);
     /// <summary>Continues the participant's original operation with current readiness and signing authority.</summary>
     Task<AZOAResult<FungibleCreationView>> ContinueAsync(string id, Guid actor, Guid? tenant, CancellationToken ct = default,
         AZOA.WebAPI.Models.Signing.SigningCredentialWitness? credential = null, FungibleContinuationRequest? authorization = null);
