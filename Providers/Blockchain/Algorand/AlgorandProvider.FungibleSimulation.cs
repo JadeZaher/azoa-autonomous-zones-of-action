@@ -48,7 +48,7 @@ public partial class AlgorandProvider
             using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             return SimulationFailureMessage(result.RootElement);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException) { return "Algod simulate failed: " + ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested)) { return "Algod simulate failed: " + ex.Message; }
     }
 
     /// <summary>Msgpack SimulateRequest: {"allow-empty-signatures":true,"txn-groups":[{"txns":[{"txn":&lt;tx&gt;}]}]} with no signature.</summary>
@@ -80,14 +80,28 @@ public partial class AlgorandProvider
                 ? message.GetString() : null;
 
     /// <inheritdoc/>
-    public async Task<AZOAResult<FungibleCreationObservation>> FindFungibleCreationByReplayKeyAsync(FungibleCreationIntent intent, CancellationToken ct = default)
+    public async Task<AZOAResult<FungibleCreationObservation>> FindFungibleCreationByReplayKeyAsync(
+        FungibleCreationIntent intent, ulong? priorLastValid = null, CancellationToken ct = default)
     {
-        var lease = FungibleCreationIdentity.ReplayKeyBytes(intent);
-        if (lease is null || !ValidateAddressFormat(intent.CreatorAddress) || IndexerHttpClient is not { } indexer)
-            return AZOAResult<FungibleCreationObservation>.Failure("A replay key, a creator and an authoritative indexer are required.");
+        if (!FungibleCreationIdentity.IsValidReplayKey(intent) || !ValidateAddressFormat(intent.CreatorAddress) || IndexerHttpClient is not { } indexer)
+            return AZOAResult<FungibleCreationObservation>.Failure("A valid replay key, a creator and an authoritative indexer are required.");
+        try { return AZOAResult<FungibleCreationObservation>.Success(await ScanCreatorHistoryAsync(intent, priorLastValid, indexer, ct)); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException
+            || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            return AZOAResult<FungibleCreationObservation>.Success(new("NeedsOperator", "", "",
+                EvidenceJson: JsonSerializer.Serialize(new { error = ex.Message })));
+        }
+    }
+
+    // Absent needs proof the prior op can no longer land: indexer round past its LastValid, never an empty page alone.
+    private async Task<FungibleCreationObservation> ScanCreatorHistoryAsync(FungibleCreationIntent intent, ulong? priorLastValid, HttpClient indexer, CancellationToken ct)
+    {
         var parameters = await ValidatedTransactionParametersAsync(ct);
         var protocolIdentity = "algorand:" + parameters.GenesisHashB64;
-        var wantedLease = Convert.ToBase64String(lease);
+        var lease = FungibleCreationIdentity.ReplayKeyBytes(intent);
+        var wantedLease = lease is null ? null : Convert.ToBase64String(lease);
+        var wantedNote = Convert.ToBase64String(Encoding.UTF8.GetBytes(FungibleCreationIdentity.IntentHash(intent)));
         string? next = null;
         for (var page = 0; page < MaxReplayLookupPages; page++)
         {
@@ -97,20 +111,25 @@ public partial class AlgorandProvider
             response.EnsureSuccessStatusCode();
             using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array)
-                return AZOAResult<FungibleCreationObservation>.Failure("Indexer returned malformed creation history.");
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("transactions", out var transactions) || transactions.ValueKind != JsonValueKind.Array
+                || !root.TryGetProperty("current-round", out var current) || !current.TryGetUInt64(out var indexedRound))
+                throw new JsonException("Indexer returned malformed creation history.");
             foreach (var receipt in transactions.EnumerateArray())
             {
-                if (!receipt.TryGetProperty("lease", out var leaseProperty) || leaseProperty.GetString() != wantedLease
-                    || !receipt.TryGetProperty("created-asset-index", out var created) || !created.TryGetUInt64(out var asset) || asset == 0) continue;
+                var matches = wantedLease is not null
+                    ? receipt.TryGetProperty("lease", out var leaseProperty) && leaseProperty.ValueKind == JsonValueKind.String && leaseProperty.GetString() == wantedLease
+                    : receipt.TryGetProperty("note", out var note) && note.ValueKind == JsonValueKind.String && note.GetString() == wantedNote;
+                if (!matches || !receipt.TryGetProperty("created-asset-index", out var created) || !created.TryGetUInt64(out var asset) || asset == 0) continue;
                 var round = receipt.TryGetProperty("confirmed-round", out var confirmed) && confirmed.TryGetUInt64(out var value) ? value : 0;
-                return AZOAResult<FungibleCreationObservation>.Success(new("Confirmed", receipt.GetProperty("id").GetString() ?? "", protocolIdentity,
-                    asset.ToString(CultureInfo.InvariantCulture), round.ToString(CultureInfo.InvariantCulture), receipt.GetRawText()));
+                var id = receipt.TryGetProperty("id", out var idProperty) && idProperty.ValueKind == JsonValueKind.String ? idProperty.GetString()! : "";
+                return new("Confirmed", id, protocolIdentity, asset.ToString(CultureInfo.InvariantCulture), round.ToString(CultureInfo.InvariantCulture), receipt.GetRawText());
             }
-            if (!AlgorandIndexerTxidLookup.HasContinuation(root)) return AZOAResult<FungibleCreationObservation>.Success(new("Absent", "", protocolIdentity));
+            if (!AlgorandIndexerTxidLookup.HasContinuation(root))
+                return new(priorLastValid is not { } lastValid ? "NeedsOperator" : indexedRound > lastValid ? "Absent" : "Pending", "", protocolIdentity);
+            if (root.GetProperty("next-token").ValueKind != JsonValueKind.String) break;
             next = root.GetProperty("next-token").GetString();
         }
-        return AZOAResult<FungibleCreationObservation>.Success(new("NeedsOperator", "", protocolIdentity));
+        return new("NeedsOperator", "", protocolIdentity);
     }
 
     private const int MaxReplayLookupPages = 20;

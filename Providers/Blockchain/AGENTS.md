@@ -331,8 +331,13 @@ from both landing inside one network's window. **It is a bounded guard, not an e
   `IntentHash` note, run before any re-prepare.
 - **Overlap is non-terminal.** Submit throws `FungibleCreationLeaseInUseException` when algod answers "overlapping lease": the
   original may still confirm, so wait out the window, then observe or look up by replay key. It is never a creation failure.
-- **Lookup verdicts.** `Confirmed` (asset id and tx id), `Absent` (history fully scanned), `NeedsOperator` (page limit reached
-  with a continuation; never treat as absent).
+- **Lookup verdicts.** `FindFungibleCreationByReplayKeyAsync(intent, priorLastValid)` returns `Confirmed` (asset id and tx id) on a
+  lease match. With no match it never trusts an empty page: `Absent` only when the indexer's `current-round` is past the prior
+  op's `LastValid` (it can no longer land); `Pending` while the indexer is at or before it (indexer lag); `NeedsOperator`
+  when no `priorLastValid` is supplied, the 20-page limit or a malformed continuation stops the scan, or algod or the indexer
+  fails (the failure text is in `EvidenceJson`; nothing is thrown). Treat `NeedsOperator` as never-absent.
+- **Legacy unleased ops.** An intent without a replay key (for example a pending mainnet op prepared before leases existed) is
+  matched by its `IntentHash` note instead, since the note already carries it.
 
 | Chain | Native primitive | Replay window | Status |
 |---|---|---|---|

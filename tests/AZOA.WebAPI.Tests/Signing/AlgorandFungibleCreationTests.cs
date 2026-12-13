@@ -226,9 +226,37 @@ public sealed class AlgorandFungibleCreationTests
         var found = (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!;
         (found.Verdict, found.TransactionId, found.AssetId, found.ConfirmedRound).Should().Be(("Confirmed", "MATCH", "42", "123"));
         f.Rpc.CreatorHistory = [f.Rpc.CreatorHistory[0]];
-        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!.Verdict.Should().Be("Absent");
-        f.Rpc.HistoryContinuation = "more";
+        f.Rpc.Round = 100;
+        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 99)).Result!.Verdict.Should().Be("Absent");
+        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 100)).Result!.Verdict.Should().Be("Pending");
         (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!.Verdict.Should().Be("NeedsOperator");
+        f.Rpc.HistoryContinuation = "more";
+        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 99)).Result!.Verdict.Should().Be("NeedsOperator");
+        f.Rpc.HistoryContinuation = 7;
+        (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 99)).Result!.Verdict.Should().Be("NeedsOperator");
+    }
+
+    [Fact]
+    public async Task LegacyUnleasedIntentIsFoundByIntentHashNote()
+    {
+        using var f = new Fixture();
+        var legacy = f.Intent();
+        var note = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(FungibleCreationIdentity.IntentHash(legacy)));
+        f.Rpc.CreatorHistory = [new Dictionary<string, object> { ["id"] = "LEGACY", ["note"] = note, ["created-asset-index"] = 9, ["confirmed-round"] = 5 }];
+        var found = (await f.Provider.FindFungibleCreationByReplayKeyAsync(legacy)).Result!;
+        (found.Verdict, found.AssetId).Should().Be(("Confirmed", "9"));
+    }
+
+    [Fact]
+    public async Task IndexerFailureIsReportedAsNeedsOperatorWithoutThrowing()
+    {
+        using var f = new Fixture();
+        f.Rpc.CreatorHistory = [];
+        f.Rpc.HistoryServerError = true;
+        var result = await f.Provider.FindFungibleCreationByReplayKeyAsync(WithKey(f.Intent()), 1);
+        result.IsError.Should().BeFalse();
+        result.Result!.Verdict.Should().Be("NeedsOperator");
+        result.Result.EvidenceJson.Should().Contain("error");
     }
 
     [Fact]
@@ -376,7 +404,8 @@ public sealed class AlgorandFungibleCreationTests
         public bool SimulateServerError;
         public bool RejectAsLeaseInUse;
         public object[]? CreatorHistory;
-        public string? HistoryContinuation;
+        public object? HistoryContinuation;
+        public bool HistoryServerError;
         public byte[]? SimulateBody;
         private AssetCreateTransaction? _confirmed;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -393,6 +422,8 @@ public sealed class AlgorandFungibleCreationTests
                 return new HttpResponseMessage(HttpStatusCode.BadRequest)
                     { Content = new StringContent(JsonSerializer.Serialize(new { message = "TransactionPool.Remember: transaction overlapping lease AAAA, BBBB" })) };
             if (request.Method == HttpMethod.Get && CreatorHistory is not null && request.RequestUri!.Query.Contains("address="))
+                if (HistoryServerError) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                else
                 return Reply(new Dictionary<string, object?> { ["current-round"] = Round, ["transactions"] = CreatorHistory, ["next-token"] = HistoryContinuation });
             if (request.Method == HttpMethod.Post)
             {
