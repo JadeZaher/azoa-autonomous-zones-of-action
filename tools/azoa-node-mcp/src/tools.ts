@@ -84,6 +84,10 @@ function errorBody(error: unknown): { code: string; message: string; hint?: stri
 
 const GENESIS_VIEW_FIELDS = pickListOf("platform_genesis_status");
 const GENESIS_PREVIEW_FIELDS = pickListOf("platform_genesis_preview");
+const ONRAMP_PARTITION_FIELDS = pickListOf("onramp_partition_set");
+const PRICE_FIELDS = pickListOf("price_schedule_register");
+/** Exact positive decimal, at most 13 integer and 18 fraction digits: what the node parses as a rate. */
+const RATE_PATTERN = /^\d{1,13}(\.\d{1,18})?$/;
 const GENESIS_NETWORKS = ["Devnet", "Testnet", "Mainnet"];
 const BASE_UNITS_PATTERN = /^\d{1,20}$/;
 
@@ -360,6 +364,37 @@ const handlers: ToolDefinition[] = [
       };
       const response = await session.request("POST", `/api/admin/platform-token/creation/${id}/confirm`, { body, needsRecent: true });
       return written(response.status, pickFields(response.data, GENESIS_VIEW_FIELDS), id);
+    },
+  },
+  {
+    name: "onramp_partition_set",
+    describe: () => ({ action: "onramp.partition-set", target: "on-ramp" }),
+    async handler(args, { session }) {
+      exactKeys(args, ["budgetBaseUnits", "confirm", "reason"]);
+      reasonOf(args);
+      requireConfirm(args, "setting the on-ramp budget");
+      const body = { partitions: { "on-ramp": baseUnits(args, "budgetBaseUnits") } };
+      const response = await session.request("POST", "/api/admin/platform-token/partitions", { body, needsRecent: true });
+      return written(response.status, pickFields(response.data, ONRAMP_PARTITION_FIELDS), "on-ramp");
+    },
+  },
+  {
+    name: "price_schedule_register",
+    describe: (args) => ({ action: "price-schedule.register", target: `${String(args.chainType)}/${String(args.assetId)}` }),
+    async handler(args, { session }) {
+      exactKeys(args, ["chainType", "assetId", "unitsPerMinorUnit", "source", "note", "expectedCurrentVersion", "confirm", "reason"]);
+      reasonOf(args);
+      requireConfirm(args, "registering the node price");
+      const chainType = identifier(args, "chainType")!;
+      const assetId = identifier(args, "assetId")!;
+      const unitsPerMinorUnit = text(args, "unitsPerMinorUnit", { required: true, max: 40 })!;
+      if (!RATE_PATTERN.test(unitsPerMinorUnit) || !/[1-9]/.test(unitsPerMinorUnit)) throw new ToolRefusal("unitsPerMinorUnit must be a positive decimal string (no exponent), e.g. \"100\".");
+      const source = text(args, "source", { required: true, max: 128 })!;
+      const note = text(args, "note", { max: 400 });
+      const expectedCurrentVersion = integer(args, "expectedCurrentVersion", 0, Number.MAX_SAFE_INTEGER);
+      const body = { chainType, assetId, currencyCode: "USD", unitsPerMinorUnit, source, ...(note ? { note } : {}), ...(expectedCurrentVersion === undefined ? {} : { expectedCurrentVersion }) };
+      const response = await session.request("POST", "/api/operator/fiat/price-schedule", { body, needsRecent: true });
+      return written(response.status, pickFields(response.data, PRICE_FIELDS), `${chainType}/${assetId}`);
     },
   },
   {

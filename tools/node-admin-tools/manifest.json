@@ -1272,6 +1272,145 @@
       }
     },
     {
+      "name": "onramp_partition_set",
+      "description": "Set the platform token's on-ramp reserve budget in base units (platform.genesis, recent sign-in). SETS the budget, never adds; refused below what is already committed or over total supply. Read platform_genesis_status for decimals first and ask the owner before confirming.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "budgetBaseUnits": {
+            "type": "string",
+            "description": "The on-ramp budget in base units, digit-only (whole tokens times 10^decimals)."
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true. Ask the owner first."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "budgetBaseUnits",
+          "confirm",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "platform.genesis",
+      "class": "consequential",
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "platform reserve ledger version (ReservePartitionsView.version)",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/admin/platform-token/partitions",
+          "source": "route-map",
+          "permission": "platform.genesis",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "assetId",
+        "unitName",
+        "decimals",
+        "totalSupply",
+        "version",
+        "partitions"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "price_schedule_register",
+      "description": "Register the node-wide USD price of the platform token (governance.write, recent sign-in). unitsPerMinorUnit is base units per US cent as an exact decimal string; at 2 decimals $0.01 per token is \"100\". Quote expectedCurrentVersion from the current price so a concurrent change is refused. A price older than 30 days stops pricing card payments.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "chainType": {
+            "type": "string",
+            "description": "Chain of the priced asset, as platform_genesis_status reports it."
+          },
+          "assetId": {
+            "type": "string",
+            "description": "The priced asset id."
+          },
+          "unitsPerMinorUnit": {
+            "type": "string",
+            "description": "Base units per one US cent, exact positive decimal string (no exponent)."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where this price came from (max 128 chars)."
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional note (max 400 chars)."
+          },
+          "expectedCurrentVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The price version you believe is current; omit only when none is registered."
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "Must be true. Ask the owner first."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "chainType",
+          "assetId",
+          "unitsPerMinorUnit",
+          "source",
+          "confirm",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "governance.write",
+      "class": "consequential",
+      "confirmArgument": "confirm",
+      "ticket": true,
+      "serverStateVersion": "node price schedule version (args.expectedCurrentVersion)",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/operator/fiat/price-schedule",
+          "source": "route-map",
+          "permission": "governance.write",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "chainType",
+        "assetId",
+        "currencyCode",
+        "version",
+        "unitsPerMinorUnit",
+        "source",
+        "status",
+        "declaredAt",
+        "registeredAt"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "audit_tail",
       "description": "Most recent node-admin audit rows (audit.read), newest last. actionPrefix filters by action name.",
       "inputSchema": {

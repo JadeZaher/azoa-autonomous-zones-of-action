@@ -217,3 +217,12 @@ Named admins need `audit.read` (`NodeAdminRoutePermissions`). The chain pill rep
 
 `AzoaProvider` (root layout) skips session restore on `/operator/*` (`isOperatorPath`). A persisted member session otherwise fired `GET /api/user/{id}` -> 401 on every console page.
 
+
+## §onramp
+
+`/operator/onramp` sets the two operator facts a card payment needs before the node can credit it: the `on-ramp` reserve partition budget (`POST api/admin/platform-token/partitions`, SETS rather than adds, refused below committed or over supply) and the node-wide USD price (`POST api/operator/fiat/price-schedule`, append-only versions, 30-day staleness). Both are `RecentNodeOperatorSession`, so 403 `RECENT_OPERATOR_LOGIN_REQUIRED` becomes a sign-in prompt.
+
+- BFF entries are `onramp/*` rows in `lib/operator-routes.ts` with `forwardRefusal`: the node's 400/404/409 text is shown verbatim because it names the fix ("already committed N base units"). The partition body is pinned to the single `on-ramp` key.
+- Conversions are exact BigInt in `lib/onramp-math.ts`; the operator types whole tokens and USD per token, never base units. Rate = `10^decimals / (100 * USD per token)` base units per cent (2 decimals, $0.01 gives `100`). A non-terminating rate is floored, never rounded up.
+- Names, decimals and asset id come from `GET platform-token`; nothing is hard-coded to ARDA or Algorand.
+- Deferred: retiring a price from the console (the API supports `retire`).

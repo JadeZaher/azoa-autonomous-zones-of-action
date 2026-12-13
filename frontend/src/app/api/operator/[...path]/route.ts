@@ -339,7 +339,7 @@ async function proxyConsoleRoute(request: NextRequest, requestedPath: string, me
   }
   try {
     const upstream = await operatorUpstreamFetch(resolved.upstreamPath, token, { method: resolved.upstreamMethod ?? method, body: resolved.body })
-    return sanitizedOperatorResponse(upstream, { bare: resolved.bare })
+    return sanitizedOperatorResponse(upstream, { bare: resolved.bare, forwardClientErrorMessage: resolved.forwardRefusal })
   } catch {
     return NextResponse.json({ message: 'The node operator service is unavailable.' }, { status: 503, headers: NO_STORE_HEADERS })
   }

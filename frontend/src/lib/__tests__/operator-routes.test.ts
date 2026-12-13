@@ -9,7 +9,7 @@ const q = (query = '') => new URLSearchParams(query)
 describe('round-4 operator allowlist admits only the narrow action each page needs', () => {
   it('maps the console relabel POST onto the upstream PATCH', () => {
     expect(resolveConsoleRoute(`custody/wallets/${uuid}/relabel`, 'POST', q(), { label: 'Fee float', purpose: '' }))
-      .toEqual({ upstreamPath: `/api/operator/custody/wallets/${uuid}`, body: { label: 'Fee float', purpose: '' }, bare: false, upstreamMethod: 'PATCH' })
+      .toEqual({ upstreamPath: `/api/operator/custody/wallets/${uuid}`, body: { label: 'Fee float', purpose: '' }, bare: false, forwardRefusal: false, upstreamMethod: 'PATCH' })
   })
 
   it.each([
