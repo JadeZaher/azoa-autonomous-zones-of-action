@@ -20,7 +20,7 @@ export const OPERATOR_EMAIL = 'contact@escherbridge.com'
 export const SIMULATION =
   'Hosted demo runs simulated payloads. Real-value bridging and fiat settlement are disabled; self-host Apache-2.0 source for production workloads.'
 
-const PUBLIC_PREFIXES = ['/architecture', '/federation', '/privacy', '/terms', '/contact', '/notes', '/blog', '/news', '/workflows', '/developers']
+const PUBLIC_PREFIXES = ['/architecture', '/federation', '/privacy', '/terms', '/contact', '/notes', '/blog', '/news', '/workflows', '/developers', '/downloads']
 
 /** Private app routes. Public HTML must not point at these, and robots.txt disallows them. */
 export const PRIVATE_PREFIXES = [
@@ -221,6 +221,14 @@ const MARKETING: PublicDocument[] = [
     kind: 'website',
     index: true,
     inSitemap: true,
+  },
+  {
+    path: '/downloads',
+    title: 'Downloads — AZOA',
+    description: 'Tester builds of the AZOA Authenticator for Android and the azoa-node command-line tools, with file sizes and SHA-256 checksums.',
+    kind: 'website',
+    index: false,
+    inSitemap: false,
   },
   {
     path: '/notes',
