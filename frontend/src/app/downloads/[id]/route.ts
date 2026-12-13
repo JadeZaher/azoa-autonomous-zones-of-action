@@ -5,7 +5,7 @@ import { presignGetUrl, readDownloadsStorageConfig } from '@/lib/downloads/presi
 export const dynamic = 'force-dynamic'
 
 const LINK_LIFETIME_SECONDS = 300
-const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
+const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }
 
 /** The path segment is only a lookup into the manifest; the object key always comes from the manifest, never the request. */
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {

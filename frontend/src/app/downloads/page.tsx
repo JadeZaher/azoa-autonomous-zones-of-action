@@ -27,15 +27,12 @@ export default function DownloadsPage() {
                   SHA-256 <span className="az-dl-hash">{download.sha256}</span>
                 </p>
               </div>
-              <a className="az-btn az-btn--dark az-btn--md" href={`/downloads/${download.id}`} download>
+              <a className="az-btn az-btn--dark az-btn--md" href={`/downloads/${download.id}`} aria-label={`Download ${download.name}`} download>
                 DOWNLOAD ↓
               </a>
             </li>
           ))}
         </ul>
-        <p>
-          Check a file with <span className="az-dl-hash">sha256sum &lt;file&gt;</span> against the value above, or against SHA256SUMS.txt.
-        </p>
       </LegalSection>
     </LegalDocument>
   )

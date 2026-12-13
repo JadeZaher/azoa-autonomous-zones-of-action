@@ -14,7 +14,7 @@ export function readDownloadsStorageConfig(env: Record<string, string | undefine
   const endpoint = env.DOWNLOADS_S3_ENDPOINT
   const accessKeyId = env.DOWNLOADS_S3_ACCESS_KEY_ID
   const secretAccessKey = env.DOWNLOADS_S3_SECRET_ACCESS_KEY
-  if (!bucket || !endpoint || !accessKeyId || !secretAccessKey) return null
+  if (!bucket || !endpoint || !accessKeyId || !secretAccessKey || !isHttpsUrl(endpoint)) return null
   return { bucket, endpoint, region: env.DOWNLOADS_S3_REGION || 'auto', accessKeyId, secretAccessKey }
 }
 
@@ -55,4 +55,13 @@ export function presignGetUrl(
   const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex')
 
   return `${endpoint.protocol}//${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`
+}
+
+/** True only for a parseable https URL, so a malformed or plain-http endpoint reads as unconfigured. */
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'https:'
+  } catch {
+    return false
+  }
 }
