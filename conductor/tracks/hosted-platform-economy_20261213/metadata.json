@@ -9,13 +9,18 @@
     "D2 ARDA-unchanged regression gate (5 named flow tests) runs at every phase end, flags off and on, on the operator-ops P2 rehearsal harness",
     "D3 one platform token per (chain, network); keep platform_token_scope UNIQUE(chain,network), remove platform_token_network",
     "D4 platform entity separate from user; ArdaNova tenant backfilled as platform #1; dual-read until P7",
-    "D5 chain-generic (Providers/Blockchain/AGENTS.md); federation-ready ids (node_id, platform_id); federation itself out of scope"
+    "D5 chain-generic (Providers/Blockchain/AGENTS.md); federation-ready ids (node_id, platform_id); federation itself out of scope",
+    "D6 P1 lookup change flag-gated (HostedPlatforms:ChainScopedTokenLookup) with flag off/on parity; ARDA chain explicit PlatformToken:Chain default Algorand",
+    "D7 P1 rollback = guarded DEFINE INDEX restore, valid only while no second-chain row shares a network",
+    "D8 Node:Id UUID; unset omitted from responses; never fails startup in P0",
+    "D9 platform_id maps to owner tenant Guid inside TenantAuthorityResolver; child credentials act only for the owner tenant",
+    "D10 test-only chain consts (CreditableNodeEdge.cs:38) accepted"
   ],
   "open_owner_decisions": [
-    "OD-1 platform onboarding model: self-serve vs operator-approved",
-    "OD-2 who funds per-platform reserves and fees",
+    "OD-1 platform onboarding model: self-serve vs operator-approved; who may create a platform and the scope required (blocks P2 platform creation)",
+    "OD-2 who funds per-platform reserves and fees (blocks P3-P5)",
     "OD-3 per-platform KYC configuration",
-    "OD-4 fee split node vs platform"
+    "OD-4 fee split node vs platform (blocks P3-P5)"
   ],
   "depends_on": [
     "operator-ops-seamless_20261213 P2 rehearsal harness (PR #140)"
@@ -37,31 +42,68 @@
     "lanes": {
       "P0-node-id": {
         "confidence": "low",
-        "owns": ["conductor/product.md", "tests/AZOA.WebAPI.IntegrationTests/HostedPlatform/ArdaRegressionGate/**", "contract response DTOs (locate by grep at lane start)"]
+        "owns": [
+          "tests/AZOA.WebAPI.IntegrationTests/Http/ArdaRegressionGate/**",
+          "contract response DTOs (locate by grep at lane start)"
+        ]
       },
       "P1-token-scope": {
         "confidence": "medium",
-        "owns": ["Services/Reserve/PlatformTokenGenesis.cs", "Persistence/SurrealDb/Models/PlatformToken.cs", "Persistence/SurrealDb/Generated/Schemas/platform_token.surql", "Persistence/SurrealDb/CompatibilityBaselines/platform_token.surql", "Persistence/SurrealDb/Migrations/**", "Persistence/SurrealDb/shipped-schema-ledger.json"]
+        "owns": [
+          "Services/Reserve/PlatformTokenGenesis.cs",
+          "Persistence/SurrealDb/Models/PlatformToken.cs",
+          "Persistence/SurrealDb/Generated/Schemas/platform_token.surql",
+          "Persistence/SurrealDb/CompatibilityBaselines/platform_token.surql",
+          "Persistence/SurrealDb/Migrations/**",
+          "Persistence/SurrealDb/shipped-schema-ledger.json",
+          "Services/Reserve/ReserveFungibleTokenMinter.cs",
+          "Providers/Stores/Surreal/SurrealPlatformTokenStore.cs",
+          "tests/AZOA.WebAPI.Tests/Services/Reserve/PlatformTokenGenesisTests.cs",
+          "Persistence/SurrealDb/AGENTS.md#indexes"
+        ]
       },
       "P2-P3-platform": {
         "confidence": "low",
-        "owns": ["Helpers/TenantAuthorityResolver.cs", "Managers/FungibleTokenManager.cs", "Persistence/SurrealDb/Models/Platform*.cs", "tenant_price_schedule model/schema", "tests/**/HostedPlatform/Isolation/**"]
+        "owns": [
+          "Helpers/TenantAuthorityResolver.cs",
+          "Managers/FungibleTokenManager.cs",
+          "Persistence/SurrealDb/Models/Platform*.cs",
+          "tenant_price_schedule model/schema",
+          "tests/AZOA.WebAPI.IntegrationTests/Http/HostedPlatformIsolation/**",
+          "TenantRoleAuthorizationHandler (path by grep)"
+        ]
       },
       "P4-onramp": {
         "confidence": "medium",
-        "owns": ["Services/Fiat/OnRamp/OnRampSettlementHandler.cs", "Services/Fiat/OnRamp/OnRampOptions.cs", "on_ramp_lot model/schema"]
+        "owns": [
+          "Services/Fiat/OnRamp/OnRampSettlementHandler.cs",
+          "Services/Fiat/OnRamp/OnRampOptions.cs",
+          "on_ramp_lot model/schema"
+        ]
       },
       "P5-exchange": {
         "confidence": "medium",
-        "owns": ["Managers/ReserveExchangeManager.cs", "Helpers/ExchangeHoldWirePlan.cs"]
+        "owns": [
+          "Managers/ReserveExchangeManager.cs",
+          "Helpers/ExchangeHoldWirePlan.cs"
+        ]
       },
       "P6-export": {
-        "confidence": "none"
+        "confidence": "none",
+        "note": "recon pass required"
       }
     },
     "shared_contract": "spec.md Phases + Cross-cutting"
   },
-  "review_ledger": [],
+  "review_ledger": [
+    {
+      "phase": "P0 (track spec)",
+      "reviewer": "oh-my-claudecode:critic",
+      "date": "2026-12-13",
+      "verdict": "REVISE",
+      "note": "missed P1 network-only callers + flag/parity; schema drift/reconcile + AGENTS.md index tables; guarded rollback; explicit ARDA chain; P2 platform_id->tenant Guid authz + child creds + parity; isolation to P4/P5; OD blockers; Node:Id format/omit; partition paths; accepted test consts. All folded."
+    }
+  ],
   "assumptions": [
     "Flag names under HostedPlatforms:* / Federation:*; low reversal cost",
     "platform_id format prefix + ULID; medium reversal cost (exported ids)"

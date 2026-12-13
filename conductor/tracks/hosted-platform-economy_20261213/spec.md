@@ -40,9 +40,9 @@ Named flow tests (create where missing in P0; drive the public HTTP seam, real S
 Gate runs on the operator-ops P2 rehearsal harness against a prod-data copy (reference, not duplicated).
 
 ## Flags (all default false)
-`HostedPlatforms:Enabled` (P2 entity reads), `HostedPlatforms:PlatformScopedTokens` (P3),
+`HostedPlatforms:ChainScopedTokenLookup` (P1 lookup change), `HostedPlatforms:Enabled` (P2 entity reads), `HostedPlatforms:PlatformScopedTokens` (P3),
 `HostedPlatforms:PlatformOnRamp` (P4), `HostedPlatforms:PlatformExchangePairs` (P5),
-`Federation:ExportEnabled` (P6). P1 changes keying only and has no flag beyond the migration itself.
+`Federation:ExportEnabled` (P6). 
 
 ## Cross-cutting
 - **Chain-generic**: no new Algorand literals; chain/network/asset identifiers come from provider families
@@ -66,11 +66,48 @@ Gate runs on the operator-ops P2 rehearsal harness against a prod-data copy (ref
 | P6 federation-ready ids + export | versioned export schema (JSON Schema, `v1`) for node/platform/token/price records keyed by (node_id, platform_id). Federation/peering itself out of scope. | schema validates prod-copy export |
 | P7 contract | remove dual-read, old tenant-only paths, flags that became permanent; only after P1-P6 evidence + owner sign-off. Irreversible step. | owner sign-off recorded |
 
+## Phase detail (critic revision 1)
+
+**P0 Node:Id.** Format: UUID (`Node:Id`). Unset -> field omitted from responses and evidence (keeps the
+superset gate green); never fails startup in P0 (warn only). Required-at-startup is a P7 candidate.
+
+**P1 callers (all network-only, all switch to (chain, network) behind `HostedPlatforms:ChainScopedTokenLookup`):**
+PlatformTokenGenesis.cs:155 (interface), :227, :319, :349-351; Services/Reserve/ReserveFungibleTokenMinter.cs:26;
+Providers/Stores/Surreal/SurrealPlatformTokenStore.cs:53; test fake tests/AZOA.WebAPI.Tests/Services/Reserve/PlatformTokenGenesisTests.cs:542.
+`ArdaGenesis_IsIdempotent_AndResolvesSameAsa` asserts parity: flag off vs on resolve the same row id, asset id and state.
+- **Chain selection:** when several chains are configured, ARDA genesis chain is an explicit setting
+  (`PlatformToken:Chain`) whose default is `Algorand`, i.e. today's behaviour; no inference from provider order.
+- **Schema drift:** the regenerated `Generated/Schemas/platform_token.surql` (without `platform_token_network`) is a
+  new shipped hash; the old bytes move to `CompatibilityBaselines/platform_token.surql`, and the migration
+  `REMOVE INDEX IF EXISTS platform_token_network ON platform_token` makes composed (baseline + migrations) and
+  generated reconcile to the same schema. Must pass the double-apply gate and default/composed reconcile golden
+  (Persistence/SurrealDb/AGENTS.md:40,49: second pass `applied 0 ... evolved 0`). Update the index tables in
+  Persistence/SurrealDb/AGENTS.md (:149, :188-191).
+- **Rollback (written):** a reverse migration `DEFINE INDEX platform_token_network ON platform_token FIELDS network UNIQUE`
+  plus flag off. Valid ONLY while no second chain has a platform_token row on the same network; the rollback script
+  checks this first and refuses otherwise. Once a second-chain row exists, P1 is one-way.
+
+**P2 authz design.** `TenantAuthorityResolver.ResolveAsync/Resolve` (:13, :36) take `Guid subjectTenantId`; platform_id is
+prefix+ULID. Design: a `platform` row carries `owner_tenant_id` (Guid, the existing user row); the resolver maps
+platform_id -> owner tenant Guid and then runs the unchanged decision, so ArdaNova (platform #1 -> its current tenant)
+decides identically. `act_as_tenant` child credentials act under a platform only when their acting tenant equals the
+platform's owner tenant (no new claim in P2). `TenantRoleAuthorizationHandler` (:78-86) resolves roles via the same mapping.
+Parity test: owner-key and child-credential decisions identical with `HostedPlatforms:Enabled` off and on.
+Who may create a platform, and with what scope, is OPEN (OD-1); platform creation is blocked on OD-1.
+
+**Isolation suite (P3-P5).** P3: A cannot price, mint or read B. P4: a payment for A is never credited from B's
+reserve partition. P5: A cannot resolve or quote against B's pair.
+
+**Blocked:** P2 platform creation on OD-1; P3-P5 on OD-2 and OD-4.
+
+**Accepted chain-specific residue:** test-only chain constants such as
+tests/AZOA.WebAPI.IntegrationTests/Http/Infrastructure/CreditableNodeEdge.cs:38 stay; production code gets no new chain literals.
+
 ## Out of scope
 Federation/peering, cross-node settlement, changing ARDA economics, new chains.
 
 ## Open owner decisions (not decided here)
-- OD-1 platform onboarding: self-serve vs operator-approved.
+- OD-1 platform onboarding: self-serve vs operator-approved; who may create a platform and the scope required.
 - OD-2 who funds per-platform reserves and fees.
 - OD-3 per-platform KYC configuration (inherit node vs own provider/config).
 - OD-4 fee split node vs platform.
