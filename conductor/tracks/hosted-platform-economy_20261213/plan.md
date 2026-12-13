@@ -24,7 +24,9 @@ Each phase: writer lane -> separate reviewer -> `/security-review` (money/keys/a
 - [ ] Backup + run migration twice on prod copy; gate.
 
 ## P2 platform entity
-- [ ] Platform creation BLOCKED on OD-1 (who creates, which scope).
+- [ ] `platform_request` queue + lifecycle requested->approved/rejected->active; scopes platform.request / platform.approve; audit receipts.
+- [ ] Request sources: action-graph flow rule (ActionManager/ActionGraphBundleManager) and platform holon creation (HolonManager); approval via operator-ops operator-action pattern incl. MCP.
+- [ ] Approval-flow tests: unapproved cannot mint/price/on-ramp; rejected leaves no active platform; both sources reach the same queue.
 - [ ] `platform` table with owner_tenant_id; resolver maps platform_id -> owner tenant Guid; TenantRoleAuthorizationHandler (:78-86) same mapping.
 - [ ] Parity test owner-key + child-credential decisions flag off/on.
 - [ ] (was) `platform` table (platform_id federation-ready); flag `HostedPlatforms:Enabled`.

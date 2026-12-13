@@ -14,10 +14,15 @@
     "D7 P1 rollback = guarded DEFINE INDEX restore, valid only while no second-chain row shares a network",
     "D8 Node:Id UUID; unset omitted from responses; never fails startup in P0",
     "D9 platform_id maps to owner tenant Guid inside TenantAuthorityResolver; child credentials act only for the owner tenant",
-    "D10 test-only chain consts (CreditableNodeEdge.cs:38) accepted"
+    "D10 test-only chain consts (CreditableNodeEdge.cs:38) accepted",
+    {
+      "date": "2026-12-13",
+      "by": "owner",
+      "OD-1": "platform creation operator-approved; requests from action-graph flow rules (policy may auto-route/pre-screen) or platform holon creation; operator approves before active"
+    },
+    "D11 lifecycle requested->approved|rejected->active; one platform_request queue; scopes platform.request (any tenant) / platform.approve (operator) via operator-ops operator-action pattern incl. MCP; audit receipt per transition"
   ],
   "open_owner_decisions": [
-    "OD-1 platform onboarding model: self-serve vs operator-approved; who may create a platform and the scope required (blocks P2 platform creation)",
     "OD-2 who funds per-platform reserves and fees (blocks P3-P5)",
     "OD-3 per-platform KYC configuration",
     "OD-4 fee split node vs platform (blocks P3-P5)"
@@ -70,7 +75,9 @@
           "Persistence/SurrealDb/Models/Platform*.cs",
           "tenant_price_schedule model/schema",
           "tests/AZOA.WebAPI.IntegrationTests/Http/HostedPlatformIsolation/**",
-          "TenantRoleAuthorizationHandler (path by grep)"
+          "Managers/HolonManager.cs#platform-holon",
+          "Managers/ActionManager.cs#platform-request-rule",
+          "Services/HostedPlatforms/** (new)"
         ]
       },
       "P4-onramp": {

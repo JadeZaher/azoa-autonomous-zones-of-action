@@ -91,14 +91,25 @@ Providers/Stores/Surreal/SurrealPlatformTokenStore.cs:53; test fake tests/AZOA.W
 prefix+ULID. Design: a `platform` row carries `owner_tenant_id` (Guid, the existing user row); the resolver maps
 platform_id -> owner tenant Guid and then runs the unchanged decision, so ArdaNova (platform #1 -> its current tenant)
 decides identically. `act_as_tenant` child credentials act under a platform only when their acting tenant equals the
-platform's owner tenant (no new claim in P2). `TenantRoleAuthorizationHandler` (:78-86) resolves roles via the same mapping.
+platform's owner tenant (no new claim in P2). `TenantRoleAuthorizationHandler` (Helpers/TenantAuthorityResolver.cs:78-86) resolves roles via the same mapping.
 Parity test: owner-key and child-credential decisions identical with `HostedPlatforms:Enabled` off and on.
-Who may create a platform, and with what scope, is OPEN (OD-1); platform creation is blocked on OD-1.
+
+**P2 platform lifecycle (OD-1 decided by owner 2026-12-13: operator-approved).**
+States `requested -> approved | rejected`, `approved -> active`; only `active` platforms exist for pricing, minting,
+on-ramp or exchange. Request sources, both landing in ONE approval queue (`platform_request` table):
+- a flow rule in the durable action-graph engine (Managers/ActionManager.cs, Managers/ActionGraphBundleManager.cs,
+  Models/ActionGraphBundle.cs); operator-defined policy may auto-route or pre-screen, never auto-approve;
+- creating a platform holon (Models/Holon.cs, Managers/HolonManager.cs, Interfaces/Stores/IHolonTypeRegistryStore.cs).
+Who may request: any tenant holding scope `platform.request`. Approval: node operator with `platform.approve`, via
+the operator-action pattern of track operator-ops-seamless_20261213, including the connector/MCP surface.
+Every transition writes an audit receipt (who, when, source, decision, reason).
+Approval-flow tests (Http seam): unapproved platform cannot mint, price or on-ramp; a rejected request leaves no
+active platform; holon-created and flow-rule-created requests reach the same queue and approve identically.
 
 **Isolation suite (P3-P5).** P3: A cannot price, mint or read B. P4: a payment for A is never credited from B's
 reserve partition. P5: A cannot resolve or quote against B's pair.
 
-**Blocked:** P2 platform creation on OD-1; P3-P5 on OD-2 and OD-4.
+**Blocked:** P3-P5 on OD-2 and OD-4.
 
 **Accepted chain-specific residue:** test-only chain constants such as
 tests/AZOA.WebAPI.IntegrationTests/Http/Infrastructure/CreditableNodeEdge.cs:38 stay; production code gets no new chain literals.
@@ -106,8 +117,10 @@ tests/AZOA.WebAPI.IntegrationTests/Http/Infrastructure/CreditableNodeEdge.cs:38 
 ## Out of scope
 Federation/peering, cross-node settlement, changing ARDA economics, new chains.
 
-## Open owner decisions (not decided here)
-- OD-1 platform onboarding: self-serve vs operator-approved; who may create a platform and the scope required.
+## Owner decisions
+- OD-1 DECIDED 2026-12-13: operator-approved (see P2 lifecycle).
+
+Open:
 - OD-2 who funds per-platform reserves and fees.
 - OD-3 per-platform KYC configuration (inherit node vs own provider/config).
 - OD-4 fee split node vs platform.
