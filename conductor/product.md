@@ -22,6 +22,18 @@ built so a non-crypto user of a consumer app should barely feel that a
 blockchain is involved (D46) — AZOA brings the benefits of on-chain settlement
 to that audience without making the platform itself "a blockchain company."
 
+## Vision: a node any platform can launch on
+
+An AZOA node is operated by a bank or financial institution. Anyone may launch their own platform on a node
+(ArdaNova, a worker-owned gig platform, is the first), with their own tokens, economic engines, treasuries and
+price schedules, serving their own users, isolated from every other platform on the node. The operator
+maintains the node's own platform token, exactly one per (chain, network); today that is ARDA on Algorand
+mainnet (ASA 3811477642).
+
+Current scope is unchanged: one node, two consumers (ArdaNova, Taawun); hosted-platform economies are track
+[hosted-platform-economy_20261213](tracks/hosted-platform-economy_20261213/spec.md). Future state, not built:
+nodes federate through a common schema; nothing shipped may block it.
+
 ## The two consumers (these define "done" for the builder)
 
 | | **ArdaNova** | **Taawun** |
