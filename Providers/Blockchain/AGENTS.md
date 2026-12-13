@@ -336,6 +336,11 @@ from both landing inside one network's window. **It is a bounded guard, not an e
   op's `LastValid` (it can no longer land); `Pending` while the indexer is at or before it (indexer lag); `NeedsOperator`
   when no `priorLastValid` is supplied, the 20-page limit or a malformed continuation stops the scan, or algod or the indexer
   fails (the failure text is in `EvidenceJson`; nothing is thrown). Treat `NeedsOperator` as never-absent.
+- **A key match must also match the asset.** The scan returns `Confirmed` only when the receipt's asset params equal the intent
+  (creator, total, decimals, names, roles; `FungibleAssetParamsMatch`). A lease match that created a different asset is
+  `NeedsOperator` with the receipt as evidence, never "found".
+- **Prior bound.** `PreparedFungibleCreation.ValidUntilPosition` (Algorand `LastValid`, set at prepare; null on legacy rows) is
+  what the service passes as `priorLastValid` (see Services/Fungible/AGENTS.md §genesis-single-confirm).
 - **Legacy unleased ops.** An intent without a replay key (for example a pending mainnet op prepared before leases existed) is
   matched by its `IntentHash` note instead, since the note already carries it.
 
@@ -347,7 +352,8 @@ from both landing inside one network's window. **It is a bounded guard, not an e
 | Simulated | none (preparation id is already deterministic) | n/a; lookup always reports `Absent` | key validated, otherwise ignored |
 
 `MaxNetworkFeeBaseUnits` (optional, base-unit text) is the neutral fee cap: a provider refuses to quote, prepare or simulate when
-its computed native fee exceeds it; Algorand genesis callers pass `"1000"` (micro-ALGO). Both fields serialize only when set, so
+its computed native fee exceeds it. Each module declares its genesis cap as `IFungibleCreationModule.GenesisMaxNetworkFeeBaseUnits`
+(Algorand `"1000"` micro-ALGO, Simulated `"0"`) and `ReserveFungibleTokenMinter` stamps it, with the replay key, on every new genesis intent. Both fields serialize only when set, so
 existing intents keep their `IntentHash`.
 
 `SimulateFungibleCreationAsync` returns a `FungibleCreationPreview` (outcome, fee, provider-supplied reserved balance, validity

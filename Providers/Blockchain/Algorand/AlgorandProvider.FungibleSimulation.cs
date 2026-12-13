@@ -19,7 +19,11 @@ public partial class AlgorandProvider
             return AZOAResult<FungibleCreationPreview>.Failure("Valid creation intent is required.");
         AlgodSuggestedParams parameters;
         try { parameters = await ValidatedTransactionParametersAsync(ct); }
-        catch (HttpRequestException ex) { return AZOAResult<FungibleCreationPreview>.Failure("Algod transaction parameters are unavailable: " + ex.Message); }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Algod transaction parameters unavailable for a creation simulation.");
+            return AZOAResult<FungibleCreationPreview>.Failure("Algod transaction parameters are unavailable.");
+        }
         var tx = BuildFungibleTransaction(intent, parameters);
         tx.Fee = AvmFee(tx, parameters);
         tx.Fee = AvmFee(tx, parameters); // The fee is part of the encoded size it is priced on: the second pass settles it.
@@ -48,7 +52,11 @@ public partial class AlgorandProvider
             using var result = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             return SimulationFailureMessage(result.RootElement);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested)) { return "Algod simulate failed: " + ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            _logger.LogWarning(ex, "Algod simulate failed for a creation preview.");
+            return "Algod simulate failed; see the node log.";
+        }
     }
 
     /// <summary>Msgpack SimulateRequest: {"allow-empty-signatures":true,"txn-groups":[{"txns":[{"txn":&lt;tx&gt;}]}]} with no signature.</summary>
@@ -120,6 +128,8 @@ public partial class AlgorandProvider
                     ? receipt.TryGetProperty("lease", out var leaseProperty) && leaseProperty.ValueKind == JsonValueKind.String && leaseProperty.GetString() == wantedLease
                     : receipt.TryGetProperty("note", out var note) && note.ValueKind == JsonValueKind.String && note.GetString() == wantedNote;
                 if (!matches || !receipt.TryGetProperty("created-asset-index", out var created) || !created.TryGetUInt64(out var asset) || asset == 0) continue;
+                // A key match that created a different asset is never "found": the operator must reconcile it.
+                if (!FungibleAssetParamsMatch(receipt, intent)) return new("NeedsOperator", "", protocolIdentity, EvidenceJson: receipt.GetRawText());
                 var round = receipt.TryGetProperty("confirmed-round", out var confirmed) && confirmed.TryGetUInt64(out var value) ? value : 0;
                 var id = receipt.TryGetProperty("id", out var idProperty) && idProperty.ValueKind == JsonValueKind.String ? idProperty.GetString()! : "";
                 return new("Confirmed", id, protocolIdentity, asset.ToString(CultureInfo.InvariantCulture), round.ToString(CultureInfo.InvariantCulture), receipt.GetRawText());

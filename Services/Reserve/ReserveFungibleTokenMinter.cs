@@ -40,10 +40,15 @@ public sealed class ReserveFungibleTokenMinter(IFungibleCreationService lifecycl
         catch (BlockchainProviderNotFoundException) { return AZOAResult<FungibleTokenResult>.Failure("The bound genesis provider is unavailable."); }
         if (!provider.TryGetModule<IFungibleCreationModule>(out var module))
             return AZOAResult<FungibleTokenResult>.Failure("The bound provider has no durable fungible creation capability.");
+        // Every new genesis carries the replay key and native fee cap; see Providers/Blockchain/AGENTS.md §genesis-replay-key.
         var intent = new FungibleCreationIntent(id, 0, operatorUserId, null, row.Chain, network, row.ReserveAddress,
             SigningContext.PlatformFor(row.Chain) with { Scope = AzoaScopes.TokenCreateSign }, row.Name, row.UnitName, row.TotalSupply,
-            row.Decimals, false, row.ReserveAddress, row.ReserveAddress, row.ReserveAddress, row.ReserveAddress);
-        var quote = await module!.QuoteFungibleCreationAsync(intent, ct);
+            row.Decimals, false, row.ReserveAddress, row.ReserveAddress, row.ReserveAddress, row.ReserveAddress,
+            ReplayKeyHex: FungibleCreationIdentity.GenesisReplayKeyHex(row.Chain, network, row.Id),
+            MaxNetworkFeeBaseUnits: module!.GenesisMaxNetworkFeeBaseUnits);
+        if (string.IsNullOrWhiteSpace(intent.MaxNetworkFeeBaseUnits) || !FungibleCreationIdentity.IsValidFeeCap(intent))
+            return AZOAResult<FungibleTokenResult>.Failure("The bound provider declares no genesis network fee cap.");
+        var quote = await module.QuoteFungibleCreationAsync(intent, ct);
         if (quote.IsError || quote.Result is null) return AZOAResult<FungibleTokenResult>.Failure(quote.Message);
         var purpose = new PlatformGenesisAuthority(1, credential, row.Id, operationKey,
             PlatformGenesisIdentity.DefinitionHash(intent, operationKey), quote.Result.ProtocolIdentity);

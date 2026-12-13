@@ -121,7 +121,8 @@ describe("reads and invitations", () => {
     expect(reply.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
       "whoami", "node_status", "custody_wallets_list", "custody_wallet_create", "custody_wallet_update", "custody_wallet_archive",
       "custody_wallet_transfer_custodian", "invitations_list", "invitation_create", "invitation_revoke", "money_read", "money_recover",
-      "platform_genesis_status", "platform_genesis_authorize_accept", "platform_genesis_continue", "audit_tail", "audit_verify", "api_get",
+      "platform_genesis_status", "platform_genesis_authorize_accept", "platform_genesis_continue", "platform_genesis_preview",
+      "platform_genesis_confirm", "audit_tail", "audit_verify", "api_get",
     ]);
   });
 });
@@ -180,6 +181,23 @@ describe("platform genesis tools", () => {
     const done = await harness.call("platform_genesis_continue", { id, version: 7, confirmIrreversible: true, reason: "go" });
     expect(done.isError).toBe(false);
     expect(harness.node.requests.at(-1)).toMatchObject({ path: `/api/admin/platform-token/creation/${id}/continue` });
+  });
+
+  it("preview is a picked read; confirm sends the retyped definition once and refuses locally without consent or a valid total and network", async () => {
+    harness = await createHarness();
+    const preview = await harness.call("platform_genesis_preview", { id });
+    expect(preview.json).toMatchObject({ wouldSucceed: true, networkFeeBaseUnits: "1000", validUntilPosition: "1100" });
+    expect(preview.json.secretInternal).toBeUndefined();
+    const confirm = { id, version: 5, expectedTotalBaseUnits: "1000000000000000", expectedNetwork: "Mainnet", confirmIrreversible: true, reason: "owner approved" };
+    for (const bad of [{ confirmIrreversible: false }, { expectedTotalBaseUnits: "1e15" }, { expectedNetwork: "mainnet-beta" }])
+      expect((await harness.call("platform_genesis_confirm", { ...confirm, ...bad })).json.error.code).toBe("REFUSED_LOCALLY");
+    expect(harness.node.requests.some((request) => request.path.endsWith("/confirm"))).toBe(false);
+    const done = await harness.call("platform_genesis_confirm", confirm);
+    expect(done.isError).toBe(false);
+    const sent = harness.node.requests.at(-1)!;
+    expect(sent).toMatchObject({ method: "POST", path: `/api/admin/platform-token/creation/${id}/confirm` });
+    expect(sent.body).toMatchObject({ version: 5, confirmIrreversible: true, expectedTotalBaseUnits: "1000000000000000", expectedNetwork: "Mainnet" });
+    expect(done.json).toMatchObject({ state: "Completed" });
   });
 });
 

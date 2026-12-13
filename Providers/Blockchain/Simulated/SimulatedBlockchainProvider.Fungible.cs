@@ -20,6 +20,9 @@ public sealed partial class SimulatedBlockchainProvider : IFungibleCreationModul
     // Recorded submissions (preparationId → transactionId); in-process only, like the balance ledger.
     private readonly ConcurrentDictionary<string, string> _fungibleSubmissions = new(StringComparer.Ordinal);
 
+    /// <inheritdoc/>
+    public string GenesisMaxNetworkFeeBaseUnits => "0";
+
     /// <summary>Protocol identity binding quotes, preparations and evidence to this simulated network.</summary>
     public string SimProtocolIdentity => $"{SimPrefix}{ActiveNetwork.ToString().ToLowerInvariant()}";
 

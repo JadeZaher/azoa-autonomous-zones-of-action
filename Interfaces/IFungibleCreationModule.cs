@@ -6,6 +6,9 @@ namespace AZOA.WebAPI.Interfaces;
 /// <summary>Creates an asset through one durable signed candidate and authoritative creation evidence.</summary>
 public interface IFungibleCreationModule : IBlockchainProviderModule
 {
+    /// <summary>Provider-native network fee cap (base units) every platform genesis intent carries; see Providers/Blockchain/AGENTS.md §genesis-replay-key.</summary>
+    string GenesisMaxNetworkFeeBaseUnits { get; }
+
     /// <summary>Quotes exact native costs for the immutable creation intent without signing or sending.</summary>
     Task<AZOAResult<FungibleCreationQuote>> QuoteFungibleCreationAsync(FungibleCreationIntent intent, CancellationToken ct = default);
 

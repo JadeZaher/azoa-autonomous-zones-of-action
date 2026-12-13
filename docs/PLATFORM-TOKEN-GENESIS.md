@@ -103,13 +103,25 @@ Genesis fails closed on every one of these, before anything is claimed or broadc
 curl -sS -H "Authorization: Bearer $OPERATOR_JWT" \
   "$NODE/api/admin/platform-token"
 
-# 2. Run genesis. Both gates apply: Operator AND a node-operator session under 10 minutes old.
+# 2. Claim the definition. Both gates apply: Operator AND a node-operator session under 10 minutes old.
+#    This freezes the definition and returns an operation in AwaitingConsent; it never signs.
 curl -sS -X POST -H "Authorization: Bearer $OPERATOR_JWT" \
   -H "Content-Type: application/json" \
   -d '{"expectedNetwork":"Devnet","confirmIrreversible":true}' \
   "$NODE/api/admin/platform-token/genesis"
 
-# 3. Read it back. definition.assetId is now the platform unit; supply.circulating is 0.
+# 3. Preview: a provider dry run of the frozen intent (exact fields, fee, reserved balance, validity). Writes nothing.
+curl -sS -H "Authorization: Bearer $OPERATOR_JWT" \
+  "$NODE/api/admin/platform-token/creation/$OPERATION/preview"
+
+# 4. Confirm, once. Retype the frozen total and network; the node dedupes by replay key, quotes, signs,
+#    submits, waits (bounded) for indexer-verified confirmation and records the reserve. Session under 8 minutes old.
+curl -sS -X POST -H "Authorization: Bearer $OPERATOR_JWT" \
+  -H "Content-Type: application/json" \
+  -d '{"version":<from step 2>,"requestId":"<uuid>","confirmIrreversible":true,"expectedTotalBaseUnits":"<total>","expectedNetwork":"Devnet"}' \
+  "$NODE/api/admin/platform-token/creation/$OPERATION/confirm"
+
+# 5. Read it back. definition.assetId is now the platform unit; supply.circulating is 0.
 curl -sS -H "Authorization: Bearer $OPERATOR_JWT" \
   "$NODE/api/admin/platform-token"
 ```
@@ -118,6 +130,15 @@ An empty body (`{"confirmIrreversible":true}`) uses the defaults in §1 — that
 intended shape. Supply/decimals/unit name are only worth stating explicitly when you are
 deliberately departing from the constants, and then you must change the constants too so
 the mainnet promotion matches.
+
+**One confirm, resumable.** The operator console (`/operator/genesis`) shows the preview and a single
+"Create token (irreversible)" control that requires retyping the total; the MCP equivalents are
+`platform_genesis_preview` and `platform_genesis_confirm`. If confirm returns before `Completed` (for
+example still `Submitted` when the bounded wait ends), repeat it with the **same `requestId`**: it resumes,
+it never prepares a second transaction. Every new genesis intent carries the replay key (Algorand lease)
+and the provider's network fee cap (Algorand 1000 micro-ALGO); see `Services/Fungible/AGENTS.md`
+§genesis-single-confirm. The older quote / accept-quote / authorize-and-accept / continue endpoints still
+exist server-side but are no longer used by the console.
 
 **The faucet step.** On a non-mainnet network with a faucet-capable provider
 (`AlgorandProvider.SupportsFaucet => true`), genesis reads the reserve's native balance and,
@@ -176,9 +197,10 @@ Run this **in order**. Steps 1–3 are the ones that are expensive to get wrong.
       is set to the derived mainnet address**, so a mistyped mnemonic fails closed.
 - [ ] **5. The mainnet reserve is funded** with native units for the create fee and the
       min-balance bump. There is no faucet on mainnet, by design.
-- [ ] **6. Run genesis with `"expectedNetwork":"Mainnet"`.** If the node is still wired to
-      devnet the call is refused with `PLATFORM_TOKEN_NETWORK_MISMATCH` instead of minting
-      the wrong asset on the wrong network.
+- [ ] **6. Claim with `"expectedNetwork":"Mainnet"`, read the preview, then confirm once.** If the
+      node is still wired to devnet the claim is refused with `PLATFORM_TOKEN_NETWORK_MISMATCH`
+      instead of minting the wrong asset on the wrong network. The preview must say the dry run
+      succeeds with a fee at or under the cap before you confirm.
 - [ ] **7. Read the state back and verify on chain** exactly as in §3.
 - [ ] **8. Record the mainnet asset id** in the deployment's own records. It is in
       `platform_token`, but an operator should not have to query the database to know it.
@@ -200,6 +222,12 @@ Every one of these is a code path, not a convention:
 | A genesis was claimed and the request differs from the claim | 409 `PLATFORM_TOKEN_DEFINITION_FROZEN` |
 | The `platform_token` state cannot be read | Refused — minting over an unreadable state is how a second unit gets created |
 | No reserve account resolves for the chain | Refused, and **nothing is claimed** |
+| Confirm: retyped total or network differs from the frozen definition | `GENESIS_DEFINITION_MISMATCH` — nothing written |
+| Confirm: operator session older than 8 minutes | `STALE_OPERATOR_SESSION` — sign in again |
+| Confirm: a prior signed attempt may still land (indexer at or before its LastValid) | `GENESIS_LOOKUP_PENDING` — retry after the window |
+| Confirm: replay-key lookup inconclusive (no bound, paging limit, provider failure, key match with different asset fields) | `GENESIS_LOOKUP_NEEDS_OPERATOR` — reconcile chain history first |
+| Confirm on a legacy claim without a replay key or fee cap | `GENESIS_REPLAY_GUARD_MISSING` — discard and claim again |
+| Confirm: an asset already exists under the replay key | Recorded and completed without a second transaction |
 
 ---
 
@@ -217,11 +245,10 @@ The asset **was** created on chain but the `platform_token` row was not updated.
 message carries the asset id. Re-run genesis with the same definition: the mint replays and
 the row is recorded. Do not create a new asset.
 
-**The definition really was wrong and nothing was ever minted.**
-Only then, and only after confirming on chain that no asset exists for that
-`genesis_operation_key`, delete the `Pending` `platform_token` row deliberately and re-run.
-There is no endpoint for this on purpose: an accidental "reset genesis" button is exactly
-how a second platform unit gets created.
+**The definition really was wrong and nothing was ever sent.**
+Discard the unsent claim (`POST .../creation/{id}/discard`, see `Services/Fungible/AGENTS.md`
+§genesis-discard), then claim the corrected definition. Discard refuses anything that may have
+reached the chain.
 
 ---
 

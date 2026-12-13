@@ -526,6 +526,12 @@
     },
     {
       "method": "GET",
+      "template": "api/admin/platform-token/creation/{id}/preview",
+      "permission": "money.read",
+      "recent": false
+    },
+    {
+      "method": "GET",
       "template": "api/admin/platform-token/partitions",
       "permission": "money.read",
       "recent": false
@@ -593,6 +599,18 @@
     {
       "method": "POST",
       "template": "api/admin/platform-token/creation/{id}/continue",
+      "permission": "platform.genesis",
+      "recent": true
+    },
+    {
+      "method": "POST",
+      "template": "api/admin/platform-token/creation/{id}/confirm",
+      "permission": "platform.genesis",
+      "recent": true
+    },
+    {
+      "method": "POST",
+      "template": "api/admin/platform-token/creation/{id}/discard",
       "permission": "platform.genesis",
       "recent": true
     },

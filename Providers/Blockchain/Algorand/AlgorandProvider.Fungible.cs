@@ -17,6 +17,9 @@ public partial class AlgorandProvider : IFungibleCreationModule
 {
     internal const string FungibleCreationReservedBalance = "100000";
 
+    /// <inheritdoc/>
+    public string GenesisMaxNetworkFeeBaseUnits => "1000";
+
     private sealed record FungiblePlan(string UnsignedBase64, string ProtocolIdentity);
 
     /// <inheritdoc/>
@@ -80,7 +83,8 @@ public partial class AlgorandProvider : IFungibleCreationModule
             if (!AlgorandEncoder.EncodeToMsgPackOrdered(envelope.Tx).AsSpan().SequenceEqual(unsigned))
                 throw new InvalidOperationException("Custody changed the saved creation plan.");
             AlgorandSignedEnvelope.RequireSingleSender(envelope, intent.CreatorAddress);
-            var prepared = new PreparedFungibleCreation(identity, envelope.Tx.TxID(), Convert.ToBase64String(signed.Result), plan.ProtocolIdentity, intent);
+            var prepared = new PreparedFungibleCreation(identity, envelope.Tx.TxID(), Convert.ToBase64String(signed.Result), plan.ProtocolIdentity, intent,
+                envelope.Tx.LastValid!.Value.ToString(CultureInfo.InvariantCulture));
             var saved = await store.SavePreparedAsync(identity, hash, JsonSerializer.Serialize(prepared), ct);
             return AZOAResult<PreparedFungibleCreation>.Success(JsonSerializer.Deserialize<PreparedFungibleCreation>(saved.PreparedJson!)!);
         });

@@ -216,9 +216,14 @@ export class FakeNode {
     if (method === "GET" && /^\/api\/admin\/platform-token\/creation\/[0-9a-f]{32,64}$/.test(path)) {
       return need("money.read") ? this.ok(response, { operationId: path.split("/").pop(), version: 5, state: "AwaitingConsent", chainType: "Algorand", network: "Mainnet", walletAddress: "RESERVE", secretInternal: "x" }) : undefined;
     }
-    if (method === "POST" && /^\/api\/admin\/platform-token\/creation\/[0-9a-f]{32,64}\/(authorize-and-accept|continue)$/.test(path)) {
+    if (method === "GET" && /^\/api\/admin\/platform-token\/creation\/[0-9a-f]{32,64}\/preview$/.test(path)) {
+      return need("money.read") ? this.ok(response, { wouldSucceed: true, networkFeeBaseUnits: "1000", reservedBalanceBaseUnits: "100000", nativeCurrency: "ALGO",
+        nativeDecimals: 6, validFromPosition: "100", validUntilPosition: "1100", asset: { name: "Arda", unitName: "ARDA", totalBaseUnits: "1000000000000000", decimals: 2 }, secretInternal: "x" }) : undefined;
+    }
+    if (method === "POST" && /^\/api\/admin\/platform-token\/creation\/[0-9a-f]{32,64}\/(authorize-and-accept|continue|confirm)$/.test(path)) {
       if (!need("platform.genesis")) return;
-      return this.ok(response, { operationId: path.split("/")[5], version: 7, state: path.endsWith("continue") ? "Submitted" : "Admitted", chainType: "Algorand", network: "Mainnet", walletAddress: "RESERVE" }, 202);
+      const state = path.endsWith("confirm") ? "Completed" : path.endsWith("continue") ? "Submitted" : "Admitted";
+      return this.ok(response, { operationId: path.split("/")[5], version: 7, state, chainType: "Algorand", network: "Mainnet", walletAddress: "RESERVE" }, state === "Completed" ? 200 : 202);
     }
     if (method === "GET" && path === "/api/node-admin/audit") {
       const afterSeq = Number(url.searchParams.get("afterSeq") ?? 0);

@@ -11,124 +11,105 @@ const view = { operationId: id, version: 5, state: 'AwaitingConsent', chainType:
 const urlParams = () => new URLSearchParams(window.location.search)
 beforeEach(() => { window.history.replaceState(null, '', '/operator/genesis'); vi.resetAllMocks() })
 
-it('recovers a command saved in the page URL using exact server version evidence without signing', async () => {
-  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=continue&version=5&request=${requestId}`)
-  request.mockResolvedValueOnce(view).mockResolvedValueOnce(view).mockResolvedValueOnce({ ...view, version: 6 })
+const genesisView = { ...view, purpose: 'PlatformGenesis', network: 'Mainnet',
+  definition: { name: 'Arda', unitName: 'ARDA', decimals: 2, totalBaseUnits: '1000000000000000' } }
+const preview = { wouldSucceed: true, networkFeeBaseUnits: '1000', reservedBalanceBaseUnits: '100000', nativeCurrency: 'ALGO', nativeDecimals: 6,
+  validFromPosition: '100', validUntilPosition: '1100', approximateValidUntilUtc: '2026-12-13T10:47:00Z',
+  asset: { name: 'Arda', unitName: 'ARDA', totalBaseUnits: '1000000000000000', decimals: 2 } }
+
+/** Routes the mocked operator client by path: refresh/read return `current`, preview returns the dry run, confirm runs `confirm`. */
+function serve(current: () => object, confirm: () => Promise<object> = async () => ({ ...genesisView, state: 'Completed', version: 9, assetId: '42' })) {
+  request.mockImplementation(async (path: string) => path.endsWith('/preview') ? preview : path.endsWith('/confirm') ? confirm() : current())
+}
+const calls = (suffix: string) => request.mock.calls.filter(call => call[0].endsWith(suffix))
+
+async function openOperation() {
   render(<PlatformGenesisPage />)
   fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+}
+
+it('awaiting consent shows the dry run and exactly one irreversible control, enabled only by the retyped frozen total', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
+  serve(() => genesisView)
+  await openOperation()
+  expect(await screen.findByText(/Dry run succeeds/)).toBeInTheDocument()
+  expect(screen.getByText(/Network fee 1000 and reserved balance 100000 atomic ALGO/)).toBeInTheDocument()
+  expect(screen.getByText(/Valid until position 1100/)).toBeInTheDocument()
+  for (const removed of [/Request cost quote/, /Accept exact displayed costs/, /Get fresh quote and accept/, /Authorize and continue genesis/])
+    expect(screen.queryByRole('button', { name: removed })).not.toBeInTheDocument()
+  const create = screen.getByRole('button', { name: 'Create token (irreversible)' })
+  expect(create).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Type the total to create the token'), { target: { value: '100000000000000' } })
+  expect(create).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Type the total to create the token'), { target: { value: '1000000000000000' } })
+  fireEvent.click(create)
+  await screen.findByText(/Finalized asset 42/)
+  expect(calls('/confirm')).toHaveLength(1)
+  expect(calls('/confirm')[0][1]).toEqual({ method: 'POST', body: { version: 5, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    confirmIrreversible: true, expectedTotalBaseUnits: '1000000000000000', expectedNetwork: 'Mainnet' } })
+  expect(urlParams().get('command')).toBeNull()
+})
+
+it('a dry run that would fail keeps the create control disabled', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
+  request.mockImplementation(async (path: string) => path.endsWith('/preview') ? { ...preview, wouldSucceed: false, failureMessage: 'overspend' } : genesisView)
+  await openOperation()
+  await screen.findByText(/Dry run fails: overspend/)
+  fireEvent.change(screen.getByLabelText('Type the total to create the token'), { target: { value: '1000000000000000' } })
+  expect(screen.getByRole('button', { name: 'Create token (irreversible)' })).toBeDisabled()
+})
+
+it('a confirm that returns mid-flight stays saved and replays with the same request id', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
+  let confirms = 0
+  serve(() => genesisView, async () => (++confirms === 1 ? { ...genesisView, state: 'Submitted', version: 8 } : { ...genesisView, state: 'Completed', version: 9, assetId: '42' }))
+  await openOperation()
+  await screen.findByText(/Dry run succeeds/)
+  fireEvent.change(screen.getByLabelText('Type the total to create the token'), { target: { value: '1000000000000000' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create token (irreversible)' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Replay saved confirm' }))
+  await screen.findByText(/Finalized asset 42/)
+  const [first, second] = calls('/confirm')
+  expect(second[1].body).toEqual(first[1].body)
+  expect(urlParams().get('command')).toBeNull()
+})
+
+it('ignores a malformed command in the URL instead of replaying it', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=confirm&version=5&request=not-a-uuid`)
+  serve(() => genesisView)
+  await openOperation()
+  await screen.findByRole('button', { name: 'Create token (irreversible)' })
+  expect(screen.queryByRole('button', { name: /Replay saved/ })).not.toBeInTheDocument()
+})
+
+it('reconciles a saved confirm only once the server has fenced its version', async () => {
+  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=confirm&version=5&request=${requestId}`)
+  let reads = 0
+  serve(() => (++reads <= 2 ? genesisView : { ...genesisView, state: 'Completed', version: 9 }))
+  await openOperation()
   const reconcile = await screen.findByRole('button', { name: 'Reconcile saved command with server' })
   fireEvent.click(reconcile)
   await screen.findByText(/server has not fenced this saved version/)
   expect(urlParams().get('request')).toBe(requestId)
   fireEvent.click(reconcile)
   await waitFor(() => expect(urlParams().get('command')).toBeNull())
-  expect(urlParams().get('operation')).toBe(id)
-  expect(request.mock.calls.map(call => call[0])).toEqual([
-    `platform-token/creation/${id}/refresh`, `platform-token/creation/${id}`, `platform-token/creation/${id}`,
-  ])
+  expect(calls('/confirm')).toHaveLength(0)
 })
 
-it('replays the exact saved command body after a lost response', async () => {
+it('maps a stale operator session to a sign-in link and shows other refusals as-is', async () => {
   window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
-  request.mockResolvedValueOnce({ ...view, state: 'Admitted' })
-    .mockRejectedValueOnce(new Error('Response was lost'))
-    .mockResolvedValueOnce({ ...view, state: 'Preparing', version: 6 })
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Authorize and continue genesis' }))
-  await screen.findByText('Response was lost')
-  const saved = urlParams()
-  expect(saved.get('command')).toBe('continue')
-  fireEvent.click(screen.getByRole('button', { name: 'Replay saved continue' }))
-  await waitFor(() => expect(urlParams().get('command')).toBeNull())
-  const continues = request.mock.calls.filter(call => call[0].endsWith('/continue'))
-  expect(continues).toHaveLength(2)
-  expect(continues[1][1].body).toEqual(continues[0][1].body)
-  expect(continues[0][1].body).toEqual({ version: 5, requestId: saved.get('request') })
-})
-
-it('ignores a malformed command in the URL instead of replaying it', async () => {
-  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=continue&version=5&request=not-a-uuid`)
-  request.mockResolvedValueOnce(view)
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
-  await screen.findByRole('button', { name: 'Request cost quote' })
-  expect(screen.queryByRole('button', { name: /Replay saved/ })).not.toBeInTheDocument()
-})
-
-const quoteOf = (quoteId: string, networkFeeBaseUnits: string, minimumBalanceBaseUnits: string) =>
-  ({ quoteId, networkFeeBaseUnits, minimumBalanceBaseUnits, currency: 'ALGO', decimals: 6, payerAddress: 'reserve', expiresAt: 'soon' })
-
-async function openAwaitingConsent() {
-  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
-  request.mockResolvedValueOnce(view)
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
-  await screen.findByRole('button', { name: 'Get fresh quote and accept' })
-}
-
-const caps = /I accept a network fee up to 10000 and a minimum balance up to 100000/
-
-it('one click is a single authorize-and-accept call carrying the caps and payer, gated by the fee checkbox, and never continues', async () => {
-  await openAwaitingConsent()
-  const button = screen.getByRole('button', { name: 'Get fresh quote and accept' })
-  expect(button).toBeDisabled()
-  fireEvent.click(screen.getByLabelText(caps))
-  request.mockResolvedValueOnce({ ...view, state: 'Admitted', version: 8, quote: quoteOf('c'.repeat(64), '1000', '100000') })
-  fireEvent.click(button)
-  await screen.findByText(/Admitted/)
-  expect(request).toHaveBeenCalledTimes(2)
-  const [path, init] = request.mock.calls[1]
-  expect(path).toBe(`platform-token/creation/${id}/authorize-and-accept`)
-  expect(init.body).toEqual({ version: 5, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), maxNetworkFeeBaseUnits: '10000',
-    maxMinimumBalanceBaseUnits: '100000', expectedPayerAddress: 'reserve' })
-})
-
-it('drops a saved accept-quote the server has moved past instead of deadlocking the console', async () => {
-  const stale = 'f'.repeat(64)
-  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=accept-quote&version=4&quote=${stale}`)
-  request.mockResolvedValueOnce(view)
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
-  await screen.findByRole('button', { name: 'Renew this operation\'s operator authority' })
-  expect(screen.queryByRole('button', { name: /Replay saved/ })).not.toBeInTheDocument()
-  expect(urlParams().get('command')).toBeNull()
-})
-
-it('lets the atomic button replace a saved accept-quote that is still at the current version', async () => {
-  window.history.replaceState(null, '', `/operator/genesis?operation=${id}&command=accept-quote&version=5&quote=${'f'.repeat(64)}`)
-  request.mockResolvedValueOnce(view).mockResolvedValueOnce({ ...view, state: 'Admitted', version: 8 })
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
-  fireEvent.click(await screen.findByLabelText(caps))
-  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
-  expect(request.mock.calls[1][0]).toBe(`platform-token/creation/${id}/authorize-and-accept`)
-  expect(urlParams().get('command')).toBeNull()
-})
-
-it('maps a stale operator session to a sign-in link and shows server cap refusals as-is', async () => {
-  await openAwaitingConsent()
-  fireEvent.click(screen.getByLabelText(caps))
-  request.mockRejectedValueOnce(new OperatorRequestError('Sign in again, then retry.', 400, 'STALE_OPERATOR_SESSION'))
-  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
+  serve(() => genesisView, async () => { throw new OperatorRequestError('Sign in again, then retry.', 400, 'STALE_OPERATOR_SESSION') })
+  await openOperation()
+  await screen.findByText(/Dry run succeeds/)
+  fireEvent.change(screen.getByLabelText('Type the total to create the token'), { target: { value: '1000000000000000' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create token (irreversible)' }))
   expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/operator/login')
-  request.mockRejectedValueOnce(new OperatorRequestError('The quote exceeds the network fee or minimum balance cap.', 400, 'QUOTE_OVER_CAP'))
-  fireEvent.click(screen.getByRole('button', { name: 'Get fresh quote and accept' }))
-  await screen.findByText(/exceeds the network fee/)
+  serve(() => genesisView, async () => { throw new OperatorRequestError('A prior attempt may still land.', 400, 'GENESIS_LOOKUP_PENDING') })
+  fireEvent.click(screen.getByRole('button', { name: 'Replay saved confirm' }))
+  await screen.findByText(/A prior attempt may still land/)
   expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
 })
 
-it('counts down the displayed quote expiry', async () => {
-  window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
-  request.mockResolvedValueOnce({ ...view, quote: { ...quoteOf('c'.repeat(64), '1000', '100000'), expiresAt: new Date(Date.now() + 125_000).toISOString() } })
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
-  await screen.findByText(/2:0\d left/)
-})
-
-const genesisView = { ...view, purpose: 'PlatformGenesis', network: 'Mainnet',
-  definition: { name: 'Arda', unitName: 'ARDA', decimals: 2, totalBaseUnits: '2000000000' } }
 
 it('claim needs a typed-in total, a network and the total typed back; nothing is defaulted', async () => {
   render(<PlatformGenesisPage />)
@@ -146,19 +127,18 @@ it('claim needs a typed-in total, a network and the total typed back; nothing is
 
 it('shows the frozen definition and discards an unsent claim: clears the URL journal and resets the form', async () => {
   window.history.replaceState(null, '', `/operator/genesis?operation=${id}`)
-  request.mockResolvedValueOnce(genesisView)
-  render(<PlatformGenesisPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Recover original operation' }))
+  const wrongTotal = { ...genesisView, definition: { ...genesisView.definition, totalBaseUnits: '2000000000' } }
+  serve(() => wrongTotal, async () => ({}))
+  await openOperation()
   expect(await screen.findByText(/Total 2000000000 base units = 20,000,000 ARDA at 2 decimals/)).toBeInTheDocument()
   const discard = screen.getByRole('button', { name: 'Discard this unsent claim' })
   expect(discard).toBeDisabled()
   fireEvent.change(screen.getByLabelText('Reason for discarding this claim'), { target: { value: 'Wrong total claimed; owner chose 1000000000000000.' } })
   fireEvent.click(screen.getByLabelText(/Nothing was sent to the chain/))
-  request.mockResolvedValueOnce({ ...genesisView, state: 'Cancelled', version: 6 })
   fireEvent.click(discard)
   await waitFor(() => expect(urlParams().get('operation')).toBeNull())
-  expect(request.mock.calls[1][0]).toBe(`platform-token/creation/${id}/discard`)
-  expect(request.mock.calls[1][1].body).toEqual({ version: 5, reason: 'Wrong total claimed; owner chose 1000000000000000.', confirmDiscard: true })
+  expect(calls('/discard')).toHaveLength(1)
+  expect(calls('/discard')[0][1].body).toEqual({ version: 5, reason: 'Wrong total claimed; owner chose 1000000000000000.', confirmDiscard: true })
   expect(screen.getByLabelText(/Total atomic units/)).toHaveValue('')
   expect(screen.getByLabelText('expectedNetwork')).toHaveValue('Mainnet')
   expect(screen.queryByRole('button', { name: 'Discard this unsent claim' })).not.toBeInTheDocument()

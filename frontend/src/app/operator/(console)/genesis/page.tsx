@@ -9,15 +9,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { isFungibleCommandSuperseded } from '@/lib/fungible-command-recovery'
 
-type SavedCommand = { id: string; kind: 'continue' | 'replace' | 'accept-quote'; body: { requestId?: string; version: number; quoteId?: string } }
+type SavedCommand = { id: string; kind: 'confirm' | 'replace'; body: { requestId: string; version: number } }
+/** Provider dry run of the frozen genesis (GET .../preview); base-unit strings, validity as chain positions. */
+type GenesisPreview = { wouldSucceed: boolean; failureMessage?: string | null; networkFeeBaseUnits: string; reservedBalanceBaseUnits: string;
+  nativeCurrency: string; nativeDecimals: number; validFromPosition: string; validUntilPosition: string; approximateValidUntilUtc?: string | null;
+  asset: { name: string; unitName: string; totalBaseUnits: string; decimals: number; replayKeyHex?: string | null } }
 type Journal = { definition?: PlatformGenesisRequest; operationId?: string; command?: SavedCommand }
 
 const OPERATION_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/i
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const QUOTE_ID = /^[0-9a-f]{64}$/
-/** Ceilings (native base units) sent with the one-click path and enforced by the node. */
-const MAX_NETWORK_FEE_BASE_UNITS = '10000'
-const MAX_MINIMUM_BALANCE_BASE_UNITS = '100000'
 const SIGN_IN_AGAIN_CODES = ['STALE_OPERATOR_SESSION', 'RECENT_OPERATOR_LOGIN_REQUIRED']
 const NETWORKS = ['Devnet', 'Testnet', 'Mainnet']
 const DISCARD_REASON_MIN_LENGTH = 20
@@ -25,7 +25,9 @@ const DISCARD_REASON_MAX_LENGTH = 500
 const DISCARDABLE_STATES = ['AwaitingConsent', 'Admitted', 'FailedNoEffect']
 /** Code defaults for the claim form; the owner-chosen total and the network are always typed, never defaulted. */
 const DEFAULT_DRAFT = { chainType: 'Algorand', name: 'Arda', unitName: 'ARDA', total: '', decimals: '2', expectedNetwork: '' }
-const COMMAND_KINDS: readonly SavedCommand['kind'][] = ['continue', 'replace', 'accept-quote']
+const COMMAND_KINDS: readonly SavedCommand['kind'][] = ['confirm', 'replace']
+/** States the single confirm drives or resumes (same request id) to completion. */
+const CONFIRMABLE_STATES = ['AwaitingConsent', 'Admitted', 'Preparing', 'Prepared', 'Submitted', 'NeedsOperator']
 
 /** Base units as whole units, e.g. 1000000000000000 at 2 decimals is 10,000,000,000,000. */
 function toWholeUnits(baseUnits: string, decimals: number): string {
@@ -45,22 +47,19 @@ function readJournalFromUrl(search: string): Journal {
   const kind = params.get('command') as SavedCommand['kind'] | null
   const version = Number(params.get('version'))
   const requestId = params.get('request') ?? ''
-  const quoteId = params.get('quote') ?? ''
   if (!kind || !COMMAND_KINDS.includes(kind) || !params.has('version') || !Number.isSafeInteger(version) || version < 0) return { operationId }
-  if (kind === 'accept-quote') return QUOTE_ID.test(quoteId) ? { operationId, command: { id: operationId, kind, body: { version, quoteId } } } : { operationId }
   return REQUEST_ID.test(requestId) ? { operationId, command: { id: operationId, kind, body: { version, requestId } } } : { operationId }
 }
 
 function writeJournalToUrl(journal: Journal) {
   const url = new URL(window.location.href)
-  for (const key of ['operation', 'command', 'version', 'request', 'quote']) url.searchParams.delete(key)
+  for (const key of ['operation', 'command', 'version', 'request']) url.searchParams.delete(key)
   const operationId = journal.command?.id ?? journal.operationId
   if (operationId) url.searchParams.set('operation', operationId)
   if (journal.command) {
     url.searchParams.set('command', journal.command.kind)
     url.searchParams.set('version', String(journal.command.body.version))
-    if (journal.command.body.requestId) url.searchParams.set('request', journal.command.body.requestId)
-    if (journal.command.body.quoteId) url.searchParams.set('quote', journal.command.body.quoteId)
+    url.searchParams.set('request', journal.command.body.requestId)
   }
   window.history.replaceState(window.history.state, '', url)
 }
@@ -73,7 +72,6 @@ export default function PlatformGenesisPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [signInAgain, setSignInAgain] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
   const [saved, setSaved] = useState<Journal>({})
   const [state, setState] = useState<PlatformTokenState | null>(null)
   const [operation, setOperation] = useState<FungibleCreationView | null>(null)
@@ -83,7 +81,8 @@ export default function PlatformGenesisPage() {
   const [discardReason, setDiscardReason] = useState('')
   const [discardConfirmed, setDiscardConfirmed] = useState(false)
   const [lookup, setLookup] = useState('')
-  const [feeConsent, setFeeConsent] = useState(false)
+  const [loadedPreview, setLoadedPreview] = useState<{ operationId: string; value: GenesisPreview } | null>(null)
+  const [createTotalRetyped, setCreateTotalRetyped] = useState('')
 
   function persist(next: Journal) {
     writeJournalToUrl(next)
@@ -113,20 +112,15 @@ export default function PlatformGenesisPage() {
     return () => { alive.current = false }
   }, [])
 
-  const quoteExpiry = operation?.quote ? Date.parse(operation.quote.expiresAt) : Number.NaN
+  /** Loads the provider dry run whenever an operation is awaiting its single consent. */
+  const previewKey = operation?.state === 'AwaitingConsent' ? operation.operationId : null
+  const preview = previewKey && loadedPreview?.operationId === previewKey ? loadedPreview.value : null
   useEffect(() => {
-    if (!Number.isFinite(quoteExpiry)) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [quoteExpiry])
-
-  /** Adopts server state; a saved accept-quote command the server has already moved past can never win its CAS, so it is dropped rather than left to block the console. */
-  function adopt(view: FungibleCreationView) {
-    const pending = journal.current.command
-    if (pending?.kind === 'accept-quote' && pending.id === view.operationId && (view.version > pending.body.version || view.state !== 'AwaitingConsent'))
-      persist({ ...journal.current, command: undefined })
-    setOperation(view)
-  }
+    if (!previewKey) return
+    operatorRequest<GenesisPreview>(`platform-token/creation/${previewKey}/preview`)
+      .then(value => { if (alive.current) setLoadedPreview({ operationId: previewKey, value }) })
+      .catch(failure => { if (alive.current) setError(failure instanceof Error ? failure.message : 'The creation preview is unavailable.') })
+  }, [previewKey])
 
   const draftDecimals = Number(draft.decimals)
   const draftValid = /^[1-9]\d*$/.test(draft.total) && NETWORKS.includes(draft.expectedNetwork)
@@ -156,52 +150,32 @@ export default function PlatformGenesisPage() {
     persist({})
     setDraft({ ...DEFAULT_DRAFT, expectedNetwork: operation.network })
     setTotalRetyped(''); setConfirmed(false); setDiscardReason(''); setDiscardConfirmed(false)
-    setOperation(null); setLookup(''); setFeeConsent(false)
+    setOperation(null); setLookup(''); setCreateTotalRetyped('')
   }
 
   async function observe(id = operation?.operationId ?? lookup) {
     if (!OPERATION_ID.test(id)) throw new Error('Enter the original operation ID.')
     const result = await operatorRequest<FungibleCreationView>(`platform-token/creation/${id}/refresh`, { method: 'POST', body: {} })
     if (!alive.current) return
-    adopt(result); persist({ ...journal.current, operationId: result.operationId })
-  }
-
-  async function quote() {
-    if (!operation) return
-    const result = await operatorRequest<FungibleCreationView>(`platform-token/creation/${operation.operationId}/quote`, { method: 'POST', body: {} })
-    if (alive.current) {
-      adopt(result)
-    }
-  }
-
-  /** One click, one server call: fresh operator authority, fresh quote and acceptance within the caps and expected payer. Never continues (signing). */
-  async function freshQuoteAndAccept() {
-    if (!operation || !feeConsent) return
-    // The atomic call supersedes any saved accept-quote: that command can only replay a quote the stale authority could never accept.
-    if (journal.current.command?.kind === 'accept-quote') persist({ ...journal.current, command: undefined })
-    const body = { version: operation.version, requestId: crypto.randomUUID(), maxNetworkFeeBaseUnits: MAX_NETWORK_FEE_BASE_UNITS,
-      maxMinimumBalanceBaseUnits: MAX_MINIMUM_BALANCE_BASE_UNITS, expectedPayerAddress: operation.walletAddress }
-    try {
-      const accepted = await operatorRequest<FungibleCreationView>(`platform-token/creation/${operation.operationId}/authorize-and-accept`, { method: 'POST', body })
-      if (alive.current) adopt(accepted)
-    } catch (failure) {
-      if (failure instanceof OperatorRequestError && failure.code === 'VERSION_CHANGED') await observe(operation.operationId)
-      throw failure
-    }
+    setOperation(result); persist({ ...journal.current, operationId: result.operationId })
   }
 
   async function command(kind: SavedCommand['kind']) {
     if (!operation) return
     const prior = journal.current.command
     if (prior && (prior.id !== operation.operationId || prior.kind !== kind)) throw new Error('Replay the saved command before authorizing another step.')
-    const request = prior ?? { id: operation.operationId, kind, body: kind === 'accept-quote'
-      ? { version: operation.version, quoteId: operation.quote?.quoteId }
-      : { version: operation.version, requestId: crypto.randomUUID() } }
-    if (kind === 'accept-quote' && !request.body.quoteId) throw new Error('Load the exact quote before accepting costs.')
+    const request = prior ?? { id: operation.operationId, kind, body: { version: operation.version, requestId: crypto.randomUUID() } }
+    if (!prior && kind === 'confirm' && operation.definition && createTotalRetyped !== operation.definition.totalBaseUnits)
+      throw new Error('Type the frozen total exactly to create the token.')
     persist({ ...journal.current, command: request })
-    const result = await operatorRequest<FungibleCreationView>(`platform-token/creation/${request.id}/${request.kind}`, { method: 'POST', body: request.body })
+    const body = kind === 'confirm' && operation.definition
+      ? { ...request.body, confirmIrreversible: true, expectedTotalBaseUnits: operation.definition.totalBaseUnits, expectedNetwork: operation.network }
+      : request.body
+    const result = await operatorRequest<FungibleCreationView>(`platform-token/creation/${request.id}/${request.kind}`, { method: 'POST', body })
     if (!alive.current) return
-    persist({ ...journal.current, command: undefined }); adopt(result)
+    // A confirm that returns mid-flight stays saved so the same request id resumes it.
+    if (kind !== 'confirm' || !CONFIRMABLE_STATES.includes(result.state)) persist({ ...journal.current, command: undefined })
+    setOperation(result)
   }
 
   async function reconcileCommand() {
@@ -217,8 +191,7 @@ export default function PlatformGenesisPage() {
 
   return <main className="space-y-5">
     <h1 className="text-2xl font-semibold">Platform genesis</h1>
-    <p>One immutable definition is allowed per network. Admission does not sign. Costs require separate consent, and platform activation follows confirmed issuance and reserve accounting.</p>
-    <p>Saved-command reconciliation requires a later server revision. It does not withdraw an authorization that already committed.</p>
+    <p>One immutable definition is allowed per network. Claiming does not sign. Creation is one irreversible step after a dry-run preview; the node verifies the issued asset against the definition.</p>
     <p className="text-sm text-muted-foreground">Resume state (the operation and any unacknowledged command) is kept in this page&apos;s address, never in browser storage. Keep this tab or copy its URL before navigating away.</p>
     <Button variant="outline" disabled={busy || !ready} onClick={() => void run(async () => { const value = await operatorRequest<PlatformTokenState>('platform-token'); if (alive.current) setState(value) })}>Read verified platform supply</Button>
     {state && <div className="rounded border p-3"><p>Verified asset {state.definition.assetId} - {state.definition.chainType} / {state.definition.network}</p><p>Total {state.supply.total}; circulating {state.supply.circulating}; in reserve {state.supply.inReserve} atomic units.</p></div>}
@@ -249,24 +222,23 @@ export default function PlatformGenesisPage() {
       {operation.assetId && <p>Finalized asset {operation.assetId}</p>}
       {operation.transactionId && <p className="break-all">Transaction {operation.transactionId}</p>}
       {operation.detail && <p>{operation.detail}</p>}
-      {operation.quote && <div className="rounded bg-muted p-3"><p>Network fee: {operation.quote.networkFeeBaseUnits} atomic {operation.quote.currency}; minimum balance locked: {operation.quote.minimumBalanceBaseUnits} atomic units (currency decimals {operation.quote.decimals}).</p>
-        <p className="break-all">Payer {operation.quote.payerAddress}</p><p>Quote expires {operation.quote.expiresAt}{Number.isFinite(quoteExpiry) && <> - {quoteExpiry > now ? `${formatCountdown(quoteExpiry - now)} left` : 'expired, request a fresh quote'}</>}</p></div>}
-      <div className="flex flex-wrap gap-2">
+      {operation.state === 'AwaitingConsent' && preview && <section className="space-y-1 rounded bg-muted p-3" aria-label="Creation preview">
+        <p className="font-medium">{preview.wouldSucceed ? 'Dry run succeeds' : `Dry run fails: ${preview.failureMessage ?? 'unknown reason'}`}</p>
+        <p>{preview.asset.name} ({preview.asset.unitName}): {preview.asset.totalBaseUnits} base units at {preview.asset.decimals} decimals.</p>
+        <p>Network fee {preview.networkFeeBaseUnits} and reserved balance {preview.reservedBalanceBaseUnits} atomic {preview.nativeCurrency} (currency decimals {preview.nativeDecimals}).</p>
+        <p>Valid until position {preview.validUntilPosition}{preview.approximateValidUntilUtc && <> (about {preview.approximateValidUntilUtc})</>}.</p>
+      </section>}
+      <div className="flex flex-wrap items-end gap-2">
         <Button variant="outline" disabled={busy} onClick={() => void run(() => observe())}>Observe authorized wire</Button>
         {saved.command ? <><Button disabled={busy} onClick={() => void run(() => command(saved.command!.kind))}>Replay saved {saved.command.kind}</Button>
-          <Button variant="outline" disabled={busy} onClick={() => void run(reconcileCommand)}>Reconcile saved command with server</Button>
-          {saved.command.kind === 'accept-quote' && operation.state === 'AwaitingConsent' && <Button variant="outline" disabled={busy} onClick={() => void run(quote)}>Replace unaccepted quote</Button>}</> : <>
-          {operation.state === 'AwaitingConsent' && <>
-            <Button variant="outline" disabled={busy} onClick={() => void run(() => command('continue'))}>Renew this operation&apos;s operator authority</Button>
-            <Button variant="outline" disabled={busy} onClick={() => void run(quote)}>Request cost quote</Button>
-            {operation.quote && <Button disabled={busy} onClick={() => void run(() => command('accept-quote'))}>Accept exact displayed costs</Button>}
+          <Button variant="outline" disabled={busy} onClick={() => void run(reconcileCommand)}>Reconcile saved command with server</Button></> : <>
+          {CONFIRMABLE_STATES.includes(operation.state) && operation.definition && <>
+            <div><Label htmlFor="genesis-create-total">Type the total to create the token</Label>
+              <Input id="genesis-create-total" disabled={busy} value={createTotalRetyped} onChange={event => setCreateTotalRetyped(event.target.value)} /></div>
+            <Button disabled={busy || createTotalRetyped !== operation.definition.totalBaseUnits || (operation.state === 'AwaitingConsent' && !preview?.wouldSucceed)}
+              onClick={() => void run(() => command('confirm'))}>Create token (irreversible)</Button>
           </>}
-          {['Admitted', 'Preparing', 'Prepared'].includes(operation.state) && <Button disabled={busy} onClick={() => void run(() => command('continue'))}>Authorize and continue genesis</Button>}
           {operation.state === 'FailedNoEffect' && <Button disabled={busy} onClick={() => void run(() => command('replace'))}>Authorize replacement with a new quote</Button>}
-        </>}
-        {operation.state === 'AwaitingConsent' && (!saved.command || saved.command.kind === 'accept-quote') && <>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={feeConsent} onChange={event => setFeeConsent(event.target.checked)} />I accept a network fee up to {MAX_NETWORK_FEE_BASE_UNITS} and a minimum balance up to {MAX_MINIMUM_BALANCE_BASE_UNITS} (native base units)</label>
-          <Button disabled={busy || !feeConsent} onClick={() => void run(freshQuoteAndAccept)}>Get fresh quote and accept</Button>
         </>}
       </div>
       {operation.purpose === 'PlatformGenesis' && DISCARDABLE_STATES.includes(operation.state) && <div className="space-y-2 rounded border border-destructive/40 p-3">
@@ -275,12 +247,7 @@ export default function PlatformGenesisPage() {
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={discardConfirmed} onChange={event => setDiscardConfirmed(event.target.checked)} />Nothing was sent to the chain; discard this claim so a corrected definition can be claimed.</label>
         <Button variant="outline" disabled={busy || !discardConfirmed || discardReason.trim().length < DISCARD_REASON_MIN_LENGTH} onClick={() => void run(discard)}>Discard this unsent claim</Button>
       </div>}
-      <p className="text-sm">To pause, withhold continuation. There is no permanent genesis cancellation: already-authorized bytes may still settle. Observing does not request new signatures or faucet funding. Fund the original reserve&apos;s displayed fees and minimum balance explicitly.</p>
+      <p className="text-sm">Once created there is no cancellation: signed bytes may still settle, and a repeat confirm only resumes the same request. Observing does not request new signatures or faucet funding. Fund the original reserve&apos;s displayed fees and minimum balance explicitly.</p>
     </section>}
   </main>
-}
-
-function formatCountdown(milliseconds: number) {
-  const seconds = Math.ceil(milliseconds / 1000)
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }

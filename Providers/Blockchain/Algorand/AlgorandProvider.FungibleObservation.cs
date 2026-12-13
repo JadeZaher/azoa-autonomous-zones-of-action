@@ -65,8 +65,15 @@ public partial class AlgorandProvider
             || !AlgorandReceiptFields.String(receipt, "sender", intent.CreatorAddress)
             || !AlgorandReceiptFields.Number(receipt, "fee", fee) || !AlgorandReceiptFields.Number(receipt, "first-valid", first) || !AlgorandReceiptFields.Number(receipt, "last-valid", last)
             || !AlgorandReceiptFields.String(receipt, "note", Convert.ToBase64String(Encoding.UTF8.GetBytes(FungibleCreationIdentity.IntentHash(intent))))
-            || receipt.TryGetProperty("rekey-to", out _) || receipt.TryGetProperty("group", out _)
-            || !receipt.TryGetProperty("asset-config-transaction", out var config) || config.ValueKind != JsonValueKind.Object
+            || receipt.TryGetProperty("rekey-to", out _) || receipt.TryGetProperty("group", out _))
+            return false;
+        return FungibleAssetParamsMatch(receipt, intent);
+    }
+
+    /// <summary>True when an indexed acfg receipt creates exactly the intent's asset (creator, supply, decimals, names, roles).</summary>
+    private static bool FungibleAssetParamsMatch(JsonElement receipt, FungibleCreationIntent intent)
+    {
+        if (!receipt.TryGetProperty("asset-config-transaction", out var config) || config.ValueKind != JsonValueKind.Object
             || (config.TryGetProperty("asset-id", out var configured) && (configured.ValueKind != JsonValueKind.Number || !configured.TryGetUInt64(out var value) || value != 0))
             || !config.TryGetProperty("params", out var asset) || asset.ValueKind != JsonValueKind.Object)
             return false;
