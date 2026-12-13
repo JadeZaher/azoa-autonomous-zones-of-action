@@ -373,7 +373,7 @@ const tools: ToolDefinition[] = [
   {
     name: "platform_genesis_authorize_accept",
     description:
-      "Platform genesis, one call: re-bind this session's fresh authority, get a fresh quote and accept it only if it is within your caps and payer. Never signs or broadcasts (platform_genesis_continue does that, separately). Refusals carry a code: STALE_OPERATOR_SESSION, QUOTE_OVER_CAP, PAYER_MISMATCH, VERSION_CHANGED. Safe to retry with the same requestId.",
+      "Platform genesis, one call: re-bind this session's fresh authority, get a fresh quote and accept it only if it is within your caps and payer. Never signs or broadcasts (platform_genesis_continue does that, separately). Refusals carry a code: STALE_OPERATOR_SESSION, QUOTE_OVER_CAP, PAYER_MISMATCH, VERSION_CHANGED. After VERSION_CHANGED, call platform_genesis_status for the current version and retry with a NEW requestId.",
     inputSchema: {
       type: "object",
       properties: {
