@@ -15,11 +15,27 @@ type Journal = { definition?: PlatformGenesisRequest; operationId?: string; comm
 const OPERATION_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/i
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const QUOTE_ID = /^[0-9a-f]{64}$/
-/** Ceilings sent with the one-click path and enforced by the node: 0.01 ALGO network fee, 0.1 ALGO minimum balance (microalgos). */
+/** Ceilings (native base units) sent with the one-click path and enforced by the node. */
 const MAX_NETWORK_FEE_BASE_UNITS = '10000'
 const MAX_MINIMUM_BALANCE_BASE_UNITS = '100000'
 const SIGN_IN_AGAIN_CODES = ['STALE_OPERATOR_SESSION', 'RECENT_OPERATOR_LOGIN_REQUIRED']
+const NETWORKS = ['Devnet', 'Testnet', 'Mainnet']
+const DISCARD_REASON_MIN_LENGTH = 20
+const DISCARD_REASON_MAX_LENGTH = 500
+const DISCARDABLE_STATES = ['AwaitingConsent', 'Admitted', 'FailedNoEffect']
+/** Code defaults for the claim form; the owner-chosen total and the network are always typed, never defaulted. */
+const DEFAULT_DRAFT = { chainType: 'Algorand', name: 'Arda', unitName: 'ARDA', total: '', decimals: '2', expectedNetwork: '' }
 const COMMAND_KINDS: readonly SavedCommand['kind'][] = ['continue', 'replace', 'accept-quote']
+
+/** Base units as whole units, e.g. 1000000000000000 at 2 decimals is 10,000,000,000,000. */
+function toWholeUnits(baseUnits: string, decimals: number): string {
+  if (!/^\d+$/.test(baseUnits) || !Number.isSafeInteger(decimals) || decimals < 0) return baseUnits
+  const scale = 10n ** BigInt(decimals)
+  const value = BigInt(baseUnits)
+  const whole = (value / scale).toLocaleString('en-US')
+  const fraction = (value % scale).toString().padStart(decimals, '0').replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : whole
+}
 
 /** Resume state lives in the page URL (no browser storage on operator pages): the operation and any unacknowledged command. */
 function readJournalFromUrl(search: string): Journal {
@@ -61,8 +77,11 @@ export default function PlatformGenesisPage() {
   const [saved, setSaved] = useState<Journal>({})
   const [state, setState] = useState<PlatformTokenState | null>(null)
   const [operation, setOperation] = useState<FungibleCreationView | null>(null)
-  const [draft, setDraft] = useState({ chainType: 'Algorand', name: 'Arda', unitName: 'ARDA', total: '2000000000', decimals: '2', expectedNetwork: 'Devnet' })
+  const [draft, setDraft] = useState(DEFAULT_DRAFT)
+  const [totalRetyped, setTotalRetyped] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  const [discardReason, setDiscardReason] = useState('')
+  const [discardConfirmed, setDiscardConfirmed] = useState(false)
   const [lookup, setLookup] = useState('')
   const [feeConsent, setFeeConsent] = useState(false)
 
@@ -109,6 +128,10 @@ export default function PlatformGenesisPage() {
     setOperation(view)
   }
 
+  const draftDecimals = Number(draft.decimals)
+  const draftValid = /^[1-9]\d*$/.test(draft.total) && NETWORKS.includes(draft.expectedNetwork)
+    && Number.isSafeInteger(draftDecimals) && draftDecimals >= 0 && totalRetyped === draft.total
+
   async function admit() {
     const request = journal.current.definition ?? { ...draft, decimals: Number(draft.decimals), confirmIrreversible: true as const }
     if (!journal.current.definition && !confirmed) throw new Error('Confirm the immutable definition first.')
@@ -122,6 +145,18 @@ export default function PlatformGenesisPage() {
       const verified = await operatorRequest<PlatformTokenState>('platform-token')
       if (alive.current) setState(verified)
     } else throw new Error('The node returned no durable genesis operation; replay the original definition.')
+  }
+
+  /** Retires an unsent claim server-side, then clears the URL journal and resets the form so a corrected definition can be claimed. */
+  async function discard() {
+    if (!operation || !discardConfirmed || discardReason.trim().length < DISCARD_REASON_MIN_LENGTH) return
+    await operatorRequest<FungibleCreationView>(`platform-token/creation/${operation.operationId}/discard`,
+      { method: 'POST', body: { version: operation.version, reason: discardReason.trim(), confirmDiscard: true } })
+    if (!alive.current) return
+    persist({})
+    setDraft({ ...DEFAULT_DRAFT, expectedNetwork: operation.network })
+    setTotalRetyped(''); setConfirmed(false); setDiscardReason(''); setDiscardConfirmed(false)
+    setOperation(null); setLookup(''); setFeeConsent(false)
   }
 
   async function observe(id = operation?.operationId ?? lookup) {
@@ -191,11 +226,14 @@ export default function PlatformGenesisPage() {
       <h2 className="font-semibold">Freeze or replay the original definition</h2>
       <div className="grid gap-3 sm:grid-cols-2">{(['chainType', 'name', 'unitName', 'total', 'decimals', 'expectedNetwork'] as const).map(field => <div key={field}>
         <Label htmlFor={`genesis-${field}`}>{field === 'total' ? 'Total atomic units (exact integer)' : field}</Label>
-        <Input id={`genesis-${field}`} disabled={!!saved.definition || busy} value={saved.definition ? String(saved.definition[field]) : draft[field]}
+        <Input id={`genesis-${field}`} required={field === 'total' || field === 'expectedNetwork'} disabled={!!saved.definition || busy} value={saved.definition ? String(saved.definition[field]) : draft[field]}
           onChange={event => setDraft(current => ({ ...current, [field]: event.target.value }))} />
       </div>)}</div>
+      {!saved.definition && <div><Label htmlFor="genesis-total-retype">Type the total again to confirm</Label>
+        <Input id="genesis-total-retype" disabled={busy} value={totalRetyped} onChange={event => setTotalRetyped(event.target.value)} />
+        {/^[1-9]\d*$/.test(draft.total) && Number.isSafeInteger(draftDecimals) && draftDecimals >= 0 && <p className="text-sm">{draft.total} base units = {toWholeUnits(draft.total, draftDecimals)} {draft.unitName} on {draft.expectedNetwork || 'no network selected'}.</p>}</div>}
       {!saved.definition && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />I understand supply, decimals, name and network cannot be changed after this definition is claimed.</label>}
-      <Button disabled={busy || !ready || (!saved.definition && !confirmed)} onClick={() => void run(admit)}>{saved.definition ? 'Replay original genesis definition' : 'Claim definition and inspect costs'}</Button>
+      <Button disabled={busy || !ready || (!saved.definition && (!confirmed || !draftValid))} onClick={() => void run(admit)}>{saved.definition ? 'Replay original genesis definition' : 'Claim definition and inspect costs'}</Button>
     </section>
     {error && <p role="alert" className="text-destructive">{error}{signInAgain && <> <Link className="underline" href="/operator/login">Sign in</Link></>}</p>}
     <div className="flex flex-wrap gap-2"><Input aria-label="Original genesis operation ID" value={lookup} onChange={event => setLookup(event.target.value)} />
@@ -204,6 +242,10 @@ export default function PlatformGenesisPage() {
       <h2 className="font-semibold">{operation.state} - {operation.chainType} / {operation.network}</h2>
       <p className="break-all">Operation {operation.operationId} - revision {operation.version}</p>
       <p className="break-all">Reserve: {operation.walletAddress}</p>
+      {operation.definition && <section className="rounded border p-3" aria-label="Frozen definition">
+        <p className="font-medium">Frozen definition</p>
+        <p>{operation.definition.name} ({operation.definition.unitName}) on {operation.chainType} / {operation.network}</p>
+        <p>Total {operation.definition.totalBaseUnits} base units = {toWholeUnits(operation.definition.totalBaseUnits, operation.definition.decimals)} {operation.definition.unitName} at {operation.definition.decimals} decimals.</p></section>}
       {operation.assetId && <p>Finalized asset {operation.assetId}</p>}
       {operation.transactionId && <p className="break-all">Transaction {operation.transactionId}</p>}
       {operation.detail && <p>{operation.detail}</p>}
@@ -223,10 +265,16 @@ export default function PlatformGenesisPage() {
           {operation.state === 'FailedNoEffect' && <Button disabled={busy} onClick={() => void run(() => command('replace'))}>Authorize replacement with a new quote</Button>}
         </>}
         {operation.state === 'AwaitingConsent' && (!saved.command || saved.command.kind === 'accept-quote') && <>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={feeConsent} onChange={event => setFeeConsent(event.target.checked)} />I accept network fee up to 0.01 ALGO and 0.1 ALGO minimum balance</label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={feeConsent} onChange={event => setFeeConsent(event.target.checked)} />I accept a network fee up to {MAX_NETWORK_FEE_BASE_UNITS} and a minimum balance up to {MAX_MINIMUM_BALANCE_BASE_UNITS} (native base units)</label>
           <Button disabled={busy || !feeConsent} onClick={() => void run(freshQuoteAndAccept)}>Get fresh quote and accept</Button>
         </>}
       </div>
+      {operation.purpose === 'PlatformGenesis' && DISCARDABLE_STATES.includes(operation.state) && <div className="space-y-2 rounded border border-destructive/40 p-3">
+        <Label htmlFor="genesis-discard-reason">Reason for discarding this claim</Label>
+        <Input id="genesis-discard-reason" maxLength={DISCARD_REASON_MAX_LENGTH} disabled={busy} value={discardReason} onChange={event => setDiscardReason(event.target.value)} />
+        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={discardConfirmed} onChange={event => setDiscardConfirmed(event.target.checked)} />Nothing was sent to the chain; discard this claim so a corrected definition can be claimed.</label>
+        <Button variant="outline" disabled={busy || !discardConfirmed || discardReason.trim().length < DISCARD_REASON_MIN_LENGTH} onClick={() => void run(discard)}>Discard this unsent claim</Button>
+      </div>}
       <p className="text-sm">To pause, withhold continuation. There is no permanent genesis cancellation: already-authorized bytes may still settle. Observing does not request new signatures or faucet funding. Fund the original reserve&apos;s displayed fees and minimum balance explicitly.</p>
     </section>}
   </main>

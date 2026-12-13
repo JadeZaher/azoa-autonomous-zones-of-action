@@ -11,6 +11,9 @@ public interface IFungibleCreationStore
     /// <summary>Cancels only an exact unsent or authoritatively absent generation and preserves all wire history.</summary>
     Task<FungibleCreationOperation?> CancelAsync(string id, AZOA.WebAPI.Models.Blockchain.FungibleContinuationRequest request,
         AZOA.WebAPI.Models.Signing.SigningCredentialWitness credential, CancellationToken ct = default);
+    /// <summary>Cancels an unsent platform genesis claim and retires its pending definition with an audit receipt in one transaction; null when not discardable.</summary>
+    Task<FungibleCreationOperation?> DiscardGenesisAsync(string id, AZOA.WebAPI.Models.Blockchain.FungibleGenesisDiscardRequest request,
+        AZOA.WebAPI.Models.Signing.SigningCredentialWitness credential, CancellationToken ct = default);
     /// <summary>Archives exact no-effect proof and opens one freshly authorized generation awaiting a new quote.</summary>
     Task<FungibleCreationOperation?> ReplaceAsync(FungibleCreationOperation expected, FungibleCreationAuthorization authorization,
         CancellationToken ct = default);

@@ -46,6 +46,19 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
     }
 
     /// <inheritdoc/>
+    public async Task<AZOAResult<FungibleCreationView>> DiscardGenesisAsync(string id, FungibleGenesisDiscardRequest request,
+        SigningCredentialWitness credential, CancellationToken ct = default)
+    {
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (!request.ConfirmDiscard || request.Version < 0 || reason.Length < GenesisDiscardCodes.MinReasonLength || reason.Length > GenesisDiscardCodes.MaxReasonLength)
+            return Refuse(GenesisDiscardCodes.InvalidRequest, $"Confirm the discard and give a {GenesisDiscardCodes.MinReasonLength}-{GenesisDiscardCodes.MaxReasonLength} character reason.");
+        var discarded = await store.DiscardGenesisAsync(id, request with { Reason = reason }, credential, ct);
+        return discarded is null
+            ? Refuse(GenesisDiscardCodes.NotDiscardable, "Only an unsent genesis claim (no prepared, signed or submitted transaction, no asset) can be discarded.")
+            : Result(discarded);
+    }
+
+    /// <inheritdoc/>
     public async Task<AZOAResult<FungibleCreationView>> CancelAsync(string id, FungibleContinuationRequest request,
         SigningCredentialWitness credential, CancellationToken ct = default)
     {
@@ -469,6 +482,7 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
             row.State is "Completed" or "AttachmentPending" ? row.AssetId : null, prepared?.TransactionId, row.Detail,
             intent.Quote ?? (row.OfferedQuoteJson is null ? null : JsonSerializer.Deserialize<FungibleCreationQuote>(row.OfferedQuoteJson)),
             command.WalletId, command.WalletAddress, command.WalletProvisioned, command.HolonId,
-            command.GenesisAuthority is null ? "Participant" : "PlatformGenesis");
+            command.GenesisAuthority is null ? "Participant" : "PlatformGenesis",
+            command.GenesisAuthority is null ? null : new FungibleCreationDefinition(command.Intent.Name, command.Intent.UnitName, command.Intent.Decimals, command.Intent.TotalBaseUnits));
     }
 }

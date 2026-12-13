@@ -162,6 +162,7 @@
     "payout_batch.surql": "e62e9c9afb4a632496b8ca99f3a4ed6512a2ae44581e5a165cddbb897b33f85f",
     "payout_instruction.surql": "9dab573646f16344bd0b9cad7eec5dcce8807d856eac6b5df3230dc521826b1b",
     "person_operation_claim.surql": "d6767d558978e784bc7d7efc7132cc06be6cf095fe5773acfa1bf2ae811ec895",
+    "platform_genesis_discard.surql": "b7a5e01bdd80f2a92101ffe287def11a8380b381cb579a921cf3fcdfc73ed023",
     "platform_invitation.surql": "aab73b81addc61921c067bd2a29f78fc55d945c838183e36fe6845cb37288ab3",
     "platform_invite_attestation.surql": "336ac652d6b1b3e0e0d27baa363eadb788a132627aba9c82a9acd7b68c98db90",
     "platform_reserve_ledger.surql": "cadd53ea5dcaeaed194e28d5c6388c21da3c76c641d8882af0cf0e75cdf64614",
