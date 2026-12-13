@@ -220,3 +220,6 @@ This catalog above remains the authoritative source for live track status.
 
 - [ ] **Track: Identomat Access Links, Ride-Along SDK Components, and Commercial/Account Primitives**
   *Link: [./tracks/commercial-primitives-identomat-access-links_20261115/](./tracks/commercial-primitives-identomat-access-links_20261115/)*
+
+- [ ] **Track: Operator ops seamless (guided, self-verifying consequential actions)**
+  *Link: [./tracks/operator-ops-seamless_20261213/](./tracks/operator-ops-seamless_20261213/)*
