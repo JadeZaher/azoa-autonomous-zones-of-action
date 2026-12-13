@@ -1,0 +1,126 @@
+{
+  "track_id": "hosted-platform-economy_20261213",
+  "name": "Hosted-platform economy (many isolated platforms per node)",
+  "status": "pending",
+  "created_at": "2026-12-13",
+  "updated_at": "2026-12-13",
+  "decisions": [
+    "D1 expand->migrate->contract; every phase additive, flag-gated, default-preserving, reversible until P7",
+    "D2 ARDA-unchanged regression gate (5 named flow tests) runs at every phase end, flags off and on, on the operator-ops P2 rehearsal harness",
+    "D3 one platform token per (chain, network); keep platform_token_scope UNIQUE(chain,network), remove platform_token_network",
+    "D4 platform entity separate from user; ArdaNova tenant backfilled as platform #1; dual-read until P7",
+    "D5 chain-generic (Providers/Blockchain/AGENTS.md); federation-ready ids (node_id, platform_id); federation itself out of scope",
+    "D6 P1 lookup change flag-gated (HostedPlatforms:ChainScopedTokenLookup) with flag off/on parity; ARDA chain explicit PlatformToken:Chain default Algorand",
+    "D7 P1 rollback = new forward migration restoring DEFINE INDEX UNIQUE, gated by a prod-copy preflight proving no network has rows on two chains",
+    "D8 Node:Id UUID; unset omitted from responses; never fails startup in P0",
+    "D9 platform_id maps to owner tenant Guid inside TenantAuthorityResolver; child credentials act only for the owner tenant",
+    "D10 test-only chain consts (CreditableNodeEdge.cs:38) accepted",
+    {
+      "date": "2026-12-13",
+      "by": "owner",
+      "OD-1": "platform creation operator-approved; requests from action-graph flow rules (policy may auto-route/pre-screen) or platform holon creation; operator approves before active"
+    },
+    "D11 lifecycle requested->approved|rejected->active; one platform_request queue; scopes platform.request (any tenant) / platform.approve (operator) via operator-ops operator-action pattern incl. MCP; audit receipt per transition"
+  ],
+  "open_owner_decisions": [
+    "OD-2 who funds per-platform reserves and fees (blocks P3-P5)",
+    "OD-3 per-platform KYC configuration",
+    "OD-4 fee split node vs platform (blocks P3-P5)"
+  ],
+  "depends_on": [
+    "operator-ops-seamless_20261213 P2 rehearsal harness (PR #140)"
+  ],
+  "phases": {
+    "P0": "pending",
+    "P1": "pending",
+    "P2": "pending",
+    "P3": "pending",
+    "P4": "pending",
+    "P5": "pending",
+    "P6": "pending",
+    "P7": "pending"
+  },
+  "partitions": {
+    "computed_at_commit": "fb44f04c",
+    "confidence": "low",
+    "note": "hypothesis from MP-1..MP-5 cites, verified by grep at fb44f04c; phases are mostly serial (P1->P2->P3->P4/P5), so lanes are per phase not parallel. Persistence/SurrealDb/shipped-schema-ledger.json and Migrations/** are shared-serial: one writer at a time.",
+    "lanes": {
+      "P0-node-id": {
+        "confidence": "low",
+        "owns": [
+          "tests/AZOA.WebAPI.IntegrationTests/Http/ArdaRegressionGate/**",
+          "contract response DTOs (locate by grep at lane start)"
+        ]
+      },
+      "P1-token-scope": {
+        "confidence": "medium",
+        "owns": [
+          "Services/Reserve/PlatformTokenGenesis.cs",
+          "Persistence/SurrealDb/Models/PlatformToken.cs",
+          "Persistence/SurrealDb/Generated/Schemas/platform_token.surql",
+          "Persistence/SurrealDb/CompatibilityBaselines/platform_token.surql",
+          "Persistence/SurrealDb/Migrations/**",
+          "Persistence/SurrealDb/shipped-schema-ledger.json",
+          "Services/Reserve/ReserveFungibleTokenMinter.cs",
+          "Providers/Stores/Surreal/SurrealPlatformTokenStore.cs",
+          "tests/AZOA.WebAPI.Tests/Services/Reserve/PlatformTokenGenesisTests.cs",
+          "Persistence/SurrealDb/AGENTS.md#indexes"
+        ]
+      },
+      "P2-P3-platform": {
+        "confidence": "low",
+        "owns": [
+          "Helpers/TenantAuthorityResolver.cs",
+          "Managers/FungibleTokenManager.cs",
+          "Persistence/SurrealDb/Models/Platform*.cs",
+          "tenant_price_schedule model/schema",
+          "tests/AZOA.WebAPI.IntegrationTests/Http/HostedPlatformIsolation/**",
+          "Managers/HolonManager.cs#platform-holon",
+          "Managers/ActionManager.cs#platform-request-rule",
+          "Services/HostedPlatforms/** (new)"
+        ]
+      },
+      "P4-onramp": {
+        "confidence": "medium",
+        "owns": [
+          "Services/Fiat/OnRamp/OnRampSettlementHandler.cs",
+          "Services/Fiat/OnRamp/OnRampOptions.cs",
+          "on_ramp_lot model/schema"
+        ]
+      },
+      "P5-exchange": {
+        "confidence": "medium",
+        "owns": [
+          "Managers/ReserveExchangeManager.cs",
+          "Helpers/ExchangeHoldWirePlan.cs"
+        ]
+      },
+      "P6-export": {
+        "confidence": "none",
+        "note": "recon pass required"
+      }
+    },
+    "shared_contract": "spec.md Phases + Cross-cutting"
+  },
+  "review_ledger": [
+    {
+      "phase": "P0 (track spec)",
+      "reviewer": "oh-my-claudecode:critic",
+      "date": "2026-12-13",
+      "verdict": "REVISE",
+      "note": "missed P1 network-only callers + flag/parity; schema drift/reconcile + AGENTS.md index tables; guarded rollback; explicit ARDA chain; P2 platform_id->tenant Guid authz + child creds + parity; isolation to P4/P5; OD blockers; Node:Id format/omit; partition paths; accepted test consts. All folded."
+    },
+    {
+      "phase": "P0 (track spec)",
+      "reviewer": "oh-my-claudecode:critic (pass 2)",
+      "date": "2026-12-13",
+      "verdict": "REVISE",
+      "note": "baseline overlay (not regenerated file) is what deploys; rollback = new forward migration + prod-copy preflight, duplicate -> schema job fail/Degraded; P2 child-credential cross-platform limit recorded; handler file named. All folded."
+    }
+  ],
+  "assumptions": [
+    "Flag names under HostedPlatforms:* / Federation:*; low reversal cost",
+    "platform_id format prefix + ULID; medium reversal cost (exported ids)",
+    "Known limit P2: child credentials of tenant X act on all platforms X owns; per-platform scoping is a P3 candidate"
+  ]
+}
