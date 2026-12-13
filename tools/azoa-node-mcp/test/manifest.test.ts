@@ -3,7 +3,7 @@ import Ajv from "ajv";
 import { afterEach, describe, expect, it } from "vitest";
 import manifestDocument from "../../node-admin-tools/manifest.json";
 import schema from "../../node-admin-tools/manifest.schema.json";
-import { matchAllowedGet } from "../src/allowlist.js";
+import { allowedGetTemplates, matchAllowedGet } from "../src/allowlist.js";
 import { MONEY_READ_RESOURCES, MONEY_RECOVER_ACTIONS } from "../src/moneyRoutes.js";
 import { toolList } from "../src/tools.js";
 // @ts-expect-error plain .mjs helpers shared with the generators
@@ -15,8 +15,9 @@ import { createHarness, type Harness } from "./harness.js";
 interface Route { method: string; template: string; source: string; permission: string | null; recent: boolean }
 interface Tool {
   name: string; description: string; inputSchema: { properties: Record<string, any>; required?: string[]; [key: string]: any };
+  extraChecks?: { when: unknown; check: string; argument: string }[]; pickListOverrides?: { when: { argument: string; equals?: unknown }; pickList: string[] }[];
   permission: string | null; permissionFromRoute?: true; extraPermissions?: { when: unknown; permission: string }[];
-  class: "read" | "write" | "consequential" | "irreversible"; classOverrides?: { class: Tool["class"] }[];
+  class: "read" | "write" | "consequential" | "irreversible"; classOverrides?: { when: unknown; class: Tool["class"] }[];
   confirmArgument: string | null; remoteAddsConfirm?: true; ticket: boolean; serverStateVersion: string | null;
   routes: Route[]; pickList: string[] | null; sensitiveOutput?: string[]; deniedPathPatterns?: string[];
   annotations: { readOnlyHint: boolean; destructiveHint: boolean };
@@ -140,6 +141,39 @@ describe("permissions architecture (HR-1)", () => {
   });
 });
 
+describe("api_get exposure", () => {
+  it("no allowed GET template reaches a never-grantable permission, oidc, webhook-registration, node-admin administration or /mcp", () => {
+    const permissionOf = new Map(routeMap.filter((row: { method: string }) => row.method === "GET").map((row: { template: string; permission: string | null }) => [row.template, row.permission]));
+    const templates = allowedGetTemplates();
+    expect(templates.length).toBeGreaterThan(20);
+    for (const template of templates) {
+      expect(manifest.neverGrantablePermissions, template).not.toContain(permissionOf.get(template));
+      expect(`/${template}`, template).not.toMatch(/oidc|webhook-registration|^\/api\/node-admin\/(admins|roles|root)|^\/mcp/i);
+    }
+    expect(matchAllowedGet("/api/admin/oidc/clients")).toBeNull();
+  });
+});
+
+describe("invitation_create and custody_wallet_update declarations", () => {
+  it("OD-4: a node-admin invite checks the role against the effective scope and never returns inviteUrl remotely", () => {
+    const invitation = byName("invitation_create");
+    expect(invitation.extraChecks).toEqual([{ when: { argument: "kind", equals: "node-admin" }, check: "roleWithinEffectiveScope", argument: "nodeAdminRole" }]);
+    expect(invitation.pickList).toContain("inviteUrl");
+    expect(invitation.pickListOverrides).toHaveLength(1);
+    expect(invitation.pickListOverrides![0]!.when).toEqual({ argument: "kind", equals: "node-admin" });
+    expect(invitation.pickListOverrides![0]!.pickList).not.toContain("inviteUrl");
+    expect(invitation.pickListOverrides![0]!.pickList).toEqual(invitation.pickList!.filter((field) => field !== "inviteUrl"));
+  });
+
+  it("custody_wallet_update is consequential (ticket, confirm added remotely) only when purpose is present", () => {
+    const update = byName("custody_wallet_update");
+    expect(update.class).toBe("write");
+    expect(update.classOverrides).toEqual([{ when: { argument: "purpose", present: true }, class: "consequential" }]);
+    expect(update.ticket).toBe(true);
+    expect(update.remoteAddsConfirm).toBe(true);
+  });
+});
+
 describe("class rules", () => {
   const rank = { read: 0, write: 1, consequential: 2, irreversible: 3 } as const;
 
@@ -178,6 +212,16 @@ describe("class rules", () => {
     for (const tool of manifest.tools.filter((candidate) => candidate.class !== "read" && allPermissionsOf(candidate).some((permission) => ELEVATED_MONEY.includes(permission)))) {
       expect(rank[tool.class], tool.name).toBeGreaterThanOrEqual(rank.consequential);
     }
+  });
+
+  it("pins every non-read tool's minimum class, so a quiet downgrade is a red test", () => {
+    const pinned: Record<string, Tool["class"]> = {
+      custody_wallet_create: "write", custody_wallet_update: "write", custody_wallet_archive: "consequential",
+      custody_wallet_transfer_custodian: "consequential", invitation_create: "write", invitation_revoke: "consequential",
+      money_recover: "irreversible", platform_genesis_authorize_accept: "consequential", platform_genesis_continue: "irreversible",
+    };
+    expect(manifest.tools.filter((tool) => tool.class !== "read").map((tool) => tool.name).sort()).toEqual(Object.keys(pinned).sort());
+    for (const [name, minimum] of Object.entries(pinned)) expect(rank[byName(name).class], name).toBeGreaterThanOrEqual(rank[minimum]);
   });
 
   it("a node-admin invitation also needs admins.manage (OD-4)", () => {

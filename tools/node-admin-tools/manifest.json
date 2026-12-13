@@ -216,8 +216,8 @@
       "permission": "custody.wallets.manage",
       "class": "write",
       "confirmArgument": null,
-      "ticket": false,
-      "serverStateVersion": null,
+      "ticket": true,
+      "serverStateVersion": "custody wallet row revision",
       "routes": [
         {
           "method": "PATCH",
@@ -243,7 +243,17 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false
-      }
+      },
+      "classOverrides": [
+        {
+          "when": {
+            "argument": "purpose",
+            "present": true
+          },
+          "class": "consequential"
+        }
+      ],
+      "remoteAddsConfirm": true
     },
     {
       "name": "custody_wallet_archive",
@@ -515,7 +525,32 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false
-      }
+      },
+      "extraChecks": [
+        {
+          "when": {
+            "argument": "kind",
+            "equals": "node-admin"
+          },
+          "check": "roleWithinEffectiveScope",
+          "argument": "nodeAdminRole"
+        }
+      ],
+      "pickListOverrides": [
+        {
+          "when": {
+            "argument": "kind",
+            "equals": "node-admin"
+          },
+          "pickList": [
+            "id",
+            "kind",
+            "expiresAt",
+            "verified",
+            "nodeAdminRole"
+          ]
+        }
+      ]
     },
     {
       "name": "invitation_revoke",
@@ -1218,7 +1253,9 @@
       "routeSource": "tools/azoa-node-mcp/src/route-allowlist.json (GET entries)",
       "deniedPathPatterns": [
         "webhook-registration",
-        "^/?mcp$"
+        "/oidc/",
+        "^/?mcp$",
+        "^/api/node-admin/(admins|roles|root)"
       ],
       "responseShape": "passthrough",
       "pickList": null,

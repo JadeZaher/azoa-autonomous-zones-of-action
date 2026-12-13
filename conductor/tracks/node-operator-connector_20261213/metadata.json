@@ -116,6 +116,13 @@
       "date": "2026-12-13",
       "verdict": "REVISE -> READY",
       "note": "design closed; removed stale lockout/recovery clause, approval sessions revoked with grant (+AC), effective-scope caller wording"
+    },
+    {
+      "phase": "P1",
+      "reviewer": "security-review + independent reviewer",
+      "date": "2026-12-13",
+      "verdict": "REQUEST_CHANGES",
+      "note": "P1 security+independent review: REQUEST_CHANGES — api_get reached catalog.manage oidc/clients; OD-4 role⊆scope not encoded + node-admin inviteUrl in pick-list; no per-tool class pins. Mutation check passed. Fixes: api_get drops never-grantable routes and reads deny patterns from the manifest; invitation_create extraChecks roleWithinEffectiveScope + pickListOverrides; pinned min-class table; custody_wallet_update consequential when purpose present (orchestrator decision). Open for P3: whoami has no permission (decide always-listed vs scoped)."
     }
   ],
   "assumptions": [
