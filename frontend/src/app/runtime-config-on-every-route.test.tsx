@@ -11,7 +11,7 @@ vi.mock('@/lib/node-posture', () => ({ readNodePosture: async () => 'unknown' })
 import RootLayout from './layout'
 
 /** The static public documents: the only HTML that deliberately carries no API origin (they make no API call). */
-const DENIED_PREFIXES = ['/architecture', '/federation', '/privacy', '/terms', '/contact', '/notes', '/blog', '/news', '/workflows', '/developers']
+const DENIED_PREFIXES = ['/architecture', '/federation', '/privacy', '/terms', '/contact', '/notes', '/blog', '/news', '/workflows', '/developers', '/downloads']
 const isDenied = (route: string) => route === '/' || DENIED_PREFIXES.some((prefix) => route === prefix || route.startsWith(`${prefix}/`))
 
 /** Every page in the app tree as a concrete URL path: route groups dropped, dynamic segments filled with `x`. */

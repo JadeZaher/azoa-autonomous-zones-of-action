@@ -48,6 +48,8 @@ const PUBLIC_FILES = [
   'src/app/notes',
   'src/app/workflows',
   'src/app/contact',
+  'src/app/downloads',
+  'src/content/tester-downloads.ts',
   'src/app/not-found.tsx',
   'src/app/llms.txt',
   'src/app/layout.tsx',
