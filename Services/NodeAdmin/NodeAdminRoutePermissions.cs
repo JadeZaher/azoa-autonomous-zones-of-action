@@ -132,6 +132,7 @@ public static partial class NodeAdminRoutePermissions
         ["GET api/admin/tenant-payout-floats/{tenantid}"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/admin/platform-token"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/admin/platform-token/creation/{id}"] = Read(NodeAdminPermissions.MoneyRead),
+        ["GET api/admin/platform-token/creation/{id}/preview"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/admin/platform-token/partitions"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/operator/fiat/checkout-capabilities"] = Read(NodeAdminPermissions.MoneyRead),
 
@@ -149,6 +150,8 @@ public static partial class NodeAdminRoutePermissions
         ["POST api/admin/platform-token/creation/{id}/accept-quote"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/authorize-and-accept"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/continue"] = Recent(NodeAdminPermissions.PlatformGenesis),
+        ["POST api/admin/platform-token/creation/{id}/confirm"] = Recent(NodeAdminPermissions.PlatformGenesis),
+        ["POST api/admin/platform-token/creation/{id}/discard"] = Recent(NodeAdminPermissions.PlatformGenesis),
         ["POST api/admin/platform-token/creation/{id}/replace"] = Recent(NodeAdminPermissions.PlatformGenesis),
 
         // Recovery (sagas, action/deployment/blockchain-op/dex/wtt/ethereum/hosted-session, sweeps, backfill,

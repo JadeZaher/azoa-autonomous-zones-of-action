@@ -176,6 +176,16 @@
   },
   {
     "store": "IFungibleCreationStore",
+    "method": "DiscardGenesisAsync",
+    "tenantCheck": "fenced: only the actual node-operator credential under the genesis fence, no acting tenant, on a row whose actor is the operator"
+  },
+  {
+    "store": "IFungibleCreationStore",
+    "method": "RecordReplayConfirmedAsync",
+    "tenantCheck": "caller-checked: expected genesis row passed only after Matches(row, node-operator actor, no tenant) and a fresh-session fence check"
+  },
+  {
+    "store": "IFungibleCreationStore",
     "method": "ReplaceAsync",
     "tenantCheck": "caller-checked: expected row passed only after Matches(row, credential actor, tenant)"
   },

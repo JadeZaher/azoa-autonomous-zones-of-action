@@ -1136,6 +1136,142 @@
       }
     },
     {
+      "name": "platform_genesis_preview",
+      "description": "Dry-run the frozen platform genesis on the bound provider (money.read): exact asset fields, network fee, reserved balance, validity window and whether it would succeed. Writes nothing. Read this before platform_genesis_confirm.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Genesis operation id (32 or 64 hex)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "money.read",
+      "class": "read",
+      "confirmArgument": null,
+      "ticket": false,
+      "serverStateVersion": null,
+      "routes": [
+        {
+          "method": "GET",
+          "template": "/api/admin/platform-token/creation/{id}/preview",
+          "source": "route-map",
+          "permission": "money.read",
+          "recent": false
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "wouldSucceed",
+        "failureMessage",
+        "networkFeeBaseUnits",
+        "reservedBalanceBaseUnits",
+        "nativeCurrency",
+        "nativeDecimals",
+        "validFromPosition",
+        "validUntilPosition",
+        "approximateValidUntilUtc",
+        "asset"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "platform_genesis_confirm",
+      "description": "Platform genesis, single irreversible step: verifies the retyped total and network against the frozen definition, proves by replay-key lookup that no prior attempt landed, then quotes, signs, BROADCASTS and waits for indexer-verified confirmation. On mainnet this spends real fees and cannot be undone. Requires confirmIrreversible: true; run platform_genesis_preview and ask the owner first. Refusals carry a code: STALE_OPERATOR_SESSION, GENESIS_DEFINITION_MISMATCH, VERSION_CHANGED, GENESIS_REPLAY_GUARD_MISSING, GENESIS_LOOKUP_PENDING, GENESIS_LOOKUP_NEEDS_OPERATOR. If it returns before Completed, repeat with the SAME requestId to resume.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Genesis operation id."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Operation version from platform_genesis_status."
+          },
+          "expectedTotalBaseUnits": {
+            "type": "string",
+            "description": "The frozen total in base units, retyped exactly (digit-only)."
+          },
+          "expectedNetwork": {
+            "type": "string",
+            "enum": [
+              "Devnet",
+              "Testnet",
+              "Mainnet"
+            ],
+            "description": "The frozen network."
+          },
+          "confirmIrreversible": {
+            "type": "boolean",
+            "description": "Must be true. Broadcasts on mainnet; cannot be undone."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Optional UUID; reuse it to resume the same confirm. Generated when omitted."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why you are doing this (required; recorded in the local activity log)."
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "expectedTotalBaseUnits",
+          "expectedNetwork",
+          "confirmIrreversible",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "permission": "platform.genesis",
+      "class": "irreversible",
+      "confirmArgument": "confirmIrreversible",
+      "ticket": true,
+      "serverStateVersion": "genesis creation operation version (args.version)",
+      "routes": [
+        {
+          "method": "POST",
+          "template": "/api/admin/platform-token/creation/{id}/confirm",
+          "source": "route-map",
+          "permission": "platform.genesis",
+          "recent": true
+        }
+      ],
+      "responseShape": "picked",
+      "pickList": [
+        "operationId",
+        "version",
+        "state",
+        "chainType",
+        "network",
+        "assetId",
+        "transactionId",
+        "detail",
+        "quote",
+        "walletAddress",
+        "purpose"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "audit_tail",
       "description": "Most recent node-admin audit rows (audit.read), newest last. actionPrefix filters by action name.",
       "inputSchema": {

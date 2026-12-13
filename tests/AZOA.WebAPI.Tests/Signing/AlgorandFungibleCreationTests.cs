@@ -70,6 +70,7 @@ public sealed class AlgorandFungibleCreationTests
         var intent = await f.Quoted();
         var first = await f.Provider.PrepareFungibleCreationAsync(intent);
         first.IsError.Should().BeFalse(first.Message);
+        first.Result!.ValidUntilPosition.Should().Be("1100", "the replay-key dedupe bounds a prior attempt by its LastValid");
         f.Rpc.Round += 50;
         var second = await f.Provider.PrepareFungibleCreationAsync(intent);
         second.Result.Should().Be(first.Result);
@@ -193,6 +194,21 @@ public sealed class AlgorandFungibleCreationTests
         (await f.Provider.ObserveFungibleCreationAsync(prepared)).Result!.Verdict.Should().Be("Confirmed");
     }
 
+    /// <summary>An indexed acfg receipt that created exactly the intent's asset, matched by lease or note.</summary>
+    private static Dictionary<string, object> Created(FungibleCreationIntent intent, string id, string matchField, string matchValue, ulong asset, ulong round,
+        ulong? total = null) => new()
+    {
+        ["id"] = id, [matchField] = matchValue, ["created-asset-index"] = asset, ["confirmed-round"] = round,
+        ["asset-config-transaction"] = new Dictionary<string, object>
+        {
+            ["asset-id"] = 0, ["params"] = new Dictionary<string, object>
+            {
+                ["creator"] = intent.CreatorAddress, ["total"] = total ?? ulong.Parse(intent.TotalBaseUnits), ["decimals"] = intent.Decimals,
+                ["name"] = intent.Name, ["unit-name"] = intent.UnitName,
+            },
+        },
+    };
+
     private static FungibleCreationIntent WithKey(FungibleCreationIntent intent, ChainNetwork network = ChainNetwork.Devnet, string? maxFee = "1000")
         => intent with { ReplayKeyHex = FungibleCreationIdentity.GenesisReplayKeyHex("Algorand", network, "platform"), MaxNetworkFeeBaseUnits = maxFee };
 
@@ -221,11 +237,14 @@ public sealed class AlgorandFungibleCreationTests
         f.Rpc.CreatorHistory =
         [
             new Dictionary<string, object> { ["id"] = "OTHER", ["lease"] = Convert.ToBase64String(new byte[32]), ["created-asset-index"] = 7 },
-            new Dictionary<string, object> { ["id"] = "MATCH", ["lease"] = lease, ["created-asset-index"] = 42, ["confirmed-round"] = 123 },
+            Created(keyed, "MATCH", "lease", lease, 42, 123),
         ];
         var found = (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed)).Result!;
         (found.Verdict, found.TransactionId, found.AssetId, found.ConfirmedRound).Should().Be(("Confirmed", "MATCH", "42", "123"));
-        f.Rpc.CreatorHistory = [f.Rpc.CreatorHistory[0]];
+        f.Rpc.CreatorHistory = [Created(keyed, "WRONG-TOTAL", "lease", lease, 43, 124, total: 1)];
+        var conflicting = (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 99)).Result!;
+        (conflicting.Verdict, conflicting.AssetId).Should().Be(("NeedsOperator", null), "a key match that created a different asset is never found");
+        f.Rpc.CreatorHistory = [new Dictionary<string, object> { ["id"] = "OTHER", ["lease"] = Convert.ToBase64String(new byte[32]), ["created-asset-index"] = 7 }];
         f.Rpc.Round = 100;
         (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 99)).Result!.Verdict.Should().Be("Absent");
         (await f.Provider.FindFungibleCreationByReplayKeyAsync(keyed, 100)).Result!.Verdict.Should().Be("Pending");
@@ -242,7 +261,7 @@ public sealed class AlgorandFungibleCreationTests
         using var f = new Fixture();
         var legacy = f.Intent();
         var note = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(FungibleCreationIdentity.IntentHash(legacy)));
-        f.Rpc.CreatorHistory = [new Dictionary<string, object> { ["id"] = "LEGACY", ["note"] = note, ["created-asset-index"] = 9, ["confirmed-round"] = 5 }];
+        f.Rpc.CreatorHistory = [Created(legacy, "LEGACY", "note", note, 9, 5)];
         var found = (await f.Provider.FindFungibleCreationByReplayKeyAsync(legacy)).Result!;
         (found.Verdict, found.AssetId).Should().Be(("Confirmed", "9"));
     }

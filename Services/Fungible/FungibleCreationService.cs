@@ -18,7 +18,7 @@ using SurrealForge.Client.Query;
 namespace AZOA.WebAPI.Services.Fungible;
 
 /// <inheritdoc/>
-public sealed class FungibleCreationService(IFungibleCreationStore store, IBlockchainProviderFactory providers,
+public sealed partial class FungibleCreationService(IFungibleCreationStore store, IBlockchainProviderFactory providers,
     IValueAccessService valueAccess, INodeGovernanceGuard governance, ISurrealExecutor executor,
     SigningAdmissionAuthorityFactory signingAuthority, ILogger<FungibleCreationService>? logger = null) : IFungibleCreationService
 {
@@ -373,6 +373,8 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
                     var authorized = await ChangeAsync(row, "Preparing", true, policy, ct);
                     if (authorized is null) continue;
                     row = authorized;
+                    if (command.GenesisAuthority is not null && !HasGenesisReplayGuard(intent))
+                        return Pending(row, "A new genesis transaction requires a replay key and a network fee cap; this legacy claim can only be read or cancelled.");
                     var prepared = await module.PrepareFungibleCreationAsync(intent, ct);
                     if (prepared.IsError || prepared.Result is null) return Pending(row, prepared.Message);
                     if (CanonicalJson.Hash(prepared.Result.Intent) != CanonicalJson.Hash(intent)
@@ -414,7 +416,9 @@ public sealed class FungibleCreationService(IFungibleCreationStore store, IBlock
                 }
                 if (proof.Verdict == "Pending")
                 {
-                    await module.SubmitFungibleCreationAsync(prepared, ct);
+                    // Overlapping lease: the original may still land, so keep observing; never a creation failure.
+                    try { await module.SubmitFungibleCreationAsync(prepared, ct); }
+                    catch (FungibleCreationLeaseInUseException leased) { return Pending(row, leased.Message); }
                 }
                 else if (row.State != "NeedsOperator")
                 {

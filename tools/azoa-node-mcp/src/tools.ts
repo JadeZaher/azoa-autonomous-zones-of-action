@@ -83,6 +83,8 @@ function errorBody(error: unknown): { code: string; message: string; hint?: stri
 }
 
 const GENESIS_VIEW_FIELDS = pickListOf("platform_genesis_status");
+const GENESIS_PREVIEW_FIELDS = pickListOf("platform_genesis_preview");
+const GENESIS_NETWORKS = ["Devnet", "Testnet", "Mainnet"];
 const BASE_UNITS_PATTERN = /^\d{1,20}$/;
 
 /** Digit-only base-unit amounts: the node parses them as exact integers, so anything else is refused here. */
@@ -327,6 +329,36 @@ const handlers: ToolDefinition[] = [
       const id = identifier(args, "id")!;
       const body = { version: genesisVersion(args), requestId: args.requestId === undefined ? randomUUID() : uuid(args, "requestId") };
       const response = await session.request("POST", `/api/admin/platform-token/creation/${id}/continue`, { body, needsRecent: true });
+      return written(response.status, pickFields(response.data, GENESIS_VIEW_FIELDS), id);
+    },
+  },
+  {
+    name: "platform_genesis_preview",
+    async handler(args, { session }) {
+      exactKeys(args, ["id"]);
+      const id = identifier(args, "id")!;
+      const path = `/api/admin/platform-token/creation/${id}/preview`;
+      if (!matchAllowedGet(path)) throw new ToolRefusal("That is not an allowed genesis read route.");
+      return pickFields((await session.request("GET", path)).data, GENESIS_PREVIEW_FIELDS);
+    },
+  },
+  {
+    name: "platform_genesis_confirm",
+    describe: (args) => ({ action: "platform-genesis.confirm", target: String(args.id) }),
+    async handler(args, { session }) {
+      exactKeys(args, ["id", "version", "expectedTotalBaseUnits", "expectedNetwork", "confirmIrreversible", "requestId", "reason"]);
+      if (args.confirmIrreversible !== true) throw new ToolRefusal("Not done: confirming genesis broadcasts an irreversible transaction on mainnet and needs confirmIrreversible: true. Ask the owner first.");
+      const id = identifier(args, "id")!;
+      const expectedNetwork = text(args, "expectedNetwork", { required: true, max: 16 })!;
+      if (!GENESIS_NETWORKS.includes(expectedNetwork)) throw new ToolRefusal("expectedNetwork must be Devnet, Testnet or Mainnet.");
+      const body = {
+        version: genesisVersion(args),
+        requestId: args.requestId === undefined ? randomUUID() : uuid(args, "requestId"),
+        confirmIrreversible: true,
+        expectedTotalBaseUnits: baseUnits(args, "expectedTotalBaseUnits"),
+        expectedNetwork,
+      };
+      const response = await session.request("POST", `/api/admin/platform-token/creation/${id}/confirm`, { body, needsRecent: true });
       return written(response.status, pickFields(response.data, GENESIS_VIEW_FIELDS), id);
     },
   },

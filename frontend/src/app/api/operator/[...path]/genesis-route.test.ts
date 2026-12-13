@@ -51,6 +51,21 @@ it('forwards authorize-and-accept only with exact digit caps, a payer and a requ
     expect((await send(path, bad)).status).toBe(400)
   expect(bridge.upstream).not.toHaveBeenCalled()
 })
+it('reads the genesis preview and forwards confirm only with consent, a request id and a digit total on a known network', async () => {
+  const id = 'a'.repeat(64)
+  const read = new NextRequest(`https://console.example/api/operator/platform-token/creation/${id}/preview`)
+  expect((await GET(read, { params: Promise.resolve({ path: ['platform-token', 'creation', id, 'preview'] }) })).status).toBe(200)
+  const body = { version: 5, requestId: '11111111-1111-4111-8111-111111111111', confirmIrreversible: true,
+    expectedTotalBaseUnits: '1000000000000000', expectedNetwork: 'Mainnet' }
+  const path = ['platform-token', 'creation', id, 'confirm']
+  expect((await send(path, { ...body, forged: 'x' })).status).toBe(200)
+  expect(bridge.upstream).toHaveBeenCalledWith(`platform-token/creation/${id}/confirm`, 'operator-cookie', { method: 'POST', body })
+  bridge.upstream.mockClear()
+  for (const bad of [{ ...body, confirmIrreversible: false }, { ...body, expectedTotalBaseUnits: '1e15' }, { ...body, expectedNetwork: 'mainnet-beta' },
+    { ...body, requestId: 'nope' }, { version: 5 }])
+    expect((await send(path, bad)).status).toBe(400)
+  expect(bridge.upstream).not.toHaveBeenCalled()
+})
 it('forwards discard only with a 20-500 character reason and an explicit confirmation, stripping extras', async () => {
   const id = 'a'.repeat(64)
   const body = { version: 1, reason: 'Wrong total claimed; owner chose 1000000000000000.', confirmDiscard: true }

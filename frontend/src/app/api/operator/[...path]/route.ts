@@ -16,8 +16,8 @@ export const dynamic = 'force-dynamic'
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 
 const GET_PATHS = new Set(['overview', 'kyc/providers'])
-const GENESIS_READ_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})$/i
-const GENESIS_MUTATION_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})\/(quote|accept-quote|authorize-and-accept|continue|replace|refresh|discard)$/i
+const GENESIS_READ_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/preview)?$/i
+const GENESIS_MUTATION_PATH = /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})\/(quote|accept-quote|authorize-and-accept|continue|replace|refresh|discard|confirm)$/i
 const PROVIDER_PATH = /^kyc\/providers\/[a-z0-9][a-z0-9_-]{0,63}$/
 const WEBHOOK_PATH = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/webhook-registration$/i
 const WEBHOOK_WITHDRAW_PATH = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/webhook-registration\/withdraw$/i
@@ -205,6 +205,15 @@ function sanitizeMutationBody(
         && maxNetworkFeeBaseUnits && /^\d+$/.test(maxNetworkFeeBaseUnits)
         && maxMinimumBalanceBaseUnits && /^\d+$/.test(maxMinimumBalanceBaseUnits) && expectedPayerAddress
         ? { version, requestId, maxNetworkFeeBaseUnits, maxMinimumBalanceBaseUnits, expectedPayerAddress } : null
+    }
+    if (path.endsWith('/confirm')) {
+      const requestId = stringField(body, 'requestId', 36)
+      const expectedTotalBaseUnits = stringField(body, 'expectedTotalBaseUnits', 20)
+      const expectedNetwork = stringField(body, 'expectedNetwork', 16)
+      return requestId && TENANT_ID.test(requestId) && requestId !== EMPTY_TENANT_ID && body.confirmIrreversible === true
+        && expectedTotalBaseUnits && /^[1-9][0-9]*$/.test(expectedTotalBaseUnits)
+        && expectedNetwork && ['Devnet', 'Testnet', 'Mainnet'].includes(expectedNetwork)
+        ? { version, requestId, confirmIrreversible: true, expectedTotalBaseUnits, expectedNetwork } : null
     }
     if (path.endsWith('/discard')) {
       const reason = stringField(body, 'reason', 500)

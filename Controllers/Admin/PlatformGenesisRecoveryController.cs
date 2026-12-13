@@ -23,6 +23,26 @@ public sealed class PlatformGenesisRecoveryController(IFungibleCreationStore sto
     public async Task<IActionResult> Refresh(string id)
         => await OwnsGenesisAsync(id) is { } actor ? Render(await lifecycle.RefreshAsync(id, actor, null, HttpContext.RequestAborted)) : NotFound();
 
+    /// <summary>Dry run of the frozen genesis on the bound provider (exact fields, fee, reserved balance, validity); writes nothing.</summary>
+    [HttpGet("preview")]
+    public async Task<IActionResult> Preview(string id)
+    {
+        if (await OwnsGenesisAsync(id) is not { } actor) return NotFound();
+        var preview = await lifecycle.PreviewGenesisAsync(id, actor, HttpContext.RequestAborted);
+        return preview.IsError ? BadRequest(preview) : Ok(preview);
+    }
+
+    /// <summary>Single irreversible genesis consent: dedupe, quote, prepare, submit, bounded wait and verify; see Services/Fungible/AGENTS.md §genesis-single-confirm.</summary>
+    [HttpPost("confirm"), Authorize(Policy = "RecentNodeOperatorSession")]
+    public async Task<IActionResult> Confirm(string id, [FromBody] FungibleGenesisConfirmRequest request)
+    {
+        if (await OwnsGenesisAsync(id) is null) return NotFound();
+        var captured = await credentials.CaptureCredentialAsync(User, HttpContext.RequestAborted);
+        if (captured.IsError || captured.Result is null) return BadRequest(captured);
+        return Render(await lifecycle.ConfirmGenesisAsync(id, request, captured.Result, HttpContext.RequestAborted));
+    }
+
+    // Follow-up: quote, accept-quote, authorize-and-accept and continue are superseded by confirm and leave the operator UI; remove once no client calls them.
     [HttpPost("quote"), Authorize(Policy = "RecentNodeOperatorSession")]
     public async Task<IActionResult> Quote(string id)
         => await OwnsGenesisAsync(id) is { } actor ? Render(await lifecycle.OfferQuoteAsync(id, actor, null, HttpContext.RequestAborted)) : NotFound();

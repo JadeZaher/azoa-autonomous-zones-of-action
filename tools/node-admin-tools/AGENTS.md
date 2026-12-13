@@ -24,4 +24,4 @@ Schema validity; every route-map route equals the C# map (run `npm run sync:mani
 
 ## Deferred
 
-Remote pick-lists for the passthrough tools; the C# consumer of this file (P3); `platform_genesis_quote` and the remaining GL-19 genesis tools (P4). `whoami` has no scope: P3 must decide whether it is always listed.
+Remote pick-lists for the passthrough tools; the C# consumer of this file (P3); `platform_genesis_authorize_accept` and `platform_genesis_continue` are superseded by `platform_genesis_preview` + `platform_genesis_confirm` (single confirm, Services/Fungible/AGENTS.md §genesis-single-confirm) and stay only until the server endpoints are removed. `whoami` has no scope: P3 must decide whether it is always listed.

@@ -192,6 +192,30 @@
     ]
   },
   {
+    "route": "POST /api/admin/platform-token/creation/{id}/confirm",
+    "controller": "PlatformGenesisRecoveryController",
+    "action": "Confirm",
+    "class": "value-moving",
+    "scope": "token:create:sign (captured node-operator credential; provider fee cap and replay key on the frozen intent)",
+    "enforcement": "Operator policy (class) + RecentNodeOperatorSession; node-operator subject and an operator-owned genesis row (OwnsGenesisAsync: NodeOperatorIdentity, no acting tenant, row actor = operator, GenesisAuthority set); credential captured per request and checked once against the genesis fence; retyped total and network must equal the frozen definition; replay-key lookup must prove Absent before any new signature",
+    "policies": [
+      "Operator",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
+    "route": "POST /api/admin/platform-token/creation/{id}/discard",
+    "controller": "PlatformGenesisRecoveryController",
+    "action": "Discard",
+    "class": "non-value",
+    "scope": "none (retires an unsent genesis claim; never reaches the chain)",
+    "enforcement": "Operator policy (class) + RecentNodeOperatorSession; operator-owned genesis row (OwnsGenesisAsync); credential captured per request; store refuses anything that may have reached the chain (GENESIS_NOT_DISCARDABLE)",
+    "policies": [
+      "Operator",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
     "route": "POST /api/admin/platform-token/creation/{id}/continue",
     "controller": "PlatformGenesisRecoveryController",
     "action": "Continue",

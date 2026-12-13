@@ -23,8 +23,10 @@ public sealed record FungibleCreationQuote(string QuoteId, string IntentHash, st
     string NetworkFeeBaseUnits, string MinimumBalanceBaseUnits, string Currency, int Decimals,
     string PayerAddress, DateTimeOffset ExpiresAt);
 
+/// <summary>Signed creation candidate; ValidUntilPosition is the provider's last chain position the bytes can land (Algorand LastValid), null on legacy rows.</summary>
 public sealed record PreparedFungibleCreation(string PreparationId, string TransactionId,
-    string SignedTransactionBase64, string ProtocolIdentity, FungibleCreationIntent Intent);
+    string SignedTransactionBase64, string ProtocolIdentity, FungibleCreationIntent Intent,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ValidUntilPosition = null);
 
 public sealed record FungibleCreationObservation(string Verdict, string TransactionId,
     string ProtocolIdentity, string? AssetId = null, string? ConfirmedRound = null, string? EvidenceJson = null);

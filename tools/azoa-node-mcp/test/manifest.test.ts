@@ -219,6 +219,7 @@ describe("class rules", () => {
       custody_wallet_create: "write", custody_wallet_update: "write", custody_wallet_archive: "consequential",
       custody_wallet_transfer_custodian: "consequential", invitation_create: "write", invitation_revoke: "consequential",
       money_recover: "irreversible", platform_genesis_authorize_accept: "consequential", platform_genesis_continue: "irreversible",
+      platform_genesis_confirm: "irreversible",
     };
     expect(manifest.tools.filter((tool) => tool.class !== "read").map((tool) => tool.name).sort()).toEqual(Object.keys(pinned).sort());
     for (const [name, minimum] of Object.entries(pinned)) expect(rank[byName(name).class], name).toBeGreaterThanOrEqual(rank[minimum]);

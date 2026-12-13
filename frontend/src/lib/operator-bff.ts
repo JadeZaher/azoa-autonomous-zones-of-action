@@ -9,6 +9,8 @@ import {
 
 export const OPERATOR_COOKIE_NAME = "azoa_operator_session";
 export const OPERATOR_UPSTREAM_TIMEOUT_MS = 8_000;
+/** Genesis confirm runs quote, sign, submit and a bounded confirmation wait in one server call (about 2 minutes at most). */
+export const GENESIS_CONFIRM_TIMEOUT_MS = 150_000;
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const MAX_REQUEST_BYTES = 32_768;
@@ -340,19 +342,19 @@ export async function operatorUpstreamFetch(
             ...(init?.body ? { "Content-Type": "application/json" } : {}),
         },
         body: init?.body ? JSON.stringify(init.body) : undefined,
-        signal: AbortSignal.timeout(OPERATOR_UPSTREAM_TIMEOUT_MS),
+        signal: AbortSignal.timeout(platformGenesis && path.endsWith("/confirm") ? GENESIS_CONFIRM_TIMEOUT_MS : OPERATOR_UPSTREAM_TIMEOUT_MS),
     });
 }
 
 /** The platform-token genesis routes (served from `/api/admin`); the only routes whose 4xx upstream message is forwarded. */
 export function isPlatformGenesisPath(path: string): boolean {
     return path === "platform-token" || path === "platform-token/genesis"
-        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|authorize-and-accept|continue|replace|refresh|discard))?$/i.test(path);
+        || /^platform-token\/creation\/(?:[0-9a-f]{32}|[0-9a-f]{64})(?:\/(?:quote|accept-quote|authorize-and-accept|continue|replace|refresh|discard|preview|confirm))?$/i.test(path);
 }
 
 const FORWARDABLE_CLIENT_ERRORS = new Set([400, 404, 409, 422]);
 
-/** Stable refusal codes of genesis `authorize-and-accept` and `discard`; the page maps them to actions (sign in again, reload, ...). */
+/** Stable refusal codes of genesis `authorize-and-accept`, `discard` and `confirm`; the page maps them to actions (sign in again, reload, ...). */
 const GENESIS_AUTHORIZE_ACCEPT_CODES = new Set([
     "STALE_OPERATOR_SESSION",
     "QUOTE_OVER_CAP",
@@ -361,6 +363,10 @@ const GENESIS_AUTHORIZE_ACCEPT_CODES = new Set([
     "QUOTE_CURRENCY_MISMATCH",
     "INVALID_REQUEST",
     "GENESIS_NOT_DISCARDABLE",
+    "GENESIS_DEFINITION_MISMATCH",
+    "GENESIS_REPLAY_GUARD_MISSING",
+    "GENESIS_LOOKUP_PENDING",
+    "GENESIS_LOOKUP_NEEDS_OPERATOR",
 ]);
 
 /** Upstream refusal codes the console may see, each with fixed copy: upstream text itself is never forwarded. */
