@@ -43,6 +43,7 @@ const OPERATOR_LINKS = [
     { href: "/operator/reversals", label: "Returned payments", icon: Undo2 },
     { href: "/operator/parked-runs", label: "Waiting on settlement", icon: Clock },
     { href: "/operator/genesis", label: "Platform genesis", icon: Wallet },
+    { href: "/operator/onramp", label: "On-ramp", icon: Banknote },
     { href: "/operator/custody", label: "Custody", icon: KeyRound },
     { href: "/operator/actions", label: "Action recovery", icon: RefreshCw },
     { href: "/operator/chains", label: "Chains", icon: Link2 },

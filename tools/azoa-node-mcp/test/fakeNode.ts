@@ -225,6 +225,16 @@ export class FakeNode {
       const state = path.endsWith("confirm") ? "Completed" : path.endsWith("continue") ? "Submitted" : "Admitted";
       return this.ok(response, { operationId: path.split("/")[5], version: 7, state, chainType: "Algorand", network: "Mainnet", walletAddress: "RESERVE" }, state === "Completed" ? 200 : 202);
     }
+    if (method === "POST" && path === "/api/admin/platform-token/partitions") {
+      if (!need("platform.genesis")) return;
+      const budget = (body as { partitions: Record<string, string> }).partitions["on-ramp"];
+      return this.ok(response, { assetId: "777", unitName: "ARDA", decimals: 2, totalSupply: "1000000000000000", version: 4, partitions: [{ name: "on-ramp", declared: budget }], reserveAddress: "SECRET" });
+    }
+    if (method === "POST" && path === "/api/operator/fiat/price-schedule") {
+      if (!need("governance.write")) return;
+      const price = body as { chainType: string; assetId: string; unitsPerMinorUnit: string; source: string };
+      return this.ok(response, { ...price, currencyCode: "USD", version: 3, status: "Active", declaredAt: "2026-12-13T00:00:00Z", registeredAt: "2026-12-13T00:00:01Z", registeredByUserId: "secret-user" });
+    }
     if (method === "GET" && path === "/api/node-admin/audit") {
       const afterSeq = Number(url.searchParams.get("afterSeq") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 100);

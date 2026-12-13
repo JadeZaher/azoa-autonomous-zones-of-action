@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "./harness.js";
+import { ALL_PERMISSIONS, createHarness, type Harness } from "./harness.js";
 
 let harness: Harness;
 afterEach(async () => harness?.close());
@@ -122,7 +122,7 @@ describe("reads and invitations", () => {
       "whoami", "node_status", "custody_wallets_list", "custody_wallet_create", "custody_wallet_update", "custody_wallet_archive",
       "custody_wallet_transfer_custodian", "invitations_list", "invitation_create", "invitation_revoke", "money_read", "money_recover",
       "platform_genesis_status", "platform_genesis_authorize_accept", "platform_genesis_continue", "platform_genesis_preview",
-      "platform_genesis_confirm", "audit_tail", "audit_verify", "api_get",
+      "platform_genesis_confirm", "onramp_partition_set", "price_schedule_register", "audit_tail", "audit_verify", "api_get",
     ]);
   });
 });
@@ -198,6 +198,27 @@ describe("platform genesis tools", () => {
     expect(sent).toMatchObject({ method: "POST", path: `/api/admin/platform-token/creation/${id}/confirm` });
     expect(sent.body).toMatchObject({ version: 5, confirmIrreversible: true, expectedTotalBaseUnits: "1000000000000000", expectedNetwork: "Mainnet" });
     expect(done.json).toMatchObject({ state: "Completed" });
+  });
+  it("on-ramp budget and price are confirmed, validated locally, sent exactly, and answered picked", async () => {
+    harness = await createHarness({ permissions: [...ALL_PERMISSIONS, "governance.write"] });
+    const budget = { budgetBaseUnits: "10000000000000", confirm: true, reason: "owner approved" };
+    for (const bad of [{ confirm: false }, { budgetBaseUnits: "1.5" }, { budgetBaseUnits: "1e13" }])
+      expect((await harness.call("onramp_partition_set", { ...budget, ...bad })).json.error.code).toBe("REFUSED_LOCALLY");
+    expect(harness.node.requests.some((request) => request.path.endsWith("/partitions"))).toBe(false);
+    const set = await harness.call("onramp_partition_set", budget);
+    expect(set.isError).toBe(false);
+    expect(harness.node.requests.at(-1)).toMatchObject({ method: "POST", path: "/api/admin/platform-token/partitions", body: { partitions: { "on-ramp": "10000000000000" } } });
+    expect(set.json.reserveAddress).toBeUndefined();
+
+    const price = { chainType: "Algorand", assetId: "777", unitsPerMinorUnit: "100", source: "treasury memo", expectedCurrentVersion: 2, confirm: true, reason: "owner approved" };
+    for (const bad of [{ confirm: false }, { unitsPerMinorUnit: "1e2" }, { unitsPerMinorUnit: "0.0" }, { assetId: "../x" }])
+      expect((await harness.call("price_schedule_register", { ...price, ...bad })).json.error.code).toBe("REFUSED_LOCALLY");
+    const registered = await harness.call("price_schedule_register", price);
+    expect(registered.isError).toBe(false);
+    expect(harness.node.requests.at(-1)).toMatchObject({ method: "POST", path: "/api/operator/fiat/price-schedule",
+      body: { chainType: "Algorand", assetId: "777", currencyCode: "USD", unitsPerMinorUnit: "100", source: "treasury memo", expectedCurrentVersion: 2 } });
+    expect(registered.json).toMatchObject({ version: 3, status: "Active" });
+    expect(registered.json.registeredByUserId).toBeUndefined();
   });
 });
 

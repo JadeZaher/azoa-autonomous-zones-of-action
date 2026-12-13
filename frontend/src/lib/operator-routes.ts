@@ -18,6 +18,8 @@ export interface ConsoleRoute {
   bare?: boolean
   /** Upstream verb when it differs from the console verb (the console sends only GET/PUT/POST). */
   upstreamMethod?: 'PATCH'
+  /** Forward the bounded upstream 4xx refusal text verbatim (operator-authored money actions whose refusals explain the fix). */
+  forwardRefusal?: boolean
 }
 
 export interface ResolvedConsoleRoute {
@@ -25,6 +27,7 @@ export interface ResolvedConsoleRoute {
   body?: Body
   bare: boolean
   upstreamMethod?: 'PATCH'
+  forwardRefusal: boolean
 }
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -184,7 +187,53 @@ function invitationBody(body: Body): Body | null {
   return rebuilt
 }
 
+const ON_RAMP_PARTITION = 'on-ramp'
+const CHAIN_SEGMENT = '[A-Za-z][A-Za-z0-9]{0,31}'
+const ASSET_SEGMENT = '[A-Za-z0-9_-]{1,64}'
+const PRICE_UPSTREAM = '/api/operator/fiat/price-schedule'
+
+/** Base-unit budget for the on-ramp partition only: `{ partitions: { 'on-ramp': '<digits>' } }`. */
+function onRampPartitionBody(body: Body): Body | null {
+  if (!onlyKeys(body, ['partitions'])) return null
+  const partitions = body.partitions
+  if (typeof partitions !== 'object' || partitions === null || Array.isArray(partitions)) return null
+  const entries = Object.entries(partitions as Body)
+  const budget = entries[0]?.[1]
+  if (entries.length !== 1 || entries[0][0] !== ON_RAMP_PARTITION || typeof budget !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(budget)) return null
+  return { partitions: { [ON_RAMP_PARTITION]: budget } }
+}
+
+/** Node price registration; rate is an exact positive decimal string, USD only, retire carries no rate change. */
+function priceRegisterBody(body: Body): Body | null {
+  if (!onlyKeys(body, ['chainType', 'assetId', 'currencyCode', 'unitsPerMinorUnit', 'source', 'note', 'expectedCurrentVersion', 'retire'])) return null
+  const chainType = text(body, 'chainType', 1, 32)
+  const assetId = text(body, 'assetId', 1, 64)
+  const source = text(body, 'source', 1, 128)
+  const rate = text(body, 'unitsPerMinorUnit', 1, 40)
+  const note = optionalText(body, 'note', 400)
+  if (!chainType || !new RegExp(`^${CHAIN_SEGMENT}$`).test(chainType) || !assetId || !new RegExp(`^${ASSET_SEGMENT}$`).test(assetId)
+    || body.currencyCode !== 'USD' || !source || !rate || !/^\d{1,13}(\.\d{1,18})?$/.test(rate) || !/[1-9]/.test(rate) || rate.replace('.', '').length > 28 || note === null) return null
+  const expected = body.expectedCurrentVersion
+  if (expected !== undefined && expected !== null && version(body, 'expectedCurrentVersion') === undefined) return null
+  if (body.retire !== undefined && typeof body.retire !== 'boolean') return null
+  return { chainType, assetId, currencyCode: 'USD', unitsPerMinorUnit: rate, source, ...(note ? { note } : {}),
+    ...(typeof expected === 'number' ? { expectedCurrentVersion: expected } : {}), ...(body.retire === true ? { retire: true } : {}) }
+}
+
 export const CONSOLE_ROUTES: ConsoleRoute[] = [
+  // On-ramp setup: the on-ramp reserve budget (platform unit, `RecentNodeOperatorSession`) and the node-wide price schedule.
+  { method: 'GET', pattern: /^onramp\/partitions$/, upstream: () => '/api/admin/platform-token/partitions', forwardRefusal: true },
+  { method: 'POST', pattern: /^onramp\/partitions$/, upstream: () => '/api/admin/platform-token/partitions', body: onRampPartitionBody, forwardRefusal: true },
+  { method: 'GET', pattern: /^onramp\/checkout-capabilities$/, upstream: () => `/api/operator/fiat/checkout-capabilities`, forwardRefusal: true },
+  { method: 'POST', pattern: /^onramp\/price-schedule$/, upstream: () => PRICE_UPSTREAM, body: priceRegisterBody, forwardRefusal: true },
+  {
+    method: 'GET', pattern: new RegExp(`^onramp/price-schedule/(${CHAIN_SEGMENT})/(${ASSET_SEGMENT})$`),
+    upstream: (_path, match) => `${PRICE_UPSTREAM}/${match[1]}/${match[2]}`, forwardRefusal: true,
+  },
+  {
+    method: 'GET', pattern: new RegExp(`^onramp/price-schedule/(${CHAIN_SEGMENT})/(${ASSET_SEGMENT})/versions$`),
+    upstream: (_path, match) => `${PRICE_UPSTREAM}/${match[1]}/${match[2]}/versions`, query: limitQuery(100, 20), forwardRefusal: true,
+  },
   // System custodial wallets (holding and managing only; no signing route exists).
   { method: 'GET', pattern: /^custody\/status$/, upstream: () => '/api/operator/custody/status' },
   { method: 'GET', pattern: /^custody\/wallets$/, upstream: () => '/api/operator/custody/wallets', query: custodyStatusQuery },
@@ -427,10 +476,10 @@ export function resolveConsoleRoute(path: string, method: Method, params: URLSea
       return null
     }
     const upstreamPath = route.upstream(path, match) + query
-    if (method === 'GET') return { upstreamPath, bare: route.bare === true }
+    if (method === 'GET') return { upstreamPath, bare: route.bare === true, forwardRefusal: route.forwardRefusal === true }
     const rebuilt = body && route.body ? route.body(body) : null
     if (!rebuilt) return 'invalid-body'
-    return { upstreamPath, body: rebuilt, bare: route.bare === true, ...(route.upstreamMethod ? { upstreamMethod: route.upstreamMethod } : {}) }
+    return { upstreamPath, body: rebuilt, bare: route.bare === true, forwardRefusal: route.forwardRefusal === true, ...(route.upstreamMethod ? { upstreamMethod: route.upstreamMethod } : {}) }
   }
   return null
 }
