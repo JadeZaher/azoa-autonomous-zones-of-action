@@ -1,0 +1,85 @@
+{
+  "track_id": "operator-ops-seamless_20261213",
+  "name": "Operator ops seamless (guided, self-verifying consequential actions)",
+  "status": "pending",
+  "created_at": "2026-12-13",
+  "updated_at": "2026-12-13",
+  "decisions": [
+    "D1 one reusable operator action pattern: preview -> single typed confirm -> server-driven run (one auth check) -> resumable/idempotent -> on-chain verify -> receipt",
+    "D2 refusal envelope {code,message,blocking:{kind,id,href}}; no DB-edit instructions in text",
+    "D3 idempotency key = rail RequestKey -> OperationId (connector R5); serverStateVersion on preview (connector R4)",
+    "D4 chain-generic: explorer links and read-back verification via chain module, per Providers/Blockchain/AGENTS.md",
+    "D5 superseded endpoints/tools removed on adoption, not deprecated"
+  ],
+  "open_owner_decisions": [
+    "OD-1 P3 adopter selection and order (candidates: key rotation, partitions/reserve, treasury close, fiat replay/void, custody custodian transfer)",
+    "OD-2 mainnet requires rehearsal receipt: hard gate vs warning"
+  ],
+  "depends_on": [
+    "node-operator-connector_20261213 P1 merged (P4 needs its action tickets)",
+    "#139 single confirm (58b05952)"
+  ],
+  "phases": {
+    "P0": "pending",
+    "P1": "pending",
+    "P2": "pending",
+    "P3": "pending",
+    "P4": "pending"
+  },
+  "partitions": {
+    "computed_at_commit": "58b05952",
+    "confidence": "low",
+    "note": "hypothesis from planning reads only; re-verify owns with grep at lane start. Lanes are per phase and run mostly serially; P3 lanes depend on OD-1. Services/OperatorActions/** does not exist yet.",
+    "lanes": {
+      "P1-backend": {
+        "confidence": "medium",
+        "owns": [
+          "Services/Fungible/FungibleCreationService*.cs",
+          "Controllers/Admin/PlatformGenesisRecoveryController.cs",
+          "Services/OperatorActions/**",
+          "docs/PLATFORM-TOKEN-GENESIS.md",
+          "tests/AZOA.WebAPI.IntegrationTests/OperatorActions/**"
+        ]
+      },
+      "P1-frontend": {
+        "confidence": "medium",
+        "owns": [
+          "frontend/src/app/operator/(console)/genesis/**",
+          "frontend/src/app/operator/(console)/layout.tsx#session-resume"
+        ]
+      },
+      "P1-tools": {
+        "confidence": "medium",
+        "owns": [
+          "tools/node-admin-tools/manifest.json#platform_genesis_*",
+          "tools/azoa-node-mcp/test/**"
+        ]
+      },
+      "P2-rehearsal": {
+        "confidence": "low",
+        "owns": [
+          "tools/dev-node/**",
+          ".github/workflows/genesis-localnet-rehearsal.yml",
+          "Providers/Blockchain/** (verification read-back interface only)"
+        ]
+      },
+      "P3-adopters": {
+        "confidence": "none"
+      },
+      "P4-connector": {
+        "confidence": "low",
+        "owns": [
+          "tools/node-admin-tools/manifest.json",
+          "Mcp/NodeOperator/**",
+          "tools/dev-node/smoke/**"
+        ]
+      }
+    },
+    "shared_contract": "Services/OperatorActions/AGENTS.md (P0) and spec.md section 'The operator action pattern'"
+  },
+  "review_ledger": [],
+  "assumptions": [
+    "Run status via polling (no SSE) is sufficient; low reversal cost",
+    "Localnet in CI is feasible on GitHub runners via existing tools/dev-node; medium reversal cost (fallback: scheduled devnet job)"
+  ]
+}
