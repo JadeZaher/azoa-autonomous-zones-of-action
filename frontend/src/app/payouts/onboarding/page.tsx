@@ -9,6 +9,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 
 interface AzoaResult<T> {
   isError?: boolean
+  message?: string | null
   errorMessage?: string | null
   errorCode?: string | null
   result?: T | null
@@ -28,7 +29,7 @@ type HandoffState =
   | { phase: 'error'; message: string; payeeId: string; claim: string | null }
 
 function parseErrorMessage(body: AzoaResult<unknown> | null, fallback: string): string {
-  const msg = body?.errorMessage?.trim()
+  const msg = body?.message?.trim() || body?.errorMessage?.trim()
   return msg && msg.length > 0 ? msg : fallback
 }
 

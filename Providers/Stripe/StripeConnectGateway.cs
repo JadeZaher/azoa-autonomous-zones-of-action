@@ -167,9 +167,10 @@ public static class StripeConnectedAccountShape
         new("capabilities[transfers][requested]", "true"),
     ];
 
-    /// <summary>The shape's fixed fields. Transfers is the only capability: card_payments would add a payments review.</summary>
+    /// <summary>The shape's fixed fields. Requests both card_payments and transfers because Stripe refuses transfers-only without platform approval.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> Fields { get; } =
     [
+        new("capabilities[card_payments][requested]", "true"),
         new("capabilities[transfers][requested]", "true"),
         new("controller[stripe_dashboard][type]", DashboardType),
         new("controller[requirement_collection]", RequirementCollector),

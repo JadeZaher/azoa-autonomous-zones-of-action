@@ -811,8 +811,8 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
             if (!response.IsSuccessStatusCode)
             {
                 var refused = Classify<T>(statusCode, body, insufficientBalanceMeans, responseAccountId);
-                logger.LogWarning("Stripe answered {Status} to {Action}: {Kind} (code={Code})",
-                    statusCode, attemptedAction, refused.Kind, refused.Detail.Code);
+                logger.LogWarning("Stripe answered {Status} to {Action}: {Kind} (type={Type}, code={Code}, param={Param})",
+                    statusCode, attemptedAction, refused.Kind, refused.Detail.Type, refused.Detail.Code, refused.Detail.Param);
                 return refused;
             }
 

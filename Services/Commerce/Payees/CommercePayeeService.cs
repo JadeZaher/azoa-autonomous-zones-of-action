@@ -283,7 +283,7 @@ public sealed class CommercePayeeService(
 
             var accountKey = CommercePayeeId.DeterministicConnectedAccountKey(payee.Environment, platformAccountId, accountSubject);
             var claimId = accountKey[..Math.Min(24, accountKey.Length)];
-            var idempotencyKey = $"azoa-cx-acct-{claimId}";
+            var idempotencyKey = $"azoa-cx-acct-v2-{claimId}";
 
             var createdCall = await stripeClient.CreateConnectedAccountAsync(
                 createContext,
