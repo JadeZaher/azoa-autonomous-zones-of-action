@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using FluentAssertions;
 using Xunit;
 

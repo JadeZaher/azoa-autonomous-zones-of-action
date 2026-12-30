@@ -1,5 +1,6 @@
 using System.Globalization;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Tests.Fiat.FakeStripe;
 
@@ -92,7 +93,7 @@ public sealed partial class FakeStripeHandler
             var intent = new PaymentIntent
             {
                 Id = NextId("pi"), Amount = session.AmountTotal, Currency = session.Currency, CaptureMethod = "automatic",
-                Metadata = session.PaymentIntentMetadata, Created = Now(), Status = "processing",
+                Metadata = session.PaymentIntentMetadata, TransferGroup = session.TransferGroup, Created = Now(), Status = "processing",
             };
             _paymentIntents.Add(intent);
             session.PaymentIntentId = intent.Id;
@@ -150,6 +151,7 @@ public sealed partial class FakeStripeHandler
             case ["account_links"] when post: return CreateAccountLink(incoming);
             case ["charges", var id] when get: return ReadCharge(id);
             case ["disputes"] when get: return ListDisputes(incoming);
+            case ["account"] when get: return Ok(PlatformAccountJson());
             case ["balance"] when get: return Ok(BalanceJson());
             case ["events"] when get: return ListEvents(incoming);
             case ["events", var id] when get:
@@ -266,6 +268,7 @@ public sealed partial class FakeStripeHandler
         ["status"] = intent.Status,
         ["capture_method"] = intent.CaptureMethod,
         ["cancellation_reason"] = intent.CancellationReason,
+        ["transfer_group"] = intent.TransferGroup,
         ["metadata"] = intent.Metadata,
         ["livemode"] = false,
         ["created"] = intent.Created,
@@ -336,6 +339,9 @@ public sealed partial class FakeStripeHandler
             Id = NextId("cs"), AmountTotal = total, Currency = currency, Created = now, ExpiresAt = expiresAt,
             ClientReferenceId = incoming.Param("client_reference_id"), Metadata = incoming.Nested("metadata"),
             PaymentIntentMetadata = incoming.Nested("payment_intent_data[metadata]"),
+            TransferGroup = incoming.Param("payment_intent_data[transfer_group]"),
+            StatementDescriptorSuffix = incoming.Param("payment_intent_data[statement_descriptor_suffix]"),
+            CustomerEmail = incoming.Param("customer_email"),
             SuccessUrl = incoming.Param("success_url")!, CancelUrl = incoming.Param("cancel_url"),
             Mode = incoming.Param("mode") ?? "payment",
         };
@@ -369,6 +375,7 @@ public sealed partial class FakeStripeHandler
         ["payment_status"] = session.PaymentStatus,
         ["amount_total"] = session.AmountTotal,
         ["currency"] = session.Currency,
+        ["customer_email"] = session.CustomerEmail,
         ["livemode"] = false,
         ["created"] = session.Created,
         ["expires_at"] = session.ExpiresAt,
@@ -545,6 +552,30 @@ public sealed partial class FakeStripeHandler
         _balances[currency] = (current.Available + delta, current.Pending);
     }
 
+    private Dictionary<string, object?> PlatformAccountJson() => new()
+    {
+        ["id"] = PlatformAccountId,
+        ["object"] = "account",
+        ["country"] = "US",
+        ["charges_enabled"] = true,
+        ["payouts_enabled"] = true,
+        ["details_submitted"] = true,
+        ["capabilities"] = new Dictionary<string, object?>
+        {
+            ["card_payments"] = "active",
+            ["transfers"] = "active",
+        },
+        ["requirements"] = new Dictionary<string, object?>
+        {
+            ["currently_due"] = Array.Empty<string>(),
+            ["past_due"] = Array.Empty<string>(),
+            ["disabled_reason"] = null,
+        },
+    };
+
+    /// <summary>Account id returned by <c>GET /v1/account</c>.</summary>
+    public string PlatformAccountId { get; set; } = "acct_fake_platform";
+
     private Dictionary<string, object?> BalanceJson() => new()
     {
         ["object"] = "balance",
@@ -648,6 +679,7 @@ public sealed partial class FakeStripeHandler
         public string Status { get; set; } = "";
         public string CaptureMethod { get; init; } = "automatic";
         public string? CancellationReason { get; set; }
+        public string? TransferGroup { get; init; }
         public Dictionary<string, string> Metadata { get; init; } = new();
         public string? ChargeId { get; set; }
         public string? BalanceTransactionId { get; set; }
@@ -669,6 +701,9 @@ public sealed partial class FakeStripeHandler
         public string? ClientReferenceId { get; init; }
         public Dictionary<string, string> Metadata { get; init; } = new();
         public Dictionary<string, string> PaymentIntentMetadata { get; init; } = new();
+        public string? TransferGroup { get; init; }
+        public string? StatementDescriptorSuffix { get; init; }
+        public string? CustomerEmail { get; init; }
         public string SuccessUrl { get; init; } = "";
         public string? CancelUrl { get; init; }
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 // Registration for the credential seam; the join slice calls AddCommerceCredentials from Program.cs.
 
+using AZOA.WebAPI.Providers.Stripe.Commerce;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
@@ -17,6 +18,8 @@ public static class CommerceCredentialsServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpClient();
 
+        services.TryAddSingleton<IStripeCommerceGateway, StripeCommerceGateway>();
+        services.TryAddSingleton<ICommerceStripeClient, CommerceStripeClient>();
         services.TryAddSingleton<CommerceAccountCheckCache>();
         services.TryAddSingleton<CommerceNodeKeyBreaker>();
         services.TryAddSingleton<ICommerceStripeAccountProbe, CommerceStripeAccountProbe>();

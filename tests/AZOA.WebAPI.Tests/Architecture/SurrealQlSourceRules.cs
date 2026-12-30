@@ -387,7 +387,7 @@ internal static partial class SurrealQlSourceRules
     [GeneratedRegex(@"\.\s*Set\s*\(\s*(\w+)\s*=>\s*\1\s*\.\s*(\w+)\s*,")]
     private static partial Regex TypedSet();
 
-    [GeneratedRegex(@"\b\w*(?:Link|RecordParam)\w*\s*[.(]|\bSurrealLink\b|\bSurrealRecordParam\b")]
+    [GeneratedRegex(@"\b\w*(?:Link|RecordParam)\w*\s*[.(]|\bSurrealLink\b|\bSurrealRecordParam\b|\b(?:CommerceRecordIds|CommerceBindingId|CommercePayeeId)\.Canonical\w*\s*\(")]
     private static partial Regex LinkCall();
 
     [GeneratedRegex(@"^\$?@?""[a-z_][a-z0-9_]*:")]

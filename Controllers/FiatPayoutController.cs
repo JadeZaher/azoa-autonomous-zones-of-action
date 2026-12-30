@@ -3,7 +3,7 @@
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Interfaces.Managers;
 using AZOA.WebAPI.Models.Responses;
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Fiat.OffRamp;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

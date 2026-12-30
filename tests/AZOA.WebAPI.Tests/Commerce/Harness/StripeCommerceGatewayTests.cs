@@ -1,4 +1,5 @@
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Tests.Fiat.FakeStripe;
 using FluentAssertions;
@@ -137,5 +138,140 @@ public sealed class StripeCommerceGatewayTests
         mine.GetProperty("metadata").GetProperty("eb_brand").GetString().Should().Be(StripeBrandStamp.OwnBrand);
         theirs.GetProperty("metadata").GetProperty("eb_brand").GetString().Should().Be("glitxz");
         unit.IsError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CheckoutSessionCreateRoundTripsWithGoodsRailTransferGroupAndDescriptorSuffix()
+    {
+        var harness = new CommerceStripeHarness();
+        var request = new CommerceCheckoutSessionRequest(
+            SubProductId: "aevani",
+            OrderId: "ord-1",
+            ClaimId: "clm-1",
+            Currency: "USD",
+            LineItems: [new CommerceCheckoutLineItem("Widget", 2500, 2, "USD")],
+            SuccessUrl: "https://example.test/ok",
+            CancelUrl: "https://example.test/cancel",
+            ClientReferenceId: "ord-1",
+            TransferGroup: "grp-ord-1",
+            StatementDescriptorSuffix: "AEVANI-TOOLONG",
+            CustomerEmail: "buyer@example.test",
+            ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(60),
+            IdempotencyKey: "cs-key-1",
+            Metadata: new Dictionary<string, string>
+            {
+                ["azoa_rail"] = "hijack",
+                ["custom_tag"] = "vip",
+            });
+
+        var created = await harness.Gateway.CreateCheckoutSessionAsync(harness.Credentials, request);
+        created.Succeeded.Should().BeTrue();
+        created.HttpStatusCode.Should().Be(200);
+        created.Value!.Id.Should().StartWith("cs_");
+        created.Value.AmountTotalMinor.Should().Be(5000);
+        created.Value.Currency.Should().Be("usd");
+        created.Value.CustomerEmail.Should().Be("buyer@example.test");
+        created.Value.Metadata.Should().ContainKey("azoa_rail").WhoseValue.Should().Be("goods");
+        created.Value.Metadata.Should().ContainKey("azoa_tenant").WhoseValue.Should().Be("aevani");
+        created.Value.Metadata.Should().ContainKey("azoa_order_id").WhoseValue.Should().Be("ord-1");
+        created.Value.Metadata.Should().ContainKey("custom_tag").WhoseValue.Should().Be("vip");
+
+        var form = harness.Stripe.CallsTo(HttpMethod.Post, "/v1/checkout/sessions").Single().Form;
+        form.Should().Contain(new KeyValuePair<string, string>("mode", "payment"))
+            .And.Contain(new KeyValuePair<string, string>("payment_method_types[0]", "card"))
+            .And.Contain(new KeyValuePair<string, string>("payment_intent_data[transfer_group]", "grp-ord-1"))
+            .And.Contain(new KeyValuePair<string, string>("payment_intent_data[statement_descriptor_suffix]", "AEVANI-TOO"))
+            .And.Contain(new KeyValuePair<string, string>("payment_intent_data[metadata][azoa_rail]", "goods"))
+            .And.NotContain(new KeyValuePair<string, string>("metadata[azoa_rail]", "hijack"));
+
+        var read = await harness.Gateway.GetCheckoutSessionAsync(harness.Credentials, created.Value.Id);
+        read.Succeeded.Should().BeTrue();
+        read.Value!.Id.Should().Be(created.Value.Id);
+
+        harness.Stripe.CompleteCheckoutSession(created.Value.Id);
+        var completed = await harness.Gateway.GetCheckoutSessionAsync(harness.Credentials, created.Value.Id);
+        completed.Value!.PaymentIntentId.Should().StartWith("pi_");
+
+        var pi = await harness.Gateway.GetPaymentIntentAsync(harness.Credentials, completed.Value.PaymentIntentId!);
+        pi.Succeeded.Should().BeTrue();
+        pi.Value!.AmountReceivedMinor.Should().Be(5000);
+        pi.Value.TransferGroup.Should().Be("grp-ord-1");
+        pi.Value.LatestChargeId.Should().StartWith("ch_");
+        pi.Value.Metadata.Should().ContainKey("azoa_rail").WhoseValue.Should().Be("goods");
+    }
+
+    [Fact]
+    public async Task RefundCreateListBalancePlatformAndConnectedDiagnosticsAllWork()
+    {
+        var harness = new CommerceStripeHarness(platformUsd: 40_000);
+        var session = (await harness.Gateway.CreateCheckoutSessionAsync(harness.Credentials,
+            new CommerceCheckoutSessionRequest(
+                SubProductId: "aevani",
+                OrderId: "ord-2",
+                ClaimId: "clm-2",
+                Currency: "usd",
+                LineItems: [new CommerceCheckoutLineItem("Item", 1000, 1, "usd")],
+                SuccessUrl: "https://example.test/ok",
+                CancelUrl: "https://example.test/cancel",
+                ClientReferenceId: "ord-2",
+                TransferGroup: "grp-ord-2",
+                StatementDescriptorSuffix: "AEVANI",
+                CustomerEmail: null,
+                ExpiresAt: null,
+                IdempotencyKey: "cs-key-2"))).Value!;
+        harness.Stripe.CompleteCheckoutSession(session.Id);
+        var piId = (await harness.Gateway.GetCheckoutSessionAsync(harness.Credentials, session.Id)).Value!.PaymentIntentId!;
+
+        var refund = await harness.Gateway.CreateRefundAsync(harness.Credentials,
+            new CommerceRefundRequest(piId, 400, "ord-2", "ref-1", "ref-key-1",
+                new Dictionary<string, string> { ["azoa_rail"] = "override", ["reason_code"] = "damaged" }));
+        refund.Succeeded.Should().BeTrue();
+        refund.HttpStatusCode.Should().Be(200);
+        refund.Value!.AmountMinor.Should().Be(400);
+        refund.Value.Livemode.Should().BeNull();
+        refund.Value.Metadata.Should().ContainKey("azoa_rail").WhoseValue.Should().Be("goods");
+        refund.Value.Metadata.Should().ContainKey("reason_code").WhoseValue.Should().Be("damaged");
+
+        var list = await harness.Gateway.ListRefundsByPaymentIntentAsync(harness.Credentials, piId);
+        list.Succeeded.Should().BeTrue();
+        list.Value!.HasMore.Should().BeFalse();
+        list.Value.Refunds.Should().ContainSingle().Which.Id.Should().Be(refund.Value.Id);
+
+        var balance = await harness.Gateway.GetBalanceAsync(harness.Credentials);
+        balance.Succeeded.Should().BeTrue();
+        balance.Value!.Livemode.Should().BeFalse();
+        balance.Value.Available.Should().Contain(entry => entry.Currency == "usd" && entry.AmountMinor == 40_600);
+
+        var platform = await harness.Gateway.GetPlatformAccountAsync(harness.Credentials);
+        platform.Succeeded.Should().BeTrue();
+        platform.HttpStatusCode.Should().Be(200);
+        platform.ResponseAccountId.Should().Be(harness.Stripe.PlatformAccountId);
+        platform.Value!.Country.Should().Be("US");
+        platform.Value.ChargesEnabled.Should().BeTrue();
+        platform.Value.PayoutsEnabled.Should().BeTrue();
+        platform.Value.TransfersActive.Should().BeTrue();
+        platform.Value.Livemode.Should().BeNull();
+        platform.Value.CurrentlyDue.Should().BeEmpty();
+        platform.Value.DisabledReason.Should().BeNull();
+
+        var connectedId = (await harness.Gateway.CreateConnectedAccountAsync(harness.Credentials,
+            new CommerceAccountRequest("claim-d", "subject-d", "US", "acct-d"))).Value!.AccountId;
+        var diagBefore = await harness.Gateway.GetConnectedAccountDiagnosticsAsync(harness.Credentials, connectedId);
+        diagBefore.Succeeded.Should().BeTrue();
+        diagBefore.ResponseAccountId.Should().Be(connectedId);
+        diagBefore.Value!.Country.Should().Be("US");
+        diagBefore.Value.ControllerType.Should().Be("application");
+        diagBefore.Value.TransfersActive.Should().BeFalse();
+        diagBefore.Value.Livemode.Should().BeNull();
+        diagBefore.Value.CurrentlyDue.Should().NotBeEmpty();
+        diagBefore.Value.DisabledReason.Should().Be("requirements.past_due");
+
+        harness.Stripe.CompleteAccountOnboarding(connectedId);
+        var diagAfter = await harness.Gateway.GetConnectedAccountDiagnosticsAsync(harness.Credentials, connectedId);
+        diagAfter.Value!.TransfersActive.Should().BeTrue();
+        diagAfter.Value.PayoutsEnabled.Should().BeTrue();
+        diagAfter.Value.ReadyForFunding.Should().BeTrue();
+        diagAfter.Value.CurrentlyDue.Should().BeEmpty();
+        diagAfter.Value.DisabledReason.Should().BeNull();
     }
 }

@@ -10,6 +10,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Blockchain.Ethereum;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Fiat.OffRamp;
 
 namespace AZOA.WebAPI.Tests.Controllers;

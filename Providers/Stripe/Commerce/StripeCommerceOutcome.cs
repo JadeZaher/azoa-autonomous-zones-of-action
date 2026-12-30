@@ -60,7 +60,9 @@ public sealed record StripeCommerceOutcome<T>(
     T? Value,
     StripeRefusalReason Refusal,
     StripeAmbiguity Ambiguity,
-    StripeErrorDetail Detail) where T : class
+    StripeErrorDetail Detail,
+    int? HttpStatusCode = null,
+    string? ResponseAccountId = null) where T : class
 {
     private static readonly StripeErrorDetail NoDetail = new("none", "none", "none", "none");
 
@@ -69,12 +71,12 @@ public sealed record StripeCommerceOutcome<T>(
     /// <summary>Only a success or a refusal is final; an ambiguous outcome is never reported as definite.</summary>
     public bool IsDefinite => Kind != StripeOutcomeKind.Ambiguous;
 
-    public static StripeCommerceOutcome<T> Success(T value)
-        => new(StripeOutcomeKind.Succeeded, value, StripeRefusalReason.None, StripeAmbiguity.None, NoDetail);
+    public static StripeCommerceOutcome<T> Success(T value, int? httpStatusCode = null, string? responseAccountId = null)
+        => new(StripeOutcomeKind.Succeeded, value, StripeRefusalReason.None, StripeAmbiguity.None, NoDetail, httpStatusCode, responseAccountId);
 
-    public static StripeCommerceOutcome<T> Refused(StripeRefusalReason reason, StripeErrorDetail detail)
-        => new(StripeOutcomeKind.Refused, null, reason, StripeAmbiguity.None, detail);
+    public static StripeCommerceOutcome<T> Refused(StripeRefusalReason reason, StripeErrorDetail detail, int? httpStatusCode = null, string? responseAccountId = null)
+        => new(StripeOutcomeKind.Refused, null, reason, StripeAmbiguity.None, detail, httpStatusCode, responseAccountId);
 
-    public static StripeCommerceOutcome<T> Unknown(StripeAmbiguity reason, StripeErrorDetail? detail = null)
-        => new(StripeOutcomeKind.Ambiguous, null, StripeRefusalReason.None, reason, detail ?? NoDetail);
+    public static StripeCommerceOutcome<T> Unknown(StripeAmbiguity reason, StripeErrorDetail? detail = null, int? httpStatusCode = null, string? responseAccountId = null)
+        => new(StripeOutcomeKind.Ambiguous, null, StripeRefusalReason.None, reason, detail ?? NoDetail, httpStatusCode, responseAccountId);
 }

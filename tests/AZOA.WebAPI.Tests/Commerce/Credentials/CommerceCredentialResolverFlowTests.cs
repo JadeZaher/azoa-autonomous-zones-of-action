@@ -2,7 +2,7 @@
 // Flow tests through ICommerceCredentialResolver with real SurrealDB rows and the fake Stripe; see AGENTS.md in this directory.
 
 using System.Text.Json;
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Commerce.Credentials;
 using AZOA.WebAPI.Tests.Commerce.Persistence;
 using FluentAssertions;

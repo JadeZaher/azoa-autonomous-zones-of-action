@@ -4,7 +4,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 

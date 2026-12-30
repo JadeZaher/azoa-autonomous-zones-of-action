@@ -2,6 +2,7 @@
 
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Fiat.OffRamp;
 using AZOA.WebAPI.Tests.Fiat.FakeStripe;
 using AZOA.WebAPI.Tests.TestSupport;

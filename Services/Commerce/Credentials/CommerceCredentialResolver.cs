@@ -2,7 +2,7 @@
 // The resolver (§8.0, I17): binding row -> state gate -> pin -> key -> prefix -> account check; see Services/Commerce/Credentials/AGENTS.md §resolve.
 
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
@@ -72,7 +72,11 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
         if (CommerceBindingId.KeyOf(stored.BindingId) is not { } parentBinding || parentBinding != CommerceBindingId.KeyOf(tail.BindingId)
             || stored.SubProductId != tail.SubProductId || stored.Environment != tail.Environment)
             return Refused(CommerceCredentialRefusalCode.TailParentMismatch, "A tail row must carry its parent's binding, sub-product and environment.");
-        return await LoadAndResolveAsync(tail, new Shape(CommerceCredentialPurpose.Tail, kind, parent), ct);
+        if (!string.IsNullOrWhiteSpace(parent.ExpectedStripeId)
+            && !string.Equals(parent.ExpectedStripeId.Trim(), stored.StripeObjectId?.Trim(), StringComparison.Ordinal))
+            return Refused(CommerceCredentialRefusalCode.TailParentMismatch, "The caller's expected Stripe object id does not match the tail parent row.");
+        var confinedParent = parent with { ExpectedStripeId = stored.StripeObjectId };
+        return await LoadAndResolveAsync(tail, new Shape(CommerceCredentialPurpose.Tail, kind, confinedParent), ct);
     }
 
     public Task<CommerceCredentialResolution> ResolveNodeAsync(string environment, CommerceNodeCommand command, CancellationToken ct = default) =>

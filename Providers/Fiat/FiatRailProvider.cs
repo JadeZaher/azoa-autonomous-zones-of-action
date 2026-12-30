@@ -12,6 +12,7 @@ using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Services.Fiat;
 using AZOA.WebAPI.Services.Fiat.OffRamp;
 using AZOA.WebAPI.Services.Kyb;
+using AZOA.WebAPI.Providers.Stripe;
 
 // The credit-capability probe reads the reserve ledger and the on-ramp's own options.
 // Aliased rather than imported wholesale so this file's type names stay unambiguous.

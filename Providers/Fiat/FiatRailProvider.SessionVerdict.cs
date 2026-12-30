@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Providers.Fiat;
 

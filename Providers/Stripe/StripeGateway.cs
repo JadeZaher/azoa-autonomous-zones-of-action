@@ -8,8 +8,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AZOA.WebAPI.Models.Responses;
+using AZOA.WebAPI.Providers.Fiat;
 
-namespace AZOA.WebAPI.Providers.Fiat;
+namespace AZOA.WebAPI.Providers.Stripe;
 
 /// <summary>Bound credentials for one Stripe environment; never logged, never projected.</summary>
 /// <summary>

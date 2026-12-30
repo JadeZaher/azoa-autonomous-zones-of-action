@@ -1,5 +1,5 @@
 using System.Text.Json;
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using FluentAssertions;
 
 namespace AZOA.WebAPI.Tests.Fiat;
