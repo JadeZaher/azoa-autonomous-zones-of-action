@@ -102,4 +102,22 @@ public sealed class CommerceHoldsController(
 
         return CommerceControllerHelpers.Translate(this, await holds.RefundHoldAsync(subProductId, holdId, request, ct));
     }
+
+    [HttpPost("holds/{holdId}/payout")]
+    [EnableRateLimiting("financial")]
+    [RequestSizeLimit(32768)]
+    public async Task<ActionResult<AZOAResult<PayoutCommerceHoldResponse>>> PayoutHold(
+        string subProductId,
+        string holdId,
+        [FromBody] PayoutCommerceHoldRequest request,
+        CancellationToken ct)
+    {
+        if (await CommerceControllerHelpers.AuthorizeSubProductAsync<PayoutCommerceHoldResponse>(
+                this, store, subProductId, isMutation: true, ct) is { } denied)
+        {
+            return denied;
+        }
+
+        return CommerceControllerHelpers.Translate(this, await holds.PayoutHoldAsync(subProductId, holdId, request, ct));
+    }
 }

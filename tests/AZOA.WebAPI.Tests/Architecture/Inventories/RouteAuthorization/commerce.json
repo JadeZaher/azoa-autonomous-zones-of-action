@@ -197,5 +197,16 @@
     "policies": [
       "authenticated"
     ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/holds/{holdid}/payout",
+    "controller": "CommerceHoldsController",
+    "action": "PayoutHold",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; re-fetches captured PaymentIntent server-side, verifies azoa_tenant ownership, payee binding match, and amount <= captured before transferring via Row context",
+    "policies": [
+      "authenticated"
+    ]
   }
 ]

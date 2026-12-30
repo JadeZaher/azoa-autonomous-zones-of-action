@@ -392,6 +392,70 @@ public sealed class CommerceHoldTests
         };
     }
 
+    [Fact]
+    public async Task PayoutHold_transfers_captured_hold_to_owned_payee_and_refuses_uncaptured_or_oversized()
+    {
+        var requests = new List<(HttpMethod Method, string Path, string Body, string? IdempotencyKey)>();
+        var gateway = CreateGateway(requests, (method, path, _) =>
+        {
+            if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_captured")
+                return JsonResponse("""{"id":"pi_captured","amount":400,"amount_received":400,"currency":"usd","status":"succeeded","livemode":false,"metadata":{"azoa_rail":"goods","azoa_tenant":"auction-house"}}""");
+            if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_uncaptured")
+                return JsonResponse("""{"id":"pi_uncaptured","amount":400,"amount_received":0,"currency":"usd","status":"requires_capture","livemode":false,"metadata":{"azoa_rail":"goods","azoa_tenant":"auction-house"}}""");
+            if (method == HttpMethod.Post && path == "/v1/transfers")
+                return JsonResponse("""{"id":"tr_hold_payout_1","amount":352,"currency":"usd","destination":"acct_seller_1","reversed":false,"livemode":false,"metadata":{"azoa_intent_id":"hold-payout-po-1"}}""");
+            throw new InvalidOperationException($"Unexpected {method} {path}");
+        });
+
+        var store = new Mock<ICommerceMoneyStore>();
+        store.Setup(s => s.GetPayeeAsync("commerce_payee:seller_1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommercePayee
+            {
+                Id = "commerce_payee:seller_1",
+                SubProductId = SubProductId,
+                Environment = "test",
+                BindingId = BindingId,
+                Subject = "42",
+                Kind = "seller",
+                ConnectedAccountId = "commerce_connected_account:acct_1",
+                Status = "active",
+            });
+        store.Setup(s => s.GetConnectedAccountAsync("commerce_connected_account:acct_1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommerceConnectedAccount
+            {
+                Id = "commerce_connected_account:acct_1",
+                StripeAccountId = "acct_seller_1",
+            });
+
+        var service = new CommerceHoldService(store.Object, CreateResolver().Object, new CommerceStripeClient(gateway));
+
+        var ok = await service.PayoutHoldAsync(SubProductId, "pi_captured", new PayoutCommerceHoldRequest(
+            Environment: "test",
+            PayeeId: "commerce_payee:seller_1",
+            AmountMinor: 352,
+            IdempotencyKey: "po-1"));
+        ok.IsError.Should().BeFalse();
+        ok.Result!.TransferId.Should().Be("tr_hold_payout_1");
+        ok.Result.AmountMinor.Should().Be(352);
+        ok.Result.Status.Should().Be("paid");
+        requests.Should().ContainSingle(r => r.Method == HttpMethod.Post && r.Path == "/v1/transfers");
+        var transferReq = requests.Single(r => r.Method == HttpMethod.Post && r.Path == "/v1/transfers");
+        transferReq.IdempotencyKey.Should().Be("azoa-cx-hold-payout-po-1");
+        transferReq.Body.Should().Contain("amount=352");
+        transferReq.Body.Should().Contain("destination=acct_seller_1");
+        transferReq.Body.Should().Contain("transfer_group=azoa-hold-pi_captured");
+
+        var uncaptured = await service.PayoutHoldAsync(SubProductId, "pi_uncaptured", new PayoutCommerceHoldRequest(
+            "test", "commerce_payee:seller_1", 352, "po-2"));
+        uncaptured.IsError.Should().BeTrue();
+        uncaptured.Code.Should().Be(AzoaErrorCodes.OperationNotAllowed);
+
+        var oversized = await service.PayoutHoldAsync(SubProductId, "pi_captured", new PayoutCommerceHoldRequest(
+            "test", "commerce_payee:seller_1", 401, "po-3"));
+        oversized.IsError.Should().BeTrue();
+        oversized.Code.Should().Be(AzoaErrorCodes.InvalidRequest);
+    }
+
     private static Mock<ICommerceCredentialResolver> CreateResolver()
     {
         var resolver = new Mock<ICommerceCredentialResolver>();
