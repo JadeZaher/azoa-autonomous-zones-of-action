@@ -6,6 +6,7 @@ using AZOA.WebAPI.Models.Idempotency;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using SurrealForge.Client;
 
 namespace AZOA.WebAPI.Services.Fiat.OnRamp;

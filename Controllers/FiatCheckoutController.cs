@@ -10,6 +10,7 @@ using AZOA.WebAPI.Models.HostedSessions;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Controllers;
 

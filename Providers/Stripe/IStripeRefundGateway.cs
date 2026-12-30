@@ -1,7 +1,7 @@
 using System.Text.Json;
 using AZOA.WebAPI.Models.Responses;
 
-namespace AZOA.WebAPI.Providers.Fiat;
+namespace AZOA.WebAPI.Providers.Stripe;
 
 /// <summary>Creates idempotent refunds and reads their authoritative state.</summary>
 public interface IStripeRefundGateway

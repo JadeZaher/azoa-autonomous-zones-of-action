@@ -1,0 +1,113 @@
+[
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/orders",
+    "controller": "CommerceController",
+    "action": "CreateOrder",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "IsAuthorizedForSubProductAsync; financial rate limit; non-goods item_class refused on broker bindings (counsel_approval_required, GC5); binding resolved via ICommerceCredentialResolver",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/orders/{orderid}/release",
+    "controller": "CommerceController",
+    "action": "ReleaseOrder",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "IsAuthorizedForSubProductAsync; financial rate limit; blocked while any refund is open on the order",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/orders/{orderid}/refunds",
+    "controller": "CommerceController",
+    "action": "RefundOrder",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "IsAuthorizedForSubProductAsync; financial rate limit; 202 when awaiting_credentials; refused reversal posts reversal_shortfall and seller debt",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/payouts/run",
+    "controller": "CommerceController",
+    "action": "RunPayouts",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "IsAuthorizedForSubProductAsync; financial rate limit; batch-of-one find-first payout; refuses when UnitLiabilityCeilingMinor is unset/negative (I6)",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/payees",
+    "controller": "CommercePayeesController",
+    "action": "Invite",
+    "class": "non-value",
+    "scope": "operator | ApiKey tenant:provision matching subProduct.IdentityTenantId",
+    "enforcement": "AuthorizePartnerAsync; always starts invited with no connected account attached and no onboarding link returned",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/payees/{payeeid}/accept",
+    "controller": "CommercePayeesController",
+    "action": "Accept",
+    "class": "non-value",
+    "scope": "first-party account holder only",
+    "enforcement": "Refuses API keys and delegated/child credentials with 403 account_holder_required; caller subject must match invited payee",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/payees/{payeeid}/onboarding-link",
+    "controller": "CommercePayeesController",
+    "action": "CreateOnboardingLink",
+    "class": "non-value",
+    "scope": "first-party account holder only",
+    "enforcement": "Refuses API keys and delegated/child credentials with 403 account_holder_required; Cache-Control: no-store",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/webhooks/stripe/{environment}/account",
+    "controller": "CommerceWebhookController",
+    "action": "Account",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "[AllowAnonymous]; fiat-webhook rate limit; 256 KB body cap; fail-closed HMAC signature verification against Commerce:Stripe:{env}:AccountWebhookSecret[Previous]; rejects connect events",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/webhooks/stripe/{environment}/connect",
+    "controller": "CommerceWebhookController",
+    "action": "Connect",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "[AllowAnonymous]; fiat-webhook rate limit; 256 KB body cap; fail-closed HMAC signature verification against Commerce:Stripe:{env}:ConnectWebhookSecret[Previous]; rejects account events",
+    "policies": [
+      "anonymous"
+    ]
+  },
+  {
+    "route": "POST /api/operator/commerce/sub-products",
+    "controller": "CommerceOperatorController",
+    "action": "RegisterSubProduct",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession + RecentNodeOperatorSession; mapped to NodeAdminPermissions.MoneyOperate (step-up); financial rate limit",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  }
+]

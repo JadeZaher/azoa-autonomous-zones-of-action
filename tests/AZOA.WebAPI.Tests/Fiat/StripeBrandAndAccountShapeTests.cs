@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 
 using System.Net;
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Tests.Fiat.FakeStripe;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;

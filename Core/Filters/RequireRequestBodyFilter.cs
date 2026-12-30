@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace AZOA.WebAPI.Core.Filters;
 
@@ -28,7 +29,11 @@ public sealed class RequireRequestBodyFilter : IActionFilter
                 continue;
 
             // Only guard parameters the framework binds from the request body.
-            if (descriptor.ParameterInfo.GetCustomAttributes(typeof(FromBodyAttribute), inherit: false).Length == 0)
+            var fromBodyAttributes = descriptor.ParameterInfo.GetCustomAttributes(typeof(FromBodyAttribute), inherit: false);
+            if (fromBodyAttributes.Length == 0)
+                continue;
+
+            if (fromBodyAttributes[0] is FromBodyAttribute { EmptyBodyBehavior: EmptyBodyBehavior.Allow })
                 continue;
 
             if (!context.ActionArguments.TryGetValue(parameter.Name, out var value) || value is null)

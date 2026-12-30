@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Fiat;
 
 namespace AZOA.WebAPI.Controllers;

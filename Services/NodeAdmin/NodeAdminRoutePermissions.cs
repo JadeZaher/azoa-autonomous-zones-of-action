@@ -136,6 +136,11 @@ public static partial class NodeAdminRoutePermissions
         ["GET api/admin/platform-token/partitions"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/operator/fiat/checkout-capabilities"] = Read(NodeAdminPermissions.MoneyRead),
 
+        // Marketplace commerce (goods rail, CommerceOperatorController)
+        ["GET api/operator/commerce/projects"] = Read(NodeAdminPermissions.MoneyRead),
+        ["GET api/operator/commerce/stripe/readiness"] = Read(NodeAdminPermissions.MoneyRead),
+        ["POST api/operator/commerce/sub-products"] = Recent(NodeAdminPermissions.MoneyOperate),
+
         // Node-wide price schedule (NodePriceScheduleOperatorController): the price is a governance-grade economic setting, so it
         // rides the governance grants that already guard the fee schedule and treasury destination.
         ["GET api/operator/fiat/price-schedule/{chaintype}/{assetid}"] = Read(NodeAdminPermissions.GovernanceRead),

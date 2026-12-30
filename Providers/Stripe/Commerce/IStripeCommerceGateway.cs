@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
 
-using AZOA.WebAPI.Providers.Fiat;
-
 namespace AZOA.WebAPI.Providers.Stripe.Commerce;
 
 /// <summary>Opens a Stripe-managed-risk connected account for a payee. Idempotent on <see cref="IdempotencyKey"/>.</summary>
@@ -39,4 +37,36 @@ public interface IStripeCommerceGateway
     /// <summary>Reverses a transfer. A connected account with an empty balance yields <see cref="StripeRefusalReason.ConnectedBalanceInsufficient"/>.</summary>
     Task<StripeCommerceOutcome<StripeTransferReversal>> ReverseTransferAsync(
         StripeCredentials credentials, CommerceReversalRequest request, CancellationToken ct = default);
+
+    /// <summary>Creates a commerce hosted Checkout Session (<c>mode=payment</c>, <c>azoa_rail=goods</c>).</summary>
+    Task<StripeCommerceOutcome<CommerceCheckoutSessionResult>> CreateCheckoutSessionAsync(
+        StripeCredentials credentials, CommerceCheckoutSessionRequest request, CancellationToken ct = default);
+
+    /// <summary>Re-reads one Checkout Session server-side.</summary>
+    Task<StripeCommerceOutcome<CommerceCheckoutSessionResult>> GetCheckoutSessionAsync(
+        StripeCredentials credentials, string sessionId, CancellationToken ct = default);
+
+    /// <summary>Re-reads one PaymentIntent server-side.</summary>
+    Task<StripeCommerceOutcome<CommercePaymentIntentResult>> GetPaymentIntentAsync(
+        StripeCredentials credentials, string paymentIntentId, CancellationToken ct = default);
+
+    /// <summary>Creates a refund against a commerce PaymentIntent.</summary>
+    Task<StripeCommerceOutcome<CommerceRefundResult>> CreateRefundAsync(
+        StripeCredentials credentials, CommerceRefundRequest request, CancellationToken ct = default);
+
+    /// <summary>Lists one page (100) of refunds for a PaymentIntent.</summary>
+    Task<StripeCommerceOutcome<CommerceRefundList>> ListRefundsByPaymentIntentAsync(
+        StripeCredentials credentials, string paymentIntentId, CancellationToken ct = default);
+
+    /// <summary>Reads the platform account's available and pending balances.</summary>
+    Task<StripeCommerceOutcome<CommerceStripeBalance>> GetBalanceAsync(
+        StripeCredentials credentials, CancellationToken ct = default);
+
+    /// <summary>Reads the platform account diagnostics (<c>GET /v1/account</c>).</summary>
+    Task<StripeCommerceOutcome<CommercePlatformAccountDiagnostics>> GetPlatformAccountAsync(
+        StripeCredentials credentials, CancellationToken ct = default);
+
+    /// <summary>Reads full connected account diagnostics (<c>GET /v1/accounts/{accountId}</c>).</summary>
+    Task<StripeCommerceOutcome<CommercePlatformAccountDiagnostics>> GetConnectedAccountDiagnosticsAsync(
+        StripeCredentials credentials, string accountId, CancellationToken ct = default);
 }

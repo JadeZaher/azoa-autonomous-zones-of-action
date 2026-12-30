@@ -19,7 +19,7 @@ public interface ICommerceBindingReader
 }
 
 /// <summary>What a stored commerce row says about its binding.</summary>
-public sealed record CommerceRowBinding(string BindingId, string SubProductId, string Environment);
+public sealed record CommerceRowBinding(string BindingId, string SubProductId, string Environment, string? StripeObjectId = null);
 
 /// <summary>SurrealDB reader over the committed <c>commerce_credential_binding</c> schema.</summary>
 public sealed class SurrealCommerceBindingReader(ISurrealExecutor executor) : ICommerceBindingReader
@@ -29,16 +29,16 @@ public sealed class SurrealCommerceBindingReader(ISurrealExecutor executor) : IC
 
     public async Task<CommerceRowBinding?> GetParentAsync(string table, string key, CancellationToken ct) => table switch
     {
-        CommerceOrder.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceOrder>(SurrealQuery<CommerceOrder>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment)),
-        CommercePayment.SchemaNameConst => Of(await executor.QuerySingleAsync<CommercePayment>(SurrealQuery<CommercePayment>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment)),
-        CommerceRefund.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceRefund>(SurrealQuery<CommerceRefund>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment)),
-        PayoutInstruction.SchemaNameConst => Of(await executor.QuerySingleAsync<PayoutInstruction>(SurrealQuery<PayoutInstruction>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment)),
-        CommerceLedgerEvent.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceLedgerEvent>(SurrealQuery<CommerceLedgerEvent>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment)),
+        CommerceOrder.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceOrder>(SurrealQuery<CommerceOrder>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, (string?)null)),
+        CommercePayment.SchemaNameConst => Of(await executor.QuerySingleAsync<CommercePayment>(SurrealQuery<CommercePayment>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, row.StripePaymentIntentId)),
+        CommerceRefund.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceRefund>(SurrealQuery<CommerceRefund>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, (string?)null)),
+        PayoutInstruction.SchemaNameConst => Of(await executor.QuerySingleAsync<PayoutInstruction>(SurrealQuery<PayoutInstruction>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, row.StripeTransferId)),
+        CommerceLedgerEvent.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceLedgerEvent>(SurrealQuery<CommerceLedgerEvent>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, (string?)null)),
         _ => null,
     };
 
-    private static CommerceRowBinding? Of<T>(T? row, Func<T, (string BindingId, string SubProductId, string Environment)> fields) where T : class =>
-        row is null ? null : fields(row) is var (binding, sub, environment) ? new CommerceRowBinding(binding, sub, environment) : null;
+    private static CommerceRowBinding? Of<T>(T? row, Func<T, (string BindingId, string SubProductId, string Environment, string? StripeObjectId)> fields) where T : class =>
+        row is null ? null : fields(row) is var (binding, sub, environment, stripeObjectId) ? new CommerceRowBinding(binding, sub, environment, stripeObjectId) : null;
 
     public async Task<IReadOnlyList<CommerceCredentialBinding>> FindActiveAsync(string subProductId, string environment, CancellationToken ct)
     {

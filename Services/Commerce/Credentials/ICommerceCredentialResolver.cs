@@ -36,7 +36,7 @@ public enum CommerceBrokerEndpoint
 public sealed record CommerceBindingRow(string BindingId, string SubProductId, string Environment);
 
 /// <summary>The parent a tail row was created from, named by table and record id; never trusted, always re-read.</summary>
-public sealed record CommerceParentRow(string Table, string RecordId);
+public sealed record CommerceParentRow(string Table, string RecordId, string? ExpectedStripeId = null);
 
 /// <summary>Which parent tables each tail kind may hang from (AGENTS.md §tail-parents).</summary>
 public static class CommerceTailParents

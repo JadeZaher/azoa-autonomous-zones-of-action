@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Services.Fiat.Reversal;
 

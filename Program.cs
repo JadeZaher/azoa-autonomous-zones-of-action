@@ -1787,11 +1787,11 @@ builder.Services.AddSingleton(fiatOptions);
 // Named client: its own connection pool and handler lifetime. The per-request deadline is the
 // rail's (linked CancellationTokenSource), so no HttpClient.Timeout is set here — mutating a
 // pooled client's Timeout per call is a race.
-builder.Services.AddHttpClient(AZOA.WebAPI.Providers.Fiat.StripeGateway.HttpClientName);
-builder.Services.AddSingleton<AZOA.WebAPI.Providers.Fiat.IStripeGateway,
-    AZOA.WebAPI.Providers.Fiat.StripeGateway>();
-builder.Services.AddSingleton<AZOA.WebAPI.Providers.Fiat.IStripeRefundGateway,
-    AZOA.WebAPI.Providers.Fiat.StripeGateway>();
+builder.Services.AddHttpClient(AZOA.WebAPI.Providers.Stripe.StripeGateway.HttpClientName);
+builder.Services.AddSingleton<AZOA.WebAPI.Providers.Stripe.IStripeGateway,
+    AZOA.WebAPI.Providers.Stripe.StripeGateway>();
+builder.Services.AddSingleton<AZOA.WebAPI.Providers.Stripe.IStripeRefundGateway,
+    AZOA.WebAPI.Providers.Stripe.StripeGateway>();
 
 // Transient on purpose: the factory caches one BOUND instance per (rail, environment) and a
 // pre-bound instance is refused, exactly as for a chain provider.
@@ -1979,6 +1979,20 @@ AZOA.WebAPI.Services.Fiat.Reversal.ReversalRegistration
 // Fail-closed by configuration: absent Fiat:OffRamp, every route reports that cashing out
 // is not available rather than half-working.
 AZOA.WebAPI.Services.Fiat.OffRamp.OffRampRegistration.AddFiatOffRamp(builder.Services);
+
+// ─── Marketplace commerce (goods rail, Phase 0a-i) ───
+// Separate credential seam (Commerce:Stripe:*), webhook endpoints, payee lifecycle, and money engine.
+// All slots default empty/null (fail-closed) so existing unit-rail deployments are unaffected.
+AZOA.WebAPI.Services.Commerce.Credentials.CommerceCredentialsServiceCollectionExtensions
+    .AddCommerceCredentials(builder.Services, builder.Configuration);
+AZOA.WebAPI.Services.Commerce.Ownership.CommerceOwnershipRegistration
+    .AddCommerceObjectOwnership(builder.Services);
+AZOA.WebAPI.Services.Commerce.Webhooks.CommerceWebhookRegistration
+    .AddCommerceWebhooks(builder.Services);
+AZOA.WebAPI.Services.Commerce.Payees.CommercePayeeRegistration
+    .AddCommercePayees(builder.Services);
+AZOA.WebAPI.Services.Commerce.CommerceMoneyRegistration
+    .AddCommerceMoneyEngine(builder.Services, builder.Configuration);
 
 // ─── Wave 5 composition: the treasury-rate exchange (W5.1 / N-X1 / D50) ───
 // The sponsorship moment. A sponsor spends the platform unit, the PROJECT receives it on chain

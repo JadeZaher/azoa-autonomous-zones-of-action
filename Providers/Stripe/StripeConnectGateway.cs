@@ -4,8 +4,9 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using AZOA.WebAPI.Models.Responses;
+using AZOA.WebAPI.Providers.Fiat;
 
-namespace AZOA.WebAPI.Providers.Fiat;
+namespace AZOA.WebAPI.Providers.Stripe;
 
 /// <summary>What a person's connected payout account can actually do, re-read server-side.</summary>
 public sealed class StripeConnectedAccount

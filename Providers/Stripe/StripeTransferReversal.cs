@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace AZOA.WebAPI.Providers.Fiat;
+namespace AZOA.WebAPI.Providers.Stripe;
 
 /// <summary>Provider evidence for an idempotent funding reversal.</summary>
 public sealed record StripeTransferReversal(string Id, string TransferId, long Amount)

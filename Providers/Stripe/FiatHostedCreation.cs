@@ -4,7 +4,7 @@ using AZOA.WebAPI.Interfaces.HostedSessions;
 using AZOA.WebAPI.Models.HostedSessions;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 
-namespace AZOA.WebAPI.Providers.Fiat;
+namespace AZOA.WebAPI.Providers.Stripe;
 
 /// <summary>What a Stripe-backed hosted admission may do next.</summary>
 public enum FiatCreationVerdict

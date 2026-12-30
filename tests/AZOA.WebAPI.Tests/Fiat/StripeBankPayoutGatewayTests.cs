@@ -4,6 +4,7 @@ using AZOA.WebAPI.Interfaces.HostedSessions;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Fiat;
 using AZOA.WebAPI.Services.Fiat.OffRamp;
 using FluentAssertions;

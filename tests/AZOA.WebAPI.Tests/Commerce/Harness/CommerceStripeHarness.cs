@@ -1,4 +1,4 @@
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Tests.Fiat.FakeStripe;
 using Microsoft.Extensions.Logging.Abstractions;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 // Daily broker key health probe (§8.1); see Services/Commerce/Credentials/AGENTS.md §health-probe.
 
-using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 

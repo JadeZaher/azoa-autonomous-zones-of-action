@@ -14,6 +14,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Fiat;
+using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Services.Reserve;
 using SurrealForge.Client;
 using UserRecord = AZOA.WebAPI.Persistence.SurrealDb.Models.User;
