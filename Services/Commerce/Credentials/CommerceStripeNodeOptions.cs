@@ -73,12 +73,19 @@ public static class CommerceEnvironments
 /// <summary>Environment-prefix guard, used on config load and on every resolve.</summary>
 public static class CommerceKeyPrefix
 {
-    /// <summary>True only for <c>rk_{environment}_</c>; <c>sk_</c>, the other environment and anything else are false.</summary>
-    public static bool Matches(string? key, string environment) =>
-        key is not null
-        && environment is CommerceEnvironments.Test or CommerceEnvironments.Live
-        && key.StartsWith("rk_" + environment + "_", StringComparison.Ordinal)
-        && key.Length > ("rk_" + environment + "_").Length;
+    /// <summary>True for <c>rk_{environment}_</c> or <c>sk_{environment}_</c>; the other environment and anything else are false.</summary>
+    public static bool Matches(string? key, string environment)
+    {
+        if (key is null || environment is not (CommerceEnvironments.Test or CommerceEnvironments.Live))
+            return false;
+
+        var restrictedPrefix = "rk_" + environment + "_";
+        if (key.StartsWith(restrictedPrefix, StringComparison.Ordinal) && key.Length > restrictedPrefix.Length)
+            return true;
+
+        var secretPrefix = "sk_" + environment + "_";
+        return key.StartsWith(secretPrefix, StringComparison.Ordinal) && key.Length > secretPrefix.Length;
+    }
 }
 
 /// <summary>
@@ -112,10 +119,8 @@ public static class CommerceStripeNodeOptionsRules
         foreach (var (slot, value) in new[] { ("RestrictedKey", slots.RestrictedKey), ("RestrictedKeyNext", slots.RestrictedKeyNext) })
         {
             if (string.IsNullOrEmpty(value)) continue;
-            if (value.StartsWith("sk_", StringComparison.Ordinal))
-                failures.Add($"{path}:{slot} holds a secret key (sk_); commerce accepts only a restricted key (rk_{environment}_).");
-            else if (!CommerceKeyPrefix.Matches(value, environment))
-                failures.Add($"{path}:{slot} must be a restricted key for this environment (prefix rk_{environment}_).");
+            if (!CommerceKeyPrefix.Matches(value, environment))
+                failures.Add($"{path}:{slot} must be a Stripe secret or restricted key for this environment (prefix sk_{environment}_ or rk_{environment}_).");
         }
 
         foreach (var (slot, value) in new[]

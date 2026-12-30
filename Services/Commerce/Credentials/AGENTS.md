@@ -39,7 +39,7 @@ members `internal` to the unit rail (join slice s8 or later; `Providers/Fiat` is
 3. `compromised` -> `KeyCompromised` (refunds park, §o35a). Invalid config -> `Misconfigured`.
 4. Pin by mode: broker must pin the broker account; own-keys must **not**. Unknown broker account -> refuse both modes.
 5. Key from the mode's `ICommerceKeySource`.
-6. Environment prefix on every resolve: `rk_{environment}_` only; `sk_` and the other environment refuse before any call.
+6. Environment prefix on every resolve: `sk_{environment}_` or `rk_{environment}_` only; the other environment and other prefixes refuse before any call.
 7. Node circuit (broker): open -> `CircuitOpen`, except one recovery probe per cooldown (§breaker).
 8. Account check: `GET /v1/account` must return the pinned id; mismatch refuses. 401/403 -> `CredentialsRejected` and the
    circuit opens; 403 with Stripe's permission message -> `KeyLacksPermission`, circuit untouched.
@@ -123,7 +123,7 @@ One malformed slot in **either** environment (for example only `live`) disables 
 design, so a half-valid config never runs. `AllowNonStripeApiBaseUrl` lives on `CommerceStripeTestOverrides`, a type the
 configuration binder never sees; production config cannot unpin the base URL.
 The unit rail shares the process, so commerce config never stops boot. `CommerceStripeConfiguration.Current` returns
-null when any rule fails (`CommerceStripeNodeOptionsRules`: key prefix per slot, `sk_` refused, `whsec_`, `acct_`, a key
+null when any rule fails (`CommerceStripeNodeOptionsRules`: key prefix per slot — `sk_{environment}_` or `rk_{environment}_`, `whsec_`, `acct_`, a key
 needs a broker account, `ApiBaseUrl` = Stripe unless `AllowNonStripeApiBaseUrl`) or binding throws; it never throws.
 Then every resolve refuses `Misconfigured` and `BrokerWebhookSecrets` is empty. One critical log line per distinct
 failure set, at startup (`CommerceStripeConfigurationAtStartup`) and on config change, naming slot paths only.

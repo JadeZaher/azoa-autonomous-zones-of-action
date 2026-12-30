@@ -165,9 +165,9 @@ public sealed class CommerceCredentialResolver : ICommerceCredentialResolver
     private async Task<CommerceCredentialResolution> VerifiedContextAsync(CommerceStripeNodeOptions settings,
         string bindingId, string mode, string pinnedAccount, string environment, string key, Shape shape, bool forceProbe, CancellationToken ct)
     {
-        // Environment-prefix guard, on every resolve: a test key never serves a live binding, and sk_ never serves anything.
+        // Environment-prefix guard, on every resolve: a test key never serves a live binding, and vice versa.
         if (!CommerceKeyPrefix.Matches(key, environment))
-            return Refused(CommerceCredentialRefusalCode.KeyEnvironmentMismatch, $"The key for this binding is not a restricted key for {environment} (rk_{environment}_).");
+            return Refused(CommerceCredentialRefusalCode.KeyEnvironmentMismatch, $"The key for this binding is not a Stripe secret or restricted key for {environment} (sk_{environment}_ or rk_{environment}_).");
 
         // Open circuit: refuse, except one bounded recovery probe per cooldown (H1) or the health probe.
         var recovering = false;

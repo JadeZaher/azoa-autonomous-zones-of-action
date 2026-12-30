@@ -26,10 +26,10 @@ public sealed class CommerceNodeConfigBootTests
 {
     public static TheoryData<string, string> Malformed => new()
     {
-        { "Commerce:Stripe:test:RestrictedKey", "sk_test_SENTINEL_secret" },
+        { "Commerce:Stripe:test:RestrictedKey", "sk_live_SENTINEL_wrong_env" },
         { "Commerce:Stripe:test:RestrictedKey", "rk_live_SENTINEL_wrong_env" },
         { "Commerce:Stripe:live:RestrictedKey", "rk_test_SENTINEL_wrong_env" },
-        { "Commerce:Stripe:live:RestrictedKeyNext", "sk_live_SENTINEL_secret" },
+        { "Commerce:Stripe:live:RestrictedKeyNext", "pk_live_SENTINEL_publishable" },
         { "Commerce:Stripe:test:AccountWebhookSecret", "SENTINEL_not_whsec" },
         { "Commerce:Stripe:test:BrokerAccountId", "SENTINEL_not_acct" },
         { "Commerce:Stripe:ApiBaseUrl", "https://SENTINEL.example" },
@@ -55,6 +55,27 @@ public sealed class CommerceNodeConfigBootTests
         critical.Should().ContainSingle().Which.Message.Should().Contain(slot.EndsWith("RequestTimeoutSeconds") ? "could not be bound" : slot.Split(':')[^1]).And.NotContain("SENTINEL");
         logs.Lines.Should().NotContain(line => line.Message.Contains("SENTINEL"));
         await host.StopAsync();
+    }
+
+    [Theory]
+    [InlineData("test", "sk_test_valid_key", true)]
+    [InlineData("test", "rk_test_valid_key", true)]
+    [InlineData("live", "sk_live_valid_key", true)]
+    [InlineData("live", "rk_live_valid_key", true)]
+    [InlineData("test", "sk_live_wrong_env", false)]
+    [InlineData("live", "sk_test_wrong_env", false)]
+    public void Both_secret_and_restricted_keys_for_the_matching_environment_pass_validation(string environment, string key, bool expectedValid)
+    {
+        var options = new CommerceStripeNodeOptions();
+        var slots = options.For(environment)!;
+        slots.RestrictedKey = key;
+        slots.BrokerAccountId = "acct_broker";
+
+        var failures = CommerceStripeNodeOptionsRules.Failures(options, allowNonStripeApiBaseUrl: false);
+        if (expectedValid)
+            failures.Should().BeEmpty();
+        else
+            failures.Should().ContainSingle();
     }
 
     [Fact]
