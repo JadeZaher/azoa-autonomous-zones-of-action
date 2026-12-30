@@ -51,6 +51,22 @@ public sealed class CommerceHoldsController(
         return CommerceControllerHelpers.Translate(this, await holds.CaptureHoldAsync(subProductId, holdId, request, ct));
     }
 
+    [HttpGet("holds/{holdId}")]
+    public async Task<ActionResult<AZOAResult<GetCommerceHoldResponse>>> GetHold(
+        string subProductId,
+        string holdId,
+        [FromQuery] string environment = "test",
+        CancellationToken ct = default)
+    {
+        if (await CommerceControllerHelpers.AuthorizeSubProductAsync<GetCommerceHoldResponse>(
+                this, store, subProductId, isMutation: false, ct) is { } denied)
+        {
+            return denied;
+        }
+
+        return CommerceControllerHelpers.Translate(this, await holds.GetHoldAsync(subProductId, holdId, environment, ct));
+    }
+
     [HttpPost("holds/{holdId}/release")]
     [EnableRateLimiting("financial")]
     [RequestSizeLimit(32768)]
@@ -67,5 +83,23 @@ public sealed class CommerceHoldsController(
         }
 
         return CommerceControllerHelpers.Translate(this, await holds.ReleaseHoldAsync(subProductId, holdId, request, ct));
+    }
+
+    [HttpPost("holds/{holdId}/refund")]
+    [EnableRateLimiting("financial")]
+    [RequestSizeLimit(32768)]
+    public async Task<ActionResult<AZOAResult<RefundCommerceHoldResponse>>> RefundHold(
+        string subProductId,
+        string holdId,
+        [FromBody] RefundCommerceHoldRequest request,
+        CancellationToken ct)
+    {
+        if (await CommerceControllerHelpers.AuthorizeSubProductAsync<RefundCommerceHoldResponse>(
+                this, store, subProductId, isMutation: true, ct) is { } denied)
+        {
+            return denied;
+        }
+
+        return CommerceControllerHelpers.Translate(this, await holds.RefundHoldAsync(subProductId, holdId, request, ct));
     }
 }

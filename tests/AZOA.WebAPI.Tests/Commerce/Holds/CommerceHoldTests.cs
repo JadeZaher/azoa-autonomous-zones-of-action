@@ -253,6 +253,124 @@ public sealed class CommerceHoldTests
         badReq.Result.Should().BeOfType<BadRequestObjectResult>();
     }
 
+    [Fact]
+    public async Task GetHold_returns_owned_hold_and_hides_foreign_hold()
+    {
+        var requests = new List<(HttpMethod Method, string Path, string Body, string? IdempotencyKey)>();
+        var gateway = CreateGateway(requests, (method, path, _) =>
+        {
+            if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_owned")
+            {
+                return JsonResponse("""
+                {
+                  "id": "pi_owned",
+                  "amount": 25000,
+                  "amount_received": 0,
+                  "currency": "usd",
+                  "status": "requires_capture",
+                  "livemode": false,
+                  "metadata": {"azoa_rail": "goods", "azoa_tenant": "auction-house", "azoa_external_ref": "bid:7:42"}
+                }
+                """);
+            }
+            if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_foreign")
+            {
+                return JsonResponse("""
+                {
+                  "id": "pi_foreign",
+                  "amount": 25000,
+                  "amount_received": 0,
+                  "currency": "usd",
+                  "status": "requires_capture",
+                  "livemode": false,
+                  "metadata": {"azoa_rail": "goods", "azoa_tenant": "other-tenant", "azoa_external_ref": "bid:9:1"}
+                }
+                """);
+            }
+            throw new InvalidOperationException($"Unexpected {method} {path}");
+        });
+
+        var service = new CommerceHoldService(new Mock<ICommerceMoneyStore>().Object, CreateResolver().Object, new CommerceStripeClient(gateway));
+
+        var owned = await service.GetHoldAsync(SubProductId, "pi_owned", "test");
+        owned.IsError.Should().BeFalse();
+        owned.Result!.Status.Should().Be("requires_capture");
+        owned.Result.AmountMinor.Should().Be(25_000);
+        owned.Result.ExternalReferenceId.Should().Be("bid:7:42");
+
+        var foreign = await service.GetHoldAsync(SubProductId, "pi_foreign", "test");
+        foreign.IsError.Should().BeTrue();
+        foreign.Code.Should().Be(AzoaErrorCodes.NotFound);
+    }
+
+    [Fact]
+    public async Task RefundHold_refunds_owned_captured_hold_and_refuses_foreign_or_oversized()
+    {
+        var requests = new List<(HttpMethod Method, string Path, string Body, string? IdempotencyKey)>();
+        var gateway = CreateGateway(requests, (method, path, _) =>
+        {
+            if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_cap_1")
+            {
+                return JsonResponse("""
+                {
+                  "id": "pi_cap_1",
+                  "amount": 40000,
+                  "amount_received": 40000,
+                  "currency": "usd",
+                  "status": "succeeded",
+                  "livemode": false,
+                  "metadata": {"azoa_rail": "goods", "azoa_tenant": "auction-house"}
+                }
+                """);
+            }
+            if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_other")
+            {
+                return JsonResponse("""
+                {
+                  "id": "pi_other",
+                  "amount": 40000,
+                  "amount_received": 40000,
+                  "currency": "usd",
+                  "status": "succeeded",
+                  "livemode": false,
+                  "metadata": {"azoa_rail": "goods", "azoa_tenant": "other-tenant"}
+                }
+                """);
+            }
+            if (method == HttpMethod.Post && path == "/v1/refunds")
+            {
+                return JsonResponse("""
+                {
+                  "id": "re_hold_1",
+                  "payment_intent": "pi_cap_1",
+                  "amount": 15000,
+                  "currency": "usd",
+                  "status": "succeeded",
+                  "livemode": false,
+                  "metadata": {"azoa_rail": "goods", "azoa_tenant": "auction-house"}
+                }
+                """);
+            }
+            throw new InvalidOperationException($"Unexpected {method} {path}");
+        });
+
+        var service = new CommerceHoldService(new Mock<ICommerceMoneyStore>().Object, CreateResolver().Object, new CommerceStripeClient(gateway));
+
+        var partial = await service.RefundHoldAsync(SubProductId, "pi_cap_1", new RefundCommerceHoldRequest("test", "ref-key-1", 15_000, "damaged"));
+        partial.IsError.Should().BeFalse();
+        partial.Result!.RefundId.Should().Be("re_hold_1");
+        partial.Result.AmountMinor.Should().Be(15_000);
+        partial.Result.Status.Should().Be("succeeded");
+
+        var tooLarge = await service.RefundHoldAsync(SubProductId, "pi_cap_1", new RefundCommerceHoldRequest("test", "ref-key-2", 50_000));
+        tooLarge.IsError.Should().BeTrue();
+        tooLarge.Code.Should().Be(AzoaErrorCodes.InvalidRequest);
+
+        var foreign = await service.RefundHoldAsync(SubProductId, "pi_other", new RefundCommerceHoldRequest("test", "ref-key-3", 10_000));
+        foreign.IsError.Should().BeTrue();
+        foreign.Code.Should().Be(AzoaErrorCodes.NotFound);
+    }
+
     private static ControllerContext MakeControllerContext(Guid tenantId, bool isApiKey, bool hasProvisionScope)
     {
         var claims = new List<Claim>

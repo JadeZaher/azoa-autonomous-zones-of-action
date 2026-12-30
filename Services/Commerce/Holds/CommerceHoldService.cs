@@ -47,6 +47,28 @@ public sealed record ReleaseCommerceHoldResponse(
     string PaymentIntentId,
     string Status);
 
+public sealed record GetCommerceHoldResponse(
+    string HoldId,
+    string PaymentIntentId,
+    string Status,
+    long AmountMinor,
+    long AmountReceivedMinor,
+    string Currency,
+    string? ExternalReferenceId);
+
+public sealed record RefundCommerceHoldRequest(
+    string Environment,
+    string IdempotencyKey,
+    long? AmountMinor = null,
+    string? Reason = null);
+
+public sealed record RefundCommerceHoldResponse(
+    string RefundId,
+    string HoldId,
+    string PaymentIntentId,
+    string Status,
+    long AmountMinor);
+
 /// <summary>Manual-capture card holds (<c>capture_method=manual</c>) for commerce sub-products.</summary>
 public sealed class CommerceHoldService(
     ICommerceMoneyStore store,
@@ -270,6 +292,134 @@ public sealed class CommerceHoldService(
             HoldId: canceled.Id,
             PaymentIntentId: canceled.Id,
             Status: canceled.Status));
+    }
+
+    public async Task<AZOAResult<GetCommerceHoldResponse>> GetHoldAsync(
+        string subProductId,
+        string holdId,
+        string environment,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(subProductId))
+            return AZOAResult<GetCommerceHoldResponse>.FailureWithCode("SubProductId is required.", AzoaErrorCodes.InvalidRequest);
+        if (string.IsNullOrWhiteSpace(holdId))
+            return AZOAResult<GetCommerceHoldResponse>.FailureWithCode("HoldId is required.", AzoaErrorCodes.InvalidRequest);
+
+        var env = environment?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (env is not (CommerceEnvironments.Test or CommerceEnvironments.Live))
+            return AZOAResult<GetCommerceHoldResponse>.FailureWithCode("Environment must be 'test' or 'live'.", AzoaErrorCodes.InvalidRequest);
+
+        var rowCtxResult = await ResolveRowContextAsync<GetCommerceHoldResponse>(subProductId, env, ct);
+        if (rowCtxResult.Error is not null)
+            return rowCtxResult.Error;
+
+        var trimmedHoldId = holdId.Trim();
+        var lookupCall = await stripeClient.GetPaymentIntentAsync(rowCtxResult.Context!, trimmedHoldId, ct);
+        if (lookupCall.Outcome is { Kind: StripeOutcomeKind.Refused, Refusal: StripeRefusalReason.NotFound })
+            return AZOAResult<GetCommerceHoldResponse>.FailureWithCode("Hold not found.", AzoaErrorCodes.NotFound);
+        if (!lookupCall.Succeeded || lookupCall.Outcome?.Value is null)
+        {
+            var reason = lookupCall.Refusal?.Message ?? lookupCall.Outcome?.Detail.Code ?? "hold_lookup_failed";
+            return AZOAResult<GetCommerceHoldResponse>.FailureWithCode(
+                $"Hold lookup did not complete: {reason}",
+                AzoaErrorCodes.DependencyUnavailable);
+        }
+
+        var pi = lookupCall.Outcome.Value;
+        if (!OwnsPaymentIntent(pi, subProductId))
+            return AZOAResult<GetCommerceHoldResponse>.FailureWithCode("Hold not found.", AzoaErrorCodes.NotFound);
+
+        pi.Metadata.TryGetValue("azoa_external_ref", out var externalRef);
+        return AZOAResult<GetCommerceHoldResponse>.Success(new GetCommerceHoldResponse(
+            HoldId: pi.Id,
+            PaymentIntentId: pi.Id,
+            Status: pi.Status,
+            AmountMinor: pi.AmountMinor,
+            AmountReceivedMinor: pi.AmountReceivedMinor,
+            Currency: pi.Currency,
+            ExternalReferenceId: string.IsNullOrWhiteSpace(externalRef) ? null : externalRef));
+    }
+
+    public async Task<AZOAResult<RefundCommerceHoldResponse>> RefundHoldAsync(
+        string subProductId,
+        string holdId,
+        RefundCommerceHoldRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(subProductId))
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode("SubProductId is required.", AzoaErrorCodes.InvalidRequest);
+        if (string.IsNullOrWhiteSpace(holdId))
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode("HoldId is required.", AzoaErrorCodes.InvalidRequest);
+
+        var env = request.Environment?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (env is not (CommerceEnvironments.Test or CommerceEnvironments.Live))
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode("Environment must be 'test' or 'live'.", AzoaErrorCodes.InvalidRequest);
+
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode("IdempotencyKey is required.", AzoaErrorCodes.InvalidRequest);
+        if (request.AmountMinor is <= 0 or > MaxMoneyMinor)
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode($"AmountMinor must be between 1 and {MaxMoneyMinor}.", AzoaErrorCodes.InvalidRequest);
+
+        var rowCtxResult = await ResolveRowContextAsync<RefundCommerceHoldResponse>(subProductId, env, ct);
+        if (rowCtxResult.Error is not null)
+            return rowCtxResult.Error;
+        var rowCtx = rowCtxResult.Context!;
+
+        var trimmedHoldId = holdId.Trim();
+        var lookupCall = await stripeClient.GetPaymentIntentAsync(rowCtx, trimmedHoldId, ct);
+        if (lookupCall.Outcome is { Kind: StripeOutcomeKind.Refused, Refusal: StripeRefusalReason.NotFound })
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode("Hold not found.", AzoaErrorCodes.NotFound);
+        if (!lookupCall.Succeeded || lookupCall.Outcome?.Value is null)
+        {
+            var reason = lookupCall.Refusal?.Message ?? lookupCall.Outcome?.Detail.Code ?? "hold_lookup_failed";
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode(
+                $"Hold lookup did not complete: {reason}",
+                AzoaErrorCodes.DependencyUnavailable);
+        }
+
+        var pi = lookupCall.Outcome.Value;
+        if (!OwnsPaymentIntent(pi, subProductId))
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode("Hold not found.", AzoaErrorCodes.NotFound);
+
+        var refundAmount = request.AmountMinor ?? (pi.AmountReceivedMinor > 0 ? pi.AmountReceivedMinor : pi.AmountMinor);
+        if (pi.AmountReceivedMinor > 0 && refundAmount > pi.AmountReceivedMinor)
+        {
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode(
+                "Refund amount cannot exceed the captured hold amount.",
+                AzoaErrorCodes.InvalidRequest);
+        }
+
+        var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["azoa_rail"] = "goods",
+            ["azoa_tenant"] = subProductId,
+        };
+        if (!string.IsNullOrWhiteSpace(request.Reason))
+            metadata["reason"] = request.Reason.Trim();
+
+        var refundCall = await stripeClient.CreateRefundAsync(rowCtx, new CommerceRefundRequest(
+            PaymentIntentId: trimmedHoldId,
+            AmountMinor: refundAmount,
+            OrderId: trimmedHoldId,
+            RefundId: request.IdempotencyKey.Trim(),
+            IdempotencyKey: $"azoa-cx-hold-ref-{request.IdempotencyKey.Trim()}",
+            Metadata: metadata), ct);
+        if (!refundCall.Succeeded || refundCall.Outcome?.Value is null)
+        {
+            var reason = refundCall.Refusal?.Message ?? refundCall.Outcome?.Detail.Code ?? "hold_refund_failed";
+            return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode(
+                $"Hold refund did not complete: {reason}",
+                AzoaErrorCodes.DependencyUnavailable);
+        }
+
+        var refund = refundCall.Outcome.Value;
+        return AZOAResult<RefundCommerceHoldResponse>.Success(new RefundCommerceHoldResponse(
+            RefundId: refund.Id,
+            HoldId: trimmedHoldId,
+            PaymentIntentId: refund.PaymentIntentId,
+            Status: refund.Status,
+            AmountMinor: refund.AmountMinor));
     }
 
     private async Task<(CommerceStripeContext? Context, AZOAResult<T>? Error)> ResolveRowContextAsync<T>(

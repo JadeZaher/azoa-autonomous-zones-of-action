@@ -142,8 +142,8 @@ public static class CommerceStripeOperations
 
     private static readonly IReadOnlySet<CommerceStripeOperation> Row = Set(
         CommerceStripeOperation.CapturePayment, CommerceStripeOperation.CancelPayment, CommerceStripeOperation.CreateTransfer,
-        CommerceStripeOperation.UpdateConnectedAccount, CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject,
-        CommerceStripeOperation.ManageSubscription, CommerceStripeOperation.CreateBillingPortalSession);
+        CommerceStripeOperation.CreateRefund, CommerceStripeOperation.UpdateConnectedAccount, CommerceStripeOperation.CreateAccountLink,
+        CommerceStripeOperation.RetrieveObject, CommerceStripeOperation.ManageSubscription, CommerceStripeOperation.CreateBillingPortalSession);
 
     private static readonly IReadOnlySet<CommerceStripeOperation> Node = Set(
         CommerceStripeOperation.RetrieveObject, CommerceStripeOperation.ListEvents, CommerceStripeOperation.RetrieveBalance,

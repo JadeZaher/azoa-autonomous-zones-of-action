@@ -14,6 +14,8 @@ public sealed partial class ResponseCredentialGateTests
         // POST api/wallet/{id}/export: RecentFirstPartyLogin owner exporting their own platform wallet.
         "WalletExportResult.PrivateKey",
         "WalletExportResult.SeedPhrase",
+        // POST api/commerce/sub-products/{subProductId}/holds: Stripe PaymentIntent client_secret for single-intent browser confirmation (never persisted or returned on GET).
+        "CreateCommerceHoldResponse.ClientSecret",
     };
 
     [Fact]
