@@ -38,6 +38,9 @@ public static class StripeBrandStamp
         public const string TransferReversal = "transfer_reversal";
         public const string BankPayout = "bank_payout";
         public const string Refund = "refund";
+        public const string Customer = "customer";
+        public const string Price = "price";
+        public const string PaymentIntent = "payment_intent";
     }
 
     private sealed record Rule(string Kind, string[] MetadataPrefixes, string ReferenceField);
@@ -51,6 +54,9 @@ public static class StripeBrandStamp
         (["transfers", "{id}", "reversals"], new(Kinds.TransferReversal, ["metadata"], "metadata[azoa_intent_id]")),
         (["payouts"], new(Kinds.BankPayout, ["metadata"], "metadata[azoa_intent_id]")),
         (["refunds"], new(Kinds.Refund, ["metadata"], "metadata[azoa_intent_id]")),
+        (["customers"], new(Kinds.Customer, ["metadata"], "metadata[azoa_external_customer_id]")),
+        (["prices"], new(Kinds.Price, ["metadata"], "metadata[azoa_tenant]")),
+        (["payment_intents"], new(Kinds.PaymentIntent, ["metadata"], "metadata[azoa_external_ref]")),
     ];
 
     // POST paths that create nothing a webhook could later be about, so they carry no stamp.
@@ -59,6 +65,10 @@ public static class StripeBrandStamp
         ["checkout", "sessions", "{id}", "expire"],
         ["account_links"],
         ["accounts", "{id}"],
+        ["subscriptions", "{id}"],
+        ["billing_portal", "sessions"],
+        ["payment_intents", "{id}", "capture"],
+        ["payment_intents", "{id}", "cancel"],
     ];
 
     /// <summary>
@@ -84,7 +94,12 @@ public static class StripeBrandStamp
 
         var stamped = new List<KeyValuePair<string, string>>(form ?? []);
         var reference = stamped.FirstOrDefault(pair => pair.Key == rule.ReferenceField).Value;
-        foreach (var prefix in rule.MetadataPrefixes)
+        var isSubscriptionCheckout = rule.Kind == Kinds.Checkout
+            && stamped.Any(pair => pair.Key == "mode" && string.Equals(pair.Value, "subscription", StringComparison.Ordinal));
+        var prefixes = isSubscriptionCheckout
+            ? ["metadata", "subscription_data[metadata]"]
+            : rule.MetadataPrefixes;
+        foreach (var prefix in prefixes)
         {
             stamped.Add(new($"{prefix}[{BrandKey}]", OwnBrand));
             stamped.Add(new($"{prefix}[{KindKey}]", rule.Kind));

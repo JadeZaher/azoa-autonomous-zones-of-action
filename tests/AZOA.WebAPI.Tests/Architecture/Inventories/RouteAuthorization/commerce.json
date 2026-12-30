@@ -109,5 +109,82 @@
       "NodeOperatorSession",
       "RecentNodeOperatorSession"
     ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/subscriptions/checkout",
+    "controller": "CommerceSubscriptionsController",
+    "action": "CreateCheckout",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; binding resolved via ICommerceCredentialResolver; return URLs validated against allowedReturnOrigins",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/subscriptions/{subscriptionid}/cancel",
+    "controller": "CommerceSubscriptionsController",
+    "action": "Cancel",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; re-fetches subscription server-side and verifies azoa_tenant ownership before canceling",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/subscriptions/{subscriptionid}/change-price",
+    "controller": "CommerceSubscriptionsController",
+    "action": "ChangePrice",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; re-fetches subscription server-side and verifies azoa_tenant ownership before updating price",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/portal-sessions",
+    "controller": "CommerceSubscriptionsController",
+    "action": "CreatePortalSession",
+    "class": "non-value",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; returnUrl validated against allowedReturnOrigins",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/holds",
+    "controller": "CommerceHoldsController",
+    "action": "CreateHold",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; creates manual-capture PaymentIntent with azoa_tenant and azoa_rail=goods metadata",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/holds/{holdid}/capture",
+    "controller": "CommerceHoldsController",
+    "action": "CaptureHold",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; re-fetches PaymentIntent server-side and verifies azoa_tenant ownership before capturing via Row context",
+    "policies": [
+      "authenticated"
+    ]
+  },
+  {
+    "route": "POST /api/commerce/sub-products/{subproductid}/holds/{holdid}/release",
+    "controller": "CommerceHoldsController",
+    "action": "ReleaseHold",
+    "class": "value-moving",
+    "scope": "operator | tenant matching subProduct.IdentityTenantId (ApiKey requires tenant:provision)",
+    "enforcement": "CommerceControllerHelpers.AuthorizeSubProductAsync; financial rate limit; re-fetches PaymentIntent server-side and verifies azoa_tenant ownership before canceling via Row context",
+    "policies": [
+      "authenticated"
+    ]
   }
 ]

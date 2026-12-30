@@ -673,5 +673,35 @@ public sealed class CommerceWebhookTests
 
         public Task<CommerceCallResult<CommercePlatformAccountDiagnostics>> GetPlatformAccountAsync(CommerceStripeContext context, CancellationToken ct = default) =>
             throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceCustomerResult>> CreateCustomerAsync(CommerceStripeContext context, CommerceCustomerRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(CommerceStripeContext context, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> GetSubscriptionAsync(CommerceStripeContext context, string subscriptionId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> CancelSubscriptionAsync(CommerceStripeContext context, CommerceCancelSubscriptionRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommercePriceResult>> CreateRecurringPriceAsync(CommerceStripeContext context, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(CommerceStripeContext context, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(CommerceStripeContext context, CommerceBillingPortalSessionRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(CommerceStripeContext context, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(CommerceStripeContext context, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(CommerceStripeContext context, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }

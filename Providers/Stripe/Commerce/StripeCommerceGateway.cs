@@ -28,6 +28,29 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
         "azoa_refund_id",
     };
 
+    private static readonly HashSet<string> ReservedSubscriptionMetadataKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "azoa_rail",
+        "azoa_tenant",
+        "azoa_subscription_intent_id",
+        "azoa_external_ref",
+    };
+
+    private static readonly HashSet<string> ReservedHoldMetadataKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "azoa_rail",
+        "azoa_tenant",
+        "azoa_external_ref",
+    };
+
+    private static readonly HashSet<string> StripeCancellationReasons = new(StringComparer.Ordinal)
+    {
+        "duplicate",
+        "fraudulent",
+        "requested_by_customer",
+        "abandoned",
+    };
+
     public Task<StripeCommerceOutcome<StripeConnectedAccount>> CreateConnectedAccountAsync(
         StripeCredentials credentials, CommerceAccountRequest request, CancellationToken ct = default)
     {
@@ -218,6 +241,222 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
         => SendAsync(credentials, HttpMethod.Get, "/v1/accounts/" + Uri.EscapeDataString(accountId.Trim()), null, null,
             "read connected account diagnostics", ParseAccountDiagnostics, StripeRefusalReason.Rejected, ct);
 
+    public Task<StripeCommerceOutcome<CommerceCustomerResult>> CreateCustomerAsync(
+        StripeCredentials credentials, CommerceCustomerRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new List<KeyValuePair<string, string>>
+        {
+            new("email", request.Email.Trim()),
+            new("metadata[azoa_rail]", "goods"),
+            new("metadata[azoa_tenant]", request.SubProductId),
+            new("metadata[azoa_external_customer_id]", request.ExternalCustomerId.Trim()),
+        };
+        if (!string.IsNullOrWhiteSpace(request.Name))
+            form.Add(new("name", request.Name.Trim()));
+        if (request.Metadata is not null)
+        {
+            foreach (var pair in request.Metadata.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                if (pair.Key.StartsWith("azoa_", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                form.Add(new($"metadata[{pair.Key}]", pair.Value));
+            }
+        }
+
+        return SendAsync(credentials, HttpMethod.Post, "/v1/customers", form, request.IdempotencyKey,
+            "create customer", ParseCustomer, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(
+        StripeCredentials credentials, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var currency = request.Currency.Trim().ToLowerInvariant();
+        var form = new List<KeyValuePair<string, string>>
+        {
+            new("mode", "subscription"),
+            new("payment_method_types[0]", "card"),
+            new("customer", request.StripeCustomerId.Trim()),
+            new("success_url", request.SuccessUrl),
+            new("cancel_url", request.CancelUrl),
+            new("client_reference_id", request.ExternalReferenceId.Trim()),
+            new("line_items[0][price_data][currency]", currency),
+            new("line_items[0][price_data][unit_amount]", request.UnitAmountMinor.ToString(CultureInfo.InvariantCulture)),
+            new("line_items[0][price_data][recurring][interval]", "month"),
+            new("line_items[0][price_data][product_data][name]", request.ProductName.Trim()),
+            new("line_items[0][quantity]", "1"),
+            new("metadata[azoa_rail]", "goods"),
+            new("metadata[azoa_tenant]", request.SubProductId),
+            new("metadata[azoa_subscription_intent_id]", request.SubscriptionIntentId),
+            new("metadata[azoa_external_ref]", request.ExternalReferenceId.Trim()),
+            new("subscription_data[metadata][azoa_rail]", "goods"),
+            new("subscription_data[metadata][azoa_tenant]", request.SubProductId),
+            new("subscription_data[metadata][azoa_subscription_intent_id]", request.SubscriptionIntentId),
+            new("subscription_data[metadata][azoa_external_ref]", request.ExternalReferenceId.Trim()),
+        };
+
+        if (!string.IsNullOrWhiteSpace(request.ConnectedAccountId))
+        {
+            form.Add(new("subscription_data[transfer_data][destination]", request.ConnectedAccountId.Trim()));
+            if (request.ApplicationFeeBps is > 0)
+            {
+                var feePercent = request.ApplicationFeeBps.Value / 100m;
+                form.Add(new("subscription_data[application_fee_percent]", feePercent.ToString("0.##", CultureInfo.InvariantCulture)));
+            }
+        }
+
+        if (request.Metadata is not null)
+        {
+            foreach (var pair in request.Metadata.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                if (ReservedSubscriptionMetadataKeys.Contains(pair.Key))
+                    continue;
+                form.Add(new($"metadata[{pair.Key}]", pair.Value));
+                form.Add(new($"subscription_data[metadata][{pair.Key}]", pair.Value));
+            }
+        }
+
+        return SendAsync(credentials, HttpMethod.Post, "/v1/checkout/sessions", form, request.IdempotencyKey,
+            "create subscription checkout session", ParseSubscriptionCheckoutSession, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceSubscriptionResult>> GetSubscriptionAsync(
+        StripeCredentials credentials, string subscriptionId, CancellationToken ct = default)
+        => SendAsync(credentials, HttpMethod.Get, "/v1/subscriptions/" + Uri.EscapeDataString(subscriptionId.Trim()), null, null,
+            "read subscription", ParseSubscription, StripeRefusalReason.Rejected, ct);
+
+    public Task<StripeCommerceOutcome<CommerceSubscriptionResult>> CancelSubscriptionAsync(
+        StripeCredentials credentials, CommerceCancelSubscriptionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var path = "/v1/subscriptions/" + Uri.EscapeDataString(request.SubscriptionId.Trim());
+        if (request.AtPeriodEnd)
+        {
+            var form = new KeyValuePair<string, string>[]
+            {
+                new("cancel_at_period_end", "true"),
+            };
+            return SendAsync(credentials, HttpMethod.Post, path, form, null,
+                "cancel subscription at period end", ParseSubscription, StripeRefusalReason.Rejected, ct);
+        }
+
+        return SendAsync(credentials, HttpMethod.Delete, path, null, null,
+            "cancel subscription immediately", ParseSubscription, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommercePriceResult>> CreateRecurringPriceAsync(
+        StripeCredentials credentials, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new KeyValuePair<string, string>[]
+        {
+            new("currency", request.Currency.Trim().ToLowerInvariant()),
+            new("unit_amount", request.UnitAmountMinor.ToString(CultureInfo.InvariantCulture)),
+            new("recurring[interval]", "month"),
+            new("product_data[name]", request.ProductName.Trim()),
+            new("metadata[azoa_rail]", "goods"),
+            new("metadata[azoa_tenant]", request.SubProductId),
+        };
+        return SendAsync(credentials, HttpMethod.Post, "/v1/prices", form, null,
+            "create recurring price", ParsePrice, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(
+        StripeCredentials credentials, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new KeyValuePair<string, string>[]
+        {
+            new("items[0][id]", request.SubscriptionItemId.Trim()),
+            new("items[0][price]", request.NewPriceId.Trim()),
+            new("proration_behavior", request.ProrationBehavior.Trim()),
+        };
+        return SendAsync(credentials, HttpMethod.Post, "/v1/subscriptions/" + Uri.EscapeDataString(request.SubscriptionId.Trim()),
+            form, null, "update subscription price", ParseSubscription, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(
+        StripeCredentials credentials, CommerceBillingPortalSessionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new KeyValuePair<string, string>[]
+        {
+            new("customer", request.StripeCustomerId.Trim()),
+            new("return_url", request.ReturnUrl.Trim()),
+        };
+        return SendAsync(credentials, HttpMethod.Post, "/v1/billing_portal/sessions", form, null,
+            "create billing portal session", ParseBillingPortalSession, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(
+        StripeCredentials credentials, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new List<KeyValuePair<string, string>>
+        {
+            new("amount", request.AmountMinor.ToString(CultureInfo.InvariantCulture)),
+            new("currency", request.Currency.Trim().ToLowerInvariant()),
+            new("capture_method", "manual"),
+            new("payment_method_types[0]", "card"),
+            new("receipt_email", request.CustomerEmail.Trim()),
+            new("metadata[azoa_rail]", "goods"),
+            new("metadata[azoa_tenant]", request.SubProductId),
+            new("metadata[azoa_external_ref]", request.ExternalReferenceId.Trim()),
+        };
+        if (!string.IsNullOrWhiteSpace(request.StripeCustomerId))
+            form.Add(new("customer", request.StripeCustomerId.Trim()));
+        if (!string.IsNullOrWhiteSpace(request.Description))
+            form.Add(new("description", request.Description.Trim()));
+        if (!string.IsNullOrWhiteSpace(request.ConnectedAccountId))
+        {
+            form.Add(new("transfer_data[destination]", request.ConnectedAccountId.Trim()));
+            if (request.ApplicationFeeAmountMinor is > 0)
+                form.Add(new("application_fee_amount", request.ApplicationFeeAmountMinor.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+        if (request.Metadata is not null)
+        {
+            foreach (var pair in request.Metadata.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                if (ReservedHoldMetadataKeys.Contains(pair.Key))
+                    continue;
+                form.Add(new($"metadata[{pair.Key}]", pair.Value));
+            }
+        }
+
+        return SendAsync(credentials, HttpMethod.Post, "/v1/payment_intents", form, request.IdempotencyKey,
+            "create manual-capture payment intent", ParseHoldPaymentIntent, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(
+        StripeCredentials credentials, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new List<KeyValuePair<string, string>>();
+        if (request.AmountToCaptureMinor is { } amount)
+            form.Add(new("amount_to_capture", amount.ToString(CultureInfo.InvariantCulture)));
+        return SendAsync(credentials, HttpMethod.Post,
+            "/v1/payment_intents/" + Uri.EscapeDataString(request.PaymentIntentId.Trim()) + "/capture",
+            form, request.IdempotencyKey, "capture payment intent", ParseHoldPaymentIntent, StripeRefusalReason.Rejected, ct);
+    }
+
+    public Task<StripeCommerceOutcome<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(
+        StripeCredentials credentials, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var form = new List<KeyValuePair<string, string>>();
+        if (!string.IsNullOrWhiteSpace(request.CancellationReason))
+        {
+            var normalized = request.CancellationReason.Trim().ToLowerInvariant();
+            var stripeReason = StripeCancellationReasons.Contains(normalized) ? normalized : "requested_by_customer";
+            form.Add(new("cancellation_reason", stripeReason));
+        }
+
+        return SendAsync(credentials, HttpMethod.Post,
+            "/v1/payment_intents/" + Uri.EscapeDataString(request.PaymentIntentId.Trim()) + "/cancel",
+            form, request.IdempotencyKey, "cancel payment intent", ParseHoldPaymentIntent, StripeRefusalReason.Rejected, ct);
+    }
+
     /// <summary>
     /// Definite vs ambiguous (AGENTS.md section outcome-classification): only a 4xx other than 408/409/429 is final.
     /// Anything that leaves open whether Stripe applied the request (5xx, 408, 409, 429, idempotency_error) is ambiguous.
@@ -386,6 +625,155 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
             DisabledReason: disabledReason,
             CurrentlyDue: currentlyDue,
             Livemode: ReadNullableBool(root, "livemode"));
+    }
+
+    public static CommerceCustomerResult? ParseCustomer(string json)
+    {
+        using var document = TryParseObject(json);
+        if (document is null)
+            return null;
+        var root = document.RootElement;
+        var id = ReadString(root, "id");
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        return new CommerceCustomerResult(
+            Id: id,
+            Email: ReadString(root, "email"),
+            Name: ReadString(root, "name"),
+            Livemode: ReadBool(root, "livemode"),
+            Metadata: ReadStringMap(root, "metadata"));
+    }
+
+    public static CommerceSubscriptionCheckoutSessionResult? ParseSubscriptionCheckoutSession(string json)
+    {
+        using var document = TryParseObject(json);
+        if (document is null)
+            return null;
+        var root = document.RootElement;
+        var id = ReadString(root, "id");
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        return new CommerceSubscriptionCheckoutSessionResult(
+            Id: id,
+            Url: ReadString(root, "url"),
+            CustomerId: ReadStringOrObjectId(root, "customer"),
+            SubscriptionId: ReadStringOrObjectId(root, "subscription"),
+            Status: ReadString(root, "status") ?? string.Empty,
+            PaymentStatus: ReadString(root, "payment_status") ?? string.Empty,
+            Livemode: ReadBool(root, "livemode"),
+            Metadata: ReadStringMap(root, "metadata"));
+    }
+
+    public static CommerceSubscriptionResult? ParseSubscription(string json)
+    {
+        using var document = TryParseObject(json);
+        if (document is null)
+            return null;
+        var root = document.RootElement;
+        var id = ReadString(root, "id");
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        var items = new List<CommerceSubscriptionItemResult>();
+        if (root.TryGetProperty("items", out var itemsObj)
+            && itemsObj.ValueKind == JsonValueKind.Object
+            && itemsObj.TryGetProperty("data", out var data)
+            && data.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in data.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                    continue;
+                var itemId = ReadString(item, "id");
+                if (string.IsNullOrWhiteSpace(itemId))
+                    continue;
+                string? priceId = null;
+                string? productId = null;
+                if (item.TryGetProperty("price", out var priceEl))
+                {
+                    if (priceEl.ValueKind == JsonValueKind.String)
+                        priceId = priceEl.GetString();
+                    else if (priceEl.ValueKind == JsonValueKind.Object)
+                    {
+                        priceId = ReadString(priceEl, "id");
+                        productId = ReadStringOrObjectId(priceEl, "product");
+                    }
+                }
+
+                items.Add(new CommerceSubscriptionItemResult(itemId, priceId, productId));
+            }
+        }
+
+        var periodEndUnix = ReadInt64(root, "current_period_end");
+        return new CommerceSubscriptionResult(
+            Id: id,
+            Status: ReadString(root, "status") ?? string.Empty,
+            CancelAtPeriodEnd: ReadBool(root, "cancel_at_period_end"),
+            CurrentPeriodEnd: periodEndUnix is > 0 ? DateTimeOffset.FromUnixTimeSeconds(periodEndUnix.Value) : null,
+            Items: items,
+            Livemode: ReadBool(root, "livemode"),
+            Metadata: ReadStringMap(root, "metadata"));
+    }
+
+    public static CommercePriceResult? ParsePrice(string json)
+    {
+        using var document = TryParseObject(json);
+        if (document is null)
+            return null;
+        var root = document.RootElement;
+        var id = ReadString(root, "id");
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        return new CommercePriceResult(
+            Id: id,
+            ProductId: ReadStringOrObjectId(root, "product"),
+            UnitAmountMinor: ReadInt64(root, "unit_amount") ?? 0L,
+            Currency: ReadString(root, "currency") ?? string.Empty,
+            Livemode: ReadBool(root, "livemode"));
+    }
+
+    public static CommerceBillingPortalSessionResult? ParseBillingPortalSession(string json)
+    {
+        using var document = TryParseObject(json);
+        if (document is null)
+            return null;
+        var root = document.RootElement;
+        var id = ReadString(root, "id");
+        var url = ReadString(root, "url");
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(url))
+            return null;
+
+        return new CommerceBillingPortalSessionResult(
+            Id: id,
+            Url: url,
+            Livemode: ReadBool(root, "livemode"));
+    }
+
+    public static CommerceHoldPaymentIntentResult? ParseHoldPaymentIntent(string json)
+    {
+        using var document = TryParseObject(json);
+        if (document is null)
+            return null;
+        var root = document.RootElement;
+        var id = ReadString(root, "id");
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        var createdUnix = ReadInt64(root, "created");
+        return new CommerceHoldPaymentIntentResult(
+            Id: id,
+            ClientSecret: ReadString(root, "client_secret"),
+            AmountMinor: ReadInt64(root, "amount") ?? 0L,
+            AmountCapturableMinor: ReadInt64(root, "amount_capturable") ?? 0L,
+            AmountReceivedMinor: ReadInt64(root, "amount_received") ?? 0L,
+            Currency: ReadString(root, "currency") ?? string.Empty,
+            Status: ReadString(root, "status") ?? string.Empty,
+            CreatedAtUtc: createdUnix is > 0 ? DateTimeOffset.FromUnixTimeSeconds(createdUnix.Value) : null,
+            Livemode: ReadBool(root, "livemode"),
+            Metadata: ReadStringMap(root, "metadata"));
     }
 
     private async Task<StripeCommerceOutcome<T>> SendAsync<T>(

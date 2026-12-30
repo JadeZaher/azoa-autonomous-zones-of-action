@@ -947,6 +947,26 @@ public sealed class CommerceMoneyFlowTests
             => NextListRefunds is not null
                 ? Task.FromResult(CommerceCallResult<CommerceRefundList>.FromOutcome(NextListRefunds(paymentIntentId)))
                 : Inner!.ListRefundsByPaymentIntentAsync(context, paymentIntentId, ct);
+        public Task<CommerceCallResult<CommerceCustomerResult>> CreateCustomerAsync(CommerceStripeContext context, CommerceCustomerRequest request, CancellationToken ct = default)
+            => Inner!.CreateCustomerAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(CommerceStripeContext context, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default)
+            => Inner!.CreateSubscriptionCheckoutSessionAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> GetSubscriptionAsync(CommerceStripeContext context, string subscriptionId, CancellationToken ct = default)
+            => Inner!.GetSubscriptionAsync(context, subscriptionId, ct);
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> CancelSubscriptionAsync(CommerceStripeContext context, CommerceCancelSubscriptionRequest request, CancellationToken ct = default)
+            => Inner!.CancelSubscriptionAsync(context, request, ct);
+        public Task<CommerceCallResult<CommercePriceResult>> CreateRecurringPriceAsync(CommerceStripeContext context, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default)
+            => Inner!.CreateRecurringPriceAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(CommerceStripeContext context, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default)
+            => Inner!.UpdateSubscriptionPriceAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(CommerceStripeContext context, CommerceBillingPortalSessionRequest request, CancellationToken ct = default)
+            => Inner!.CreateBillingPortalSessionAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(CommerceStripeContext context, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default)
+            => Inner!.CreateHoldPaymentIntentAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(CommerceStripeContext context, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default)
+            => Inner!.CapturePaymentIntentAsync(context, request, ct);
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(CommerceStripeContext context, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default)
+            => Inner!.CancelPaymentIntentAsync(context, request, ct);
     }
 
     private sealed class FindFirstOverrideClient(StripeTransferList listResult) : ICommerceStripeClient
@@ -984,6 +1004,16 @@ public sealed class CommerceMoneyFlowTests
         public Task<CommerceCallResult<StripeTransferReversal>> ReverseTransferAsync(CommerceStripeContext context, CommerceReversalRequest request, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<CommerceCallResult<CommerceRefundResult>> CreateRefundAsync(CommerceStripeContext context, CommerceRefundRequest request, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<CommerceCallResult<CommerceRefundList>> ListRefundsByPaymentIntentAsync(CommerceStripeContext context, string paymentIntentId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceCustomerResult>> CreateCustomerAsync(CommerceStripeContext context, CommerceCustomerRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(CommerceStripeContext context, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> GetSubscriptionAsync(CommerceStripeContext context, string subscriptionId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> CancelSubscriptionAsync(CommerceStripeContext context, CommerceCancelSubscriptionRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommercePriceResult>> CreateRecurringPriceAsync(CommerceStripeContext context, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(CommerceStripeContext context, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(CommerceStripeContext context, CommerceBillingPortalSessionRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(CommerceStripeContext context, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(CommerceStripeContext context, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(CommerceStripeContext context, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class DelegateHttpMessageHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> fn) : HttpMessageHandler

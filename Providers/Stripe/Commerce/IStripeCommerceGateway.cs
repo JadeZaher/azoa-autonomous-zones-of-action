@@ -69,4 +69,44 @@ public interface IStripeCommerceGateway
     /// <summary>Reads full connected account diagnostics (<c>GET /v1/accounts/{accountId}</c>).</summary>
     Task<StripeCommerceOutcome<CommercePlatformAccountDiagnostics>> GetConnectedAccountDiagnosticsAsync(
         StripeCredentials credentials, string accountId, CancellationToken ct = default);
+
+    /// <summary>Creates a Stripe Customer for commerce subscriptions or holds.</summary>
+    Task<StripeCommerceOutcome<CommerceCustomerResult>> CreateCustomerAsync(
+        StripeCredentials credentials, CommerceCustomerRequest request, CancellationToken ct = default);
+
+    /// <summary>Creates a commerce subscription Checkout Session (<c>mode=subscription</c>, <c>azoa_rail=goods</c>).</summary>
+    Task<StripeCommerceOutcome<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(
+        StripeCredentials credentials, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default);
+
+    /// <summary>Re-reads one Stripe Subscription server-side.</summary>
+    Task<StripeCommerceOutcome<CommerceSubscriptionResult>> GetSubscriptionAsync(
+        StripeCredentials credentials, string subscriptionId, CancellationToken ct = default);
+
+    /// <summary>Cancels a Stripe Subscription immediately or at period end.</summary>
+    Task<StripeCommerceOutcome<CommerceSubscriptionResult>> CancelSubscriptionAsync(
+        StripeCredentials credentials, CommerceCancelSubscriptionRequest request, CancellationToken ct = default);
+
+    /// <summary>Creates a monthly recurring Stripe Price.</summary>
+    Task<StripeCommerceOutcome<CommercePriceResult>> CreateRecurringPriceAsync(
+        StripeCredentials credentials, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default);
+
+    /// <summary>Updates a Stripe Subscription item to a new price.</summary>
+    Task<StripeCommerceOutcome<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(
+        StripeCredentials credentials, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default);
+
+    /// <summary>Creates a Stripe Billing Portal session.</summary>
+    Task<StripeCommerceOutcome<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(
+        StripeCredentials credentials, CommerceBillingPortalSessionRequest request, CancellationToken ct = default);
+
+    /// <summary>Creates a manual-capture PaymentIntent hold (<c>capture_method=manual</c>).</summary>
+    Task<StripeCommerceOutcome<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(
+        StripeCredentials credentials, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default);
+
+    /// <summary>Captures a manual-capture PaymentIntent hold.</summary>
+    Task<StripeCommerceOutcome<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(
+        StripeCredentials credentials, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default);
+
+    /// <summary>Cancels/releases a manual-capture PaymentIntent hold.</summary>
+    Task<StripeCommerceOutcome<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(
+        StripeCredentials credentials, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default);
 }

@@ -118,6 +118,66 @@ public sealed class CommerceStripeClient(IStripeCommerceGateway gateway) : IComm
             livemodeMatches: (value, expectedLive) => value.Livemode is null || value.Livemode == expectedLive,
             requireNonNullResponseAccountId: true);
 
+    public Task<CommerceCallResult<CommerceCustomerResult>> CreateCustomerAsync(
+        CommerceStripeContext context, CommerceCustomerRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.CreateCustomer,
+            credentials => gateway.CreateCustomerAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(
+        CommerceStripeContext context, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.CreateCheckoutSession,
+            credentials => gateway.CreateSubscriptionCheckoutSessionAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceSubscriptionResult>> GetSubscriptionAsync(
+        CommerceStripeContext context, string subscriptionId, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.RetrieveObject,
+            credentials => gateway.GetSubscriptionAsync(credentials, subscriptionId, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceSubscriptionResult>> CancelSubscriptionAsync(
+        CommerceStripeContext context, CommerceCancelSubscriptionRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.ManageSubscription,
+            credentials => gateway.CancelSubscriptionAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommercePriceResult>> CreateRecurringPriceAsync(
+        CommerceStripeContext context, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.ManageSubscription,
+            credentials => gateway.CreateRecurringPriceAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(
+        CommerceStripeContext context, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.ManageSubscription,
+            credentials => gateway.UpdateSubscriptionPriceAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(
+        CommerceStripeContext context, CommerceBillingPortalSessionRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.CreateBillingPortalSession,
+            credentials => gateway.CreateBillingPortalSessionAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(
+        CommerceStripeContext context, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.CreatePaymentIntent,
+            credentials => gateway.CreateHoldPaymentIntentAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(
+        CommerceStripeContext context, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.CapturePayment,
+            credentials => gateway.CapturePaymentIntentAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
+    public Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(
+        CommerceStripeContext context, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default)
+        => ExecuteAsync(context, CommerceStripeOperation.CancelPayment,
+            credentials => gateway.CancelPaymentIntentAsync(credentials, request, ct),
+            livemodeMatches: (value, expectedLive) => value.Livemode == expectedLive);
+
     private static async Task<CommerceCallResult<T>> ExecuteAsync<T>(
         CommerceStripeContext context,
         CommerceStripeOperation operation,

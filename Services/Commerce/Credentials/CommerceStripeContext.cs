@@ -36,6 +36,9 @@ public enum CommerceStripeOperation
     RetrieveBalance,
     ListBalanceTransactions,
     CreatePayout,
+    CreateCustomer,
+    ManageSubscription,
+    CreateBillingPortalSession,
 }
 
 /// <summary>One resolved binding: account, environment, mode, purpose and the key. Immutable; only the resolver constructs it.</summary>
@@ -134,11 +137,13 @@ public static class CommerceStripeOperations
 {
     private static readonly IReadOnlySet<CommerceStripeOperation> NewWork = Set(
         CommerceStripeOperation.CreateCheckoutSession, CommerceStripeOperation.CreatePaymentIntent, CommerceStripeOperation.CreateConnectedAccount,
-        CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject);
+        CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject,
+        CommerceStripeOperation.CreateCustomer, CommerceStripeOperation.ManageSubscription, CommerceStripeOperation.CreateBillingPortalSession);
 
     private static readonly IReadOnlySet<CommerceStripeOperation> Row = Set(
         CommerceStripeOperation.CapturePayment, CommerceStripeOperation.CancelPayment, CommerceStripeOperation.CreateTransfer,
-        CommerceStripeOperation.UpdateConnectedAccount, CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject);
+        CommerceStripeOperation.UpdateConnectedAccount, CommerceStripeOperation.CreateAccountLink, CommerceStripeOperation.RetrieveObject,
+        CommerceStripeOperation.ManageSubscription, CommerceStripeOperation.CreateBillingPortalSession);
 
     private static readonly IReadOnlySet<CommerceStripeOperation> Node = Set(
         CommerceStripeOperation.RetrieveObject, CommerceStripeOperation.ListEvents, CommerceStripeOperation.RetrieveBalance,

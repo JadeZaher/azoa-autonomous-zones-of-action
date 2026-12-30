@@ -68,4 +68,34 @@ public interface ICommerceStripeClient
 
     Task<CommerceCallResult<CommercePlatformAccountDiagnostics>> GetPlatformAccountAsync(
         CommerceStripeContext context, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceCustomerResult>> CreateCustomerAsync(
+        CommerceStripeContext context, CommerceCustomerRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceSubscriptionCheckoutSessionResult>> CreateSubscriptionCheckoutSessionAsync(
+        CommerceStripeContext context, CommerceSubscriptionCheckoutSessionRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceSubscriptionResult>> GetSubscriptionAsync(
+        CommerceStripeContext context, string subscriptionId, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceSubscriptionResult>> CancelSubscriptionAsync(
+        CommerceStripeContext context, CommerceCancelSubscriptionRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommercePriceResult>> CreateRecurringPriceAsync(
+        CommerceStripeContext context, CommerceCreateRecurringPriceRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceSubscriptionResult>> UpdateSubscriptionPriceAsync(
+        CommerceStripeContext context, CommerceUpdateSubscriptionPriceRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceBillingPortalSessionResult>> CreateBillingPortalSessionAsync(
+        CommerceStripeContext context, CommerceBillingPortalSessionRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CreateHoldPaymentIntentAsync(
+        CommerceStripeContext context, CommerceCreateHoldPaymentIntentRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CapturePaymentIntentAsync(
+        CommerceStripeContext context, CommerceCapturePaymentIntentRequest request, CancellationToken ct = default);
+
+    Task<CommerceCallResult<CommerceHoldPaymentIntentResult>> CancelPaymentIntentAsync(
+        CommerceStripeContext context, CommerceCancelPaymentIntentRequest request, CancellationToken ct = default);
 }

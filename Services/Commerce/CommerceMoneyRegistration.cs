@@ -2,12 +2,14 @@
 
 using AZOA.WebAPI.Core.Webhooks;
 using AZOA.WebAPI.Services.Commerce.Funds;
+using AZOA.WebAPI.Services.Commerce.Holds;
 using AZOA.WebAPI.Services.Commerce.Ledger;
 using AZOA.WebAPI.Services.Commerce.Notifications;
 using AZOA.WebAPI.Services.Commerce.Orders;
 using AZOA.WebAPI.Services.Commerce.Payouts;
 using AZOA.WebAPI.Services.Commerce.Refunds;
 using AZOA.WebAPI.Services.Commerce.Registration;
+using AZOA.WebAPI.Services.Commerce.Subscriptions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AZOA.WebAPI.Services.Commerce;
@@ -37,6 +39,8 @@ public static class CommerceMoneyRegistration
         services.AddScoped<CommerceReleaseService>();
         services.AddScoped<CommercePayoutService>();
         services.AddScoped<CommerceRefundService>();
+        services.AddScoped<CommerceSubscriptionService>();
+        services.AddScoped<CommerceHoldService>();
         return services;
     }
 }
