@@ -3,7 +3,9 @@
 using System.Text;
 using AZOA.WebAPI.Controllers;
 using AZOA.WebAPI.Models.Responses;
+using AZOA.WebAPI.Persistence.SurrealDb.Models;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
+using AZOA.WebAPI.Providers.Fiat;
 using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Providers.Stripe.Ownership;
@@ -11,6 +13,7 @@ using AZOA.WebAPI.Services.Commerce;
 using AZOA.WebAPI.Services.Commerce.Credentials;
 using AZOA.WebAPI.Services.Commerce.Ownership;
 using AZOA.WebAPI.Services.Commerce.Webhooks;
+using AZOA.WebAPI.Services.Fiat;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -317,6 +320,63 @@ public sealed class CommerceWebhookTests
             ClientReferenceId: "order_1",
             Metadata: metadata ?? new Dictionary<string, string>());
 
+    [Fact]
+    public async Task Unit_rail_ignored_event_forwards_to_commerce_and_returns_200_when_processed()
+    {
+        var harness = new Harness();
+        harness.Store.OwnedSessions.Add("cs_test_reuse_01");
+        harness.Stripe.Sessions["cs_test_reuse_01"] = MakeSession("cs_test_reuse_01", "pi_test_reuse_01", livemode: false);
+        var body = CheckoutCompletedBody("evt_reuse_01", "cs_test_reuse_01", "pi_test_reuse_01", livemode: false);
+
+        var controller = harness.CreateFiatWebhookController(body, Sign(body, CurrentSecret), admitted: true, existingStatus: FiatEventStatuses.Received);
+        var result = await controller.Stripe(CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+        harness.Sink.Received.Should().ContainSingle(e => e.EventId == "evt_reuse_01");
+    }
+
+    [Fact]
+    public async Task Unit_rail_ignored_redelivery_retries_commerce_and_returns_500_on_retryable_error()
+    {
+        var harness = new Harness();
+        harness.Store.OwnedSessions.Add("cs_test_reuse_02");
+        harness.Stripe.Sessions["cs_test_reuse_02"] = MakeSession("cs_test_reuse_02", "pi_test_reuse_02", livemode: false);
+        harness.Sink.NextResult = CommerceWebhookHandleResult.Retry("transient");
+        var body = CheckoutCompletedBody("evt_reuse_02", "cs_test_reuse_02", "pi_test_reuse_02", livemode: false);
+
+        var controller = harness.CreateFiatWebhookController(body, Sign(body, CurrentSecret), admitted: false, existingStatus: FiatEventStatuses.Ignored);
+        var result = await controller.Stripe(CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        harness.Sink.Received.Should().ContainSingle(e => e.EventId == "evt_reuse_02");
+    }
+
+    [Fact]
+    public async Task Unit_rail_applied_event_does_not_forward_to_commerce()
+    {
+        var harness = new Harness();
+        var body = CheckoutCompletedBody("evt_unit_applied", "cs_unit_01", "pi_unit_01", livemode: false);
+
+        var controller = harness.CreateFiatWebhookController(body, Sign(body, CurrentSecret), admitted: false, existingStatus: FiatEventStatuses.Applied);
+        var result = await controller.Stripe(CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status200OK);
+        harness.Sink.Received.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Unconfigured_commerce_secrets_fall_back_to_202_on_unit_rail_webhook()
+    {
+        var harness = new Harness { Secrets = [] };
+        var body = CheckoutCompletedBody("evt_reuse_nosecret", "cs_test_reuse_03", "pi_test_reuse_03", livemode: false);
+
+        var controller = harness.CreateFiatWebhookController(body, Sign(body, CurrentSecret), admitted: true, existingStatus: FiatEventStatuses.Received);
+        var result = await controller.Stripe(CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status202Accepted);
+        harness.Sink.Received.Should().BeEmpty();
+    }
+
     private static string CheckoutCompletedBody(string eventId, string sessionId, string paymentIntentId, bool livemode, string? account = null)
     {
         var acctProp = account is null ? string.Empty : $"\"account\":\"{account}\",";
@@ -340,7 +400,7 @@ public sealed class CommerceWebhookTests
         public int SignatureBurstThreshold { get; set; } = 20;
         public CommerceNodeKeyBreaker? Breaker { get; private set; }
 
-        public CommerceWebhookController CreateController(string rawBody, string signatureHeader)
+        public CommerceWebhookService CreateService()
         {
             var resolver = new FakeResolver(this);
             var monitor = new Mock<IOptionsMonitor<CommerceStripeNodeOptions>>();
@@ -362,7 +422,7 @@ public sealed class CommerceWebhookTests
                 });
 
             var recorder = new CommerceForeignObjectRecorder(executor.Object);
-            var service = new CommerceWebhookService(
+            return new CommerceWebhookService(
                 resolver,
                 Stripe,
                 Ownership,
@@ -372,8 +432,64 @@ public sealed class CommerceWebhookTests
                 NullLogger<CommerceWebhookService>.Instance,
                 new FixedTimeProvider(FixedNow),
                 Breaker);
+        }
 
+        public CommerceWebhookController CreateController(string rawBody, string signatureHeader)
+        {
+            var service = CreateService();
             var controller = new CommerceWebhookController(service, NullLogger<CommerceWebhookController>.Instance)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        Request =
+                        {
+                            Body = new MemoryStream(Encoding.UTF8.GetBytes(rawBody)),
+                        },
+                    },
+                },
+            };
+            controller.Request.Headers[StripeWebhookSignature.HeaderName] = signatureHeader;
+            return controller;
+        }
+
+        public StripeWebhookController CreateFiatWebhookController(
+            string rawBody, string signatureHeader, bool admitted, string existingStatus)
+        {
+            var options = new FiatOptions
+            {
+                Enabled = true,
+                Environment = "Test",
+                Test = { IsEnabled = true, WebhookSecret = CurrentSecret },
+            };
+            var row = new FiatEvent
+            {
+                Id = "fiat_event:test",
+                ProviderEventId = "evt_test",
+                EventType = "checkout.session.completed",
+                Status = existingStatus,
+                Environment = "Test",
+            };
+            var inbox = new Mock<IStripeWebhookInbox>();
+            inbox
+                .Setup(i => i.AdmitAsync(It.IsAny<FiatEvent>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(AZOAResult<FiatEventAdmission>.Success(new FiatEventAdmission(row, admitted)));
+            inbox
+                .Setup(i => i.RecordOutcomeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, string status, string? _, CancellationToken _) =>
+                {
+                    row.Status = status;
+                    return AZOAResult<FiatEvent>.Success(row);
+                });
+
+            var controller = new StripeWebhookController(
+                options,
+                inbox.Object,
+                [],
+                NullLogger<StripeWebhookController>.Instance,
+                new FixedTimeProvider(FixedNow),
+                CreateService())
             {
                 ControllerContext = new ControllerContext
                 {

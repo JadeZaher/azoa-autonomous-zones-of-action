@@ -7,6 +7,8 @@ using AZOA.WebAPI.Core;
 using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Providers.Fiat;
 using AZOA.WebAPI.Providers.Stripe;
+using AZOA.WebAPI.Services.Commerce.Credentials;
+using AZOA.WebAPI.Services.Commerce.Webhooks;
 using AZOA.WebAPI.Services.Fiat;
 
 namespace AZOA.WebAPI.Controllers;
@@ -46,19 +48,22 @@ public sealed class StripeWebhookController : ControllerBase
     private readonly IEnumerable<IFiatEventHandler> _handlers;
     private readonly ILogger<StripeWebhookController> _logger;
     private readonly TimeProvider _clock;
+    private readonly CommerceWebhookService? _commerceWebhooks;
 
     public StripeWebhookController(
         FiatOptions options,
         IStripeWebhookInbox inbox,
         IEnumerable<IFiatEventHandler> handlers,
         ILogger<StripeWebhookController> logger,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        CommerceWebhookService? commerceWebhooks = null)
     {
         _options = options;
         _inbox = inbox;
         _handlers = handlers;
         _logger = logger;
         _clock = clock ?? TimeProvider.System;
+        _commerceWebhooks = commerceWebhooks;
     }
 
     /// <summary>Accepts one signed provider event.</summary>
@@ -156,10 +161,12 @@ public sealed class StripeWebhookController : ControllerBase
         if (!admission.Result.Admitted
             && (row.Status == FiatEventStatuses.Applied || row.Status == FiatEventStatuses.Ignored))
         {
+            if (row.Status == FiatEventStatuses.Applied)
+                return StatusCode(StatusCodes.Status200OK, Acknowledgement());
+
             return StatusCode(
-                row.Status == FiatEventStatuses.Applied
-                    ? StatusCodes.Status200OK
-                    : StatusCodes.Status202Accepted,
+                await ForwardToCommerceIfConfiguredAsync(
+                    environment, envelope, signedByConnectEndpoint, rawBody, signatureHeader, ct),
                 Acknowledgement());
         }
 
@@ -174,12 +181,48 @@ public sealed class StripeWebhookController : ControllerBase
             return StatusCode(StatusCodes.Status500InternalServerError, Acknowledgement());
         }
 
-        return StatusCode(recorded.Result!.Status switch
+        var statusCode = recorded.Result!.Status switch
         {
             FiatEventStatuses.Applied => StatusCodes.Status200OK,
-            FiatEventStatuses.Ignored or FiatEventStatuses.Received => StatusCodes.Status202Accepted,
+            FiatEventStatuses.Ignored => await ForwardToCommerceIfConfiguredAsync(
+                environment, envelope, signedByConnectEndpoint, rawBody, signatureHeader, ct),
+            FiatEventStatuses.Received => StatusCodes.Status202Accepted,
             _ => StatusCodes.Status500InternalServerError,
-        }, Acknowledgement());
+        };
+        return StatusCode(statusCode, Acknowledgement());
+    }
+
+    private async Task<int> ForwardToCommerceIfConfiguredAsync(
+        RailEnvironment environment,
+        StripeEventEnvelope envelope,
+        bool signedByConnectEndpoint,
+        string rawBody,
+        string signatureHeader,
+        CancellationToken ct)
+    {
+        if (_commerceWebhooks is null)
+            return StatusCodes.Status202Accepted;
+
+        var commerceEnv = environment.Kind == RailEnvironmentKind.Live
+            ? CommerceEnvironments.Live
+            : CommerceEnvironments.Test;
+        var commerceEndpoint = (signedByConnectEndpoint || !string.IsNullOrWhiteSpace(envelope.ProviderAccountId))
+            ? CommerceBrokerEndpoint.Connect
+            : CommerceBrokerEndpoint.Account;
+
+        var outcome = await _commerceWebhooks.HandleAsync(commerceEnv, commerceEndpoint, rawBody, signatureHeader, ct);
+        return outcome.Disposition switch
+        {
+            CommerceWebhookDisposition.Processed or CommerceWebhookDisposition.DuplicateProcessed => StatusCodes.Status200OK,
+            CommerceWebhookDisposition.RetryableError => StatusCodes.Status500InternalServerError,
+            CommerceWebhookDisposition.SecretsNotConfigured
+                or CommerceWebhookDisposition.InvalidSignature
+                or CommerceWebhookDisposition.BadRequest
+                or CommerceWebhookDisposition.Ignored
+                or CommerceWebhookDisposition.IgnoredWrongMode
+                or CommerceWebhookDisposition.QuarantinedForeign => StatusCodes.Status202Accepted,
+            _ => StatusCodes.Status202Accepted,
+        };
     }
 
     /// <summary>Fixed acknowledgement; identical on every path, so the endpoint is not an oracle.</summary>
