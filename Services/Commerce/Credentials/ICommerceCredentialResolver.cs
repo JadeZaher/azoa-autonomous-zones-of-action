@@ -43,8 +43,8 @@ public static class CommerceTailParents
 {
     public static readonly IReadOnlyDictionary<CommerceTailKind, IReadOnlySet<string>> Allowed = new Dictionary<CommerceTailKind, IReadOnlySet<string>>
     {
-        [CommerceTailKind.Refund] = new HashSet<string>(StringComparer.Ordinal) { "commerce_payment", "commerce_order" },
-        [CommerceTailKind.Dispute] = new HashSet<string>(StringComparer.Ordinal) { "commerce_payment", "commerce_order" },
+        [CommerceTailKind.Refund] = new HashSet<string>(StringComparer.Ordinal) { "commerce_payment", "commerce_order", "commerce_hold" },
+        [CommerceTailKind.Dispute] = new HashSet<string>(StringComparer.Ordinal) { "commerce_payment", "commerce_order", "commerce_hold" },
         [CommerceTailKind.TransferReversal] = new HashSet<string>(StringComparer.Ordinal) { "payout_instruction" },
         [CommerceTailKind.Debt] = new HashSet<string>(StringComparer.Ordinal) { "commerce_refund", "payout_instruction" },
         [CommerceTailKind.SetOffUndo] = new HashSet<string>(StringComparer.Ordinal) { "commerce_ledger_event" },

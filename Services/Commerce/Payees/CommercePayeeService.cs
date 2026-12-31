@@ -5,6 +5,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
 using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Services.Commerce.Credentials;
+using AZOA.WebAPI.Services.Commerce.Holons;
 
 namespace AZOA.WebAPI.Services.Commerce.Payees;
 
@@ -49,7 +50,9 @@ public sealed class CommercePayeeService(
     ICommerceStripeClient stripeClient,
     CommercePayeeReadiness readiness,
     CommercePayeeClaimToken claimTokens,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    ICommerceHolonProjector? holonProjector = null,
+    ILogger<CommercePayeeService>? logger = null)
 {
     public const string AccountHolderRequiredCode = "account_holder_required";
 
@@ -121,6 +124,14 @@ public sealed class CommercePayeeService(
             return AZOAResult<CommercePayeePartnerView>.FailureWithCode("Payee could not be persisted or reloaded.", AzoaErrorCodes.Conflict);
 
         var eligibility = await readiness.IsEligibleForPayoutAsync(payee.Id, ct);
+        await TryProjectPayeeAsync(
+            payee,
+            resolution.Context!.StripeAccountId,
+            payee.Status,
+            payee.ConnectedAccountId,
+            hangUnderSubProduct: string.Equals(resolution.Context.Mode, CommerceModes.OwnKeys, StringComparison.Ordinal),
+            ct);
+
         string? claimToken = null;
         if (string.Equals(payee.Status, "invited", StringComparison.Ordinal))
         {
@@ -338,6 +349,14 @@ public sealed class CommercePayeeService(
         }
 
         var eligibility = await readiness.IsEligibleForPayoutAsync(payee.Id, ct);
+        await TryProjectPayeeAsync(
+            payee,
+            rowContext.StripeAccountId,
+            eligibility.Status,
+            canonicalAccountId,
+            hangUnderSubProduct: string.Equals(rowContext.Mode, CommerceModes.OwnKeys, StringComparison.Ordinal),
+            ct);
+
         return AZOAResult<CommercePayeeAcceptView>.Success(
             new CommercePayeeAcceptView(
                 CommercePayeeId.PayeeKeyOf(payee.Id) ?? payee.Id,
@@ -544,6 +563,41 @@ public sealed class CommercePayeeService(
             eligibility.ReadyToReceive,
             eligibility.Reason,
             claimToken);
+
+    private async Task TryProjectPayeeAsync(
+        CommercePayee payee,
+        string brokerId,
+        string status,
+        string? connectedAccountId,
+        bool hangUnderSubProduct,
+        CancellationToken ct)
+    {
+        if (holonProjector is null)
+            return;
+
+        try
+        {
+            var payeeKey = CommercePayeeId.PayeeKeyOf(payee.Id) ?? payee.Id;
+            await holonProjector.ProjectPayeeAsync(new CommercePayeeProjection(
+                BrokerId: brokerId,
+                PayeeId: payeeKey,
+                Environment: payee.Environment,
+                SubProductId: payee.SubProductId,
+                Subject: payee.Subject,
+                Kind: payee.Kind,
+                Status: status,
+                ConnectedAccountId: connectedAccountId,
+                HangUnderSubProduct: hangUnderSubProduct), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to project CommercePayee holon for {PayeeId}: {ErrorType}", payee.Id, ex.GetType().Name);
+        }
+    }
 
     private static AZOAResult<T> MapRefusal<T>(CommerceCredentialRefusal refusal)
     {

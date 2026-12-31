@@ -10,6 +10,8 @@ graph LR
     commerce_connected_account["commerce_connected_account: Node"]:::nodeClass
     commerce_credential_binding["commerce_credential_binding: Node"]:::nodeClass
     commerce_earning["commerce_earning: Node"]:::nodeClass
+    commerce_hold["commerce_hold: Node"]:::nodeClass
+    commerce_holon_link["commerce_holon_link: Node"]:::nodeClass
     commerce_ledger_event["commerce_ledger_event: Node"]:::nodeClass
     commerce_order["commerce_order: Node"]:::nodeClass
     commerce_order_line["commerce_order_line: Node"]:::nodeClass
@@ -18,6 +20,8 @@ graph LR
     commerce_payment_claim["commerce_payment_claim: Node"]:::nodeClass
     commerce_policy["commerce_policy: Node"]:::nodeClass
     commerce_refund["commerce_refund: Node"]:::nodeClass
+    commerce_relates_holon["commerce_relates_holon: Node"]:::nodeClass
+    commerce_subscription["commerce_subscription: Node"]:::nodeClass
     commerce_webhook_event["commerce_webhook_event: Node"]:::nodeClass
     payout_batch["payout_batch: Node"]:::nodeClass
     payout_batch_part["payout_batch_part: Node"]:::nodeClass
@@ -26,6 +30,9 @@ graph LR
     sub_product_state["sub_product_state: Node"]:::nodeClass
     tenant_funds["tenant_funds: Node"]:::nodeClass
     tenant_funds_event["tenant_funds_event: Node"]:::nodeClass
+
+    %% Cross-slice targets (rendered as ghost nodes)
+    holon["holon: Node (external)"]:::externalNode
 
     %% Edges (outbound from this slice)
     commerce_allocation -- "binding_id [N:1]" --> commerce_credential_binding
@@ -38,6 +45,10 @@ graph LR
     commerce_earning -- "binding_id [N:1]" --> commerce_credential_binding
     commerce_earning -- "order_id [N:1]" --> commerce_order
     commerce_earning -- "payee_id [N:1]" --> commerce_payee
+    commerce_hold -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_hold -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_holon_link -- "parent_holon_id [N:0..1]" --> holon
+    commerce_holon_link -- "holon_id [N:1]" --> holon
     commerce_ledger_event -- "binding_id [N:1]" --> commerce_credential_binding
     commerce_ledger_event -- "earning_id [N:0..1]" --> commerce_earning
     commerce_ledger_event -- "order_id [N:0..1]" --> commerce_order
@@ -56,6 +67,8 @@ graph LR
     commerce_refund -- "binding_id [N:1]" --> commerce_credential_binding
     commerce_refund -- "order_id [N:1]" --> commerce_order
     commerce_refund -- "payment_id [N:1]" --> commerce_payment
+    commerce_subscription -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_subscription -- "payee_id [N:0..1]" --> commerce_payee
     commerce_webhook_event -- "binding_id [N:0..1]" --> commerce_credential_binding
     payout_batch -- "binding_id [N:1]" --> commerce_credential_binding
     payout_batch_part -- "batch_id [N:1]" --> payout_batch
@@ -66,3 +79,4 @@ graph LR
     tenant_funds_event -- "binding_id [N:1]" --> commerce_credential_binding
 
     classDef nodeClass fill:#f9f9f9,stroke:#333,stroke-width:2px,rx:10px,ry:10px;
+    classDef externalNode fill:#eef5ff,stroke:#5b8def,stroke-width:1px,stroke-dasharray:4 3,rx:10px,ry:10px;

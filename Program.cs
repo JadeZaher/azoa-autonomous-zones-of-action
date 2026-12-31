@@ -981,8 +981,10 @@ builder.Services.AddScoped<IUserStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealUserStore>();
 builder.Services.AddScoped<IWalletStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealWalletStore>();
-builder.Services.AddScoped<IHolonStore,
-    AZOA.WebAPI.Providers.Stores.Surreal.SurrealHolonStore>();
+builder.Services.AddScoped<AZOA.WebAPI.Providers.Stores.Surreal.SurrealHolonStore>();
+builder.Services.AddScoped<IHolonStore>(sp =>
+    new AZOA.WebAPI.Services.Commerce.Holons.CommerceHolonStoreGuard(
+        sp.GetRequiredService<AZOA.WebAPI.Providers.Stores.Surreal.SurrealHolonStore>()));
 // final-hardening-cutover F5: opt-in Holon AssetType registry store.
 builder.Services.AddScoped<AZOA.WebAPI.Interfaces.Stores.IHolonTypeRegistryStore,
     AZOA.WebAPI.Providers.Stores.Surreal.SurrealHolonTypeRegistryStore>();

@@ -10,7 +10,7 @@ using SurrealForge.Client.Query;
 
 namespace AZOA.WebAPI.Services.Commerce.Webhooks;
 
-/// <summary>SurrealDB implementation of <see cref="ICommerceWebhookStore"/> over <c>commerce_webhook_event</c>, <c>commerce_payment_claim</c> and <c>commerce_payment</c>.</summary>
+/// <summary>SurrealDB implementation of <see cref="ICommerceWebhookStore"/> over <c>commerce_webhook_event</c>, <c>commerce_payment_claim</c>, <c>commerce_payment</c>, <c>commerce_hold</c>, and <c>commerce_subscription</c>.</summary>
 public sealed class SurrealCommerceWebhookStore(ISurrealExecutor executor) : ICommerceWebhookStore
 {
     private const string FindByInboxKeyStatement =
@@ -20,6 +20,10 @@ public sealed class SurrealCommerceWebhookStore(ISurrealExecutor executor) : ICo
         "SELECT VALUE stripe_checkout_session_id FROM commerce_payment_claim WHERE environment = $_env "
         + "AND stripe_account_id = $_acct AND stripe_checkout_session_id = $_cs LIMIT 1";
 
+    private const string SubscriptionBySessionStatement =
+        "SELECT VALUE stripe_checkout_session_id FROM commerce_subscription WHERE environment = $_env "
+        + "AND stripe_account_id = $_acct AND stripe_checkout_session_id = $_cs LIMIT 1";
+
     private const string PaymentByIntentStatement =
         "SELECT VALUE stripe_payment_intent_id FROM commerce_payment WHERE environment = $_env "
         + "AND stripe_account_id = $_acct AND stripe_payment_intent_id = $_pi LIMIT 1";
@@ -27,6 +31,10 @@ public sealed class SurrealCommerceWebhookStore(ISurrealExecutor executor) : ICo
     private const string ClaimByIntentStatement =
         "SELECT VALUE stripe_payment_intent_id FROM commerce_payment_claim WHERE environment = $_env "
         + "AND stripe_account_id = $_acct AND stripe_payment_intent_id = $_pi LIMIT 1";
+
+    private const string HoldByIntentStatement =
+        "SELECT VALUE payment_intent_id FROM commerce_hold WHERE environment = $_env "
+        + "AND stripe_account_id = $_acct AND payment_intent_id = $_pi LIMIT 1";
 
     /// <summary>Deterministic record key for one inbox entry.</summary>
     public static string RecordIdFor(string environment, string stripeAccountId, string stripeEventId)
@@ -128,11 +136,19 @@ public sealed class SurrealCommerceWebhookStore(ISurrealExecutor executor) : ICo
 
             if (!string.IsNullOrWhiteSpace(checkoutSessionId))
             {
+                var cs = checkoutSessionId.Trim();
                 var claimBySession = SurrealQuery.Of(ClaimBySessionStatement)
                     .WithParam("_env", env)
                     .WithParam("_acct", acct)
-                    .WithParam("_cs", checkoutSessionId.Trim());
+                    .WithParam("_cs", cs);
                 if ((await executor.QueryAsync<string>(claimBySession, ct)).Any())
+                    return AZOAResult<bool>.Success(true);
+
+                var subscriptionBySession = SurrealQuery.Of(SubscriptionBySessionStatement)
+                    .WithParam("_env", env)
+                    .WithParam("_acct", acct)
+                    .WithParam("_cs", cs);
+                if ((await executor.QueryAsync<string>(subscriptionBySession, ct)).Any())
                     return AZOAResult<bool>.Success(true);
             }
 
@@ -151,6 +167,13 @@ public sealed class SurrealCommerceWebhookStore(ISurrealExecutor executor) : ICo
                     .WithParam("_acct", acct)
                     .WithParam("_pi", pi);
                 if ((await executor.QueryAsync<string>(claimQuery, ct)).Any())
+                    return AZOAResult<bool>.Success(true);
+
+                var holdQuery = SurrealQuery.Of(HoldByIntentStatement)
+                    .WithParam("_env", env)
+                    .WithParam("_acct", acct)
+                    .WithParam("_pi", pi);
+                if ((await executor.QueryAsync<string>(holdQuery, ct)).Any())
                     return AZOAResult<bool>.Success(true);
             }
 

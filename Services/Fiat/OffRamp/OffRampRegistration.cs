@@ -6,6 +6,7 @@ using AZOA.WebAPI.Interfaces.Stores;
 using AZOA.WebAPI.Providers.Blockchain;
 using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Sagas;
+using AZOA.WebAPI.Services.Actions;
 using AZOA.WebAPI.Services.Fiat.OnRamp;
 using AZOA.WebAPI.Services.Fiat.Reversal;
 using AZOA.WebAPI.Services.Reserve;
@@ -86,6 +87,7 @@ public static class OffRampRegistration
             ? new AZOA.WebAPI.Services.Fiat.NotifyingFiatPayoutLedger(provider.GetRequiredService<SurrealFiatPayoutLedger>(), notifier)
             : provider.GetRequiredService<SurrealFiatPayoutLedger>());
         services.AddScoped<IPayoutAccountService, PayoutAccountService>();
+        services.AddScoped<IRailDestinationDirectory, FiatRailDestinationDirectory>();
         services.AddScoped<IOffRamp, OffRampService>();
 
         // D-8 tenant-funded payouts (Services/Fiat/OffRamp/AGENTS.md §tenant-funded): the float ledger,

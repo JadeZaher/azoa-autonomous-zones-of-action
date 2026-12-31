@@ -45,9 +45,13 @@ export default function PayeeOnboardingPage() {
   const { userId, loading } = useAzoaAuth()
   const [state, setState] = useState<HandoffState>({ phase: 'init' })
   const [loginHref, setLoginHref] = useState('/login')
+  const initializedRef = useRef(false)
   const autoStartedRef = useRef(false)
 
   useEffect(() => {
+    if (initializedRef.current) return
+    initializedRef.current = true
+
     const params = new URLSearchParams(window.location.search)
     const payeeId = params.get('payeeId')?.trim() ?? ''
     const claim = params.get('claim')?.trim() || null
@@ -55,6 +59,15 @@ export default function PayeeOnboardingPage() {
 
     const currentPath = `${window.location.pathname}${window.location.search}`
     setLoginHref(`/login?returnTo=${encodeURIComponent(currentPath)}`)
+
+    // Strip the one-time claim token from the URL after capturing it so it does not linger
+    // in browser history or leak in Referer headers.
+    if (params.has('claim')) {
+      params.delete('claim')
+      const cleanSearch = params.toString()
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`
+      window.history.replaceState(window.history.state, '', cleanUrl)
+    }
 
     if (!payeeId) {
       setState({ phase: 'missing-payee' })

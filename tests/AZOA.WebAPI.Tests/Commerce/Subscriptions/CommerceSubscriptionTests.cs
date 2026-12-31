@@ -99,6 +99,13 @@ public sealed class CommerceSubscriptionTests
         requests[1].Body.Should().Contain("subscription_data%5Btransfer_data%5D%5Bdestination%5D=acct_artist_1");
         requests[1].Body.Should().Contain("subscription_data%5Bapplication_fee_percent%5D=8.5");
         requests[1].Body.Should().Contain("subscription_data%5Bmetadata%5D%5Bazoa_tenant%5D=creator-club");
+
+        store.Verify(s => s.TryCreateSubscriptionAsync(It.Is<CommerceSubscription>(sub =>
+            sub.SubProductId == SubProductId
+            && sub.StripeCheckoutSessionId == "cs_sub_123"
+            && sub.ExternalReferenceId == "membership-tier-gold"
+            && sub.AmountMinor == 1500
+            && sub.Status == "pending"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

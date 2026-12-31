@@ -34,6 +34,9 @@ public sealed class StripeBrandAndAccountShapeTests
         sent.FormValue("controller[requirement_collection]").Should().Be("stripe");
         sent.FormValue("controller[stripe_dashboard][type]").Should().Be("express");
         sent.FormValue("capabilities[transfers][requested]").Should().Be("true");
+        sent.Form.Select(pair => pair.Key).Should().NotContain(
+            "capabilities[card_payments][requested]",
+            "unit-rail connected accounts request transfers only");
         sent.FormValue("settings[payouts][schedule][interval]").Should().Be("manual");
         // What Stripe reports back for this shape: no legacy type, application-controlled.
         created.Result!.AccountType.Should().Be("none");

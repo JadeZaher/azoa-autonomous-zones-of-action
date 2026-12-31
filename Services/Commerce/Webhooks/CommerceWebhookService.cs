@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 
 using System.Text.Json;
+using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
 using AZOA.WebAPI.Providers.Stripe;
 using AZOA.WebAPI.Providers.Stripe.Commerce;
@@ -292,7 +293,11 @@ public sealed class CommerceWebhookService
                     inboxRow.Id, CommerceWebhookStatuses.QuarantinedForeign, CommerceWebhookDisposition.QuarantinedForeign, envelope.EventId, ct);
             }
 
-            if (!string.IsNullOrWhiteSpace(refs.PaymentIntentId))
+            if (string.IsNullOrWhiteSpace(refs.PaymentIntentId))
+            {
+                // Keep non-PI events strictly quarantined above.
+            }
+            else
             {
                 var piCall = await _stripeClient.GetPaymentIntentAsync(nodeCtx, refs.PaymentIntentId, ct);
                 if (!piCall.Succeeded || piCall.Outcome?.Value is null)
@@ -315,6 +320,37 @@ public sealed class CommerceWebhookService
                 }
 
                 paymentIntent = fetchedPi;
+            }
+        }
+        else if (IsOwnershipGatedSubscriptionEvent(envelope.EventType))
+        {
+            var subOwnership = _ownership as ICommerceSubscriptionOwnership;
+            var owned = subOwnership is null
+                ? AZOAResult<bool>.Success(false)
+                : await subOwnership.IsSubscriptionOwnedAsync(environment, stripeAccountId, refs.SubscriptionId, ct);
+            if (owned.IsError)
+            {
+                _logger.LogError(
+                    "Subscription ownership lookup failed for event {EventId} ({EventType}): {Message}",
+                    envelope.EventId, envelope.EventType, owned.Message);
+                return new(CommerceWebhookDisposition.RetryableError, envelope.EventId, owned.Message);
+            }
+
+            if (!owned.Result)
+            {
+                var foreignId = refs.SubscriptionId ?? refs.ObjectId ?? envelope.EventId;
+                var quarantined = await _foreignRecorder.RecordAsync(
+                    environment, stripeAccountId, refs.ObjectType ?? "subscription", foreignId, refs.Hints, ct);
+                if (quarantined.IsError)
+                {
+                    _logger.LogError(
+                        "Failed to record foreign subscription object {ObjectId} ({EventId}): {Message}",
+                        foreignId, envelope.EventId, quarantined.Message);
+                    return new(CommerceWebhookDisposition.RetryableError, envelope.EventId, quarantined.Message);
+                }
+
+                return await FinalizeAsync(
+                    inboxRow.Id, CommerceWebhookStatuses.QuarantinedForeign, CommerceWebhookDisposition.QuarantinedForeign, envelope.EventId, ct);
             }
         }
         else if (string.Equals(envelope.EventType, "account.updated", StringComparison.Ordinal)
@@ -424,13 +460,18 @@ public sealed class CommerceWebhookService
 
         var hasClaimId = metadata.TryGetValue("azoa_claim_id", out var claimId) && !string.IsNullOrWhiteSpace(claimId);
         var hasOrderId = metadata.TryGetValue("azoa_order_id", out var orderId) && !string.IsNullOrWhiteSpace(orderId);
-        return hasClaimId || hasOrderId;
+        var hasSubIntentId = metadata.TryGetValue("azoa_subscription_intent_id", out var subIntentId) && !string.IsNullOrWhiteSpace(subIntentId);
+        return hasClaimId || hasOrderId || hasSubIntentId;
     }
 
     private static bool IsOwnershipGatedPaymentEvent(string eventType) =>
         string.Equals(eventType, "charge.refunded", StringComparison.Ordinal)
         || eventType.StartsWith("charge.dispute.", StringComparison.Ordinal)
         || eventType.StartsWith("payment_intent.", StringComparison.Ordinal);
+
+    private static bool IsOwnershipGatedSubscriptionEvent(string eventType) =>
+        eventType.StartsWith("customer.subscription.", StringComparison.Ordinal)
+        || eventType.StartsWith("invoice.", StringComparison.Ordinal);
 
     private static CommerceWebhookEvent CreateInboxRow(
         string environment, string stripeAccountId, CommerceStripeEventEnvelope envelope, string status, DateTimeOffset now) =>
@@ -451,6 +492,7 @@ public sealed class CommerceWebhookService
         string? chargeId = envelope.ChargeId;
         string? refundId = null;
         string? transferId = null;
+        string? subscriptionId = null;
         string? connectedAccountId = envelope.ProviderAccountId;
         var objectId = envelope.ObjectId;
         var objectType = envelope.ObjectType;
@@ -489,6 +531,21 @@ public sealed class CommerceWebhookService
                 else
                     transferId = ReadString(obj, "transfer");
 
+                if (string.Equals(objectType, "subscription", StringComparison.Ordinal))
+                    subscriptionId = objectId;
+                else
+                {
+                    subscriptionId = ReadString(obj, "subscription");
+                    if (string.IsNullOrWhiteSpace(subscriptionId)
+                        && obj.TryGetProperty("parent", out var parent)
+                        && parent.ValueKind == JsonValueKind.Object
+                        && parent.TryGetProperty("subscription_details", out var subDetails)
+                        && subDetails.ValueKind == JsonValueKind.Object)
+                    {
+                        subscriptionId = ReadString(subDetails, "subscription");
+                    }
+                }
+
                 if (string.Equals(objectType, "account", StringComparison.Ordinal))
                     connectedAccountId = objectId ?? connectedAccountId;
 
@@ -515,7 +572,7 @@ public sealed class CommerceWebhookService
             // Envelope already parsed; fall back to envelope correlation ids.
         }
 
-        return new(objectId, objectType, paymentIntentId, checkoutSessionId, connectedAccountId, chargeId, refundId, transferId, hints);
+        return new(objectId, objectType, paymentIntentId, checkoutSessionId, connectedAccountId, chargeId, refundId, transferId, subscriptionId, hints);
     }
 
     private static string? ReadString(JsonElement element, string name) =>
@@ -602,5 +659,6 @@ public sealed class CommerceWebhookService
         string? ChargeId,
         string? RefundId,
         string? TransferId,
+        string? SubscriptionId,
         IReadOnlyDictionary<string, string> Hints);
 }

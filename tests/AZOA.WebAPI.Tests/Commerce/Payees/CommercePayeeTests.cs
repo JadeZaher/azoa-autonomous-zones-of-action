@@ -217,14 +217,16 @@ public sealed class CommercePayeeTests
     }
 
     [Theory]
-    [InlineData("US", "active", false, null, true, "active", "ready")]
-    [InlineData("GB", "active", false, null, false, "restricted", "unsupported_country")]
-    [InlineData("US", "pending", false, null, false, "inactive", "transfers_not_active")]
-    [InlineData("US", "active", true, null, false, "restricted", "requirements_due")]
-    [InlineData("US", "active", false, "requirements.past_due", false, "restricted", "account_disabled")]
+    [InlineData("US", "active", true, false, null, true, "active", "ready")]
+    [InlineData("GB", "active", true, false, null, false, "restricted", "unsupported_country")]
+    [InlineData("US", "pending", true, false, null, false, "inactive", "transfers_not_active")]
+    [InlineData("US", "active", false, false, null, false, "inactive", "payouts_not_enabled")]
+    [InlineData("US", "active", true, true, null, false, "restricted", "requirements_due")]
+    [InlineData("US", "active", true, false, "requirements.past_due", false, "restricted", "account_disabled")]
     public void Evaluate_account_enforces_commerce_readiness_rules(
         string country,
         string transfersStatus,
+        bool payoutsEnabled,
         bool hasCurrentlyDue,
         string? disabledReason,
         bool expectedReady,
@@ -235,7 +237,7 @@ public sealed class CommercePayeeTests
             Id: "acct_diag",
             Country: country,
             ChargesEnabled: true,
-            PayoutsEnabled: true,
+            PayoutsEnabled: payoutsEnabled,
             DetailsSubmitted: true,
             Capabilities: new Dictionary<string, string> { ["transfers"] = transfersStatus },
             ControllerType: "application",

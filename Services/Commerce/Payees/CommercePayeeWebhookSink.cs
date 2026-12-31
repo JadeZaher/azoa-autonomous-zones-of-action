@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
+using AZOA.WebAPI.Services.Commerce.Credentials;
+using AZOA.WebAPI.Services.Commerce.Holons;
 
 namespace AZOA.WebAPI.Services.Commerce.Payees;
 
@@ -8,7 +10,9 @@ namespace AZOA.WebAPI.Services.Commerce.Payees;
 public sealed class CommercePayeeWebhookSink(
     ICommercePayeeStore store,
     ICommercePartnerCallbackDispatcher? callbackDispatcher = null,
-    ILogger<CommercePayeeWebhookSink>? logger = null) : ICommerceWebhookEventSink
+    ILogger<CommercePayeeWebhookSink>? logger = null,
+    ICommerceHolonProjector? holonProjector = null,
+    ICommerceMoneyStore? moneyStore = null) : ICommerceWebhookEventSink
 {
     public const string AccountUpdatedEventType = "account.updated";
     public const string PayeeUpdatedEventType = "commerce.payee.updated";
@@ -37,10 +41,69 @@ public sealed class CommercePayeeWebhookSink(
         if (!string.Equals(account.CapabilityStatus, capabilityStatus, StringComparison.Ordinal))
             await store.UpdateConnectedAccountCapabilityStatusAsync(account.Id, capabilityStatus, ct);
 
+        if (holonProjector is not null)
+            await TryProjectPayeesAsync(platformAccountId, account.Id, evt.EventId, ct);
+
         if (callbackDispatcher is not null)
             await EmitPayeeUpdatedCallbacksAsync(evt, account.Id, account.Hold, ready, reason, ct);
 
         return CommerceWebhookHandleResult.Ok;
+    }
+
+    private async Task TryProjectPayeesAsync(
+        string platformAccountId,
+        string connectedAccountId,
+        string eventId,
+        CancellationToken ct)
+    {
+        IReadOnlyList<CommercePayee> payees;
+        try
+        {
+            payees = await store.ListPayeesByConnectedAccountAsync(connectedAccountId, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to list payees for holon projection on webhook event {EventId}: {ErrorType}", eventId, ex.GetType().Name);
+            return;
+        }
+
+        foreach (var payee in payees)
+        {
+            try
+            {
+                var hangUnderSubProduct = false;
+                if (moneyStore is not null && !string.IsNullOrWhiteSpace(payee.BindingId))
+                {
+                    var binding = await moneyStore.GetBindingAsync(payee.BindingId, ct);
+                    hangUnderSubProduct = binding is not null
+                        && string.Equals(binding.Mode, CommerceModes.OwnKeys, StringComparison.Ordinal);
+                }
+
+                var payeeKey = CommercePayeeId.PayeeKeyOf(payee.Id) ?? payee.Id;
+                await holonProjector!.ProjectPayeeAsync(new CommercePayeeProjection(
+                    BrokerId: platformAccountId,
+                    PayeeId: payeeKey,
+                    Environment: payee.Environment,
+                    SubProductId: payee.SubProductId,
+                    Subject: payee.Subject,
+                    Kind: payee.Kind,
+                    Status: payee.Status,
+                    ConnectedAccountId: payee.ConnectedAccountId,
+                    HangUnderSubProduct: hangUnderSubProduct), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning("Failed to project CommercePayee holon on webhook event {EventId}: {ErrorType}", eventId, ex.GetType().Name);
+            }
+        }
     }
 
     private async Task EmitPayeeUpdatedCallbacksAsync(

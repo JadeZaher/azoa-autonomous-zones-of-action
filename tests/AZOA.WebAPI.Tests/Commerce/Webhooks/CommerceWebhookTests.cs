@@ -377,6 +377,28 @@ public sealed class CommerceWebhookTests
         harness.Sink.Received.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Subscription_and_invoice_events_pass_when_owned_and_quarantine_when_foreign()
+    {
+        var harness = new Harness();
+        harness.Ownership.OwnedSubscriptions.Add("sub_owned_1");
+        var svc = harness.CreateService();
+
+        var ownedSubBody = "{\"id\":\"evt_sub_ok\",\"type\":\"customer.subscription.updated\",\"livemode\":false,\"data\":{\"object\":{\"id\":\"sub_owned_1\",\"object\":\"subscription\"}}}";
+        var ownedSubOutcome = await svc.HandleAsync("test", CommerceBrokerEndpoint.Account, ownedSubBody, Sign(ownedSubBody, CurrentSecret));
+        ownedSubOutcome.Disposition.Should().Be(CommerceWebhookDisposition.Processed);
+
+        var ownedInvBody = "{\"id\":\"evt_inv_ok\",\"type\":\"invoice.paid\",\"livemode\":false,\"data\":{\"object\":{\"id\":\"in_1\",\"object\":\"invoice\",\"parent\":{\"subscription_details\":{\"subscription\":\"sub_owned_1\"}}}}}";
+        var ownedInvOutcome = await svc.HandleAsync("test", CommerceBrokerEndpoint.Account, ownedInvBody, Sign(ownedInvBody, CurrentSecret));
+        ownedInvOutcome.Disposition.Should().Be(CommerceWebhookDisposition.Processed);
+
+        var foreignSubBody = "{\"id\":\"evt_sub_bad\",\"type\":\"customer.subscription.deleted\",\"livemode\":false,\"data\":{\"object\":{\"id\":\"sub_foreign_1\",\"object\":\"subscription\"}}}";
+        var foreignSubOutcome = await svc.HandleAsync("test", CommerceBrokerEndpoint.Account, foreignSubBody, Sign(foreignSubBody, CurrentSecret));
+        foreignSubOutcome.Disposition.Should().Be(CommerceWebhookDisposition.QuarantinedForeign);
+
+        harness.Sink.Received.Select(e => e.EventId).Should().Equal("evt_sub_ok", "evt_inv_ok");
+    }
+
     private static string CheckoutCompletedBody(string eventId, string sessionId, string paymentIntentId, bool livemode, string? account = null)
     {
         var acctProp = account is null ? string.Empty : $"\"account\":\"{account}\",";
@@ -579,13 +601,22 @@ public sealed class CommerceWebhookTests
         }
     }
 
-    private sealed class FakeOwnership : IStripeObjectOwnership
+    private sealed class FakeOwnership : IStripeObjectOwnership, ICommerceSubscriptionOwnership
     {
         public HashSet<string> OwnedIntents { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> OwnedSubscriptions { get; } = new(StringComparer.Ordinal);
 
         public Task<AZOAResult<bool>> IsGoodsOwnedAsync(
             string environment, string? stripeAccountId, string? paymentIntentId, CancellationToken ct = default) =>
             Task.FromResult(AZOAResult<bool>.Success(!string.IsNullOrWhiteSpace(paymentIntentId) && OwnedIntents.Contains(paymentIntentId)));
+
+        public Task<AZOAResult<bool>> IsSubscriptionOwnedAsync(
+            string environment, string? stripeAccountId, string? stripeSubscriptionId, CancellationToken ct = default) =>
+            Task.FromResult(AZOAResult<bool>.Success(!string.IsNullOrWhiteSpace(stripeSubscriptionId) && OwnedSubscriptions.Contains(stripeSubscriptionId)));
+
+        public Task<AZOAResult<bool>> IsSubscriptionSessionOwnedAsync(
+            string environment, string? stripeAccountId, string? checkoutSessionId, CancellationToken ct = default) =>
+            Task.FromResult(AZOAResult<bool>.Success(false));
     }
 
     private sealed class FakeSink : ICommerceWebhookEventSink

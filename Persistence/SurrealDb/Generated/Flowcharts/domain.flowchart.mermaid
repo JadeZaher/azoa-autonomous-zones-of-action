@@ -8,7 +8,7 @@ graph LR
     %%   action: action, action_access_request, action_dependency, action_edge, action_emit_receipt, action_local_receipt, action_node, action_node_execution, action_recovery_audit, action_run, action_signing_authorization, executes, forked_from, local_entity_mutation_lock, member_approval, member_step_preauthorisation, workflow_access_grant
     %%   action_templates: action_node_template, action_template
     %%   bridge: action_webhook_event, bridge_tx, consent_webhook_event, consumed_vaa_ledger, idempotency_key_store, node_fee_atomic_group, node_fee_settlement, operation_log, saga_steps, webhook_event_retry_audit, webhook_registration, webhook_registration_audit
-    %%   commerce: account_send_slot, commerce_allocation, commerce_catalog_item, commerce_connected_account, commerce_credential_binding, commerce_earning, commerce_ledger_event, commerce_order, commerce_order_line, commerce_payee, commerce_payment, commerce_payment_claim, commerce_policy, commerce_refund, commerce_webhook_event, payout_batch, payout_batch_part, payout_instruction, stripe_foreign_object, sub_product_state, tenant_funds, tenant_funds_event
+    %%   commerce: account_send_slot, commerce_allocation, commerce_catalog_item, commerce_connected_account, commerce_credential_binding, commerce_earning, commerce_hold, commerce_holon_link, commerce_ledger_event, commerce_order, commerce_order_line, commerce_payee, commerce_payment, commerce_payment_claim, commerce_policy, commerce_refund, commerce_relates_holon, commerce_subscription, commerce_webhook_event, payout_batch, payout_batch_part, payout_instruction, stripe_foreign_object, sub_product_state, tenant_funds, tenant_funds_event
     %%   dapp_composition: dapp_series, dapp_series_action, ecosystem, ecosystem_node
     %%   deployment: deployment_artifact, deployment_operation, deployment_recovery_audit, deployment_recovery_audit_entry, native_preparation, native_quote
     %%   ethereum_custody: ethereum_preparation, ethereum_signer_checkpoint
@@ -44,6 +44,10 @@ graph LR
     %%   commerce_credential_binding.state: pending_verification, active, draining, retiring, revoked
     %%   commerce_earning.environment: test, live
     %%   commerce_earning.status: accrued, held, releasable, instructed, paid, reversed
+    %%   commerce_hold.environment: test, live
+    %%   commerce_hold.status: requires_payment_method, requires_confirmation, requires_action, processing, requires_capture, captured, partially_refunded, refunded, canceled, disputed, failed
+    %%   commerce_holon_link.entity_kind: broker, sub_product, payee, hold, subscription
+    %%   commerce_holon_link.environment: test, live
     %%   commerce_ledger_event.environment: test, live
     %%   commerce_ledger_event.kind: accrued, held, released, instructed, transferred, transfer_reversed, refund_debit, debt_opened, debt_settled, debt_written_off, reversal_shortfall, operator_adjust
     %%   commerce_order.environment: test, live
@@ -58,6 +62,8 @@ graph LR
     %%   commerce_payment_claim.status: claimed, created, abandoned
     %%   commerce_refund.environment: test, live
     %%   commerce_refund.status: requested, awaiting_funds, awaiting_credentials, pending, succeeded, failed, canceled
+    %%   commerce_subscription.environment: test, live
+    %%   commerce_subscription.status: pending, incomplete, incomplete_expired, trialing, active, past_due, canceled, unpaid, paused
     %%   commerce_webhook_event.environment: test, live
     %%   commerce_webhook_event.status: received, processed, ignored_wrong_mode, quarantined_foreign, failed
     %%   commercial_invoice.status: draft, open, paid, void, expired
@@ -228,6 +234,8 @@ graph LR
         commerce_connected_account["commerce_connected_account: Node"]:::nodeClass
         commerce_credential_binding["commerce_credential_binding: Node"]:::nodeClass
         commerce_earning["commerce_earning: Node"]:::nodeClass
+        commerce_hold["commerce_hold: Node"]:::nodeClass
+        commerce_holon_link["commerce_holon_link: Node"]:::nodeClass
         commerce_ledger_event["commerce_ledger_event: Node"]:::nodeClass
         commerce_order["commerce_order: Node"]:::nodeClass
         commerce_order_line["commerce_order_line: Node"]:::nodeClass
@@ -236,6 +244,8 @@ graph LR
         commerce_payment_claim["commerce_payment_claim: Node"]:::nodeClass
         commerce_policy["commerce_policy: Node"]:::nodeClass
         commerce_refund["commerce_refund: Node"]:::nodeClass
+        commerce_relates_holon["commerce_relates_holon: Node"]:::nodeClass
+        commerce_subscription["commerce_subscription: Node"]:::nodeClass
         commerce_webhook_event["commerce_webhook_event: Node"]:::nodeClass
         payout_batch["payout_batch: Node"]:::nodeClass
         payout_batch_part["payout_batch_part: Node"]:::nodeClass
@@ -466,6 +476,10 @@ graph LR
     commerce_earning -- "binding_id [N:1]" --> commerce_credential_binding
     commerce_earning -- "order_id [N:1]" --> commerce_order
     commerce_earning -- "payee_id [N:1]" --> commerce_payee
+    commerce_hold -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_hold -- "payee_id [N:0..1]" --> commerce_payee
+    commerce_holon_link -- "parent_holon_id [N:0..1]" --> holon
+    commerce_holon_link -- "holon_id [N:1]" --> holon
     commerce_ledger_event -- "binding_id [N:1]" --> commerce_credential_binding
     commerce_ledger_event -- "earning_id [N:0..1]" --> commerce_earning
     commerce_ledger_event -- "order_id [N:0..1]" --> commerce_order
@@ -484,6 +498,8 @@ graph LR
     commerce_refund -- "binding_id [N:1]" --> commerce_credential_binding
     commerce_refund -- "order_id [N:1]" --> commerce_order
     commerce_refund -- "payment_id [N:1]" --> commerce_payment
+    commerce_subscription -- "binding_id [N:1]" --> commerce_credential_binding
+    commerce_subscription -- "payee_id [N:0..1]" --> commerce_payee
     commerce_webhook_event -- "binding_id [N:0..1]" --> commerce_credential_binding
     consent_audit -- "user_id [N:0..1]" --> user
     consent_audit -- "tenant_id [N:1]" --> user
@@ -517,6 +533,7 @@ graph LR
     hold_ledger -- "funder_user_id [N:0..1]" --> user
     hold_ledger -- "tenant_id [N:0..1]" --> user
     hold_ledger -- "beneficiary_user_id [N:1]" --> user
+    holon -- "commerce_relates_holon [N:M]" --> holon
     holon -- "parent_holon_id [N:0..1]" --> holon
     holon -- "source_holon_id [N:0..1]" --> holon
     holon -- "origin_user_id [N:0..1]" --> user

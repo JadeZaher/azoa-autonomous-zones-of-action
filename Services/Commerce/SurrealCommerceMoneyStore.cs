@@ -684,6 +684,221 @@ public sealed class SurrealCommerceMoneyStore(ISurrealExecutor executor) : IComm
         EnsureAffectedOne<PayoutInstruction>(response, key);
     }
 
+    // ── Holds (manual-capture escrow) ───────────────────────────────────────
+
+    public Task<CommerceHold?> GetHoldAsync(string holdId, CancellationToken ct = default)
+        => _executor.QuerySingleAsync<CommerceHold>(
+            SurrealQuery<CommerceHold>.Key(CommerceRecordIds.KeyOf(CommerceHold.SchemaNameConst, holdId)), ct);
+
+    public async Task<CommerceHold?> FindHoldByPaymentIntentAsync(
+        string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default)
+    {
+        var rows = await _executor.QueryAsync<CommerceHold>(
+            SurrealQuery<CommerceHold>.From()
+                .Where(row => row.Environment == environment && row.StripeAccountId == stripeAccountId && row.PaymentIntentId == paymentIntentId)
+                .Limit(1), ct);
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<CommerceHold?> FindHoldByExternalRefAsync(
+        string brokerId, string subProductId, string environment, string externalReferenceId, CancellationToken ct = default)
+    {
+        var rows = await _executor.QueryAsync<CommerceHold>(
+            SurrealQuery<CommerceHold>.From()
+                .Where(row => row.BrokerId == brokerId && row.SubProductId == subProductId && row.Environment == environment && row.ExternalReferenceId == externalReferenceId)
+                .Limit(1), ct);
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(
+        string subProductId, string environment, CancellationToken ct = default)
+        => (await _executor.QueryAsync<CommerceHold>(
+            SurrealQuery<CommerceHold>.From()
+                .Where(row => row.SubProductId == subProductId && row.Environment == environment), ct)).ToList();
+
+    public async Task<bool> ExistsHoldByPaymentIntentIdAsync(
+        string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(paymentIntentId))
+            return false;
+        var query = SurrealQuery.Of(
+                "SELECT VALUE payment_intent_id FROM commerce_hold WHERE environment = $_env AND stripe_account_id = $_acct AND payment_intent_id = $_pi LIMIT 1")
+            .WithParam("_env", environment)
+            .WithParam("_acct", stripeAccountId)
+            .WithParam("_pi", paymentIntentId);
+        return (await _executor.QueryAsync<string>(query, ct)).Any();
+    }
+
+    public Task<bool> TryCreateHoldAsync(CommerceHold row, CancellationToken ct = default)
+    {
+        row.Id = CommerceRecordIds.KeyOf(CommerceHold.SchemaNameConst, row.Id);
+        row.BindingId = CommerceRecordIds.Canonical(CommerceCredentialBinding.SchemaNameConst, row.BindingId);
+        if (row.PayeeId is not null)
+            row.PayeeId = CommerceRecordIds.Canonical(CommercePayee.SchemaNameConst, row.PayeeId);
+        return TryCreateInternalAsync(row, ct);
+    }
+
+    public async Task<bool> TryUpdateHoldAsync(CommerceHold row, long expectedVersion, CancellationToken ct = default)
+    {
+        var key = CommerceRecordIds.KeyOf(CommerceHold.SchemaNameConst, row.Id);
+        var payee = row.PayeeId is null ? null : CommerceRecordIds.Canonical(CommercePayee.SchemaNameConst, row.PayeeId);
+        var query = SurrealWriter.UpdateOnly<CommerceHold>(key)
+            .Where(r => r.Version == expectedVersion)
+            .Set(r => r.ChargeId, row.ChargeId)
+            .Set(r => r.CustomerId, row.CustomerId)
+            .Set(r => r.CapturedMinor, row.CapturedMinor)
+            .Set(r => r.RefundedMinor, row.RefundedMinor)
+            .Set(r => r.TransferredMinor, row.TransferredMinor)
+            .Set(r => r.Status, row.Status)
+            .Set(r => r.PayeeId, payee)
+            .Set(r => r.HolonId, row.HolonId)
+            .Set(r => r.TransferGroup, row.TransferGroup)
+            .Set(r => r.LastError, row.LastError)
+            .Set(r => r.ExpiresAt, row.ExpiresAt)
+            .Set(r => r.UpdatedAt, row.UpdatedAt)
+            .Set(r => r.Version, expectedVersion + 1)
+            .Build();
+        var response = await SurrealTransientConflict.RetryOnConflictAsync(
+            () => _executor.ExecuteAsync(query, ct), ct);
+        response.EnsureAllOk();
+        return response.GetValues<CommerceHold>(0).Count == 1;
+    }
+
+    // ── Subscriptions ───────────────────────────────────────────────────────
+
+    public Task<CommerceSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
+        => _executor.QuerySingleAsync<CommerceSubscription>(
+            SurrealQuery<CommerceSubscription>.Key(CommerceRecordIds.KeyOf(CommerceSubscription.SchemaNameConst, subscriptionId)), ct);
+
+    public async Task<CommerceSubscription?> FindSubscriptionByStripeIdAsync(
+        string environment, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct = default)
+    {
+        var rows = await _executor.QueryAsync<CommerceSubscription>(
+            SurrealQuery<CommerceSubscription>.From()
+                .Where(row => row.Environment == environment && row.StripeAccountId == stripeAccountId && row.StripeSubscriptionId == stripeSubscriptionId)
+                .Limit(1), ct);
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<CommerceSubscription?> FindSubscriptionByCheckoutSessionAsync(
+        string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default)
+    {
+        var rows = await _executor.QueryAsync<CommerceSubscription>(
+            SurrealQuery<CommerceSubscription>.From()
+                .Where(row => row.Environment == environment && row.StripeAccountId == stripeAccountId && row.StripeCheckoutSessionId == stripeCheckoutSessionId)
+                .Limit(1), ct);
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<CommerceSubscription?> FindSubscriptionByExternalRefAsync(
+        string brokerId, string subProductId, string environment, string externalReferenceId, CancellationToken ct = default)
+    {
+        var rows = await _executor.QueryAsync<CommerceSubscription>(
+            SurrealQuery<CommerceSubscription>.From()
+                .Where(row => row.BrokerId == brokerId && row.SubProductId == subProductId && row.Environment == environment && row.ExternalReferenceId == externalReferenceId)
+                .Limit(1), ct);
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(
+        string subProductId, string environment, CancellationToken ct = default)
+        => (await _executor.QueryAsync<CommerceSubscription>(
+            SurrealQuery<CommerceSubscription>.From()
+                .Where(row => row.SubProductId == subProductId && row.Environment == environment), ct)).ToList();
+
+    public async Task<bool> ExistsSubscriptionByCheckoutSessionIdAsync(
+        string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(stripeCheckoutSessionId))
+            return false;
+        var query = SurrealQuery.Of(
+                "SELECT VALUE stripe_checkout_session_id FROM commerce_subscription WHERE environment = $_env AND stripe_account_id = $_acct AND stripe_checkout_session_id = $_cs LIMIT 1")
+            .WithParam("_env", environment)
+            .WithParam("_acct", stripeAccountId)
+            .WithParam("_cs", stripeCheckoutSessionId);
+        return (await _executor.QueryAsync<string>(query, ct)).Any();
+    }
+
+    public async Task<bool> ExistsSubscriptionByStripeIdAsync(
+        string environment, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(stripeSubscriptionId))
+            return false;
+        var query = SurrealQuery.Of(
+                "SELECT VALUE stripe_subscription_id FROM commerce_subscription WHERE environment = $_env AND stripe_account_id = $_acct AND stripe_subscription_id = $_sub LIMIT 1")
+            .WithParam("_env", environment)
+            .WithParam("_acct", stripeAccountId)
+            .WithParam("_sub", stripeSubscriptionId);
+        return (await _executor.QueryAsync<string>(query, ct)).Any();
+    }
+
+    public Task<bool> TryCreateSubscriptionAsync(CommerceSubscription row, CancellationToken ct = default)
+    {
+        row.Id = CommerceRecordIds.KeyOf(CommerceSubscription.SchemaNameConst, row.Id);
+        row.BindingId = CommerceRecordIds.Canonical(CommerceCredentialBinding.SchemaNameConst, row.BindingId);
+        if (row.PayeeId is not null)
+            row.PayeeId = CommerceRecordIds.Canonical(CommercePayee.SchemaNameConst, row.PayeeId);
+        return TryCreateInternalAsync(row, ct);
+    }
+
+    public async Task<bool> TryUpdateSubscriptionAsync(CommerceSubscription row, long expectedVersion, CancellationToken ct = default)
+    {
+        var key = CommerceRecordIds.KeyOf(CommerceSubscription.SchemaNameConst, row.Id);
+        var payee = row.PayeeId is null ? null : CommerceRecordIds.Canonical(CommercePayee.SchemaNameConst, row.PayeeId);
+        var query = SurrealWriter.UpdateOnly<CommerceSubscription>(key)
+            .Where(r => r.Version == expectedVersion)
+            .Set(r => r.StripeSubscriptionId, row.StripeSubscriptionId)
+            .Set(r => r.StripeCheckoutSessionId, row.StripeCheckoutSessionId)
+            .Set(r => r.StripeCustomerId, row.StripeCustomerId)
+            .Set(r => r.PriceId, row.PriceId)
+            .Set(r => r.Status, row.Status)
+            .Set(r => r.AmountMinor, row.AmountMinor)
+            .Set(r => r.Currency, row.Currency)
+            .Set(r => r.PayeeId, payee)
+            .Set(r => r.CancelAtPeriodEnd, row.CancelAtPeriodEnd)
+            .Set(r => r.CurrentPeriodEnd, row.CurrentPeriodEnd)
+            .Set(r => r.HolonId, row.HolonId)
+            .Set(r => r.LastError, row.LastError)
+            .Set(r => r.UpdatedAt, row.UpdatedAt)
+            .Set(r => r.Version, expectedVersion + 1)
+            .Build();
+        var response = await SurrealTransientConflict.RetryOnConflictAsync(
+            () => _executor.ExecuteAsync(query, ct), ct);
+        response.EnsureAllOk();
+        return response.GetValues<CommerceSubscription>(0).Count == 1;
+    }
+
+    // ── Holon projection links ──────────────────────────────────────────────
+
+    public async Task<CommerceHolonLink?> GetHolonLinkByEntityAsync(
+        string entityKind, string entityId, string environment, CancellationToken ct = default)
+    {
+        var rows = await _executor.QueryAsync<CommerceHolonLink>(
+            SurrealQuery<CommerceHolonLink>.From()
+                .Where(row => row.EntityKind == entityKind && row.EntityId == entityId && row.Environment == environment)
+                .Limit(1), ct);
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<IReadOnlyList<CommerceHolonLink>> ListHolonLinksByHolonAsync(string holonId, CancellationToken ct = default)
+    {
+        var canonicalHolon = CommerceRecordIds.Canonical(Persistence.SurrealDb.Models.Holon.SchemaNameConst, holonId);
+        return (await _executor.QueryAsync<CommerceHolonLink>(
+            SurrealQuery<CommerceHolonLink>.From()
+                .Where(row => row.HolonId == canonicalHolon), ct)).ToList();
+    }
+
+    public async Task UpsertHolonLinkAsync(CommerceHolonLink row, CancellationToken ct = default)
+    {
+        row.Id = CommerceRecordIds.KeyOf(CommerceHolonLink.SchemaNameConst, row.Id);
+        row.HolonId = CommerceRecordIds.Canonical(Persistence.SurrealDb.Models.Holon.SchemaNameConst, row.HolonId);
+        if (row.ParentHolonId is not null)
+            row.ParentHolonId = CommerceRecordIds.Canonical(Persistence.SurrealDb.Models.Holon.SchemaNameConst, row.ParentHolonId);
+        var response = await SurrealTransientConflict.RetryOnConflictAsync(
+            () => _executor.ExecuteAsync(SurrealWriter.Upsert(row), ct), ct);
+        response.EnsureAllOk();
+    }
+
     // ── Foreign object quarantine ───────────────────────────────────────────
 
     public async Task<IReadOnlyList<StripeForeignObject>> ListForeignObjectsAsync(CancellationToken ct = default)

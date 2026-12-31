@@ -1274,6 +1274,9 @@ internal sealed class InMemoryCommerceMoneyStore : ICommerceMoneyStore
     public Dictionary<string, PayoutBatch> Batches { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, PayoutBatchPart> Parts { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, PayoutInstruction> Instructions { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, CommerceHold> Holds { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, CommerceSubscription> Subscriptions { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, CommerceHolonLink> HolonLinks { get; } = new(StringComparer.Ordinal);
     public List<StripeForeignObject> ForeignObjects { get; } = [];
     public int FailNextFundsEventCreates { get; set; }
 
@@ -1761,6 +1764,128 @@ internal sealed class InMemoryCommerceMoneyStore : ICommerceMoneyStore
             if (stripeTransferId is not null) inst.StripeTransferId = stripeTransferId;
             inst.Version++;
         }
+        return Task.CompletedTask;
+    }
+
+    public Task<CommerceHold?> GetHoldAsync(string holdId, CancellationToken ct = default)
+        => Task.FromResult(Holds.GetValueOrDefault(K(CommerceHold.SchemaNameConst, holdId)));
+
+    public Task<CommerceHold?> FindHoldByPaymentIntentAsync(string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default)
+        => Task.FromResult(Holds.Values.FirstOrDefault(h =>
+            h.Environment == environment && h.StripeAccountId == stripeAccountId && h.PaymentIntentId == paymentIntentId));
+
+    public Task<CommerceHold?> FindHoldByExternalRefAsync(string brokerId, string subProductId, string environment, string externalReferenceId, CancellationToken ct = default)
+        => Task.FromResult(Holds.Values.FirstOrDefault(h =>
+            h.BrokerId == brokerId && h.SubProductId == subProductId && h.Environment == environment && h.ExternalReferenceId == externalReferenceId));
+
+    public Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(string subProductId, string environment, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<CommerceHold>>(Holds.Values.Where(h => h.SubProductId == subProductId && h.Environment == environment).ToList());
+
+    public Task<bool> ExistsHoldByPaymentIntentIdAsync(string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default)
+        => Task.FromResult(!string.IsNullOrWhiteSpace(paymentIntentId) && Holds.Values.Any(h =>
+            h.Environment == environment && h.StripeAccountId == stripeAccountId && h.PaymentIntentId == paymentIntentId));
+
+    public Task<bool> TryCreateHoldAsync(CommerceHold row, CancellationToken ct = default)
+    {
+        var key = K(CommerceHold.SchemaNameConst, row.Id);
+        if (Holds.ContainsKey(key)
+            || Holds.Values.Any(h => h.Environment == row.Environment && h.StripeAccountId == row.StripeAccountId && h.PaymentIntentId == row.PaymentIntentId)
+            || Holds.Values.Any(h => h.BrokerId == row.BrokerId && h.SubProductId == row.SubProductId && h.Environment == row.Environment && h.ExternalReferenceId == row.ExternalReferenceId))
+            return Task.FromResult(false);
+        row.Id = key;
+        row.BindingId = C(CommerceCredentialBinding.SchemaNameConst, row.BindingId);
+        if (row.PayeeId is not null) row.PayeeId = C(CommercePayee.SchemaNameConst, row.PayeeId);
+        Holds[key] = row;
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TryUpdateHoldAsync(CommerceHold row, long expectedVersion, CancellationToken ct = default)
+    {
+        var key = K(CommerceHold.SchemaNameConst, row.Id);
+        if (!Holds.TryGetValue(key, out var existing) || existing.Version != expectedVersion)
+            return Task.FromResult(false);
+        row.Id = key;
+        row.BindingId = C(CommerceCredentialBinding.SchemaNameConst, row.BindingId);
+        if (row.PayeeId is not null) row.PayeeId = C(CommercePayee.SchemaNameConst, row.PayeeId);
+        row.Version = expectedVersion + 1;
+        Holds[key] = row;
+        return Task.FromResult(true);
+    }
+
+    public Task<CommerceSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
+        => Task.FromResult(Subscriptions.GetValueOrDefault(K(CommerceSubscription.SchemaNameConst, subscriptionId)));
+
+    public Task<CommerceSubscription?> FindSubscriptionByStripeIdAsync(string environment, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct = default)
+        => Task.FromResult(Subscriptions.Values.FirstOrDefault(s =>
+            s.Environment == environment && s.StripeAccountId == stripeAccountId && s.StripeSubscriptionId == stripeSubscriptionId));
+
+    public Task<CommerceSubscription?> FindSubscriptionByCheckoutSessionAsync(string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default)
+        => Task.FromResult(Subscriptions.Values.FirstOrDefault(s =>
+            s.Environment == environment && s.StripeAccountId == stripeAccountId && s.StripeCheckoutSessionId == stripeCheckoutSessionId));
+
+    public Task<CommerceSubscription?> FindSubscriptionByExternalRefAsync(string brokerId, string subProductId, string environment, string externalReferenceId, CancellationToken ct = default)
+        => Task.FromResult(Subscriptions.Values.FirstOrDefault(s =>
+            s.BrokerId == brokerId && s.SubProductId == subProductId && s.Environment == environment && s.ExternalReferenceId == externalReferenceId));
+
+    public Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(string subProductId, string environment, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<CommerceSubscription>>(Subscriptions.Values.Where(s => s.SubProductId == subProductId && s.Environment == environment).ToList());
+
+    public Task<bool> ExistsSubscriptionByCheckoutSessionIdAsync(string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default)
+        => Task.FromResult(!string.IsNullOrWhiteSpace(stripeCheckoutSessionId) && Subscriptions.Values.Any(s =>
+            s.Environment == environment && s.StripeAccountId == stripeAccountId && s.StripeCheckoutSessionId == stripeCheckoutSessionId));
+
+    public Task<bool> ExistsSubscriptionByStripeIdAsync(string environment, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct = default)
+        => Task.FromResult(!string.IsNullOrWhiteSpace(stripeSubscriptionId) && Subscriptions.Values.Any(s =>
+            s.Environment == environment && s.StripeAccountId == stripeAccountId && s.StripeSubscriptionId == stripeSubscriptionId));
+
+    public Task<bool> TryCreateSubscriptionAsync(CommerceSubscription row, CancellationToken ct = default)
+    {
+        var key = K(CommerceSubscription.SchemaNameConst, row.Id);
+        if (Subscriptions.ContainsKey(key)
+            || (!string.IsNullOrWhiteSpace(row.StripeSubscriptionId) && Subscriptions.Values.Any(s =>
+                s.Environment == row.Environment && s.StripeAccountId == row.StripeAccountId && s.StripeSubscriptionId == row.StripeSubscriptionId))
+            || (!string.IsNullOrWhiteSpace(row.StripeCheckoutSessionId) && Subscriptions.Values.Any(s =>
+                s.Environment == row.Environment && s.StripeAccountId == row.StripeAccountId && s.StripeCheckoutSessionId == row.StripeCheckoutSessionId))
+            || Subscriptions.Values.Any(s =>
+                s.BrokerId == row.BrokerId && s.SubProductId == row.SubProductId && s.Environment == row.Environment && s.ExternalReferenceId == row.ExternalReferenceId))
+            return Task.FromResult(false);
+        row.Id = key;
+        row.BindingId = C(CommerceCredentialBinding.SchemaNameConst, row.BindingId);
+        if (row.PayeeId is not null) row.PayeeId = C(CommercePayee.SchemaNameConst, row.PayeeId);
+        Subscriptions[key] = row;
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TryUpdateSubscriptionAsync(CommerceSubscription row, long expectedVersion, CancellationToken ct = default)
+    {
+        var key = K(CommerceSubscription.SchemaNameConst, row.Id);
+        if (!Subscriptions.TryGetValue(key, out var existing) || existing.Version != expectedVersion)
+            return Task.FromResult(false);
+        row.Id = key;
+        row.BindingId = C(CommerceCredentialBinding.SchemaNameConst, row.BindingId);
+        if (row.PayeeId is not null) row.PayeeId = C(CommercePayee.SchemaNameConst, row.PayeeId);
+        row.Version = expectedVersion + 1;
+        Subscriptions[key] = row;
+        return Task.FromResult(true);
+    }
+
+    public Task<CommerceHolonLink?> GetHolonLinkByEntityAsync(string entityKind, string entityId, string environment, CancellationToken ct = default)
+        => Task.FromResult(HolonLinks.Values.FirstOrDefault(l =>
+            l.EntityKind == entityKind && l.EntityId == entityId && l.Environment == environment));
+
+    public Task<IReadOnlyList<CommerceHolonLink>> ListHolonLinksByHolonAsync(string holonId, CancellationToken ct = default)
+    {
+        var ch = C(global::AZOA.WebAPI.Persistence.SurrealDb.Models.Holon.SchemaNameConst, holonId);
+        return Task.FromResult<IReadOnlyList<CommerceHolonLink>>(HolonLinks.Values.Where(l => l.HolonId == ch).ToList());
+    }
+
+    public Task UpsertHolonLinkAsync(CommerceHolonLink row, CancellationToken ct = default)
+    {
+        var key = K(CommerceHolonLink.SchemaNameConst, row.Id);
+        row.Id = key;
+        row.HolonId = C(global::AZOA.WebAPI.Persistence.SurrealDb.Models.Holon.SchemaNameConst, row.HolonId);
+        if (row.ParentHolonId is not null) row.ParentHolonId = C(global::AZOA.WebAPI.Persistence.SurrealDb.Models.Holon.SchemaNameConst, row.ParentHolonId);
+        HolonLinks[key] = row;
         return Task.CompletedTask;
     }
 

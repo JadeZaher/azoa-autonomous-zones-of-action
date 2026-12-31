@@ -114,6 +114,8 @@ public sealed class StripeCommerceGatewayTests
         first.Value.ControllerType.Should().Be("application");
         var form = harness.Stripe.CallsTo(HttpMethod.Post, "/v1/accounts").First().Form;
         form.Should().Contain(new KeyValuePair<string, string>("controller[losses][payments]", "stripe"))
+            .And.Contain(new KeyValuePair<string, string>("capabilities[card_payments][requested]", "true"))
+            .And.Contain(new KeyValuePair<string, string>("capabilities[transfers][requested]", "true"))
             .And.Contain(new KeyValuePair<string, string>("metadata[eb_brand]", StripeBrandStamp.OwnBrand))
             .And.Contain(new KeyValuePair<string, string>("metadata[eb_kind]", StripeBrandStamp.Kinds.ConnectedAccount));
         form.Select(pair => pair.Key).Should().NotContain("type");

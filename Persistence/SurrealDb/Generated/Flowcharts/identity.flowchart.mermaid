@@ -145,6 +145,7 @@ graph LR
     hold_ledger -- "funder_user_id [N:0..1]" --> user
     hold_ledger -- "tenant_id [N:0..1]" --> user
     hold_ledger -- "beneficiary_user_id [N:1]" --> user
+    holon -- "commerce_relates_holon [N:M]" --> holon
     holon -- "parent_holon_id [N:0..1]" --> holon
     holon -- "source_holon_id [N:0..1]" --> holon
     holon -- "origin_user_id [N:0..1]" --> user

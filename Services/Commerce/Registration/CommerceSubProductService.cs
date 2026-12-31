@@ -5,6 +5,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
 using AZOA.WebAPI.Services.Commerce.Credentials;
 using AZOA.WebAPI.Services.Commerce.Funds;
+using AZOA.WebAPI.Services.Commerce.Holons;
 using AZOA.WebAPI.Services.Commerce.Ledger;
 using SurrealForge.Client;
 using SurrealForge.Client.Idempotency;
@@ -54,7 +55,9 @@ public sealed class CommerceSubProductService(
     ICommerceMoneyStore store,
     ICommerceCredentialResolver resolver,
     TenantFundsService fundsService,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    ICommerceHolonProjector? holonProjector = null,
+    ILogger<CommerceSubProductService>? logger = null)
 {
     private const int MaxStateCasAttempts = 5;
 
@@ -331,6 +334,9 @@ public sealed class CommerceSubProductService(
         await fundsService.EnsureInitializedAsync(subProductId, env, canonicalBindingId, ct);
 
         var finalCaps = ReadCapabilities(savedState);
+        await TryProjectBrokerAndSubProductAsync(
+            brokerAccountId, subProductId, env, savedState, finalCaps.StatementDescriptorSuffix, ct);
+
         var policyRules = ReadPolicyRules(existingPolicy ?? await store.GetPolicyVersionAsync(subProductId, 1, ct));
         return AZOAResult<RegisterBrokerSubProductResponse>.Success(new RegisterBrokerSubProductResponse(
             subProductId,
@@ -393,6 +399,42 @@ public sealed class CommerceSubProductService(
         var sellerFeeBps = body.TryGetProperty("sellerFeeBps", out var sf) && sf.TryGetInt32(out var sfVal) ? sfVal : 800;
         var affiliateBps = body.TryGetProperty("affiliateCommissionBps", out var af) && af.TryGetInt32(out var afVal) ? afVal : 0;
         return new CommercePolicyRulesInfo(sellerFeeBps, affiliateBps);
+    }
+
+    private async Task TryProjectBrokerAndSubProductAsync(
+        string brokerAccountId,
+        string subProductId,
+        string env,
+        SubProductState savedState,
+        string? descriptorSuffix,
+        CancellationToken ct)
+    {
+        if (holonProjector is null)
+            return;
+
+        try
+        {
+            await holonProjector.ProjectBrokerAsync(new CommerceBrokerProjection(
+                BrokerId: brokerAccountId,
+                Environment: env,
+                StripeAccountId: brokerAccountId), ct);
+
+            await holonProjector.ProjectSubProductAsync(new CommerceSubProductProjection(
+                BrokerId: brokerAccountId,
+                SubProductId: subProductId,
+                Environment: env,
+                LifecycleState: savedState.State,
+                IdentityTenantId: savedState.IdentityTenantId,
+                StatementDescriptorSuffix: descriptorSuffix), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to project broker/sub-product holon for {SubProductId}: {ErrorType}", subProductId, ex.GetType().Name);
+        }
     }
 
     private static bool IsDisallowedRegistrationState(string state)

@@ -3,6 +3,7 @@
 using AZOA.WebAPI.Core.Webhooks;
 using AZOA.WebAPI.Services.Commerce.Funds;
 using AZOA.WebAPI.Services.Commerce.Holds;
+using AZOA.WebAPI.Services.Commerce.Holons;
 using AZOA.WebAPI.Services.Commerce.Ledger;
 using AZOA.WebAPI.Services.Commerce.Notifications;
 using AZOA.WebAPI.Services.Commerce.Orders;
@@ -29,6 +30,8 @@ public static class CommerceMoneyRegistration
             .ConfigurePrimaryHttpMessageHandler(WebhookHttpTransport.CreateHandler);
         services.AddScoped<ICommercePartnerCallbackDispatcher, CommercePartnerCallbackDispatcher>();
         services.AddScoped<ICommerceMoneyStore, SurrealCommerceMoneyStore>();
+        services.AddScoped<ICommerceHolonRelationWriter, SurrealCommerceHolonRelationWriter>();
+        services.AddScoped<ICommerceHolonProjector, CommerceHolonProjector>();
         services.AddScoped<CommerceBalanceReader>();
         services.AddScoped<TenantFundsService>();
         services.AddScoped<CommerceSubProductService>();

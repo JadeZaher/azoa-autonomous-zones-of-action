@@ -16,8 +16,8 @@ public sealed class CommercePayeeReadiness(
     public const string CapabilityRestricted = "restricted";
 
     /// <summary>
-    /// Pure Aevani readiness evaluation (rule <c>394b8db1</c>, spec §3.4): US country, active <c>transfers</c>
-    /// capability, empty <c>currently_due</c>, and no <c>disabled_reason</c>.
+    /// Pure Aevani readiness evaluation (rule <c>394b8db1</c>, spec §3.4): US country, no <c>disabled_reason</c>,
+    /// empty <c>currently_due</c>, active <c>transfers</c> capability, and <c>payouts_enabled</c>.
     /// </summary>
     public static (bool Ready, string CapabilityStatus, string Reason) EvaluateAccount(CommercePlatformAccountDiagnostics account)
     {
@@ -34,6 +34,9 @@ public sealed class CommercePayeeReadiness(
 
         if (!account.TransfersActive)
             return (false, CapabilityInactive, "transfers_not_active");
+
+        if (!account.PayoutsEnabled)
+            return (false, CapabilityInactive, "payouts_not_enabled");
 
         return (true, CapabilityActive, "ready");
     }

@@ -31,6 +31,7 @@ public sealed class SurrealCommerceBindingReader(ISurrealExecutor executor) : IC
     {
         CommerceOrder.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceOrder>(SurrealQuery<CommerceOrder>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, (string?)null)),
         CommercePayment.SchemaNameConst => Of(await executor.QuerySingleAsync<CommercePayment>(SurrealQuery<CommercePayment>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, row.StripePaymentIntentId)),
+        CommerceHold.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceHold>(SurrealQuery<CommerceHold>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, row.PaymentIntentId)),
         CommerceRefund.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceRefund>(SurrealQuery<CommerceRefund>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, (string?)null)),
         PayoutInstruction.SchemaNameConst => Of(await executor.QuerySingleAsync<PayoutInstruction>(SurrealQuery<PayoutInstruction>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, row.StripeTransferId)),
         CommerceLedgerEvent.SchemaNameConst => Of(await executor.QuerySingleAsync<CommerceLedgerEvent>(SurrealQuery<CommerceLedgerEvent>.Key(key), ct), row => (row.BindingId, row.SubProductId, row.Environment, (string?)null)),

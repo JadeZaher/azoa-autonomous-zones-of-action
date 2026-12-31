@@ -4,6 +4,7 @@ using AZOA.WebAPI.Models;
 using AZOA.WebAPI.Models.Actions;
 using AZOA.WebAPI.Models.Requests;
 using AZOA.WebAPI.Models.Responses;
+using AZOA.WebAPI.Services.Commerce.Holons;
 using AZOA.WebAPI.Services.Governance;
 
 namespace AZOA.WebAPI.Services.Actions;
@@ -97,6 +98,8 @@ public sealed class ActionLocalHolonOverlay(IHolonStore source, ActionLocalMutat
     {
         if (holon?.AssetType == ConsumerGovernanceHolonTypes.ProposalAssetType)
             plan.Reject("Election authority cannot participate in a general holon mutation plan.", deterministic: true);
+        if (CommerceHolonTypes.IsCommerceHolonType(holon?.AssetType))
+            plan.Reject("Commerce holons cannot participate in a general holon mutation plan.", deterministic: true);
     }
 
     private static AZOAResult<IHolon> Read(Holon? row) => row is null

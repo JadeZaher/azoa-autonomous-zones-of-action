@@ -401,6 +401,7 @@ table with a tag and a reason.
 | Services/Admin/SeedAdminHostedService.cs | 9 | legacy-only | seeds and verifies the legacy reserved operator |
 | Services/Auth/ActionableAuthorizationResultHandler.cs | 1 | legacy-only | legacy step-up response; node-admin denials are written by `NodeAdminDenial` first |
 | Services/Auth/ApiKeyAuthenticationHandler.cs | 1 | legacy-only | the reserved user can never authenticate with an API key |
+| Services/Commerce/Holons/CommerceHolonProjector.cs | 1 | actor-aware | owner subject stamped onto system-projected protected `Commerce*` holons (never writable by users) |
 | Services/DeveloperAccess/DeveloperAccessService.cs | 2 | legacy-only | the reserved operator identity can neither request developer access nor be granted the developer role |
 | Services/Kyc/KycProviderRegistry.cs | 1 | legacy-only | tenant exclusion |
 | Services/McpConnector/McpAuthorizeService.cs | 1 | legacy-only | connector consent refuses the reserved subject: it is never a member who can connect an AI tool |

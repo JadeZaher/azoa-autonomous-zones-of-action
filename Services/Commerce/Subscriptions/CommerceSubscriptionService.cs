@@ -4,6 +4,7 @@ using AZOA.WebAPI.Models.Responses;
 using AZOA.WebAPI.Persistence.SurrealDb.Models.Commerce;
 using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Services.Commerce.Credentials;
+using AZOA.WebAPI.Services.Commerce.Holons;
 using AZOA.WebAPI.Services.Commerce.Ledger;
 using AZOA.WebAPI.Services.Commerce.Registration;
 
@@ -62,9 +63,13 @@ public sealed record CreateCommercePortalSessionResponse(
 public sealed class CommerceSubscriptionService(
     ICommerceMoneyStore store,
     ICommerceCredentialResolver resolver,
-    ICommerceStripeClient stripeClient)
+    ICommerceStripeClient stripeClient,
+    ICommerceHolonProjector? holonProjector = null,
+    ILogger<CommerceSubscriptionService>? logger = null,
+    TimeProvider? clock = null)
 {
     private const long MaxMoneyMinor = 100_000_000_000;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     private static readonly HashSet<string> AllowedProrationBehaviors = new(StringComparer.Ordinal)
     {
@@ -175,6 +180,33 @@ public sealed class CommerceSubscriptionService(
         }
 
         var session = sessionCall.Outcome.Value;
+        var now = _clock.GetUtcNow();
+        var subRow = new CommerceSubscription
+        {
+            Id = subscriptionIntentId,
+            BrokerId = ctx.StripeAccountId,
+            SubProductId = subProductId,
+            Environment = env,
+            BindingId = canonicalBinding,
+            StripeAccountId = ctx.StripeAccountId,
+            ExternalReferenceId = request.ExternalReferenceId.Trim(),
+            StripeSubscriptionId = session.SubscriptionId,
+            StripeCheckoutSessionId = session.Id,
+            StripeCustomerId = stripeCustomer.Id,
+            Status = "pending",
+            AmountMinor = request.UnitAmountMinor,
+            Currency = currency,
+            PayeeId = string.IsNullOrWhiteSpace(request.PayeeId)
+                ? null
+                : CommerceRecordIds.Canonical(CommercePayee.SchemaNameConst, request.PayeeId.Trim()),
+            CancelAtPeriodEnd = false,
+            Version = 0,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        await TryPersistNewSubscriptionAsync(subRow, ct);
+        await TryProjectSubscriptionAsync(subRow, ct);
+
         return AZOAResult<CreateCommerceSubscriptionCheckoutResponse>.Success(new CreateCommerceSubscriptionCheckoutResponse(
             SubscriptionIntentId: subscriptionIntentId,
             CheckoutSessionId: session.Id,
@@ -232,6 +264,18 @@ public sealed class CommerceSubscriptionService(
         }
 
         var updated = cancelCall.Outcome.Value;
+        var storedSub = await TryFindSubscriptionAsync(env, ctx.StripeAccountId, trimmedSubId, ct);
+        if (storedSub is not null)
+        {
+            var nextRow = CloneForUpdate(storedSub, _clock.GetUtcNow());
+            nextRow.Status = MapSubscriptionStatus(updated.Status);
+            nextRow.CancelAtPeriodEnd = updated.CancelAtPeriodEnd;
+            nextRow.CurrentPeriodEnd = updated.CurrentPeriodEnd;
+            nextRow.LastError = null;
+            await TryUpdateSubscriptionAsync(storedSub.Version, nextRow, ct);
+            await TryProjectSubscriptionAsync(nextRow, ct);
+        }
+
         return AZOAResult<CancelCommerceSubscriptionResponse>.Success(new CancelCommerceSubscriptionResponse(
             SubscriptionId: updated.Id,
             CancelAtPeriodEnd: updated.CancelAtPeriodEnd,
@@ -325,6 +369,20 @@ public sealed class CommerceSubscriptionService(
         }
 
         var updated = updateCall.Outcome.Value;
+        var storedSub = await TryFindSubscriptionAsync(env, ctx.StripeAccountId, trimmedSubId, ct);
+        if (storedSub is not null)
+        {
+            var nextRow = CloneForUpdate(storedSub, _clock.GetUtcNow());
+            nextRow.PriceId = priceCall.Outcome.Value.Id;
+            nextRow.AmountMinor = request.NewUnitAmountMinor;
+            nextRow.Currency = currency;
+            nextRow.Status = MapSubscriptionStatus(updated.Status);
+            nextRow.CurrentPeriodEnd = updated.CurrentPeriodEnd;
+            nextRow.LastError = null;
+            await TryUpdateSubscriptionAsync(storedSub.Version, nextRow, ct);
+            await TryProjectSubscriptionAsync(nextRow, ct);
+        }
+
         return AZOAResult<ChangeCommerceSubscriptionPriceResponse>.Success(new ChangeCommerceSubscriptionPriceResponse(
             SubscriptionId: updated.Id,
             ScheduledEffectiveAt: updated.CurrentPeriodEnd));
@@ -388,7 +446,7 @@ public sealed class CommerceSubscriptionService(
             return (null, AZOAResult<T>.FailureWithCode($"Payee '{payeeId}' does not belong to this sub-product binding.", AzoaErrorCodes.Forbidden));
         }
 
-        if (payee.Status is "invited" or "suspended" or "offboarded")
+        if (payee.Status is "invited" or "held" or "suspended" or "offboarded")
         {
             return (null, AZOAResult<T>.FailureWithCode($"Payee '{payeeId}' cannot accept payments (status: {payee.Status}).", AzoaErrorCodes.OperationNotAllowed));
         }
@@ -402,6 +460,127 @@ public sealed class CommerceSubscriptionService(
 
         return (connected.StripeAccountId, null);
     }
+
+    private async Task TryPersistNewSubscriptionAsync(CommerceSubscription row, CancellationToken ct)
+    {
+        try
+        {
+            await store.TryCreateSubscriptionAsync(row, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to persist commerce_subscription row {SubscriptionId}: {ErrorType}", row.Id, ex.GetType().Name);
+        }
+    }
+
+    private async Task<CommerceSubscription?> TryFindSubscriptionAsync(
+        string env, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct)
+    {
+        try
+        {
+            return await store.FindSubscriptionByStripeIdAsync(env, stripeAccountId, stripeSubscriptionId, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to look up commerce_subscription for Stripe id {StripeSubscriptionId}: {ErrorType}", stripeSubscriptionId, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private async Task TryUpdateSubscriptionAsync(long expectedVersion, CommerceSubscription nextRow, CancellationToken ct)
+    {
+        try
+        {
+            await store.TryUpdateSubscriptionAsync(nextRow, expectedVersion, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to update commerce_subscription row {SubscriptionId}: {ErrorType}", nextRow.Id, ex.GetType().Name);
+        }
+    }
+
+    private async Task TryProjectSubscriptionAsync(CommerceSubscription row, CancellationToken ct)
+    {
+        if (holonProjector is null)
+            return;
+
+        try
+        {
+            await holonProjector.ProjectSubscriptionAsync(new CommerceSubscriptionProjection(
+                BrokerId: row.BrokerId,
+                SubProductId: row.SubProductId,
+                Environment: row.Environment,
+                SubscriptionId: row.Id,
+                ExternalReferenceId: row.ExternalReferenceId,
+                AmountMinor: row.AmountMinor,
+                Currency: row.Currency,
+                Status: row.Status,
+                StripeSubscriptionId: row.StripeSubscriptionId,
+                StripeCheckoutSessionId: row.StripeCheckoutSessionId,
+                PayeeId: row.PayeeId,
+                CancelAtPeriodEnd: row.CancelAtPeriodEnd), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning("Failed to project CommerceSubscription holon for {SubscriptionId}: {ErrorType}", row.Id, ex.GetType().Name);
+        }
+    }
+
+    private static CommerceSubscription CloneForUpdate(CommerceSubscription source, DateTimeOffset now) => new()
+    {
+        Id = source.Id,
+        BrokerId = source.BrokerId,
+        SubProductId = source.SubProductId,
+        Environment = source.Environment,
+        BindingId = source.BindingId,
+        StripeAccountId = source.StripeAccountId,
+        ExternalReferenceId = source.ExternalReferenceId,
+        StripeSubscriptionId = source.StripeSubscriptionId,
+        StripeCheckoutSessionId = source.StripeCheckoutSessionId,
+        StripeCustomerId = source.StripeCustomerId,
+        PriceId = source.PriceId,
+        Status = source.Status,
+        AmountMinor = source.AmountMinor,
+        Currency = source.Currency,
+        PayeeId = source.PayeeId,
+        CancelAtPeriodEnd = source.CancelAtPeriodEnd,
+        CurrentPeriodEnd = source.CurrentPeriodEnd,
+        HolonId = source.HolonId,
+        LastError = source.LastError,
+        Version = source.Version + 1,
+        CreatedAt = source.CreatedAt,
+        UpdatedAt = now,
+    };
+
+    private static string MapSubscriptionStatus(string stripeStatus) => stripeStatus switch
+    {
+        "pending"
+        or "incomplete"
+        or "incomplete_expired"
+        or "trialing"
+        or "active"
+        or "past_due"
+        or "canceled"
+        or "unpaid"
+        or "paused" => stripeStatus,
+        _ => "pending",
+    };
 
     private static bool OwnsSubscription(CommerceSubscriptionResult subscription, string subProductId)
         => subscription.Metadata.TryGetValue("azoa_tenant", out var tenant)

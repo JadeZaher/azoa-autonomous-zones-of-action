@@ -55,7 +55,7 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
         StripeCredentials credentials, CommerceAccountRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var form = new List<KeyValuePair<string, string>>(StripeConnectedAccountShape.Fields)
+        var form = new List<KeyValuePair<string, string>>(StripeConnectedAccountShape.CommerceFields)
         {
             new("country", string.IsNullOrWhiteSpace(request.Country) ? "US" : request.Country.Trim().ToUpperInvariant()),
             new("metadata[azoa_user_id]", request.SubjectId),
