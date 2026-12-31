@@ -98,7 +98,7 @@ public interface ICommerceMoneyStore
     Task<CommerceHold?> GetHoldAsync(string holdId, CancellationToken ct = default);
     Task<CommerceHold?> FindHoldByPaymentIntentAsync(string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default);
     Task<CommerceHold?> FindHoldByExternalRefAsync(string brokerId, string subProductId, string environment, string externalReferenceId, CancellationToken ct = default);
-    Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(string subProductId, string environment, CancellationToken ct = default);
+    Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(string subProductId, string environment, int limit = 200, CancellationToken ct = default);
     Task<bool> ExistsHoldByPaymentIntentIdAsync(string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default);
     Task<bool> TryCreateHoldAsync(CommerceHold row, CancellationToken ct = default);
     Task<bool> TryUpdateHoldAsync(CommerceHold row, long expectedVersion, CancellationToken ct = default);
@@ -108,7 +108,7 @@ public interface ICommerceMoneyStore
     Task<CommerceSubscription?> FindSubscriptionByStripeIdAsync(string environment, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct = default);
     Task<CommerceSubscription?> FindSubscriptionByCheckoutSessionAsync(string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default);
     Task<CommerceSubscription?> FindSubscriptionByExternalRefAsync(string brokerId, string subProductId, string environment, string externalReferenceId, CancellationToken ct = default);
-    Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(string subProductId, string environment, CancellationToken ct = default);
+    Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(string subProductId, string environment, int limit = 200, CancellationToken ct = default);
     Task<bool> ExistsSubscriptionByCheckoutSessionIdAsync(string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default);
     Task<bool> ExistsSubscriptionByStripeIdAsync(string environment, string stripeAccountId, string stripeSubscriptionId, CancellationToken ct = default);
     Task<bool> TryCreateSubscriptionAsync(CommerceSubscription row, CancellationToken ct = default);

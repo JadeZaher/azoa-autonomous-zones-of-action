@@ -710,11 +710,13 @@ public sealed class SurrealCommerceMoneyStore(ISurrealExecutor executor) : IComm
         return rows.FirstOrDefault();
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(
-        string subProductId, string environment, CancellationToken ct = default)
+        string subProductId, string environment, int limit = 200, CancellationToken ct = default)
         => (await _executor.QueryAsync<CommerceHold>(
             SurrealQuery<CommerceHold>.From()
-                .Where(row => row.SubProductId == subProductId && row.Environment == environment), ct)).ToList();
+                .Where(row => row.SubProductId == subProductId && row.Environment == environment)
+                .Limit(Math.Clamp(limit, 1, 1000)), ct)).ToList();
 
     public async Task<bool> ExistsHoldByPaymentIntentIdAsync(
         string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default)
@@ -800,11 +802,13 @@ public sealed class SurrealCommerceMoneyStore(ISurrealExecutor executor) : IComm
         return rows.FirstOrDefault();
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(
-        string subProductId, string environment, CancellationToken ct = default)
+        string subProductId, string environment, int limit = 200, CancellationToken ct = default)
         => (await _executor.QueryAsync<CommerceSubscription>(
             SurrealQuery<CommerceSubscription>.From()
-                .Where(row => row.SubProductId == subProductId && row.Environment == environment), ct)).ToList();
+                .Where(row => row.SubProductId == subProductId && row.Environment == environment)
+                .Limit(Math.Clamp(limit, 1, 1000)), ct)).ToList();
 
     public async Task<bool> ExistsSubscriptionByCheckoutSessionIdAsync(
         string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default)

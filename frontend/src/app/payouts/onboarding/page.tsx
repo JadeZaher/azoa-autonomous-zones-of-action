@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { azoa } from '@/lib/azoa'
 import { useAzoaAuth } from '@/lib/azoa-auth'
@@ -41,25 +41,73 @@ function isSafeHttpsUrl(value: string): boolean {
   }
 }
 
+type InitialHandoff = {
+  state: HandoffState
+  loginHref: string
+}
+
+const subscribeNever = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
+
+function readInitialHandoff(): InitialHandoff {
+  const params = new URLSearchParams(window.location.search)
+  const payeeId = params.get('payeeId')?.trim() ?? ''
+  const claim = params.get('claim')?.trim() || null
+  const returned = params.get('returned') === '1'
+  const currentPath = `${window.location.pathname}${window.location.search}`
+  const loginHref = `/login?returnTo=${encodeURIComponent(currentPath)}`
+
+  if (!payeeId) return { state: { phase: 'missing-payee' }, loginHref }
+  if (returned) return { state: { phase: 'returned', payeeId }, loginHref }
+  return { state: { phase: 'ready', payeeId, claim }, loginHref }
+}
+
+function OnboardingShell({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="mx-auto flex min-h-[70vh] max-w-xl items-center px-6 py-12">
+      <section className="w-full space-y-5 rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold">Payout Onboarding</h1>
+          <p className="text-sm text-muted-foreground">
+            Connect your payout account securely with Stripe to receive marketplace payouts.
+          </p>
+        </div>
+        {children}
+      </section>
+    </main>
+  )
+}
+
 export default function PayeeOnboardingPage() {
+  const isClient = useSyncExternalStore(subscribeNever, getClientSnapshot, getServerSnapshot)
+  if (!isClient) {
+    return (
+      <OnboardingShell>
+        <p role="status" className="text-sm text-muted-foreground">
+          Preparing your onboarding request…
+        </p>
+      </OnboardingShell>
+    )
+  }
+
+  return <PayeeOnboardingClient />
+}
+
+function PayeeOnboardingClient() {
   const { userId, loading } = useAzoaAuth()
-  const [state, setState] = useState<HandoffState>({ phase: 'init' })
-  const [loginHref, setLoginHref] = useState('/login')
-  const initializedRef = useRef(false)
+  const [initial] = useState<InitialHandoff>(readInitialHandoff)
+  const [overrideState, setState] = useState<HandoffState | null>(null)
+  const state = overrideState ?? initial.state
+  const loginHref = initial.loginHref
+  const strippedUrlRef = useRef(false)
   const autoStartedRef = useRef(false)
 
   useEffect(() => {
-    if (initializedRef.current) return
-    initializedRef.current = true
+    if (strippedUrlRef.current) return
+    strippedUrlRef.current = true
 
     const params = new URLSearchParams(window.location.search)
-    const payeeId = params.get('payeeId')?.trim() ?? ''
-    const claim = params.get('claim')?.trim() || null
-    const returned = params.get('returned') === '1'
-
-    const currentPath = `${window.location.pathname}${window.location.search}`
-    setLoginHref(`/login?returnTo=${encodeURIComponent(currentPath)}`)
-
     // Strip the one-time claim token from the URL after capturing it so it does not linger
     // in browser history or leak in Referer headers.
     if (params.has('claim')) {
@@ -68,16 +116,6 @@ export default function PayeeOnboardingPage() {
       const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`
       window.history.replaceState(window.history.state, '', cleanUrl)
     }
-
-    if (!payeeId) {
-      setState({ phase: 'missing-payee' })
-      return
-    }
-    if (returned) {
-      setState({ phase: 'returned', payeeId })
-      return
-    }
-    setState({ phase: 'ready', payeeId, claim })
   }, [])
 
   const startOnboarding = useCallback(async (payeeId: string, claim: string | null) => {
@@ -185,16 +223,8 @@ export default function PayeeOnboardingPage() {
   }, [loading, userId, state, startOnboarding])
 
   return (
-    <main className="mx-auto flex min-h-[70vh] max-w-xl items-center px-6 py-12">
-      <section className="w-full space-y-5 rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold">Payout Onboarding</h1>
-          <p className="text-sm text-muted-foreground">
-            Connect your payout account securely with Stripe to receive marketplace payouts.
-          </p>
-        </div>
-
-        {state.phase === 'init' && (
+    <OnboardingShell>
+      {state.phase === 'init' && (
           <p role="status" className="text-sm text-muted-foreground">
             Preparing your onboarding request…
           </p>
@@ -270,7 +300,6 @@ export default function PayeeOnboardingPage() {
             </Button>
           </div>
         )}
-      </section>
-    </main>
+    </OnboardingShell>
   )
 }

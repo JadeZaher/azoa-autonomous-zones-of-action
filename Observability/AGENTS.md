@@ -50,3 +50,21 @@ restart), Degraded when switched on but refused by the posture gate. Never Healt
 refused test rail must not take the live rails out of rotation. See `Providers/Blockchain/AGENTS.md` §simulated-rail.
 `RealValueReadinessHealthCheck` names the shared posture label when bridging is off and uses
 `RealValuePosture.IsMainnetEnabled` in its platform-key sweep (`Services/Posture/AGENTS.md`).
+
+## Operator Alerting
+
+`IOperatorAlertSink` (`Services/Notifications/IOperatorAlertSink.cs`) delivers best-effort
+operational alerts without blocking or throwing on domain paths. The default implementation,
+`EmailOperatorAlertSink`, sends alerts through the singleton `IOutboundEmailSender`
+(Resend when configured, stub otherwise).
+
+- `Alerts:OperatorEmail` — optional destination email address for operator alerts. When unset or
+  whitespace, `EmailOperatorAlertSink` logs one structured warning and no-ops cleanly.
+- `Alerts:CooldownMinutes` — per-key suppression window in minutes (default `15`). Tracked in a
+  bounded in-process dictionary (max `500` keys; evicts expired entries first, then oldest) so
+  alert storms never flood the mail provider.
+
+Alert subjects and bodies carry only stable operational identifiers, severities, and reason
+codes — never secrets, API keys, tokens, raw payloads, or PII. Current producers include
+`CommerceNodeKeyBreaker` (circuit-open and webhook signature-failure burst) and
+`CommerceHoldService` (transfer reversal failure during hold refund).

@@ -232,6 +232,13 @@ scripts/__pycache__/
 .worktrees/
 
 # UX QA captures and local test-run output (code commits stay clean)
-uxqa/
+uxqa/passes/
+uxqa/.secrets/
+playwright-report/
+test-results/
+frontend/playwright-report/
+frontend/test-results/
+**/*.trace.zip
+**/*.screenshot.png
 TestResults/
 .agentgraph/

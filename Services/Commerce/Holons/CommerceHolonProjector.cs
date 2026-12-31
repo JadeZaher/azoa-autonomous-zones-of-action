@@ -91,6 +91,7 @@ public sealed class SurrealCommerceHolonRelationWriter(ISurrealExecutor executor
 
     private readonly ISurrealExecutor _executor = executor ?? throw new ArgumentNullException(nameof(executor));
 
+    /// <inheritdoc />
     public async Task EnsureRelationAsync(Guid fromHolonId, Guid toHolonId, string kind, DateTimeOffset createdAt, CancellationToken ct = default)
     {
         if (fromHolonId == Guid.Empty)
@@ -165,6 +166,7 @@ public sealed class CommerceHolonProjector(
     private readonly ICommerceHolonRelationWriter _relationWriter = relationWriter ?? throw new ArgumentNullException(nameof(relationWriter));
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
+    /// <inheritdoc />
     public async Task<CommerceHolonProjectionResult> ProjectBrokerAsync(
         CommerceBrokerProjection input, CancellationToken ct = default)
     {
@@ -193,6 +195,7 @@ public sealed class CommerceHolonProjector(
             ct: ct);
     }
 
+    /// <inheritdoc />
     public async Task<CommerceHolonProjectionResult> ProjectSubProductAsync(
         CommerceSubProductProjection input, CancellationToken ct = default)
     {
@@ -229,6 +232,7 @@ public sealed class CommerceHolonProjector(
             ct: ct);
     }
 
+    /// <inheritdoc />
     public async Task<CommerceHolonProjectionResult> ProjectPayeeAsync(
         CommercePayeeProjection input, CancellationToken ct = default)
     {
@@ -294,6 +298,7 @@ public sealed class CommerceHolonProjector(
             ct: ct);
     }
 
+    /// <inheritdoc />
     public async Task<CommerceHolonProjectionResult> ProjectEscrowHoldAsync(
         CommerceEscrowHoldProjection input, CancellationToken ct = default)
     {
@@ -353,6 +358,7 @@ public sealed class CommerceHolonProjector(
             ct: ct);
     }
 
+    /// <inheritdoc />
     public async Task<CommerceHolonProjectionResult> ProjectSubscriptionAsync(
         CommerceSubscriptionProjection input, CancellationToken ct = default)
     {

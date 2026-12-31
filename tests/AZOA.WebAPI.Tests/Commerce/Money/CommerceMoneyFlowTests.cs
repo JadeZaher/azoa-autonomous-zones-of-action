@@ -1778,8 +1778,11 @@ internal sealed class InMemoryCommerceMoneyStore : ICommerceMoneyStore
         => Task.FromResult(Holds.Values.FirstOrDefault(h =>
             h.BrokerId == brokerId && h.SubProductId == subProductId && h.Environment == environment && h.ExternalReferenceId == externalReferenceId));
 
-    public Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(string subProductId, string environment, CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<CommerceHold>>(Holds.Values.Where(h => h.SubProductId == subProductId && h.Environment == environment).ToList());
+    public Task<IReadOnlyList<CommerceHold>> ListHoldsByScopeAsync(string subProductId, string environment, int limit = 200, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<CommerceHold>>(Holds.Values
+            .Where(h => h.SubProductId == subProductId && h.Environment == environment)
+            .Take(Math.Clamp(limit, 1, 1000))
+            .ToList());
 
     public Task<bool> ExistsHoldByPaymentIntentIdAsync(string environment, string stripeAccountId, string paymentIntentId, CancellationToken ct = default)
         => Task.FromResult(!string.IsNullOrWhiteSpace(paymentIntentId) && Holds.Values.Any(h =>
@@ -1827,8 +1830,11 @@ internal sealed class InMemoryCommerceMoneyStore : ICommerceMoneyStore
         => Task.FromResult(Subscriptions.Values.FirstOrDefault(s =>
             s.BrokerId == brokerId && s.SubProductId == subProductId && s.Environment == environment && s.ExternalReferenceId == externalReferenceId));
 
-    public Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(string subProductId, string environment, CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<CommerceSubscription>>(Subscriptions.Values.Where(s => s.SubProductId == subProductId && s.Environment == environment).ToList());
+    public Task<IReadOnlyList<CommerceSubscription>> ListSubscriptionsByScopeAsync(string subProductId, string environment, int limit = 200, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<CommerceSubscription>>(Subscriptions.Values
+            .Where(s => s.SubProductId == subProductId && s.Environment == environment)
+            .Take(Math.Clamp(limit, 1, 1000))
+            .ToList());
 
     public Task<bool> ExistsSubscriptionByCheckoutSessionIdAsync(string environment, string stripeAccountId, string stripeCheckoutSessionId, CancellationToken ct = default)
         => Task.FromResult(!string.IsNullOrWhiteSpace(stripeCheckoutSessionId) && Subscriptions.Values.Any(s =>

@@ -255,7 +255,7 @@ public sealed partial class FungibleCreationService(IFungibleCreationStore store
     {
         try
         {
-            if (providers.GetProvider(intent.ChainType, intent.Network).TryGetModule<INftTransactionModule>(out var native))
+            if (providers.GetProvider(intent.ChainType, intent.Network).TryGetModule<INftTransactionModule>(out var native) && native is not null)
                 return (native.NativeCurrencyCode, native.NativeCurrencyDecimals);
         }
         catch (BlockchainProviderNotFoundException) { }

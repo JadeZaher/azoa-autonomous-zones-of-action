@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using AZOA.WebAPI.Providers.Stripe;
+using AZOA.WebAPI.Services.Notifications;
 
 namespace AZOA.WebAPI.Services.Commerce.Credentials;
 
@@ -16,7 +17,8 @@ public sealed class CommerceNodeKeyBreaker(
     CommerceStripeConfiguration configuration,
     ICommerceStripeAccountProbe probe,
     TimeProvider clock,
-    ILogger<CommerceNodeKeyBreaker> logger)
+    ILogger<CommerceNodeKeyBreaker> logger,
+    IOperatorAlertSink? operatorAlerts = null)
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _confirmations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastConfirmedValid = new(StringComparer.Ordinal);
@@ -68,7 +70,14 @@ public sealed class CommerceNodeKeyBreaker(
         var settings = configuration.Current;
         var cooldown = TimeSpan.FromSeconds(Math.Max(1, settings?.CircuitProbeCooldownSeconds ?? 60));
         if (_open.TryAdd(environment, new CircuitState(clock.GetUtcNow() + cooldown, cooldown)))
+        {
             logger.LogCritical("Commerce node goods circuit OPEN for {Environment} (stripe_auth_rejected); operator action: RUNBOOK §commerce-keys.", environment);
+            _ = operatorAlerts?.SendAsync(new OperatorAlert(
+                Key: $"commerce-breaker-open:{environment}",
+                Severity: "critical",
+                Title: $"Commerce broker key circuit OPEN ({environment})",
+                Summary: $"The commerce node goods circuit opened for environment '{environment}' (stripe_auth_rejected). Operator action: RUNBOOK §commerce-keys."));
+        }
     }
 
     /// <summary>
@@ -88,6 +97,11 @@ public sealed class CommerceNodeKeyBreaker(
         queue.Clear();
         Interlocked.Increment(ref _signatureBurstAlerts);
         logger.LogCritical("Commerce webhook signature-failure burst on {Environment}: check endpoint secrets (RUNBOOK §commerce-keys). Circuit unchanged.", environment);
+        _ = operatorAlerts?.SendAsync(new OperatorAlert(
+            Key: $"commerce-webhook-sig-burst:{environment}",
+            Severity: "critical",
+            Title: $"Commerce webhook signature-failure burst ({environment})",
+            Summary: $"A commerce webhook signature-failure burst occurred on environment '{environment}'. Check endpoint secrets (RUNBOOK §commerce-keys). Circuit unchanged."));
     }
 
     /// <summary>True once per cooldown while open: the caller may send one recovery probe. Claims the slot so concurrent callers do not stampede.</summary>

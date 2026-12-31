@@ -12,6 +12,7 @@ public static class NotificationChannelRegistration
     {
         services.AddSingleton(_ => WebPushOptions.FromConfiguration(configuration));
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IOperatorAlertSink, EmailOperatorAlertSink>();
         services.AddHttpClient(WebPushOptions.HttpClientName, (sp, client) =>
             {
                 client.Timeout = sp.GetRequiredService<WebPushOptions>().Timeout;

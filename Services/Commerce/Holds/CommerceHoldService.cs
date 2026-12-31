@@ -8,6 +8,7 @@ using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Services.Commerce.Credentials;
 using AZOA.WebAPI.Services.Commerce.Holons;
 using AZOA.WebAPI.Services.Commerce.Payouts;
+using AZOA.WebAPI.Services.Notifications;
 using Microsoft.Extensions.Options;
 
 namespace AZOA.WebAPI.Services.Commerce.Holds;
@@ -96,7 +97,8 @@ public sealed class CommerceHoldService(
     TimeProvider? clock = null,
     IOptions<CommerceMoneyOptions>? moneyOptions = null,
     ICommerceHolonProjector? holonProjector = null,
-    ILogger<CommerceHoldService>? logger = null)
+    ILogger<CommerceHoldService>? logger = null,
+    IOperatorAlertSink? operatorAlerts = null)
 {
     private const long MaxMoneyMinor = 100_000_000_000;
     private static readonly TimeSpan StandardCardAuthHoldWindow = TimeSpan.FromDays(7);
@@ -553,6 +555,15 @@ public sealed class CommerceHoldService(
                     }, ct);
                     if (errHold is not null)
                         await TryProjectHoldAsync(errHold, ct);
+                    if (operatorAlerts is not null)
+                    {
+                        var reasonCode = SanitizeError(revCall.Outcome?.Detail.Code ?? "transfer_reversal_failed");
+                        await operatorAlerts.SendAsync(new OperatorAlert(
+                            Key: $"commerce-hold-reversal-failed:{subProductId}:{trimmedHoldId}",
+                            Severity: "critical",
+                            Title: "Commerce hold transfer reversal failed",
+                            Summary: $"Transfer reversal failed before refund for hold '{trimmedHoldId}' in sub-product '{subProductId}' ({env}). Reason code: {reasonCode}."), ct);
+                    }
                     return AZOAResult<RefundCommerceHoldResponse>.FailureWithCode(
                         $"Hold transfer reversal did not complete before refund: {reason}",
                         AzoaErrorCodes.DependencyUnavailable);

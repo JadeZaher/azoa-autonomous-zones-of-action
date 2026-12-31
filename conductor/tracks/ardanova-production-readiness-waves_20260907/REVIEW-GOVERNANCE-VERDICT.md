@@ -206,3 +206,13 @@ bound to the writer at the write chokepoint, not merely well-formed), F-2 closed
 without a close, or a real close authority exists), F-3 closed or the anchoring advice withdrawn, and
 L4.3's OI-47/OI-48 landed. Then change the `VERDICT:` line above and the blocked set together; the test
 will hold you to it.
+
+## 5. Consolidated readiness review artifacts summary
+
+The raw JSON artifacts `RESEQUENCE-CRITIQUE.json` and `REVIEW-EVIDENCE.json` were consolidated here and removed.
+
+- **`RESEQUENCE-CRITIQUE.json`:** Verdict `defects-found` with **25 findings** (2 blocker, 7 high, 12 medium, 4 low).
+  - Blocker 1 (`W1.7` / `W1.1`): custody gating was omitted; non-Development `CustodyMode` did not exist, leaving `walletReady` always false outside Development.
+  - Blocker 2 (`W5.1` / `W6.2` / `W5.3` / `W8.3`): ledger-first residue on the project treasury (exchange credited platform reserve while project balances stayed in Postgres rather than a node custodial treasury account).
+  - Resolution (per `metadata.json`): all 25 findings were applied or accepted by name in `plan.md` ("Accepted residual risks"), adding `W1.8` (production `CustodyMode`) and `W3.7` (project custodial treasury), and reordering Wave 8 so buy-back liquidity policy precedes user-facing sells.
+- **`REVIEW-EVIDENCE.json`:** 11-agent vertical review (2026-09-07) capturing **147 findings** across **8 verticals** and **2 lenses**, feeding 10 waves, 16 decisions to ratify, 7 owner questions, 41 gotchas ledger entries, and 14 dropped items.

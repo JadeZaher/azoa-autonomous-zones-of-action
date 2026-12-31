@@ -20,12 +20,15 @@ public sealed class CommerceHolonStoreGuard(IHolonStore inner) : IHolonStore
 
     private readonly IHolonStore _inner = inner ?? throw new ArgumentNullException(nameof(inner));
 
+    /// <inheritdoc />
     public Task<AZOAResult<IHolon>> GetByIdAsync(Guid id, CancellationToken ct = default)
         => _inner.GetByIdAsync(id, ct);
 
+    /// <inheritdoc />
     public Task<AZOAResult<IEnumerable<IHolon>>> QueryAsync(HolonQueryRequest? query = null, CancellationToken ct = default)
         => _inner.QueryAsync(query, ct);
 
+    /// <inheritdoc />
     public async Task<AZOAResult<IHolon>> UpsertAsync(IHolon holon, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(holon);
@@ -51,6 +54,7 @@ public sealed class CommerceHolonStoreGuard(IHolonStore inner) : IHolonStore
         return await _inner.UpsertAsync(holon, ct);
     }
 
+    /// <inheritdoc />
     public async Task<AZOAResult<bool>> DeleteAsync(Guid id, CancellationToken ct = default)
     {
         if (CommerceHolonWriteScope.IsActive)
@@ -63,6 +67,7 @@ public sealed class CommerceHolonStoreGuard(IHolonStore inner) : IHolonStore
         return await _inner.DeleteAsync(id, ct);
     }
 
+    /// <inheritdoc />
     public async Task<AZOAResult<bool>> TryReserveNftTransferAsync(
         Guid holonId, Guid sourceUserId, Guid targetUserId, string settlementKey, CancellationToken ct = default)
     {
@@ -76,6 +81,7 @@ public sealed class CommerceHolonStoreGuard(IHolonStore inner) : IHolonStore
         return await _inner.TryReserveNftTransferAsync(holonId, sourceUserId, targetUserId, settlementKey, ct);
     }
 
+    /// <inheritdoc />
     public async Task<AZOAResult<bool>> FinalizeReservedNftTransferAsync(
         Guid holonId, Guid sourceUserId, Guid targetUserId, string settlementKey, CancellationToken ct = default)
     {
@@ -89,6 +95,7 @@ public sealed class CommerceHolonStoreGuard(IHolonStore inner) : IHolonStore
         return await _inner.FinalizeReservedNftTransferAsync(holonId, sourceUserId, targetUserId, settlementKey, ct);
     }
 
+    /// <inheritdoc />
     public async Task<AZOAResult<bool>> ReleaseNftTransferReservationAsync(
         Guid holonId, Guid sourceUserId, string settlementKey, CancellationToken ct = default)
     {
