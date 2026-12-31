@@ -1239,7 +1239,10 @@ Launch gates (per tenant unless noted; recorded by the node operator):
 
 ~~The GC0 "third party operating a tenant's account" gate is removed for v1 (AZOA operates its own operator's
 account); it moves to the BYO track.~~ *Rev 4:* GC0 is restored **for own-keys bindings in live** (§8.6), per
-tenant. Own-keys live also needs, per tenant: GC1' — binding `active` (both keys verified, account pinned,
+tenant. *Confirmed 2026-12-31 (broker model):* Escherbridge, LLC operates its own Stripe platform account
+directly as broker/MoR for all current first-party partners (Aevani, Glitxz, ArdaNova, AZOA), so broker mode
+is cleared on GC0; the third-party-operation GC0 check remains required only before an external partner's
+own-keys live binding activates (Phase 3b). Own-keys live also needs, per tenant: GC1' — binding `active` (both keys verified, account pinned,
 business profile matched to KYB entity, Connect platform attested if it has payees), both tenant endpoints
 verified with a signed test event, payout schedule recorded as manual; GC2-GC4 as above against the tenant's
 account; GC5' — the tenant's own regulatory position (§17) recorded. The node gates GC1/GC2 (Escherbridge

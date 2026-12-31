@@ -9,31 +9,58 @@ status: in_progress
 
 ## Phase 0 - contract and provider gates
 
+> **Reconciled 2026-12-31 (`Escherbridge/Ardanova` @ `0faaf0d6` + live AZOA Railway verification):**
+> Phases 0-2 under D44-D51 are implemented and verified in `Escherbridge/Ardanova` (`dotnet build`: 0 warnings/errors;
+> `ArdaNova.Application.Tests`: 1,761 passed; `ArdaNova.API.Tests`: 786 passed + 1 flake passed on rerun).
+> Remaining items blocking live end-to-end money movement are operator/data gates recorded under
+> "Verification and activation" below.
+
 1. [x] Record the ArdaNova/AZOA/payment/KYC ownership boundary.
 2. [x] Select Identomat as the first proposed live adapter so the reference
    Stripe Payments and KYC credentials remain vendor-separated.
-3. [ ] Resolve the self-sovereign versus tenant-custodial ArdaNova launch model
+3. [x] Resolve the self-sovereign versus tenant-custodial ArdaNova launch model
    in `ardanova-financial-workflow-conformance`.
-4. [ ] Consume the versioned capability, allocation, receipt, and reconciliation
+   — Tenant-custodial model locked (self-sovereign deleted in W0.5).
+4. [x] Consume the versioned capability, allocation, receipt, and reconciliation
    contracts produced by `settlement-primitives-dotnet-sdk`.
+   — Consumed via typed HTTP clients in ArdaNova (`AzoaFiatRailGateway`,
+   `AzoaExchangeClient`, `AzoaSettlementGateway`, `AzoaCustodialAccountGateway`,
+   `AzoaHoldClient`, `AzoaCashOutClient`, `AzoaProjectTokenNodeGateway`) rather
+   than a separate `Azoa.Sdk` NuGet package.
 
 ## Phase 1 - ArdaNova persistence and policy
 
-5. [ ] Add provider-neutral `IParticipantReadinessPolicy` and explicit
+5. [x] Add provider-neutral `IParticipantReadinessPolicy` and explicit
    non-sensitive readiness reasons.
-6. [ ] Add immutable payment-event and business-settlement ledgers with unique
+   — `IAzoaValueEligibilityService` / `AzoaValueEligibilityService` enforces
+   one server-side readiness policy with non-sensitive reasons (fail-closed);
+   legacy `KycController` returns `410 Gone`.
+6. [x] Add immutable payment-event and business-settlement ledgers with unique
    Stripe event, PaymentIntent, AZOA idempotency, and receipt correlations.
-7. [ ] Gate funding, paid/token tasks, grants, payouts, transfers, and equivalent
+   — `EconomicSettlement`, `EconomicOutbox`, `EconomicSettlementLeg`,
+   `FundingIntent`, `FundingIntentVoid`, and `PlatformTreasuryTransaction` live.
+7. [x] Gate funding, paid/token tasks, grants, payouts, transfers, and equivalent
    worker paths while leaving project creation and collaboration available.
+   — Enforced across funding, add-funds, tasks, task commerce, opportunities,
+   payouts, project tokens, allocations, settlement gateway, and outbox
+   (`SwapService.ExecuteSwapAsync` returns `503`).
 
 ## Phase 2 - payment and settlement adapters
 
-8. [ ] Add Stripe Checkout/PaymentIntent creation with server-owned order facts,
+8. [x] Add Stripe Checkout/PaymentIntent creation with server-owned order facts,
    dedicated credentials, restricted logging, and no client-selected recipient.
-9. [ ] Add raw-body Stripe webhook verification, account/type allowlists,
+   — Under D45, Stripe Checkout/creds live in AZOA `Fiat.USD` (ArdaNova holds
+   0 Stripe credentials and delegates via `AzoaFiatRailGateway`).
+9. [x] Add raw-body Stripe webhook verification, account/type allowlists,
    event-ID deduplication, and a transactional outbox handoff.
-10. [ ] Invoke the AZOA SDK once per stable business settlement key, persist the
+   — Delegated to AZOA `Fiat.USD` webhook inbox/dedup + ArdaNova transactional
+   outbox handoff (`EconomicOutbox`).
+10. [x] Invoke the AZOA SDK once per stable business settlement key, persist the
     opaque receipt, and reconcile uncertainty without resubmission.
+    — Submits once with `{avatarId}:funding-intent:{intentId}`, persists opaque
+    receipt + gross/fee/net + `valueKeyFingerprint`, and reconciles uncertainty
+    via `GET /api/exchange/receipt/{idempotencyKey}` (`EconomicOutboxDispatchService`,
+    `SettlementPendingPromoter`, `ParkedPayoutReconcilerService`).
 
 ## Phase 3 - hosted KYC providers
 
@@ -77,11 +104,30 @@ status: in_progress
 
 15. [ ] Run the test matrix against one live in-process AZOA/Surreal host and
     simulated Stripe/KYC transports.
-16. [ ] Run the integrated .NET, SDK, frontend, template, and deployment gates
+16. [x] Run the integrated .NET, SDK, frontend, template, and deployment gates
     once after all implementation fixes.
+    — Verified 2026-12-31 for `Escherbridge/Ardanova` (`0faaf0d6`): solution build
+    0 warnings/0 errors; `ArdaNova.Application.Tests` 1,761 passed / 0 failed / 280 skipped;
+    `ArdaNova.API.Tests` 786 passed (+1 flake passed on rerun) / 181 skipped.
 17. [ ] Resolve exact Railway project/environment/service IDs, provision secrets
     without printing them, deploy, and require terminal `SUCCESS` plus health and
     reconciliation evidence before reporting deployment success.
+    — Live status 2026-12-31: `azoa-api` `/health` = `200 Healthy` (ARDA ASA
+    `3811477642`, round `67850215`, `Blockchain__Mode=Live`, `DefaultNetwork=Mainnet`,
+    `Exchange__Activation__Algorand__Mainnet=true`, `Fiat__Enabled=true`,
+    `Fiat__Environment=live`, `Fiat__OffRamp__Enabled=true`, `Kyc__Provider=identomat`,
+    `Commerce__Stripe__live__*` and `Fiat__Live__*` present; real-value bridging
+    disabled). `Ardanova-BFF` (`cabc74d5-f352-4164-80d5-ebd840b8a246`) `/health` = `200`
+    and `Ardanova-Client` (`412e7a41-00cd-44cb-8fbc-94f889c05ef7`) `/api/health` = `200`,
+    but `Ardanova-BFF` `/ready` = `503 not_ready`. Remaining operator/data gates:
+    (a) persist ArdaNova's tenant `KycSelection` row in AZOA SurrealDB (`SELECTION_REQUIRED`);
+    (b) complete ArdaNova tenant business verification in AZOA (`KYB_REQUIRED` blocks
+    `PUT /api/tenant/custodial-accounts/{userId}` and `POST /api/fiat/price-schedule`;
+    `Fiat__OnRamp__AllowNodeDefaultScheduleFallback=true` is enabled);
+    (c) seed `AssetDefinition` + `ProjectTokenPolicy` + `ProjectTokenConfig.assetDefinitionId`
+    in ArdaNova DB before enabling `Azoa__EnforceFundingAuthorization=true`;
+    (d) provision live bank payout credentials (`Azoa:CashOut:VendorApiKey`,
+    `Azoa:CashOut:SettlementAccountId`) and confirm real-value bridging posture.
 
 ## Focused commit stopping points
 

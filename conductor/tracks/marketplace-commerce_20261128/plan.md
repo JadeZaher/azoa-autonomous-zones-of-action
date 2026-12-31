@@ -81,10 +81,10 @@ Tasks
 - [ ] Gateway extensions: Checkout and PI with `payment_method_types=[card]`, metadata, `transfer_group`,
   `statement_descriptor_suffix`, automatic tax; transfers with group/metadata; balance and balance
   transactions; events; refund status. Fake Stripe shared-account scenarios. (3)
-- [ ] **GC0 question, no engineering (0 days):** ask Stripe support and counsel whether a third party (AZOA)
-  may operate a partner's account, including Connect transfers, with partner-created restricted keys. A "no"
-  invalidates roughly 4-5 of Phase 3b's 13 days (registration and key custody move to the Stripe App path).
-  **Phase 3b does not start before the answer is recorded.**
+- [x] **GC0 question (broker-model confirmation recorded 2026-12-31), no engineering (0 days):**
+  - *Broker-model confirmation (2026-12-31):* Escherbridge, LLC operates its own Stripe platform account directly as broker/MoR for all current first-party partners (Aevani, Glitxz, ArdaNova, AZOA). Live commerce keys (`Commerce__Stripe__live__*`) are active on `azoa-api`. Own-keys third-party operation (GC0) does not block broker-mode operation.
+  - *Remaining own-keys gate:* before Phase 3b / any separate-legal-entity own-keys binding goes live, Stripe support and counsel must confirm whether a third party (AZOA) may operate a partner's account, including Connect transfers, with partner-created restricted keys. A "no" invalidates roughly 4-5 of Phase 3b's 13 days (registration and key custody move to the Stripe App path).
+  **Phase 3b does not start before the own-keys third-party answer is recorded.**
 - [ ] Credential seam (O27): `ICommerceCredentialResolver`, `CommerceStripeContext`, `commerce_credential_binding`
   (mode `broker` implemented; `own_keys` refused as not yet available), `binding_id` on every money row,
   `stripe_account_id` in every Stripe-id key and in the inbox key; architecture test: no `Commerce:Stripe:*` read
@@ -338,4 +338,5 @@ platform; multi-seller own-keys still needs the attestation). The table is kept 
 | spec rev 4 | independent review (O27-O30) | MERGE AFTER FIXES -> 14 findings addressed in the review-fix commit (own-keys-only account uniqueness, tail rows inherit binding, keys outlive the tail, tail debt as switch cost, own-keys check limits, node account context, contradictions fixed, Q1 as owner question, GC0 moved to 0a, second-binding test, Connect-platform attestation, Phase 9 justified, terminology, 3b partition) |
 | spec rev 5 | owner decisions O31-O38 recorded; independent review run (next row) | see Review verdict, rev 5 |
 | Review verdict, rev 5 | critic (opus), 2026-11-30 | FIX BEFORE WAVE 2; C1, C2, H1–H4, M1–M4, L1–L2 applied in rev 5.1 |
+| GC0 broker-model confirmation | owner, 2026-12-31 | CONFIRMED for broker mode (Escherbridge operates its own Stripe account directly for Aevani, Glitxz, ArdaNova, AZOA); own-keys third-party operation stays gated before Phase 3b live |
 | 0a-i to 9 | — | not started |
