@@ -399,7 +399,7 @@ public sealed class CommerceHoldTests
         var gateway = CreateGateway(requests, (method, path, _) =>
         {
             if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_captured")
-                return JsonResponse("""{"id":"pi_captured","amount":400,"amount_received":400,"currency":"usd","status":"succeeded","livemode":false,"metadata":{"azoa_rail":"goods","azoa_tenant":"auction-house"}}""");
+                return JsonResponse("""{"id":"pi_captured","amount":400,"amount_received":400,"currency":"usd","status":"succeeded","latest_charge":"ch_captured_1","livemode":false,"metadata":{"azoa_rail":"goods","azoa_tenant":"auction-house"}}""");
             if (method == HttpMethod.Get && path == "/v1/payment_intents/pi_uncaptured")
                 return JsonResponse("""{"id":"pi_uncaptured","amount":400,"amount_received":0,"currency":"usd","status":"requires_capture","livemode":false,"metadata":{"azoa_rail":"goods","azoa_tenant":"auction-house"}}""");
             if (method == HttpMethod.Post && path == "/v1/transfers")
@@ -440,10 +440,11 @@ public sealed class CommerceHoldTests
         ok.Result.Status.Should().Be("paid");
         requests.Should().ContainSingle(r => r.Method == HttpMethod.Post && r.Path == "/v1/transfers");
         var transferReq = requests.Single(r => r.Method == HttpMethod.Post && r.Path == "/v1/transfers");
-        transferReq.IdempotencyKey.Should().Be("azoa-cx-hold-payout-po-1");
+        transferReq.IdempotencyKey.Should().Be("azoa-cx-hold-payout-v2-po-1");
         transferReq.Body.Should().Contain("amount=352");
         transferReq.Body.Should().Contain("destination=acct_seller_1");
         transferReq.Body.Should().Contain("transfer_group=azoa-hold-pi_captured");
+        transferReq.Body.Should().Contain("source_transaction=ch_captured_1");
 
         var uncaptured = await service.PayoutHoldAsync(SubProductId, "pi_uncaptured", new PayoutCommerceHoldRequest(
             "test", "commerce_payee:seller_1", 352, "po-2"));

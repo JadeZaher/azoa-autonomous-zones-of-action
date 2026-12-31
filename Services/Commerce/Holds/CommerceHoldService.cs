@@ -509,7 +509,8 @@ public sealed class CommerceHoldService(
             AmountMinorUnits: request.AmountMinor,
             Currency: pi.Currency,
             TransferGroup: $"azoa-hold-{trimmedHoldId}",
-            IdempotencyKey: $"azoa-cx-hold-payout-{trimmedKey}"), ct);
+            IdempotencyKey: $"azoa-cx-hold-payout-v2-{trimmedKey}",
+            SourceTransaction: pi.LatestChargeId), ct);
         if (!transferCall.Succeeded || transferCall.Outcome?.Value is null)
         {
             var reason = transferCall.Refusal?.Message ?? transferCall.Outcome?.Detail.Code ?? "hold_payout_failed";

@@ -82,7 +82,7 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
         StripeCredentials credentials, CommerceTransferRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var form = new KeyValuePair<string, string>[]
+        var form = new List<KeyValuePair<string, string>>
         {
             new("amount", request.AmountMinorUnits.ToString(CultureInfo.InvariantCulture)),
             new("currency", request.Currency.ToLowerInvariant()),
@@ -90,6 +90,8 @@ public sealed class StripeCommerceGateway(IHttpClientFactory httpClientFactory, 
             new("metadata[azoa_intent_id]", request.IntentId),
             new("transfer_group", request.TransferGroup),
         };
+        if (!string.IsNullOrWhiteSpace(request.SourceTransaction))
+            form.Add(new("source_transaction", request.SourceTransaction.Trim()));
         return SendAsync(credentials, HttpMethod.Post, "/v1/transfers", form, request.IdempotencyKey,
             "create transfer", StripeConnectGateway.ParseTransfer, StripeRefusalReason.PlatformBalanceInsufficient, ct);
     }

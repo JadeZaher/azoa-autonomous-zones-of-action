@@ -7,7 +7,7 @@ public sealed record CommerceAccountRequest(string ClaimId, string SubjectId, st
 
 /// <summary>A transfer from the platform balance to a connected account.</summary>
 public sealed record CommerceTransferRequest(
-    string IntentId, string ConnectedAccountId, long AmountMinorUnits, string Currency, string TransferGroup, string IdempotencyKey);
+    string IntentId, string ConnectedAccountId, long AmountMinorUnits, string Currency, string TransferGroup, string IdempotencyKey, string? SourceTransaction = null);
 
 /// <summary>A reversal of part or all of a transfer, pulling money back from the connected account.</summary>
 public sealed record CommerceReversalRequest(string TransferId, long AmountMinorUnits, string IntentId, string IdempotencyKey);
