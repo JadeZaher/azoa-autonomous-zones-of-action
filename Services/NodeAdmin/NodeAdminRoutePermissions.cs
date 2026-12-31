@@ -140,6 +140,7 @@ public static partial class NodeAdminRoutePermissions
         ["GET api/operator/commerce/projects"] = Read(NodeAdminPermissions.MoneyRead),
         ["GET api/operator/commerce/stripe/readiness"] = Read(NodeAdminPermissions.MoneyRead),
         ["POST api/operator/commerce/sub-products"] = Recent(NodeAdminPermissions.MoneyOperate),
+        ["POST api/operator/commerce/holons/backfill"] = Recent(NodeAdminPermissions.MoneyOperate),
 
         // Node-wide price schedule (NodePriceScheduleOperatorController): the price is a governance-grade economic setting, so it
         // rides the governance grants that already guard the fee schedule and treasury destination.

@@ -26,6 +26,10 @@ public sealed class SurrealCommerceMoneyStore(ISurrealExecutor executor) : IComm
     public async Task<IReadOnlyList<SubProductState>> ListSubProductsAsync(CancellationToken ct = default)
         => (await _executor.QueryAsync<SubProductState>(SurrealQuery<SubProductState>.From(), ct)).ToList();
 
+    public async Task<IReadOnlyList<SubProductState>> ListAllSubProductsAsync(int limit = 200, CancellationToken ct = default)
+        => (await _executor.QueryAsync<SubProductState>(
+            SurrealQuery<SubProductState>.From().Limit(Math.Clamp(limit, 1, 1000)), ct)).ToList();
+
     public async Task UpsertSubProductAsync(SubProductState row, CancellationToken ct = default)
     {
         row.Id = CommerceRecordIds.KeyOf(SubProductState.SchemaNameConst, row.Id);
@@ -180,6 +184,13 @@ public sealed class SurrealCommerceMoneyStore(ISurrealExecutor executor) : IComm
     public async Task<IReadOnlyList<CommercePayee>> ListPayeesBySubProductAsync(string subProductId, CancellationToken ct = default)
         => (await _executor.QueryAsync<CommercePayee>(
             SurrealQuery<CommercePayee>.From().Where(row => row.SubProductId == subProductId), ct)).ToList();
+
+    public async Task<IReadOnlyList<CommercePayee>> ListPayeesByScopeAsync(
+        string subProductId, string environment, int limit = 500, CancellationToken ct = default)
+        => (await _executor.QueryAsync<CommercePayee>(
+            SurrealQuery<CommercePayee>.From()
+                .Where(row => row.SubProductId == subProductId && row.Environment == environment)
+                .Limit(Math.Clamp(limit, 1, 1000)), ct)).ToList();
 
     public async Task<IReadOnlyList<CommercePayee>> ListAllPayeesAsync(CancellationToken ct = default)
         => (await _executor.QueryAsync<CommercePayee>(SurrealQuery<CommercePayee>.From(), ct)).ToList();

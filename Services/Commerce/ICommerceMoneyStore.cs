@@ -10,6 +10,7 @@ public interface ICommerceMoneyStore
     // Sub-products, bindings, policies
     Task<SubProductState?> GetSubProductAsync(string subProductId, CancellationToken ct = default);
     Task<IReadOnlyList<SubProductState>> ListSubProductsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<SubProductState>> ListAllSubProductsAsync(int limit = 200, CancellationToken ct = default);
     Task UpsertSubProductAsync(SubProductState row, CancellationToken ct = default);
     Task<bool> TryCreateSubProductAsync(SubProductState row, CancellationToken ct = default);
     Task<bool> TryUpdateSubProductAsync(SubProductState row, long expectedVersion, CancellationToken ct = default);
@@ -35,6 +36,7 @@ public interface ICommerceMoneyStore
     Task<CommercePayee?> GetPayeeAsync(string payeeId, CancellationToken ct = default);
     Task<CommerceConnectedAccount?> GetConnectedAccountAsync(string connectedAccountId, CancellationToken ct = default);
     Task<IReadOnlyList<CommercePayee>> ListPayeesBySubProductAsync(string subProductId, CancellationToken ct = default);
+    Task<IReadOnlyList<CommercePayee>> ListPayeesByScopeAsync(string subProductId, string environment, int limit = 500, CancellationToken ct = default);
     Task<IReadOnlyList<CommercePayee>> ListAllPayeesAsync(CancellationToken ct = default);
     Task UpdatePayeeStatusAsync(string payeeId, string status, long expectedVersion, CancellationToken ct = default);
 

@@ -24,4 +24,10 @@ public sealed class CommerceMoneyOptions
 
     /// <summary>Per-sub-product HMAC secrets for outbound partner webhook callbacks. Never logged.</summary>
     public Dictionary<string, string> PartnerWebhookSecrets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>When true, payout runs require a valid HMAC-SHA256 step-up approval header (opt-in; default false).</summary>
+    public bool RequirePayoutStepUpApproval { get; set; }
+
+    /// <summary>HMAC-SHA256 secret used to verify <c>X-Azoa-Payout-Approval</c> step-up headers. Never logged.</summary>
+    public string? PayoutStepUpSecret { get; set; }
 }

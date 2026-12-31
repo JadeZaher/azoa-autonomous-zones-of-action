@@ -8,6 +8,7 @@ using AZOA.WebAPI.Providers.Stripe.Commerce;
 using AZOA.WebAPI.Providers.Stripe.Ownership;
 using AZOA.WebAPI.Services.Commerce.Credentials;
 using AZOA.WebAPI.Services.Commerce.Ownership;
+using SurrealForge.Client;
 
 namespace AZOA.WebAPI.Services.Commerce.Webhooks;
 
@@ -43,6 +44,7 @@ public sealed class CommerceWebhookService
     private readonly ILogger<CommerceWebhookService> _logger;
     private readonly TimeProvider _clock;
     private readonly CommerceNodeKeyBreaker? _breaker;
+    private readonly ICommerceMoneyStore? _moneyStore;
 
     public CommerceWebhookService(
         ICommerceCredentialResolver resolver,
@@ -53,7 +55,8 @@ public sealed class CommerceWebhookService
         IEnumerable<ICommerceWebhookEventSink> sinks,
         ILogger<CommerceWebhookService> logger,
         TimeProvider? clock = null,
-        CommerceNodeKeyBreaker? breaker = null)
+        CommerceNodeKeyBreaker? breaker = null,
+        ICommerceMoneyStore? moneyStore = null)
     {
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _stripeClient = stripeClient ?? throw new ArgumentNullException(nameof(stripeClient));
@@ -64,6 +67,7 @@ public sealed class CommerceWebhookService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _clock = clock ?? TimeProvider.System;
         _breaker = breaker;
+        _moneyStore = moneyStore;
     }
 
     public async Task<CommerceWebhookOutcome> HandleAsync(
@@ -353,6 +357,34 @@ public sealed class CommerceWebhookService
                     inboxRow.Id, CommerceWebhookStatuses.QuarantinedForeign, CommerceWebhookDisposition.QuarantinedForeign, envelope.EventId, ct);
             }
         }
+        else if (string.Equals(envelope.EventType, "transfer.reversed", StringComparison.Ordinal))
+        {
+            var transferOwned = await IsTransferOwnedAsync(environment, stripeAccountId, refs.TransferId, refs.TransferGroup, ct);
+            if (transferOwned.IsError)
+            {
+                _logger.LogError(
+                    "Transfer ownership lookup failed for event {EventId} ({EventType}): {Message}",
+                    envelope.EventId, envelope.EventType, transferOwned.Message);
+                return new(CommerceWebhookDisposition.RetryableError, envelope.EventId, transferOwned.Message);
+            }
+
+            if (!transferOwned.Result)
+            {
+                var foreignId = refs.TransferId ?? refs.ObjectId ?? envelope.EventId;
+                var quarantined = await _foreignRecorder.RecordAsync(
+                    environment, stripeAccountId, refs.ObjectType ?? "transfer", foreignId, refs.Hints, ct);
+                if (quarantined.IsError)
+                {
+                    _logger.LogError(
+                        "Failed to record foreign transfer object {ObjectId} ({EventId}): {Message}",
+                        foreignId, envelope.EventId, quarantined.Message);
+                    return new(CommerceWebhookDisposition.RetryableError, envelope.EventId, quarantined.Message);
+                }
+
+                return await FinalizeAsync(
+                    inboxRow.Id, CommerceWebhookStatuses.QuarantinedForeign, CommerceWebhookDisposition.QuarantinedForeign, envelope.EventId, ct);
+            }
+        }
         else if (string.Equals(envelope.EventType, "account.updated", StringComparison.Ordinal)
                  && !string.IsNullOrWhiteSpace(refs.ConnectedAccountId))
         {
@@ -388,7 +420,14 @@ public sealed class CommerceWebhookService
             PaymentIntent: paymentIntent,
             AccountDiagnostics: accountDiagnostics,
             ReceivedAt: inboxRow.ReceivedAt,
-            PlatformAccountId: nodeCtx.StripeAccountId);
+            PlatformAccountId: nodeCtx.StripeAccountId,
+            SubscriptionId: refs.SubscriptionId,
+            InvoiceId: refs.InvoiceId,
+            DisputeId: refs.DisputeId,
+            ObjectStatus: refs.ObjectStatus,
+            ObjectAmountMinor: refs.ObjectAmountMinor,
+            ObjectReason: refs.ObjectReason,
+            TransferGroup: refs.TransferGroup);
 
         foreach (var sink in _sinks)
         {
@@ -486,6 +525,73 @@ public sealed class CommerceWebhookService
             ReceivedAt = now,
         };
 
+    private async Task<AZOAResult<bool>> IsTransferOwnedAsync(
+        string environment, string stripeAccountId, string? transferId, string? transferGroup, CancellationToken ct)
+    {
+        if (_moneyStore is null)
+            return AZOAResult<bool>.Success(false);
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(transferGroup)
+                && transferGroup.StartsWith("azoa-hold-", StringComparison.Ordinal))
+            {
+                var holdId = transferGroup["azoa-hold-".Length..];
+                if (!string.IsNullOrWhiteSpace(holdId))
+                {
+                    var hold = await _moneyStore.GetHoldAsync(holdId, ct);
+                    if (hold is not null
+                        && string.Equals(hold.Environment, environment, StringComparison.Ordinal)
+                        && string.Equals(hold.StripeAccountId, stripeAccountId, StringComparison.Ordinal))
+                    {
+                        return AZOAResult<bool>.Success(true);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(transferGroup)
+                || !string.IsNullOrWhiteSpace(transferId))
+            {
+                var instKeyFromGroup = !string.IsNullOrWhiteSpace(transferGroup)
+                    && transferGroup.StartsWith("inst:", StringComparison.Ordinal)
+                        ? transferGroup["inst:".Length..]
+                        : null;
+
+                var instructions = await _moneyStore.ListAllPayoutInstructionsAsync(ct);
+                var matched = instructions.Any(i =>
+                    string.Equals(i.Environment, environment, StringComparison.Ordinal)
+                    && string.Equals(i.StripeAccountId, stripeAccountId, StringComparison.Ordinal)
+                    && ((!string.IsNullOrWhiteSpace(transferId)
+                            && string.Equals(i.StripeTransferId, transferId, StringComparison.Ordinal))
+                        || (!string.IsNullOrWhiteSpace(instKeyFromGroup)
+                            && string.Equals(
+                                CommerceRecordIds.KeyOf(PayoutInstruction.SchemaNameConst, i.Id),
+                                instKeyFromGroup,
+                                StringComparison.Ordinal))));
+                if (matched)
+                    return AZOAResult<bool>.Success(true);
+            }
+
+            return AZOAResult<bool>.Success(false);
+        }
+        catch (SurrealStatementException ex)
+        {
+            return new AZOAResult<bool>().CaptureException(ex, "Commerce transfer ownership read failed.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new AZOAResult<bool>().CaptureException(ex, "Commerce transfer ownership read failed.");
+        }
+        catch (TimeoutException ex)
+        {
+            return new AZOAResult<bool>().CaptureException(ex, "Commerce transfer ownership read failed.");
+        }
+        catch (HttpRequestException ex)
+        {
+            return new AZOAResult<bool>().CaptureException(ex, "Commerce transfer ownership read failed.");
+        }
+    }
+
     private static EventObjectReferences ParseObjectReferences(string rawBody, CommerceStripeEventEnvelope envelope)
     {
         var hints = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -493,6 +599,12 @@ public sealed class CommerceWebhookService
         string? refundId = null;
         string? transferId = null;
         string? subscriptionId = null;
+        string? invoiceId = null;
+        string? disputeId = null;
+        string? objectStatus = null;
+        long? objectAmountMinor = null;
+        string? objectReason = null;
+        string? transferGroup = null;
         string? connectedAccountId = envelope.ProviderAccountId;
         var objectId = envelope.ObjectId;
         var objectType = envelope.ObjectType;
@@ -531,6 +643,12 @@ public sealed class CommerceWebhookService
                 else
                     transferId = ReadString(obj, "transfer");
 
+                if (string.Equals(objectType, "dispute", StringComparison.Ordinal))
+                    disputeId = objectId;
+
+                if (string.Equals(objectType, "invoice", StringComparison.Ordinal))
+                    invoiceId = objectId;
+
                 if (string.Equals(objectType, "subscription", StringComparison.Ordinal))
                     subscriptionId = objectId;
                 else
@@ -549,7 +667,13 @@ public sealed class CommerceWebhookService
                 if (string.Equals(objectType, "account", StringComparison.Ordinal))
                     connectedAccountId = objectId ?? connectedAccountId;
 
-                var transferGroup = ReadString(obj, "transfer_group");
+                objectStatus = ReadString(obj, "status");
+                objectReason = ReadString(obj, "reason");
+                objectAmountMinor = string.Equals(envelope.EventType, "charge.refunded", StringComparison.Ordinal)
+                    ? ReadInt64(obj, "amount_refunded") ?? ReadInt64(obj, "amount") ?? ReadInt64(obj, "amount_paid")
+                    : ReadInt64(obj, "amount") ?? ReadInt64(obj, "amount_refunded") ?? ReadInt64(obj, "amount_paid");
+
+                transferGroup = ReadString(obj, "transfer_group");
                 if (!string.IsNullOrWhiteSpace(transferGroup)
                     && CommerceForeignObjectRecorder.AllowedHintKeys.Contains("transfer_group"))
                 {
@@ -572,12 +696,33 @@ public sealed class CommerceWebhookService
             // Envelope already parsed; fall back to envelope correlation ids.
         }
 
-        return new(objectId, objectType, paymentIntentId, checkoutSessionId, connectedAccountId, chargeId, refundId, transferId, subscriptionId, hints);
+        return new(
+            objectId,
+            objectType,
+            paymentIntentId,
+            checkoutSessionId,
+            connectedAccountId,
+            chargeId,
+            refundId,
+            transferId,
+            subscriptionId,
+            invoiceId,
+            disputeId,
+            objectStatus,
+            objectAmountMinor,
+            objectReason,
+            transferGroup,
+            hints);
     }
 
     private static string? ReadString(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
+            : null;
+
+    private static long? ReadInt64(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var parsed)
+            ? parsed
             : null;
 
     private static string TrimHint(string value)
@@ -660,5 +805,11 @@ public sealed class CommerceWebhookService
         string? RefundId,
         string? TransferId,
         string? SubscriptionId,
+        string? InvoiceId,
+        string? DisputeId,
+        string? ObjectStatus,
+        long? ObjectAmountMinor,
+        string? ObjectReason,
+        string? TransferGroup,
         IReadOnlyDictionary<string, string> Hints);
 }

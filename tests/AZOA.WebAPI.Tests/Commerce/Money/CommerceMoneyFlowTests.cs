@@ -1289,6 +1289,9 @@ internal sealed class InMemoryCommerceMoneyStore : ICommerceMoneyStore
     public Task<IReadOnlyList<SubProductState>> ListSubProductsAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<SubProductState>>(SubProducts.Values.ToList());
 
+    public Task<IReadOnlyList<SubProductState>> ListAllSubProductsAsync(int limit = 200, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SubProductState>>(SubProducts.Values.Take(Math.Clamp(limit, 1, 1000)).ToList());
+
     public Task UpsertSubProductAsync(SubProductState row, CancellationToken ct = default)
     {
         var key = K(SubProductState.SchemaNameConst, row.Id);
@@ -1416,6 +1419,12 @@ internal sealed class InMemoryCommerceMoneyStore : ICommerceMoneyStore
 
     public Task<IReadOnlyList<CommercePayee>> ListPayeesBySubProductAsync(string subProductId, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<CommercePayee>>(Payees.Values.Where(p => p.SubProductId == subProductId).ToList());
+
+    public Task<IReadOnlyList<CommercePayee>> ListPayeesByScopeAsync(string subProductId, string environment, int limit = 500, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<CommercePayee>>(Payees.Values
+            .Where(p => p.SubProductId == subProductId && p.Environment == environment)
+            .Take(Math.Clamp(limit, 1, 1000))
+            .ToList());
 
     public Task<IReadOnlyList<CommercePayee>> ListAllPayeesAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<CommercePayee>>(Payees.Values.ToList());

@@ -111,6 +111,18 @@
     ]
   },
   {
+    "route": "POST /api/operator/commerce/holons/backfill",
+    "controller": "CommerceOperatorController",
+    "action": "BackfillHolons",
+    "class": "non-value",
+    "scope": null,
+    "enforcement": "NodeOperatorSession + RecentNodeOperatorSession; mapped to NodeAdminPermissions.MoneyOperate (step-up); financial rate limit",
+    "policies": [
+      "NodeOperatorSession",
+      "RecentNodeOperatorSession"
+    ]
+  },
+  {
     "route": "POST /api/commerce/sub-products/{subproductid}/subscriptions/checkout",
     "controller": "CommerceSubscriptionsController",
     "action": "CreateCheckout",

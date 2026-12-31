@@ -540,6 +540,15 @@ public sealed class CommercePayoutService(
             await store.TryUpdateEarningStatusAsync(earning.Id, "instructed", "releasable", ct);
     }
 
+    internal async Task SettleFoundTransferAsync(
+        PayoutInstruction instruction,
+        string transferId,
+        CancellationToken ct = default)
+    {
+        var scopeLedgerEvents = await store.ListLedgerEventsByScopeAsync(instruction.SubProductId, instruction.Environment, ct);
+        await SettlePaidInstructionAsync(instruction, transferId, scopeLedgerEvents, ct);
+    }
+
     private async Task SettlePaidInstructionAsync(
         PayoutInstruction instruction,
         string transferId,

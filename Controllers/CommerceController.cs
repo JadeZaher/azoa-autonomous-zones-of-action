@@ -22,7 +22,8 @@ public sealed class CommerceController(
     CommerceOrderService orders,
     CommerceReleaseService releases,
     CommercePayoutService payouts,
-    CommerceRefundService refunds) : ControllerBase
+    CommerceRefundService refunds,
+    ICommercePayoutApprovalGate? payoutApprovalGate = null) : ControllerBase
 {
     [HttpPost("orders")]
     [EnableRateLimiting("financial")]
@@ -69,6 +70,20 @@ public sealed class CommerceController(
     {
         if (await AuthorizeSubProductAsync<RunCommercePayoutResponse>(subProductId, isMutation: true, ct) is { } denied)
             return denied;
+        if (payoutApprovalGate is not null
+            && !payoutApprovalGate.Validate(
+                subProductId,
+                request.Environment ?? string.Empty,
+                Request?.Headers[HmacPayoutApprovalGate.ApprovalHeader].ToString(),
+                Request?.Headers[HmacPayoutApprovalGate.TimestampHeader].ToString(),
+                out var failureReason))
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                AZOAResult<RunCommercePayoutResponse>.FailureWithCode(
+                    failureReason ?? "Payout step-up approval required.",
+                    AzoaErrorCodes.Forbidden));
+        }
         return Translate(await payouts.RunPayoutsAsync(subProductId, request, ct));
     }
 

@@ -23,7 +23,14 @@ public sealed record VerifiedCommerceWebhookEvent(
     CommercePaymentIntentResult? PaymentIntent,
     CommercePlatformAccountDiagnostics? AccountDiagnostics,
     DateTimeOffset ReceivedAt,
-    string PlatformAccountId = "");
+    string PlatformAccountId = "",
+    string? SubscriptionId = null,
+    string? InvoiceId = null,
+    string? DisputeId = null,
+    string? ObjectStatus = null,
+    long? ObjectAmountMinor = null,
+    string? ObjectReason = null,
+    string? TransferGroup = null);
 
 /// <summary>Outcome returned by an <see cref="ICommerceWebhookEventSink"/>.</summary>
 public sealed record CommerceWebhookHandleResult(bool Handled, bool Retryable = false, string? Message = null)
